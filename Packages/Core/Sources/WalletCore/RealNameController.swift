@@ -294,10 +294,13 @@ public final class RealNameController: ObservableObject, IdentityResumable {
             deps.env.sensitiveOverlay(true)
             return
         }
-        // 带 fields 的 20001 由字段旁的错误提示承担（首错定位并播报一次，iOS R2-06）；页内错误条只给没有字段的错误，避免同一事件播报两次
-        state.error = fields.isEmpty ? Self.notice(error, code: code, id: serial) : nil
-        state.fieldErrors = fields
-        if !fields.isEmpty {
+        // 带本页字段的 20001 由字段旁的错误提示承担（首错定位并播报一次，iOS R2-06），不另出错误条，避免同一事件播报两次；本页字段取
+        // FieldErrorCue.realNameOrder（与视图首错定位同源）。fields 为空或全是本页不认识的名字：给页内通用错误条（D10-3894）；
+        // 不认识的名字不进 fieldErrors（本页没有它的字段旁提示）
+        let marked = fields.filter { FieldErrorCue.realNameOrder.contains($0) }
+        state.error = marked.isEmpty ? Self.notice(error, code: code, id: serial) : nil
+        state.fieldErrors = marked
+        if !marked.isEmpty {
             state.fieldErrorId = serial
         }
         state.lockedToday = state.lockedToday || code == 30410
