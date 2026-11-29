@@ -24,7 +24,7 @@ final class LessonsRound2Tests: XCTestCase {
         let flow = TaobaoAuthFlow(
             calls: TradeCalls(api: api), group: "g", webCode: web, baichuan: UnavailableBaichuan(),
             keyGenerator: { UUID().uuidString }, alive: { true }, installed: { _ in "unknown" },
-            relaunchAllowed: { false }
+            launchAllowed: { true }, relaunchAllowed: { false }
         )
         let outcome = await flow.run(platform: "taobao", initial: [
             "auth_url": "https://o.test", "state": "st1", "auth_methods": ["web_code"],

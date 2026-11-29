@@ -90,10 +90,12 @@ public final class OpenPurchaseController: ObservableObject {
     var dialogSerial: UInt64 = 0
     /// 被授权码拦下的上下文。
     var authContext: AuthContext?
+    /// 在途的淘宝授权流程（离页、来源失效时收它自己的授权会话；流程结束即为 nil）。
+    weak var authFlow: TaobaoAuthFlow?
     var awaitingAuthReturn = false
     /// 授权完成、等回前台再自动 open 的那次授权（待办保留到真正执行前再核对、消费，共性第 46 条）；没有为 nil。
     var authResume: AuthContext?
-    /// 用户点【去授权】发出的授权许可（进入后台即撤销；30104 恢复再拉起授权前核对，共性第 31 条）。
+    /// 用户点【去授权】发出的授权许可（进入后台即撤销；首次拉起与 30104 恢复再拉起授权前核对，共性第 31 条）。
     var authPermit = false
     /// 进入后台的次数（外跳异步回调晚于回前台时据此补查授权，共性第 38 条）。
     var backgroundCount = 0

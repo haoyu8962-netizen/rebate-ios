@@ -74,6 +74,8 @@ public final class AuthManageController: ObservableObject {
     private var foreground = true
     /// 用户点【去授权】发出的授权许可（进入后台即撤销，共性第 31 条）。
     private var authPermit = false
+    /// 在途的淘宝授权流程（离页、作废时收它自己的授权会话；流程结束即为 nil）。
+    private weak var authFlow: TaobaoAuthFlow?
     private var backgroundCount = 0
     private var toastSeq = 0
     /// 页面构造时**一次**固定的请求归属（APP-08 iOS 第五次修复，APP-09 共性第 65 条）：加载、取授权地址、淘宝绑定与 30104 恢复都带着它
@@ -193,7 +195,7 @@ public final class AuthManageController: ObservableObject {
         _ = owned()
     }
 
-    /// 清空 A 的授权状态并作废：世代加 1 丢弃在途加载与授权流程，取消在途请求，撤销授权许可；页面显示需重进的错误态。
+    /// 清空 A 的授权状态并作废：世代加 1 丢弃在途加载与授权流程，收掉本页的授权会话，取消在途请求，撤销授权许可；页面显示需重进的错误态。
     private func revoke() {
         guard !revoked else { return }
         revoked = true
@@ -202,6 +204,7 @@ public final class AuthManageController: ObservableObject {
         authPermit = false
         awaitingReturn = false
         gate.cancelTimer()
+        authFlow?.cancelSession()
         calls.cancel()
         var cleared = AuthManageState()
         cleared.phase = .error
@@ -243,6 +246,7 @@ public final class AuthManageController: ObservableObject {
             expected: ownership,
             alive: { [weak self] in self?.alive(gen) ?? false },
             installed: { [weak self] in self?.ports.installed($0) ?? TradeConstants.installedUnknown },
+            launchAllowed: { [weak self] in self.map { $0.authPermit && $0.foreground } ?? false },
             relaunchAllowed: { [weak self] in self.map { $0.authPermit && $0.foreground } ?? false }
         )
         guard flow.pick(platform: platform, data: data) != nil else {
@@ -250,6 +254,7 @@ public final class AuthManageController: ObservableObject {
             done(Self.authFailedKey)
             return
         }
+        authFlow = flow
         let outcome = await flow.run(platform: platform, initial: data)
         // 授权流程结束时本页已换号 / 离开 / 有新的点击（r3f NEW-04）：结果零展示
         guard alive(gen) else { return }
@@ -258,7 +263,8 @@ public final class AuthManageController: ObservableObject {
             // 绑定成功：刷新本页，不重放任何 open（BR-ID-17 细则）
             state.busyPlatform = nil
             load()
-        case .cancelled:
+        case .cancelled, .launchBlocked:
+            // 用户取消，或 auth-url 回来后首次拉起前被拦（D10-3931 ②）：不提示，按钮回到可点，不自动补拉
             state.busyPlatform = nil
         case .failed:
             done(Self.authFailedKey)
@@ -302,16 +308,18 @@ public final class AuthManageController: ObservableObject {
         load()
     }
 
-    /// 页面被盖住或 App 进入后台：授权跳转的续执行许可作废（共性第 25 条）。
+    /// 页面被盖住或 App 进入后台：授权跳转的续执行许可作废（共性第 25 条）。不收授权会话：系统授权页自己就可能使场景 inactive。
     public func onBackground() {
         foreground = false
         authPermit = false
         backgroundCount += 1
     }
 
+    /// 页面出栈：作废在途授权，收掉本页自己的授权会话，取消在途请求。
     public func leave() {
         left = true
         authGen += 1
+        authFlow?.cancelSession()
         gate.cancelTimer()
         calls.cancel()
     }
@@ -336,9 +344,11 @@ public final class AuthManageController: ObservableObject {
             state.rateLimited = false
         }
     }
+}
 
+public extension AuthManageController {
     /// listUnionBindings 的投影：没有返回的平台按未授权。
-    public static func rows(_ items: [TradeObject]) -> [AuthManageRow] {
+    static func rows(_ items: [TradeObject]) -> [AuthManageRow] {
         platforms.map { platform in
             let status = items.first { TJSON.string($0["platform"]) == platform }.flatMap { TJSON.string($0["status"]) }
             return AuthManageRow(

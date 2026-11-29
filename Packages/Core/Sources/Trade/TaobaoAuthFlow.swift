@@ -12,6 +12,8 @@ public enum TaobaoAuthOutcome {
     case failed
     /// 请求失败（bindings、auth-url 的其它业务码、42901、5xxxx、传输失败）：调用方按码处理，不能当成用户没授权（共性第 19 条）。
     case requestFailed(ApiResult)
+    /// 首次拉起前已不在前台或拉起许可已撤（D10-3930）：没拉起任何授权页 / SDK，不是授权失败；调用方清忙碌态、不提示、不自动补拉。
+    case launchBlocked
     /// 已不属于当前授权（页面离开、世代变了）：什么都不做。
     case abandoned
 }
@@ -38,11 +40,16 @@ public final class TaobaoAuthFlow {
     private let keyGenerator: () -> String
     private let alive: @MainActor () -> Bool
     private let installed: @MainActor (String) -> String
+    /// 首次拉起授权前核对（在前台且用户点【去授权】发出的许可仍有效，共性第 25、31 条；D10-3931 ①）：不满足 → `.launchBlocked`。
+    /// 必传、没有缺省（D10-4000）：缺省放行会让漏传的调用方悄悄跳过核对。
+    private let launchAllowed: @MainActor () -> Bool
     /// 30104 恢复要再次拉起授权时，用户点【去授权】发出的授权许可仍有效（进过后台即撤销，共性第 31 条）。
     private let relaunchAllowed: @MainActor () -> Bool
     /// 流程开始时固定的请求归属（APP-08 iOS 第五次修复 RC-06 残余）：bindings 与 30104 恢复的 auth-url 都带着它交网络层比较；
     /// `alive` 检查之后才换号的，网络层按不一致零发送。nil = 不比较。
     private let expected: RequestOwnership?
+    /// 在途的 web_code 授权步骤（只包授权器那一步，不含 bindings / auth-url；D10-3931 ③）。
+    private var sessionTask: Task<AuthStepResult?, Never>?
 
     public init(
         calls: TradeCalls,
@@ -53,8 +60,10 @@ public final class TaobaoAuthFlow {
         expected: RequestOwnership? = nil,
         alive: @escaping @MainActor () -> Bool,
         installed: @escaping @MainActor (String) -> String,
+        launchAllowed: @escaping @MainActor () -> Bool,
         relaunchAllowed: @escaping @MainActor () -> Bool = { true }
     ) {
+        self.launchAllowed = launchAllowed
         self.relaunchAllowed = relaunchAllowed
         self.expected = expected
         self.calls = calls
@@ -64,6 +73,18 @@ public final class TaobaoAuthFlow {
         self.keyGenerator = keyGenerator
         self.alive = alive
         self.installed = installed
+    }
+
+    /// web_code 授权会话此刻在途（等回跳；不含 bindings / auth-url）。
+    public var sessionOpen: Bool {
+        sessionTask != nil
+    }
+
+    /// 收掉本流程在途的 web_code 授权会话（离页、作废；D10-3931 ③）：只取消自己那一步的任务，授权器据此只收这一次；在途 bindings /
+    /// auth-url 不动。没有在途会话时什么都不做。调用方先作废归属（`alive` 变假）再调，流程随后按 `.abandoned` 结束。
+    public func cancelSession() {
+        sessionTask?.cancel()
+        sessionTask = nil
     }
 
     /// 本端能执行的方式（按本端能力，不看下发顺序）。
@@ -87,11 +108,7 @@ public final class TaobaoAuthFlow {
         var invalid: Set<String> = []
         var recoveries = 0
         while true {
-            // 30104 之后再次拉起授权：许可已撤销（进过后台）就不自动再拉起，按授权失败交用户重试（共性第 31 条）
-            if recoveries > 0, !relaunchAllowed() {
-                return .failed
-            }
-            switch await attempt(platform: platform, data: data, invalid: invalid) {
+            switch await attempt(platform: platform, data: data, invalid: invalid, recovering: recoveries > 0) {
             case let .done(outcome):
                 return outcome
             case let .recover(method, credentialInvalid):
@@ -120,13 +137,18 @@ public final class TaobaoAuthFlow {
     }
 
     /// 一次绑定尝试：按方式授权 → bindings。
-    private func attempt(platform: String, data: TradeObject, invalid: Set<String>) async -> Attempt {
+    private func attempt(
+        platform: String, data: TradeObject, invalid: Set<String>, recovering: Bool
+    ) async -> Attempt {
         guard alive() else { return .done(.abandoned) }
         guard let method = pick(platform: platform, data: data, excluded: invalid),
               let state = TJSON.string(data["state"])
         else { return .done(.failed) }
-        let step = await authorize(method, authUrl: TJSON.string(data["auth_url"]) ?? "", state: state)
+        let authUrl = TJSON.string(data["auth_url"]) ?? ""
+        let launched = await authorize(method, authUrl: authUrl, state: state, recovering: recovering)
         guard alive() else { return .done(.abandoned) }
+        // 没拉起：首次与「30104 之后再次拉起」分开——后者许可已撤销（进过后台）就不自动再拉起，按授权失败交用户重试（共性第 31 条）
+        guard let step = launched else { return .done(recovering ? .failed : .launchBlocked) }
         let credential: AuthCredential
         switch step {
         case let .credential(value): credential = value
@@ -145,15 +167,44 @@ public final class TaobaoAuthFlow {
         return .recover(method: method, credentialInvalid: reason == Self.credentialInvalid)
     }
 
-    private func authorize(_ method: String, authUrl: String, state: String) async -> AuthStepResult {
+    /// 拉起许可（首次 / 30104 之后再次拉起各核各的）。
+    private func permitted(recovering: Bool) -> Bool {
+        recovering ? relaunchAllowed() : launchAllowed()
+    }
+
+    /// 按方式授权；nil = 拉起前许可不满足，没拉起。
+    private func authorize(
+        _ method: String, authUrl: String, state: String, recovering: Bool
+    ) async -> AuthStepResult? {
+        guard permitted(recovering: recovering) else { return nil }
         if method == AuthMethodPicker.webCode {
-            return await webCode.authorize(authUrl: authUrl, state: state)
+            return await openSession(authUrl: authUrl, state: state, recovering: recovering)
         }
         switch await baichuan.authorize() {
         case let .token(token, expiresIn): return .credential(.sdkToken(accessToken: token, expiresIn: expiresIn))
         case .cancelled: return .cancelled
         case .failed: return .failed
         }
+    }
+
+    /// web_code 授权步骤单独放进一个任务，`cancelSession` 只取消它；调用方任务被取消时照旧传到授权器。任务排到执行时归属与许可可能已变，
+    /// 真正拉起前再核一次（此后到授权器之间没有等待）。
+    private func openSession(authUrl: String, state: String, recovering: Bool) async -> AuthStepResult? {
+        let task = Task { @MainActor () -> AuthStepResult? in
+            guard !Task.isCancelled else { return .cancelled }
+            guard alive(), permitted(recovering: recovering) else { return nil }
+            return await webCode.authorize(authUrl: authUrl, state: state)
+        }
+        sessionTask = task
+        let result = await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        if sessionTask == task {
+            sessionTask = nil
+        }
+        return result
     }
 
     /// bindings：每次绑定尝试一个新的幂等键（BR-ID-17 细则「幂等键」）。

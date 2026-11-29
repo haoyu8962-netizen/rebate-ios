@@ -96,7 +96,7 @@ final class CardPatchAndManageTests: XCTestCase {
                 keys += 1
                 return "bind-\(keys)"
             },
-            alive: { true }, installed: { _ in "unknown" }
+            alive: { true }, installed: { _ in "unknown" }, launchAllowed: { true }
         )
         var binds = 0
         api.auto = { call in

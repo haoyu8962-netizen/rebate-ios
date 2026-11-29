@@ -124,6 +124,7 @@ extension OpenPurchaseController {
             authFailed(context)
             return
         }
+        authFlow = flow
         Task { @MainActor [weak self] in
             guard let self else { return }
             let outcome = await flow.run(platform: context.platform, initial: context.data)
@@ -139,23 +140,12 @@ extension OpenPurchaseController {
                 authFailed(context)
             case let .requestFailed(result):
                 bindFailed(context, result)
+            case .launchBlocked:
+                launchBlocked(context)
             case .abandoned:
                 break
             }
         }
-    }
-
-    /// 授权流程的绑定与 30104 恢复取授权地址都带授权上下文固定的请求归属（第五次修复 RC-06 残余）：alive 检查之后才换号的，网络层零发送。
-    func taobaoFlow(_ context: AuthContext, _ gen: Int) -> TaobaoAuthFlow {
-        TaobaoAuthFlow(
-            calls: calls, group: Self.authGroup, webCode: webCode, baichuan: baichuan, keyGenerator: keyGenerator,
-            expected: context.request,
-            alive: { [weak self] in
-                self.map { $0.authLive(context, gen) && $0.originCurrent(context.origin) } ?? false
-            },
-            installed: { [weak self] in self?.ports.installed($0) ?? TradeConstants.installedUnknown },
-            relaunchAllowed: { [weak self] in self.map { $0.authPermit && $0.foreground } ?? false }
-        )
     }
 
     /// 淘宝绑定（或 30104 后重新取授权地址）没有拿到结果：按码处理，限流、服务端故障不当成用户没授权（共性第 19 条）。
@@ -393,6 +383,8 @@ public extension OpenPurchaseController {
         gate.cancelTimer()
         browserDecision?.complete(false)
         authGen += 1
+        // 收掉本页自己的授权会话（D10-3931 ③），不碰别页的
+        authFlow?.cancelSession()
         calls.cancel()
         // 只删本页登记的（别的页面的待办不动，共性第 44 条）
         clearOwnPending()

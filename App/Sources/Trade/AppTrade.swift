@@ -98,6 +98,10 @@ final class AppTrade {
             MainActor.assumeIsolated { self?.refreshVisibility(path: path) }
         }.store(in: &subscriptions)
         observeLoginResume(router: router, login: login)
+        // 切换环境结束（成功或失败都已推进作废世代）：会话版本与导航栈都不变，在这里通知两页核对归属（D10-3931 ③）
+        routing.environment.$switchAttempts.dropFirst().sink { [weak self] _ in
+            MainActor.assumeIsolated { self?.ownershipMayHaveChanged() }
+        }.store(in: &subscriptions)
         // 补同意完成：本页登记的购买待办恢复一次（原点击的卡与报价基准，共性第 24 条）
         privacy.observeState { [weak self] state in
             guard state.decision == .consented else { return }
@@ -117,10 +121,7 @@ final class AppTrade {
         login.$sessionVersion.dropFirst().sink { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                // 会话变化（退出、换号、重新登录）：授权管理页比较构造时的归属，不是当前的就清空 A 的状态并作废（r3f NEW-04）
-                for page in self.pages.values {
-                    page.manage?.sessionChanged()
-                }
+                self.ownershipMayHaveChanged()
                 guard login.loggedIn else { return }
                 for page in self.pages.values {
                     page.purchase?.resumeAfterLogin()
@@ -136,6 +137,15 @@ final class AppTrade {
                 }
             }
         }.store(in: &subscriptions)
+    }
+
+    /// 会话变化（退出、换号、重新登录）、切换环境：授权管理页比较构造时的归属，不是当前的就清空 A 的状态并作废（r3f NEW-04）；购买页
+    /// 授权会话挂着时比较授权上下文的来源，不是当前的就作废这次授权（D10-3931 ③）。
+    private func ownershipMayHaveChanged() {
+        for page in pages.values {
+            page.manage?.sessionChanged()
+            page.purchase?.sessionChanged()
+        }
     }
 
     /// 淘宝 web_code 授权器：Release 只用真实实现（ASWebAuthenticationSession，FU-IOS-TB-WEBCODE-A）；DEBUG 开着假服务时用假授权器。

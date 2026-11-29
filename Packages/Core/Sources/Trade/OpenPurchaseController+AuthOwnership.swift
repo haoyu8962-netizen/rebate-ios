@@ -19,10 +19,11 @@ extension OpenPurchaseController {
         return true
     }
 
-    /// 授权上下文的来源已不是当前（换账号、切环境、换执行器；iOS RC-06）：世代加 1 作废在途授权，删本页这次尝试的待办，关弹层，
+    /// 授权上下文的来源已不是当前（换账号、切环境、换执行器；iOS RC-06）：世代加 1 作废在途授权，收掉本页的授权会话，删本页这次尝试的待办，关弹层，
     /// 提示重新点购买取新方案；不发任何授权请求、不自动 open。
     func dropStaleAuth(_ context: AuthContext) {
         authGen += 1
+        authFlow?.cancelSession()
         if authContext === context {
             authContext = nil
         }
@@ -36,6 +37,34 @@ extension OpenPurchaseController {
         ready = nil
         revokePermit()
         toast(PurchaseTextKeys.jumpExpired)
+    }
+
+    /// 授权流程的绑定与 30104 恢复取授权地址都带授权上下文固定的请求归属（第五次修复 RC-06 残余）：alive 检查之后才换号的，网络层零发送。
+    func taobaoFlow(_ context: AuthContext, _ gen: Int) -> TaobaoAuthFlow {
+        TaobaoAuthFlow(
+            calls: calls, group: Self.authGroup, webCode: webCode, baichuan: baichuan, keyGenerator: keyGenerator,
+            expected: context.request,
+            alive: { [weak self] in
+                self.map { $0.authLive(context, gen) && $0.originCurrent(context.origin) } ?? false
+            },
+            installed: { [weak self] in self?.ports.installed($0) ?? TradeConstants.installedUnknown },
+            launchAllowed: { [weak self] in self.map { $0.authPermit && $0.foreground } ?? false },
+            relaunchAllowed: { [weak self] in self.map { $0.authPermit && $0.foreground } ?? false }
+        )
+    }
+
+    /// 首次拉起前被拦（进过后台 / 不在前台；D10-3931 ②）：不是授权失败——AuthSheet 回到可点，待办保留，不提示、不自动补拉。
+    func launchBlocked(_ context: AuthContext) {
+        guard state.dialog == .authSheet(platform: context.platform, busy: true) else { return }
+        state.dialog = .authSheet(platform: context.platform, busy: false)
+    }
+
+    /// 会话变化 / 切换环境（持有者通知，D10-3931 ③）：只在本页淘宝授权会话挂着、而授权上下文的来源已不是当前时作废这次授权
+    /// （`dropStaleAuth`，与会话返回后才核对是同一处置，只是提前）；其余情形（没有授权、bindings 在途、来源没变）什么都不做。
+    public func sessionChanged() {
+        guard !left, authFlow?.sessionOpen == true, let context = authContext, !originCurrent(context.origin)
+        else { return }
+        dropStaleAuth(context)
     }
 
     /// 作废旧的授权归属（共性第 20 条）：新的 open 请求发出前调用。世代加 1（在途查询、授权流程的结果与延迟恢复一律丢弃），清掉授权
