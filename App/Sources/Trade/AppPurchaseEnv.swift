@@ -63,3 +63,11 @@ final class AppPurchaseEnv: PurchaseEnv {
         trade?.helpLink(key)
     }
 }
+
+extension AppTrade {
+    /// 固定的请求归属仍是当前的：只比内存里的会话世代与作废世代，不读令牌（同 `authManagePage` 的 stillOwned，D10-4007）。
+    /// AppOrders 换掉 `jumpOrigin` / `jumpSource` 时不动它。
+    static func requestCurrent(_ client: ApiClient) -> @MainActor (RequestOwnership) -> Bool {
+        { client.sessionGeneration == $0.generation && client.invalidationTicket == $0.epoch }
+    }
+}

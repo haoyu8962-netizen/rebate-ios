@@ -140,10 +140,8 @@ extension OpenPurchaseController {
                 authFailed(context)
             case let .requestFailed(result):
                 bindFailed(context, result)
-            case .launchBlocked:
+            case .launchBlocked, .abandoned:
                 launchBlocked(context)
-            case .abandoned:
-                break
             }
         }
     }

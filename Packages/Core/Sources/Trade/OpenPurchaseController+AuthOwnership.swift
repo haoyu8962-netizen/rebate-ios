@@ -53,18 +53,26 @@ extension OpenPurchaseController {
         )
     }
 
-    /// 首次拉起前被拦（进过后台 / 不在前台；D10-3931 ②）：不是授权失败——AuthSheet 回到可点，待办保留，不提示、不自动补拉。
+    /// 授权没有结果但不是授权失败：AuthSheet 还在 busy 就回到可点，待办保留，不提示、不自动补拉。两种来路：首次拉起前被拦（进过后台 /
+    /// 不在前台；D10-3931 ②）；流程按 `.abandoned` 结束、但已过 `authCurrent`（来源瞬时读失败又恢复；D10-4009），否则弹层停在 busy。
     func launchBlocked(_ context: AuthContext) {
         guard state.dialog == .authSheet(platform: context.platform, busy: true) else { return }
         state.dialog = .authSheet(platform: context.platform, busy: false)
     }
 
-    /// 会话变化 / 切换环境（持有者通知，D10-3931 ③）：只在本页淘宝授权会话挂着、而授权上下文的来源已不是当前时作废这次授权
-    /// （`dropStaleAuth`，与会话返回后才核对是同一处置，只是提前）；其余情形（没有授权、bindings 在途、来源没变）什么都不做。
+    /// 会话变化 / 切换环境（持有者通知，D10-3931 ③）：只在本页淘宝授权会话挂着、而授权上下文的归属已不是当前时作废这次授权
+    /// （`dropStaleAuth`，与会话返回后才核对是同一处置，只是提前）；其余情形（没有授权、bindings 在途、归属没变）什么都不做。
     public func sessionChanged() {
-        guard !left, authFlow?.sessionOpen == true, let context = authContext, !originCurrent(context.origin)
+        guard !left, authFlow?.sessionOpen == true, let context = authContext, !authRequestCurrent(context)
         else { return }
         dropStaleAuth(context)
+    }
+
+    /// 授权上下文的归属仍是当前的（会话变化通知时用）：固定了请求归属且持有者接了 `requestCurrent` → 用它判（不读令牌，D10-4007）；
+    /// 缺任何一样退回比较来源，不跳过。
+    private func authRequestCurrent(_ context: AuthContext) -> Bool {
+        guard let request = context.request, let requestCurrent else { return originCurrent(context.origin) }
+        return requestCurrent(request)
     }
 
     /// 作废旧的授权归属（共性第 20 条）：新的 open 请求发出前调用。世代加 1（在途查询、授权流程的结果与延迟恢复一律丢弃），清掉授权

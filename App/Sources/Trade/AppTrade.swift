@@ -181,6 +181,7 @@ final class AppTrade {
             let request = self?.requestOwnership()
             return JumpSource(origin: self?.ownershipKey(request), request: request)
         }
+        controller.requestCurrent = Self.requestCurrent(client)
         pages[destination.id] = Page(purchase: controller, manage: nil, visible: true)
         // 弹层从无到有：同步通知剪贴板作废（APP-07 共性第 4 条）；是否在显示一律按此刻仍在栈里的页面现算（不留登记，F-HM-15 教训）
         controller.$state.map(Self.showsOverlay).removeDuplicates().filter(\.self).sink { [weak self] _ in

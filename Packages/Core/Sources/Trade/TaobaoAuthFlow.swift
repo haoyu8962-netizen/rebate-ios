@@ -49,7 +49,7 @@ public final class TaobaoAuthFlow {
     /// `alive` 检查之后才换号的，网络层按不一致零发送。nil = 不比较。
     private let expected: RequestOwnership?
     /// 在途的 web_code 授权步骤（只包授权器那一步，不含 bindings / auth-url；D10-3931 ③）。
-    private var sessionTask: Task<AuthStepResult?, Never>?
+    private var sessionTask: Task<Launch, Never>?
 
     public init(
         calls: TradeCalls,
@@ -136,6 +136,15 @@ public final class TaobaoAuthFlow {
         case recover(method: String, credentialInvalid: Bool)
     }
 
+    /// 一次授权步骤：走了授权（含拉起前任务已被取消，按 `.cancelled`），或没拉起。
+    private enum Launch {
+        case step(AuthStepResult)
+        /// 拉起前许可不满足，没拉起。
+        case notPermitted
+        /// 拉起前已不属于当前授权，没拉起（不是许可原因，D10-4007）。
+        case gone
+    }
+
     /// 一次绑定尝试：按方式授权 → bindings。
     private func attempt(
         platform: String, data: TradeObject, invalid: Set<String>, recovering: Bool
@@ -145,10 +154,9 @@ public final class TaobaoAuthFlow {
               let state = TJSON.string(data["state"])
         else { return .done(.failed) }
         let authUrl = TJSON.string(data["auth_url"]) ?? ""
-        let launched = await authorize(method, authUrl: authUrl, state: state, recovering: recovering)
+        let launch = await authorize(method, authUrl: authUrl, state: state, recovering: recovering)
         guard alive() else { return .done(.abandoned) }
-        // 没拉起：首次与「30104 之后再次拉起」分开——后者许可已撤销（进过后台）就不自动再拉起，按授权失败交用户重试（共性第 31 条）
-        guard let step = launched else { return .done(recovering ? .failed : .launchBlocked) }
+        guard case let .step(step) = launch else { return .done(Self.unlaunched(launch, recovering: recovering)) }
         let credential: AuthCredential
         switch step {
         case let .credential(value): credential = value
@@ -167,33 +175,42 @@ public final class TaobaoAuthFlow {
         return .recover(method: method, credentialInvalid: reason == Self.credentialInvalid)
     }
 
+    /// 没拉起的结局：已不属于当前授权 → `.abandoned`；许可不满足时首次与「30104 之后再次拉起」分开——后者许可已撤销（进过后台）就不自动
+    /// 再拉起，按授权失败交用户重试（共性第 31 条）。
+    private static func unlaunched(_ launch: Launch, recovering: Bool) -> TaobaoAuthOutcome {
+        if case .gone = launch {
+            return .abandoned
+        }
+        return recovering ? .failed : .launchBlocked
+    }
+
     /// 拉起许可（首次 / 30104 之后再次拉起各核各的）。
     private func permitted(recovering: Bool) -> Bool {
         recovering ? relaunchAllowed() : launchAllowed()
     }
 
-    /// 按方式授权；nil = 拉起前许可不满足，没拉起。
-    private func authorize(
-        _ method: String, authUrl: String, state: String, recovering: Bool
-    ) async -> AuthStepResult? {
-        guard permitted(recovering: recovering) else { return nil }
+    /// 按方式授权。每种方式只在真正拉起前核一次许可（D10-4007）：web_code 在 `openSession` 的任务里，sdk_token 在这里。
+    private func authorize(_ method: String, authUrl: String, state: String, recovering: Bool) async -> Launch {
         if method == AuthMethodPicker.webCode {
             return await openSession(authUrl: authUrl, state: state, recovering: recovering)
         }
+        guard permitted(recovering: recovering) else { return .notPermitted }
         switch await baichuan.authorize() {
-        case let .token(token, expiresIn): return .credential(.sdkToken(accessToken: token, expiresIn: expiresIn))
-        case .cancelled: return .cancelled
-        case .failed: return .failed
+        case let .token(token, expiresIn):
+            return .step(.credential(.sdkToken(accessToken: token, expiresIn: expiresIn)))
+        case .cancelled: return .step(.cancelled)
+        case .failed: return .step(.failed)
         }
     }
 
     /// web_code 授权步骤单独放进一个任务，`cancelSession` 只取消它；调用方任务被取消时照旧传到授权器。任务排到执行时归属与许可可能已变，
-    /// 真正拉起前再核一次（此后到授权器之间没有等待）。
-    private func openSession(authUrl: String, state: String, recovering: Bool) async -> AuthStepResult? {
-        let task = Task { @MainActor () -> AuthStepResult? in
-            guard !Task.isCancelled else { return .cancelled }
-            guard alive(), permitted(recovering: recovering) else { return nil }
-            return await webCode.authorize(authUrl: authUrl, state: state)
+    /// 所以在任务里、真正拉起前核（此后到授权器之间没有等待）。
+    private func openSession(authUrl: String, state: String, recovering: Bool) async -> Launch {
+        let task = Task { @MainActor () -> Launch in
+            guard !Task.isCancelled else { return .step(.cancelled) }
+            guard alive() else { return .gone }
+            guard permitted(recovering: recovering) else { return .notPermitted }
+            return await .step(webCode.authorize(authUrl: authUrl, state: state))
         }
         sessionTask = task
         let result = await withTaskCancellationHandler {
