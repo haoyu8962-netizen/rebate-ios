@@ -33,11 +33,30 @@ final class AuthSystemSessionProbeTests: XCTestCase {
     func testTeardownBlockRestoresWithoutExplicitUninstall() throws {
         let before = AuthSystemSessionProbe.current()
         // 先登记的后执行：在夹具的还原之后核对
-        addTeardownBlock {
+        addTeardownBlock { @MainActor in
             XCTAssertEqual(AuthSystemSessionProbe.current(), before, "teardown block 已还原")
         }
         _ = try AuthSystemSessionProbe.installed(for: self)
         XCTAssertNotEqual(AuthSystemSessionProbe.current(), before, "前提：替换着")
+    }
+
+    /// 收尾先收现场、再还原：收现场时与它之后收敛期间仍在截获，收完才恢复原值。
+    func testSettleRunsHooksWhileStillReplaced() async throws {
+        let before = AuthSystemSessionProbe.current()
+        let probe = try AuthSystemSessionProbe.installed(for: self)
+        let url = try XCTUnwrap(URL(string: "https://oauth.taobao.com/authorize"))
+        let trace = AuthResetTrace()
+        probe.beforeRestore {
+            trace.entries.append(AuthSystemSessionProbe.current() == before ? "restored" : "replaced")
+            Task { @MainActor in
+                trace.entries.append(AuthSystemSessionProbe.current() == before ? "late:restored" : "late:replaced")
+                let session = ASWebAuthenticationSession(url: url, callbackURLScheme: "couli") { @Sendable _, _ in }
+                XCTAssertTrue(session.start(), "收敛期间的 start 仍被截获")
+            }
+        }
+        await probe.settleAndUninstall()
+        XCTAssertEqual(trace.entries, ["replaced", "late:replaced"])
+        XCTAssertEqual(AuthSystemSessionProbe.current(), before, "收完已恢复原值")
     }
 
     /// 只换了一半就失败（setUp 中途失败）：照样还原。

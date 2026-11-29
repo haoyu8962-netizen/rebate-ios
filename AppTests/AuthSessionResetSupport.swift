@@ -52,8 +52,12 @@ enum AuthResetStub {
 }
 
 /// 截获系统授权会话：替换 `ASWebAuthenticationSession` 的 start / cancel（不弹系统页），记下启动与取消次数。
-/// 截获期间强引用每个会话，`uninstall` 先还原实现再放掉。用例一律经 `installed(for:)` 装：还原先登记、再替换，
-/// 所以用例抛错、断言失败、setUp 中途失败都会还原（AuthSystemSessionProbeTests 自检）。
+/// 截获期间强引用每个会话，`uninstall` 先还原实现再放掉。用例一律经 `installed(for:)` 装：收尾先登记、再替换，
+/// 所以用例抛错、断言失败、setUp 中途失败都会收尾（AuthSystemSessionProbeTests 自检）。
+/// 收尾的次序固定：先收现场（`beforeRestore` 登记的：清栈离页，之后流程的归属已失效，不会再拉起）、等它收敛，再还原——还原之后
+/// 不再有会话 start / cancel 落到系统上。
+/// 保证不了的：用例永久挂住时走不到收尾。启用了执行时限的，进程被结束重启，替换只在进程内、随之消失（框架行为，没实测；时限到了
+/// 是否先跑收尾也没核过）；没启用的，同进程也不会再有后续用例。
 final class AuthSystemSessionProbe: @unchecked Sendable {
     /// 两个方法此刻的实现（地址）。
     struct Implementations: Equatable {
@@ -74,6 +78,7 @@ final class AuthSystemSessionProbe: @unchecked Sendable {
     private var sessions: [AnyObject] = []
     private var cancelled: [ObjectIdentifier] = []
     private var replaced = false
+    @MainActor private var hooks: [@MainActor () -> Void] = []
 
     static func current() -> Implementations {
         Implementations(
@@ -98,12 +103,32 @@ final class AuthSystemSessionProbe: @unchecked Sendable {
         set(#selector(ASWebAuthenticationSession.cancel), IMP(bitPattern: original.cancel))
     }
 
-    /// 先登记还原，再替换。
+    /// 先登记收尾（收现场 → 还原），再替换。
+    @MainActor
     static func installed(for testCase: XCTestCase) throws -> AuthSystemSessionProbe {
         let probe = AuthSystemSessionProbe()
-        testCase.addTeardownBlock { probe.uninstall() }
+        testCase.addTeardownBlock { @MainActor in
+            await probe.settleAndUninstall()
+        }
         try probe.install()
         return probe
+    }
+
+    /// 还原之前要收的现场（建现场的函数在点【去授权】之前登记）。
+    @MainActor
+    func beforeRestore(_ hook: @escaping @MainActor () -> Void) {
+        hooks.append(hook)
+    }
+
+    /// 收现场、等收敛（离页的取消要再过主线程任务），再还原。
+    @MainActor
+    func settleAndUninstall() async {
+        for hook in hooks {
+            hook()
+        }
+        hooks = []
+        await authResetDrain()
+        uninstall()
     }
 
     /// `afterFirst`：换完第一个方法之后调（自检用例在这里抛错，模拟中途失败）。
@@ -158,6 +183,12 @@ final class AuthSystemSessionProbe: @unchecked Sendable {
     private func noteCancel(_ session: AnyObject) {
         lock.withLock { cancelled.append(ObjectIdentifier(session)) }
     }
+}
+
+/// 主线程上的小记录（排进主线程任务的闭包里写、用例里读）。
+@MainActor
+final class AuthResetTrace {
+    var entries: [String] = []
 }
 
 /// 等条件成立（最多约 4 秒；不成立就返回，由随后的断言判红）。只用于新旧行为都成立的前提。

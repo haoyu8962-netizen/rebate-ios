@@ -10,13 +10,25 @@ import XCTest
 /// 调用方任务被取消时记下这一次并以 `.cancelled` 结束（同真实授权器：只收自己那一次，之后的 `finish` 一律忽略）。
 @MainActor
 final class LaunchPermitWebCode: WebCodeAuthorizer {
-    let available = true
+    /// `available` 被读的次数：flow 每次 `pick` 读一次。控制器自己先 pick 一次、flow 里再 pick 一次，
+    /// 读满两次即 flow 已走过选方式、（同一段没有等待）会话任务已排入。
+    private(set) var availableReads = 0
+    /// 第一次读 `available` 时同步调一次（授权管理页用它在会话任务之前排入自己的任务）。
+    var onFirstAvailable: (@MainActor () -> Void)?
     /// 每次拉起带的 state（按拉起顺序；数量即拉起次数）。
     private(set) var states: [String] = []
     /// 被取消的是第几次拉起（按取消顺序）。
     private(set) var cancelled: [Int] = []
     var scripted: [AuthStepResult] = []
     private var waiting: [Int: CheckedContinuation<AuthStepResult, Never>] = [:]
+
+    var available: Bool {
+        availableReads += 1
+        let hook = onFirstAvailable
+        onFirstAvailable = nil
+        hook?()
+        return true
+    }
 
     func authorize(authUrl _: String, state: String) async -> AuthStepResult {
         guard !Task.isCancelled else { return .cancelled }

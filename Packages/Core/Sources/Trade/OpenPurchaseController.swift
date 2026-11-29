@@ -42,6 +42,9 @@ public final class OpenPurchaseController: ObservableObject {
     /// 没给时来源取 `jumpOrigin`、归属为 nil（不比较）。请求归属随方案传给 JumpTip 的 getTips / markTipRead，网络层发送前只比较。
     /// 之后对「当前来源」的读取一律经 `jumpOrigin` 且只做比较。
     public var jumpSource: (@MainActor () -> JumpSource)?
+    /// 固定的请求归属仍是当前的（持有者给；只比内存里的会话世代与作废世代，不读令牌，D10-4007）：会话变化通知时用它判授权上下文，
+    /// 凭据瞬时读失败不误判。nil = 没接，退回比较来源。
+    public var requestCurrent: (@MainActor (RequestOwnership) -> Bool)?
 
     let calls: TradeCalls
     let executor: TradeJumpExecutor

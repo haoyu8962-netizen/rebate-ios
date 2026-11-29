@@ -178,20 +178,31 @@ final class AuthSessionCancelWiringTests: XCTestCase {
         pageB.leave()
     }
 
-    /// 后来的授权刚取代 A 的会话、A 随即离开：A 的迟到取消对不上后来的会话，后来的会话不动。
-    func testLeavingRightAfterPreemptionKeepsTheNewSession() async throws {
+    /// A 的取消迟到：后来的授权刚取代 A 的会话（A 的旧调用已按取消恢复、还没跑到收尾）A 就离开——A 的任务取消按 A 自己的编号回到授权器，
+    /// 对不上正在进行的那次，后来的会话不动。主线程按序执行：新授权（取代 A）→ A 离开 → A 的旧调用收尾。
+    func testLateCancelOfPreemptedPageKeepsTheNewSession() async throws {
         let rig = makeRig()
         let session = WebCodeAuthorizerRig()
         let pageA = rig.manage(webCode: session.authorizer)
         await rig.tap(pageA)
         let first = try await started(session)
+        let firstSession = first.session
+        let trace = AuthResetTrace()
         let probe = session.begin(state: AuthResetStub.state)
-        await authResetWait { session.launcher.starts.count == 2 || probe.done }
-        pageA.leave()
+        Task { @MainActor in
+            XCTAssertEqual(session.launcher.starts.count, 2, "前提：新会话已取代 A 的")
+            XCTAssertEqual(firstSession?.cancelCount, 1, "前提：A 的会话已被取代")
+            XCTAssertEqual(pageA.state.busyPlatform, "taobao", "前提：A 的流程还没收尾")
+            pageA.leave()
+            trace.entries.append("left")
+        }
+        await authResetWait { !trace.entries.isEmpty }
+        XCTAssertEqual(trace.entries, ["left"], "前提：A 已离开")
         await authResetDrain()
         let second = try await started(session, 1)
-        XCTAssertEqual(first.session?.cancelCount, 1)
-        XCTAssertEqual(second.session?.cancelCount, 0, "A 离开不收后来的会话")
+        XCTAssertEqual(firstSession?.cancelCount, 1)
+        XCTAssertEqual(second.session?.cancelCount, 0, "A 的迟到取消不收后来的会话")
+        XCTAssertFalse(probe.done, "后来的授权仍挂着")
         second.completion(AuthResetStub.callback, nil)
         await authResetWait { probe.done }
         XCTAssertEqual(probe.outcome, "credential:C1")

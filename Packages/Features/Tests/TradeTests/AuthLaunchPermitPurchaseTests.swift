@@ -146,6 +146,49 @@ final class AuthLaunchPermitPurchaseTests: XCTestCase {
         both.web.release()
     }
 
+    // MARK: - 会话任务排入之后、真正拉起之前的窗口（D10-4007 F1）
+
+    /// 在窗口里执行 `action`：紧跟 `authorize()` 排入——主线程按序执行 flow 任务（排入会话任务）→ 它 → 会话任务。
+    private func runInLaunchWindow(
+        _ rig: LaunchPermitPurchaseRig, _ action: @escaping @MainActor (OpenPurchaseController) -> Void
+    ) async {
+        await rig.openAuthSheet()
+        rig.controller.authorize()
+        let ran = Locked(false)
+        Task { @MainActor in
+            XCTAssertGreaterThanOrEqual(rig.web.availableReads, 2, "前提：flow 已选完方式、会话任务已排入")
+            XCTAssertEqual(rig.web.states, [], "前提：还没拉起")
+            action(rig.controller)
+            ran.set(true)
+        }
+        await eventually("前提：窗口里的动作已执行") { ran.get() }
+        await launchPermitDrain()
+    }
+
+    /// 只有会话任务里、贴着拉起的那一处核对拦得住：删掉它（或挪到排任务之前）必须红。
+    func testBackgroundInsideLaunchWindowDoesNotLaunch() async {
+        for returning in [false, true] {
+            let rig = LaunchPermitPurchaseRig()
+            await runInLaunchWindow(rig) { controller in
+                controller.onBackground()
+                if returning {
+                    controller.onForeground()
+                }
+            }
+            assertBlockedQuietly(rig, returning ? "窗口里进后台又回来" : "窗口里进后台")
+            rig.web.release()
+        }
+    }
+
+    func testLeaveInsideLaunchWindowDoesNotLaunch() async {
+        let rig = LaunchPermitPurchaseRig()
+        await runInLaunchWindow(rig) { $0.leave() }
+        XCTAssertEqual(rig.web.states, [], "窗口里离页：拉起 0 次")
+        XCTAssertEqual(rig.binds.count, 0)
+        XCTAssertNotEqual(rig.controller.state.dialog, LaunchPermitPurchaseRig.failed)
+        rig.web.release()
+    }
+
     // MARK: - 恢复后再拉起（P3 现状）
 
     /// bindings 在途时进后台 → 30104 → 重新取授权上下文 → 许可已撤，不再拉起，维持授权失败（删待办、带 auth_failed）。
