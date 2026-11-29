@@ -3,7 +3,8 @@ import Foundation
 @testable import Trade
 import XCTest
 
-/// FU-IOS-TB-AUTH-LAUNCH-PERMIT P1（D10-3930 / D10-3931 ②，共性第 25、31 条）：授权管理页淘宝首次拉起前核「前台 + 拉起许可」。
+/// FU-IOS-TB-AUTH-LAUNCH-PERMIT P1（D10-3930 / D10-3931 ②，共性第 25、31 条）：授权管理页淘宝首次拉起前核「前台 + 拉起许可」，
+/// 只由 TaobaoAuthFlow 的 `launchAllowed`（必传，D10-4000）这一道把住。
 /// 首次被拦：拉起 0 次、清 busy、不提示、不自动补拉，用户再点照常；恢复后再拉起被拦维持 `.failed`（P3 现状，D10-3716）。
 /// 另钉 30104 恢复后再取消（check.md ① 的缺口）。
 @MainActor
@@ -57,7 +58,7 @@ final class AuthLaunchPermitManageTests: XCTestCase {
         rig.web.release()
     }
 
-    /// 对照：前台且许可在 → 照常拉起 1 次，凭证照常提交。删掉判断时上面几条必须红、这条不变。
+    /// 对照：前台且许可在 → 照常拉起 1 次，凭证照常提交。flow 里那一道删掉、或接线误写成恒真时上面几条必须红、这条不变。
     func testForegroundWithPermitLaunchesOnce() async {
         let rig = LaunchPermitManageRig()
         await rig.tapUntilSessionHanging()
@@ -100,6 +101,35 @@ final class AuthLaunchPermitManageTests: XCTestCase {
         await launchPermitDrain()
         XCTAssertEqual(rig.web.states, ["st2"], "只按再点这一次拉起")
         rig.web.release()
+    }
+
+    // MARK: - 接线：传给 flow 的是「前台 + 许可」两半（D10-4000）
+
+    /// 两半各自单独失效都要拦下。`onBackground` 同时撤两半：之后 `onForeground` 只补回前台（缺许可）；
+    /// 在后台里点【去授权】只补回许可（缺前台）。
+    func testLaunchPredicateNeedsBothForegroundAndPermit() async {
+        let noPermit = LaunchPermitManageRig()
+        await noPermit.tapUntilAuthUrlInFlight()
+        noPermit.controller.onBackground()
+        noPermit.controller.onForeground()
+        noPermit.replyAuthUrl(0, state: "st1")
+        await launchPermitDrain()
+        assertBlockedQuietly(noPermit, "在前台、只缺许可")
+        noPermit.web.release()
+
+        let notForeground = LaunchPermitManageRig()
+        notForeground.controller.onBackground()
+        await notForeground.tapUntilAuthUrlInFlight()
+        XCTAssertEqual(notForeground.controller.state.busyPlatform, "taobao", "前提：这一下点击已受理（许可已发）")
+        notForeground.replyAuthUrl(0, state: "st1")
+        await launchPermitDrain()
+        assertBlockedQuietly(notForeground, "有许可、只缺前台")
+        notForeground.web.release()
+
+        let both = LaunchPermitManageRig()
+        await both.tapUntilSessionHanging()
+        XCTAssertEqual(both.web.states, ["st1"], "对照：两半都在")
+        both.web.release()
     }
 
     // MARK: - 恢复后再拉起（P3 现状）

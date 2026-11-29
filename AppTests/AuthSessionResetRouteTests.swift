@@ -30,13 +30,12 @@ final class AuthSessionResetRouteTests: XCTestCase {
         defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         AppStubProtocol.reset()
         AuthResetStub.install()
-        let probe = AuthSystemSessionProbe()
-        try probe.install()
-        self.probe = probe
+        probe = try AuthSystemSessionProbe.installed(for: self)
     }
 
     override func tearDown() {
-        probe?.uninstall()
+        // 还原在 teardown block 里（先于 tearDown）：用例不论成败，到这里都必须已是系统实现
+        XCTAssertEqual(AuthSystemSessionProbe.current(), AuthSystemSessionProbe.original, "start / cancel 已还原")
         probe = nil
         UserDefaultsWebCodeAttempts().clear()
         if !suiteName.isEmpty {

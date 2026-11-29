@@ -3,7 +3,7 @@ import Foundation
 @testable import Trade
 import XCTest
 
-/// FU-IOS-TB-AUTH-LAUNCH-PERMIT P1 购买页（D10-3931 ①、②）：TaobaoAuthFlow 首次拉起前与授权管理页同口径。
+/// FU-IOS-TB-AUTH-LAUNCH-PERMIT P1 购买页（D10-3931 ①、②）：TaobaoAuthFlow 的 `launchAllowed`（必传，D10-4000）与授权管理页同口径。
 /// 首次被拦不是授权失败：拉起 0 次、AuthSheet 回到可点、待办保留、不带 auth_failed、不提示；恢复后再拉起被拦维持 `.failed`（P3 现状）。
 ///
 /// 「点了之后、拉起之前进后台」由现有入口造出：`authorize` 同步返回、授权任务还没开始时同步调 `onBackground`。
@@ -110,6 +110,40 @@ final class AuthLaunchPermitPurchaseTests: XCTestCase {
         let reason = await rig.noRebateReasonAfterBuying()
         XCTAssertEqual(reason, "auth_declined", "不带 auth_failed")
         rig.web.release()
+    }
+
+    // MARK: - 接线：传给 flow 的是「前台 + 许可」两半（D10-4000）
+
+    /// 两半各自单独失效都要拦下：点了之后进后台再回来 = 只缺许可；在后台里点【去授权】= 有许可、只缺前台。
+    func testLaunchPredicateNeedsBothForegroundAndPermit() async {
+        let noPermit = LaunchPermitPurchaseRig()
+        await noPermit.openAuthSheet()
+        noPermit.controller.authorize()
+        noPermit.controller.onBackground()
+        noPermit.controller.onForeground()
+        XCTAssertTrue(noPermit.controller.foreground, "前提：在前台")
+        XCTAssertFalse(noPermit.controller.authPermit, "前提：只缺许可")
+        await launchPermitDrain()
+        assertBlockedQuietly(noPermit, "在前台、只缺许可")
+        noPermit.web.release()
+
+        let notForeground = LaunchPermitPurchaseRig()
+        await notForeground.openAuthSheet()
+        notForeground.controller.onBackground()
+        notForeground.controller.authorize()
+        XCTAssertFalse(notForeground.controller.foreground, "前提：只缺前台")
+        XCTAssertTrue(notForeground.controller.authPermit, "前提：许可已发")
+        XCTAssertEqual(
+            notForeground.controller.state.dialog, .authSheet(platform: "taobao", busy: true), "前提：这一下点击已受理"
+        )
+        await launchPermitDrain()
+        assertBlockedQuietly(notForeground, "有许可、只缺前台")
+        notForeground.web.release()
+
+        let both = LaunchPermitPurchaseRig()
+        await both.tapUntilSessionHanging()
+        XCTAssertEqual(both.web.states, ["st1"], "对照：两半都在")
+        both.web.release()
     }
 
     // MARK: - 恢复后再拉起（P3 现状）

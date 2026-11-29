@@ -52,17 +52,68 @@ enum AuthResetStub {
 }
 
 /// 截获系统授权会话：替换 `ASWebAuthenticationSession` 的 start / cancel（不弹系统页），记下启动与取消次数。
-/// 截获期间强引用每个会话，`uninstall` 先还原实现再放掉。
+/// 截获期间强引用每个会话，`uninstall` 先还原实现再放掉。用例一律经 `installed(for:)` 装：还原先登记、再替换，
+/// 所以用例抛错、断言失败、setUp 中途失败都会还原（AuthSystemSessionProbeTests 自检）。
 final class AuthSystemSessionProbe: @unchecked Sendable {
+    /// 两个方法此刻的实现（地址）。
+    struct Implementations: Equatable {
+        let start: UInt
+        let cancel: UInt
+    }
+
+    enum ProbeError: Error {
+        case methodMissing
+        /// 装之前就不是系统实现（别的用例漏了还原）：已先还原，再报错。
+        case leftover
+    }
+
+    /// 系统实现：本进程第一次用到时、任何替换之前取下（`install` 最先读它）。
+    static let original = current()
+
     private let lock = NSLock()
     private var sessions: [AnyObject] = []
     private var cancelled: [ObjectIdentifier] = []
-    private var originals: [(method: Method, implementation: IMP)] = []
+    private var replaced = false
 
-    func install() throws {
-        let type: AnyClass = ASWebAuthenticationSession.self
-        let start = try XCTUnwrap(class_getInstanceMethod(type, #selector(ASWebAuthenticationSession.start)))
-        let cancel = try XCTUnwrap(class_getInstanceMethod(type, #selector(ASWebAuthenticationSession.cancel)))
+    static func current() -> Implementations {
+        Implementations(
+            start: address(#selector(ASWebAuthenticationSession.start)),
+            cancel: address(#selector(ASWebAuthenticationSession.cancel))
+        )
+    }
+
+    private static func address(_ selector: Selector) -> UInt {
+        guard let method = class_getInstanceMethod(ASWebAuthenticationSession.self, selector) else { return 0 }
+        return UInt(bitPattern: method_getImplementation(method))
+    }
+
+    private static func set(_ selector: Selector, _ implementation: IMP?) {
+        guard let implementation, let method = class_getInstanceMethod(ASWebAuthenticationSession.self, selector)
+        else { return }
+        method_setImplementation(method, implementation)
+    }
+
+    private static func restore() {
+        set(#selector(ASWebAuthenticationSession.start), IMP(bitPattern: original.start))
+        set(#selector(ASWebAuthenticationSession.cancel), IMP(bitPattern: original.cancel))
+    }
+
+    /// 先登记还原，再替换。
+    static func installed(for testCase: XCTestCase) throws -> AuthSystemSessionProbe {
+        let probe = AuthSystemSessionProbe()
+        testCase.addTeardownBlock { probe.uninstall() }
+        try probe.install()
+        return probe
+    }
+
+    /// `afterFirst`：换完第一个方法之后调（自检用例在这里抛错，模拟中途失败）。
+    func install(afterFirst: () throws -> Void = {}) throws {
+        let original = Self.original
+        guard original.start != 0, original.cancel != 0 else { throw ProbeError.methodMissing }
+        guard Self.current() == original else {
+            Self.restore()
+            throw ProbeError.leftover
+        }
         let onStart: @convention(block) (AnyObject) -> Bool = { [weak self] session in
             self?.noteStart(session)
             return true
@@ -70,17 +121,20 @@ final class AuthSystemSessionProbe: @unchecked Sendable {
         let onCancel: @convention(block) (AnyObject) -> Void = { [weak self] session in
             self?.noteCancel(session)
         }
-        originals = [
-            (start, method_setImplementation(start, imp_implementationWithBlock(onStart))),
-            (cancel, method_setImplementation(cancel, imp_implementationWithBlock(onCancel))),
-        ]
+        lock.withLock { replaced = true }
+        Self.set(#selector(ASWebAuthenticationSession.start), imp_implementationWithBlock(onStart))
+        try afterFirst()
+        Self.set(#selector(ASWebAuthenticationSession.cancel), imp_implementationWithBlock(onCancel))
     }
 
+    /// 还原（可重复调；没装过的什么都不做，不碰别的截获）。
     func uninstall() {
-        for original in originals {
-            method_setImplementation(original.method, original.implementation)
+        let mine = lock.withLock {
+            defer { replaced = false }
+            return replaced
         }
-        originals = []
+        guard mine else { return }
+        Self.restore()
         lock.withLock { sessions = [] }
     }
 
