@@ -278,7 +278,7 @@ struct AuthResetRig {
         )
     }
 
-    /// 购买页换上给定授权器（来源与 AppTrade.makePurchase 同写法；不登记进 AppTrade）。
+    /// 购买页换上给定授权器（来源与归属比较同 AppTrade.makePurchase；不登记进 AppTrade）。
     func purchase(webCode: any WebCodeAuthorizer) -> OpenPurchaseController {
         let trade = trade
         let controller = OpenPurchaseController(
@@ -292,6 +292,7 @@ struct AuthResetRig {
             let request = trade.requestOwnership()
             return JumpSource(origin: trade.ownershipKey(request), request: request)
         }
+        controller.requestCurrent = AppTrade.requestCurrent(fixture.network.client)
         return controller
     }
 

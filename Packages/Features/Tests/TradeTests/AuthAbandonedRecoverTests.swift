@@ -112,18 +112,71 @@ final class AuthAbandonedRecoverTests: XCTestCase {
         }
     }
 
+    /// 第 `nth` 次 bindings 已发出、且是此刻唯一在途的请求；请求体按给定 state / code。
+    private func assertOnlyBindInFlight(
+        _ rig: LaunchPermitPurchaseRig, nth: Int, state: String, code: String, _ why: String
+    ) async {
+        await eventually("\(why)：bindings 已发出") { rig.binds.count == nth + 1 }
+        await eventually("\(why)：bindings 在途") { rig.api.pendingCount() == 1 }
+        guard let body = rig.binds.last.map(TradeFixtures.body) else { return }
+        XCTAssertEqual(body["state"] as? String, state, why)
+        XCTAssertEqual(body["code"] as? String, code, why)
+    }
+
+    /// bindings 已发、服务端已绑上，返回后核归属恰一次读失败、随后 authCurrent 读成功：结果被丢，弹层回到可点。再点用原 state
+    /// 重新授权，服务端按 state 已用过回 30104（契约：不带 reason）→ 取新 state、再授权 → 绑定，自动 open 恰一次。
+    /// 每次绑定尝试新幂等键；任何时刻只有一个 bindings 在途。
+    func testDroppedBindResultThenTapAgainRecoversWithNewStateAndOpensOnce() async {
+        let origin = OneShotOrigin()
+        let rig = makeRig(origin)
+        await rig.tapUntilBindInFlight()
+        await assertOnlyBindInFlight(rig, nth: 0, state: "st1", code: "code-1", "首次")
+        origin.fail()
+        rig.reply(TradeOperations.bindUnion, 0, LaunchPermitFixtures.bound())
+        await launchPermitDrain()
+        XCTAssertEqual(rig.api.pendingCount(), 0, "旧流程已结束，没有在途请求")
+        guard assertReclickable(rig, origin, launches: ["st1"], binds: 1, "结果被丢") else {
+            rig.web.release()
+            return
+        }
+
+        rig.controller.authorize()
+        await eventually("再点重新拉起") { rig.web.hanging == 1 }
+        rig.web.finish(1, .credential(.webCode("code-2")))
+        await assertOnlyBindInFlight(rig, nth: 1, state: "st1", code: "code-2", "再点")
+        rig.reply(TradeOperations.bindUnion, 1, TradeFixtures.fail(30104))
+        await eventually("取新的授权上下文") { rig.api.calls(TradeOperations.getUnionAuthUrl).count == 1 }
+        rig.reply(TradeOperations.getUnionAuthUrl, 0, TradeFixtures.ok(LaunchPermitFixtures.authData("st2")))
+        await eventually("按新 state 再拉起") { rig.web.hanging == 1 }
+        XCTAssertEqual(rig.web.states, ["st1", "st1", "st2"])
+        rig.web.finish(2, .credential(.webCode("code-3")))
+        await assertOnlyBindInFlight(rig, nth: 2, state: "st2", code: "code-3", "恢复后")
+        rig.reply(TradeOperations.bindUnion, 2, LaunchPermitFixtures.bound())
+        await eventually("自动 open") { rig.opens.count == 2 }
+        await launchPermitDrain()
+
+        XCTAssertEqual(rig.opens.count, 2, "自动 open 恰一次")
+        XCTAssertEqual(rig.binds.count, 3)
+        XCTAssertEqual(rig.api.calls(TradeOperations.getUnionAuthUrl).count, 1)
+        XCTAssertEqual(rig.web.states.count, 3)
+        XCTAssertNil(rig.pending.peek(), "待办已消费")
+        let keys = (rig.binds + rig.opens).map(\.idempotencyKey)
+        XCTAssertFalse(keys.contains(nil), "bindings 与 open 都带幂等键")
+        XCTAssertEqual(Set(keys).count, 5, "幂等键不复用：3 次 bindings、2 次 open")
+    }
+
     /// 对照：来源真的变了（流程 abandoned，authCurrent 也不过）→ 仍按来源失效：收起、删待办、提示，不回到可点。
     func testAbandonedWithChangedOriginStillDropsTheAuth() async {
         let origin = OneShotOrigin()
         let rig = makeRig(origin)
         await rig.tapUntilSessionHanging()
         rig.controller.jumpOrigin = { "B" }
-        rig.web.finish(0, .cancelled)
+        rig.web.finish(0, LaunchPermitFixtures.credential)
         await launchPermitDrain()
         XCTAssertNil(rig.controller.state.dialog, "收起")
         XCTAssertNil(rig.pending.peek(), "删待办")
         XCTAssertEqual(rig.controller.state.toast?.key, PurchaseTextKeys.jumpExpired)
-        XCTAssertEqual(rig.binds.count, 0)
+        XCTAssertEqual(rig.binds.count, 0, "来源已变：拿到的凭证不提交")
         XCTAssertEqual(rig.web.cancelled, [], "会话已结束，没有可收的")
     }
 }

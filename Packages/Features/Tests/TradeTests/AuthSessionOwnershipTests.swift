@@ -95,10 +95,19 @@ final class AuthSessionOwnershipTests: XCTestCase {
 
     // MARK: - 归属只在某一次读取里失效（F2）
 
+    /// 某一刻已发生的外部动作。
+    private struct Done: Hashable {
+        let launches: Int
+        let binds: Int
+        let authUrls: Int
+    }
+
     private struct FlowRun {
         let outcome: String
-        let reads: Int
-        let launches: Int
+        /// 每次核归属的那一刻已发生的动作（按读取次序）。
+        let atReads: [Done]
+        /// 流程结束、收敛之后的动作。
+        let end: Done
     }
 
     private func name(_ outcome: TaobaoAuthOutcome) -> String {
@@ -135,28 +144,51 @@ final class AuthSessionOwnershipTests: XCTestCase {
         answerRecoverOnce(api)
         let web = LaunchPermitWebCode()
         web.scripted = [LaunchPermitFixtures.credential, LaunchPermitFixtures.credential]
-        let reads = Locked(0)
+        let atReads = Locked<[Done]>([])
+        let done: @MainActor () -> Done = {
+            Done(
+                launches: web.states.count, binds: api.calls(TradeOperations.bindUnion).count,
+                authUrls: api.calls(TradeOperations.getUnionAuthUrl).count
+            )
+        }
         let flow = TaobaoAuthFlow(
             calls: TradeCalls(api: api), group: "g", webCode: web, baichuan: UnavailableBaichuan(),
             keyGenerator: { UUID().uuidString },
             alive: {
-                reads.set(reads.get() + 1)
-                return reads.get() != failing
+                atReads.set(atReads.get() + [done()])
+                return atReads.get().count != failing
             },
             installed: { _ in "unknown" }, launchAllowed: { true }, relaunchAllowed: { true }
         )
         let outcome = await flow.run(platform: "taobao", initial: LaunchPermitFixtures.authData("st1"))
-        return FlowRun(outcome: name(outcome), reads: reads.get(), launches: web.states.count)
+        for _ in 0..<10 {
+            await Task.yield()
+        }
+        return FlowRun(outcome: name(outcome), atReads: atReads.get(), end: done())
     }
 
-    /// flow：不论哪一次核归属读成失效（含会话任务里那一次，首次与恢复后），结局都是 abandoned。
+    /// flow：不论哪一次核归属读成失效（含会话任务里那一次，首次与恢复后），结局都是 abandoned，且停在原地——拉起、bindings、auth-url
+    /// 的次数就是不失效那一遍走到这次读取时的次数（不再多做一步）。每两个动作之间都核过归属：拉起返回后、交凭证之前也要有一次。
     func testFlowAbandonsWhicheverOwnershipReadFails() async {
         let clean = await runFlow(failing: 0)
         XCTAssertEqual(clean.outcome, "bound", "前提：不失效时绑定成功")
-        XCTAssertEqual(clean.launches, 2, "前提：恢复后又拉起一次")
-        for failing in 1...max(clean.reads, 1) {
-            let run = await runFlow(failing: failing)
-            XCTAssertEqual(run.outcome, "abandoned", "第 \(failing) / \(clean.reads) 次核归属失效")
+        XCTAssertEqual(clean.end, Done(launches: 2, binds: 2, authUrls: 1), "前提：拉起 → 30104 → 再拉起 → 绑定")
+        let stages = [
+            (Done(launches: 0, binds: 0, authUrls: 0), "首次拉起之前"),
+            (Done(launches: 1, binds: 0, authUrls: 0), "首次拉起返回、交凭证之前"),
+            (Done(launches: 1, binds: 1, authUrls: 0), "bindings 返回、取 auth-url 之前"),
+            (Done(launches: 1, binds: 1, authUrls: 1), "auth-url 返回、再次拉起之前"),
+            (Done(launches: 2, binds: 1, authUrls: 1), "再次拉起返回、交凭证之前"),
+            (Done(launches: 2, binds: 2, authUrls: 1), "第二次 bindings 返回"),
+        ]
+        for (stage, why) in stages {
+            XCTAssertTrue(clean.atReads.contains(stage), "\(why)核过归属")
+        }
+        for (index, before) in clean.atReads.enumerated() {
+            let why = "第 \(index + 1) / \(clean.atReads.count) 次核归属失效"
+            let run = await runFlow(failing: index + 1)
+            XCTAssertEqual(run.outcome, "abandoned", why)
+            XCTAssertEqual(run.end, before, "\(why)：停在原地")
         }
     }
 

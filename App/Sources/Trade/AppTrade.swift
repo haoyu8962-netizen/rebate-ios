@@ -140,7 +140,7 @@ final class AppTrade {
     }
 
     /// 会话变化（退出、换号、重新登录）、切换环境：授权管理页比较构造时的归属，不是当前的就清空 A 的状态并作废（r3f NEW-04）；购买页
-    /// 授权会话挂着时比较授权上下文的来源，不是当前的就作废这次授权（D10-3931 ③）。
+    /// 授权会话挂着时比较授权上下文固定的请求归属，不是当前的就作废这次授权（D10-3931 ③）。
     private func ownershipMayHaveChanged() {
         for page in pages.values {
             page.manage?.sessionChanged()
