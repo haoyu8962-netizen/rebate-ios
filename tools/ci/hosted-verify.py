@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import plistlib
 import re
 import signal
 import subprocess
@@ -10,6 +11,7 @@ import sys
 import time
 from collections import defaultdict
 from pathlib import Path
+from xml.parsers.expat import ExpatError
 
 VERIFY = Path("tools/ci/verify.sh")
 HEARTBEAT = 60
@@ -22,17 +24,12 @@ DEBUG = ("packages", *APP, *UI)
 VISUAL = {"wallet": (757, 758, 760), "withdraw": (759,), "profile": (766, 767, 768)}
 
 # 仅包装托管作业中的启动步骤。bootstatus 可能先报告 Finished，随后设备已关机。
-# 复用原函数再启动同一台设备，不重跑后面的测试，失败时保留原错误码。
+# 等原设备的运行时恢复后只重启一次。无法确认时保留首次退出码，重试失败则返回第二次的退出码。
 HOSTED_BOOT = r'''fix_status_bar() {
     local rc
     fix_status_bar_once "$1" && return 0
     rc=$?
-    xcrun simctl list devices available -j | python3 -I -B -c '
-import json, sys
-devices = json.load(sys.stdin)["devices"]
-matched = [d for group in devices.values() for d in group if d["udid"] == sys.argv[1]]
-sys.exit(not (len(matched) == 1 and matched[0]["isAvailable"] is True and matched[0]["state"] == "Shutdown"))
-' "${1##*id=}" || return "$rc"
+    python3 -I -B tools/ci/hosted-verify.py wait-runtime "${1##*id=}" || return "$rc"
     RESULTS+=("INFO  启动时模拟器已关机（退出 ${rc}），重试一次启动和固定状态栏")
     fix_status_bar_once "$1"
 }
@@ -44,6 +41,49 @@ fix_status_bar_once() {
 def require(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+def mounted_bundle(info, runtime):
+    # 运行时被重新挂载时，simctl 可能还列着可用的设备，甚至保留已失效的 bundlePath。
+    matches = [r for r in info["runtimes"] if r["identifier"] == runtime]
+    require(len(matches) <= 1, "同一运行时有多条记录")
+    if matches and matches[0]["isAvailable"] is True:
+        bundle = Path(matches[0]["bundlePath"])
+        require(bundle.is_absolute(), "运行时路径无效")
+        try:
+            with (bundle / "Contents/Info.plist").open("rb") as f:
+                metadata = plistlib.load(f)
+                if isinstance(metadata, dict) and metadata.get("CFBundleIdentifier") == runtime:
+                    return bundle
+        except (OSError, plistlib.InvalidFileException, ExpatError):
+            pass
+    return None
+
+
+def wait_for_runtime(udid):
+    """只在首次启动失败后调用。两次都能读到同一个运行时，才用掉唯一一次重试。"""
+    start = time.monotonic()
+    deadline = start + 120
+    runtime = previous = None
+    while (remaining := deadline - time.monotonic()) > 0:
+        data = subprocess.check_output(["xcrun", "simctl", "list", "-j"], timeout=min(15, remaining))
+        info = json.loads(data)
+        devices = [(key, d) for key, group in info["devices"].items() for d in group if d["udid"] == udid]
+        require(len(devices) == 1, "无法唯一确认目标模拟器")
+        key, device = devices[0]
+        require(device["state"] == "Shutdown" and runtime in (None, key), "设备不是关机状态或运行时已改变")
+        current = mounted_bundle(info, key) if device["isAvailable"] is True else None
+        now = time.monotonic()
+        if now >= deadline:
+            break
+        if current and current == previous:
+            print(f"已确认原设备关机且运行时可用，等待 {now - start:.1f} 秒", file=sys.stderr)
+            return
+        if not current and (runtime is None or previous):
+            print("模拟器运行时暂不可用，等待重新挂载", file=sys.stderr)
+        runtime, previous = key, current
+        time.sleep(min(3, deadline - now))
+    raise ValueError("120 秒内未确认原设备及运行时可用")
 
 
 def fingerprint(cases):
@@ -221,6 +261,12 @@ def output(key, value):
 
 def main(command):
     env = os.environ
+    if command == "wait-runtime":
+        try:
+            wait_for_runtime(sys.argv[2])
+        except (KeyError, ValueError, TypeError, OSError, subprocess.SubprocessError) as exc:
+            sys.exit(f"无法重试模拟器启动，{exc}")
+        return
     if command == "check":
         print(check(env["BUILT"], env["TESTED"], json.loads(env["PLAN"]), json.loads(env["RESULTS"])))
         return
@@ -237,7 +283,7 @@ def main(command):
         run(program(entry), logs)
         output(entry["part"], coverage(entry, logs) if entry["part"] in DEBUG else 0)
     else:
-        raise SystemExit("用法：hosted-verify.py build | test | check")
+        raise SystemExit("用法：hosted-verify.py build | test | check | wait-runtime <UDID>")
 
 
 if __name__ == "__main__":

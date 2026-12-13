@@ -3,6 +3,7 @@
 import collections
 import json
 import os
+import plistlib
 import re
 import runpy
 import subprocess
@@ -110,9 +111,11 @@ class HostedVerify(unittest.TestCase):
 boots=0
 xcrun() {
     case "$1 $2" in
-        "simctl list") printf '%s\n' "$devices"; return "$query" ;;
+        "simctl list") command xcrun "$@" ;;
         "simctl boot") [[ "$3" == target ]] || exit 77; ((++boots)) ;;
-        "simctl bootstatus") [[ "$3 $4" == "target -b" ]] || exit 78 ;;
+        "simctl bootstatus")
+            [[ "$3 $4" == "target -b" ]] || exit 78
+            [[ $boots == 1 || -f "$COULI_DERIVED_DATA/ready" ]] || return 145 ;;
         "simctl status_bar")
             [[ "$3 $4 $5 $6" == "target override --time 9:41" ]] || exit 79
             if ((boots <= failures)); then return 149; fi ;;
@@ -124,18 +127,81 @@ rc=$?
 echo "$boots"
 exit "$rc"
 '''
-        for state, query, failures, boots, code in [
-            ("Shutdown", 0, 0, 1, 0), ("Shutdown", 0, 1, 2, 0), ("Shutdown", 0, 2, 2, 149),
-            ("Booted", 0, 1, 1, 149), ("Booting", 0, 1, 1, 149), ("Shutdown", 1, 1, 1, 149),
+        # 托管机上设备仍列为可用，运行时却暂时消失。此时立即再启动会报 401（退出 145）。
+        query_script = r'''#!/bin/bash
+[[ "$1 $2" == "simctl list" ]] || exit 81
+if [[ "$delayed" == 1 && ! -e "$COULI_DERIVED_DATA/seen" ]]; then
+    touch "$COULI_DERIVED_DATA/seen"
+    echo "$missing"
+else
+    touch "$COULI_DERIVED_DATA/ready"
+    echo "$mounted"
+fi
+exit "$query"
+'''
+        for state, query, failures, delayed, boots, code in [
+            ("Shutdown", 0, 0, 0, 1, 0), ("Shutdown", 0, 1, 0, 2, 0), ("Shutdown", 0, 2, 0, 2, 149),
+            ("Booted", 0, 1, 0, 1, 149), ("Booting", 0, 1, 0, 1, 149), ("Shutdown", 1, 1, 0, 1, 149),
+            ("Shutdown", 0, 1, 1, 2, 0),
         ]:
-            with self.subTest(state=state, query=query, failures=failures), tempfile.TemporaryDirectory() as dd:
+            with self.subTest(state=state, query=query, failures=failures, delayed=delayed), \
+                    tempfile.TemporaryDirectory() as dd:
                 devices = [{"udid": "target", "state": state, "isAvailable": True},
                            {"udid": "other", "state": "Shutdown", "isAvailable": True}]
-                env = dict(os.environ, COULI_DERIVED_DATA=dd, devices=json.dumps({"devices": {"iOS": devices}}),
-                           query=str(query), failures=str(failures))
+                tool = Path(dd) / "xcrun"
+                tool.write_text(query_script)
+                tool.chmod(0o700)
+                bundle = Path(dd) / "iOS.simruntime"
+                (bundle / "Contents").mkdir(parents=True)
+                (bundle / "Contents/Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": "iOS"}))
+                runtime = {"identifier": "iOS", "isAvailable": True, "bundlePath": str(bundle)}
+                info = {"devices": {"iOS": devices}, "runtimes": []}
+                env = dict(os.environ, COULI_DERIVED_DATA=dd, PATH=dd + os.pathsep + os.environ["PATH"],
+                           missing=json.dumps(info), mounted=json.dumps(dict(info, runtimes=[runtime])),
+                           query=str(query), failures=str(failures), delayed=str(delayed))
                 result = subprocess.run(["/bin/bash", "-c", setup + fake, str(ci["VERIFY"])],
-                                        env=env, text=True, capture_output=True, timeout=10)
+                                        env=env, text=True, capture_output=True, timeout=20)
                 self.assertEqual((result.returncode, result.stdout.strip()), (code, str(boots)), result.stderr)
+                self.assertEqual((Path(dd) / "ready").exists(), failures > 0)
+
+    def test_runtime_metadata_must_match_the_device(self):
+        with tempfile.TemporaryDirectory() as dd:
+            bundle = Path(dd) / "iOS.simruntime"
+            runtime = {"identifier": "iOS", "isAvailable": True, "bundlePath": str(bundle)}
+            info = {"runtimes": [runtime]}
+            self.assertIsNone(ci["mounted_bundle"](info, "iOS"))
+            (bundle / "Contents").mkdir(parents=True)
+            path = bundle / "Contents/Info.plist"
+            for data in (b"<plist>", plistlib.dumps({}), plistlib.dumps({"CFBundleIdentifier": "other"})):
+                path.write_bytes(data)
+                self.assertIsNone(ci["mounted_bundle"](info, "iOS"))
+            path.write_bytes(plistlib.dumps({"CFBundleIdentifier": "iOS"}))
+            self.assertEqual(ci["mounted_bundle"](info, "iOS"), bundle)
+            runtime["isAvailable"] = False
+            self.assertIsNone(ci["mounted_bundle"](info, "iOS"))
+
+    def test_only_stable_runtime_can_retry_and_wait_is_bounded(self):
+        device = {"udid": "target", "state": "Shutdown", "isAvailable": True}
+        snapshot = json.dumps({"devices": {"iOS": [device]}, "runtimes": []})
+        wait = ci["wait_for_runtime"]
+        with patch.object(subprocess, "check_output", return_value=snapshot) as query, \
+                patch.dict(wait.__globals__, mounted_bundle=lambda *_: next(mounts)), \
+                patch("time.sleep") as pause:
+            mounts = iter(["old", None, "old", "new", "new"])
+            wait("target")
+            self.assertEqual(query.call_count, 5)
+            mounts = iter(["new"])
+            device["state"] = "Booted"
+            query.side_effect = [snapshot, json.dumps({"devices": {"iOS": [device]}, "runtimes": []})]
+            with self.assertRaisesRegex(ValueError, "关机状态"):
+                wait("target")
+            query.side_effect = None
+            mounts = iter([None] * 40)
+            pause.reset_mock()
+            with patch("time.monotonic", side_effect=lambda: 3 * pause.call_count):
+                with self.assertRaisesRegex(ValueError, "120 秒"):
+                    wait("target")
+            self.assertEqual(sum(call.args[0] for call in pause.call_args_list), 120)
 
     def test_idle_process_fails_and_changing_logs_are_distinguishable(self):
         with tempfile.TemporaryDirectory() as tmp:
