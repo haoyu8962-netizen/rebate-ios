@@ -140,7 +140,20 @@ def program(entry=None):
     def section(first, last):
         return "".join(lines[first - 1:last])
 
+    tail = '        tail -n 60 "$log"\n'
     if entry is None:
+        # Xcode 列出的兼容目标可能占满日志末尾。只补充已识别的错误类别。
+        lines[lines.index(tail)] = r'''        if [[ "$1" == generated_release_conformance ]]; then
+            LC_ALL=C awk '
+                /^xcodebuild: error: Unable to find a (device|destination) matching the provided destination specifier/ {
+                    print "Xcode | Generated Release 找不到指定的模拟器"; exit
+                }
+                /^xcodebuild: error: Timed out waiting for (all )?destinations? matching the provided destination specifier/ {
+                    print "Xcode | Generated Release 等待指定模拟器超时"; exit
+                }
+            ' "$log"
+        fi
+''' + tail
         # 保留全部静态检查、三个构建、负向探针、Release 扫描和 Generated 一致性测试。
         return section(1, 741) + r'''
     step "枚举 Debug 测试" xcb -configuration Debug -destination "$DEST" test \
@@ -152,7 +165,6 @@ def program(entry=None):
 ''' + section(773, 788)
 
     # 只读本次失败步骤自己的日志，保留原来的日志尾部、汇总和退出码。
-    tail = '        tail -n 60 "$log"\n'
     lines[lines.index(tail)] = r'''        if [[ "$1" == test_debug || "$1" == visual_group ]]; then
             python3 -I -B tools/ci/hosted-verify.py failures "$log" || echo "无法提取 XCTest 失败位置"
         fi
@@ -314,7 +326,10 @@ def main(command):
             sys.exit(f"无法重试模拟器启动，{exc}")
         return
     if command == "check":
-        print(check(env["BUILT"], env["TESTED"], json.loads(env["PLAN"]), json.loads(env["RESULTS"])))
+        built, tested = env["BUILT"], env["TESTED"]
+        if not env.get("PLAN", "").strip():
+            sys.exit(f"构建 {built}，测试 {tested}，未收到测试分组计划")
+        print(check(built, tested, json.loads(env["PLAN"]), json.loads(env["RESULTS"])))
         return
     logs = Path(env["COULI_DERIVED_DATA"]) / "verify-logs"
     if command == "build":

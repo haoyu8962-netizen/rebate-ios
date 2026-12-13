@@ -104,6 +104,45 @@ class HostedVerify(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         check("success", "success", matrix, {k: v for k, v in results.items() if k != name})
 
+    def test_missing_plan_reports_job_status_and_still_fails(self):
+        for built, tested in (("failure", "skipped"), ("cancelled", "skipped"), ("success", "success")):
+            with self.subTest(built=built, tested=tested):
+                env = dict(os.environ, BUILT=built, TESTED=tested, PLAN="", RESULTS="{}")
+                result = subprocess.run(["python3", "-I", "-B", "tools/ci/hosted-verify.py", "check"],
+                                        env=env, capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(f"构建 {built}，测试 {tested}，未收到测试分组计划", result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+
+    def test_generated_destination_error_survives_long_device_list(self):
+        setup = program().split('step "快照与 contract.lock')[0]
+        fake = r'''
+generated_release_conformance() {
+    echo "xcodebuild: error: $REASON: HIDDEN"
+    for i in {1..70}; do echo "destination"; done
+    return 1
+}
+step "Generated Release" generated_release_conformance
+'''
+        cases = [
+            ("Unable to find a device matching the provided destination specifier", "找不到指定的模拟器"),
+            ("Timed out waiting for all destinations matching the provided destination specifier", "等待指定模拟器超时"),
+            ("Other error", None),
+        ]
+        for reason, expected in cases:
+            with self.subTest(reason=reason), tempfile.TemporaryDirectory() as dd:
+                result = subprocess.run(["/bin/bash", "-c", setup + fake, str(ci["VERIFY"])],
+                                        env=dict(os.environ, COULI_DERIVED_DATA=dd, REASON=reason),
+                                        capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("FAIL  Generated Release（退出 1", result.stdout)
+                self.assertEqual(result.stdout.splitlines().count("destination"), 60)
+                self.assertNotIn("HIDDEN", result.stdout + result.stderr)
+                if expected:
+                    self.assertIn(f"Xcode | Generated Release {expected}", result.stdout)
+                else:
+                    self.assertNotIn("Xcode |", result.stdout)
+
     def test_boot_retries_once_only_if_this_device_shut_down(self):
         # 执行真实的状态栏函数，模拟首次 bootstatus 正常返回后设备却已关机。
         setup = program({"part": "ui1", "select": ["CouliUITests/A"]}).split('step "xcodegen generate"')[0]
