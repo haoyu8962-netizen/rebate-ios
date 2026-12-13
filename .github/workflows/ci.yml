@@ -8,7 +8,10 @@ on:
 
 jobs:
   verify:
-    runs-on: macos-26
+    # 与本机双架构构建和界面验收使用同一版 Xcode。
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     # 整包测试约 58 分钟，命中共用组件时还要串行复测多组界面。
     # 钱包四组约 56 分钟，另留三组视觉复测和 Staging、Release 构建的时间。
     timeout-minutes: 240
@@ -75,7 +78,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # 使用 macos-26 镜像默认的 Xcode，verify.sh 选择 iOS 26.x 模拟器。
           xcodebuild -version
           xcrun simctl list runtimes
           tools_dir="$(mktemp -d "$RUNNER_TEMP/ios-tools.XXXXXX")"
@@ -98,6 +100,23 @@ jobs:
           ./xcodegen/bin/xcodegen --version
           printf '%s\n' "$PWD" "$PWD/xcodegen/bin" >> "$GITHUB_PATH"
 
+      # 镜像默认只带 iOS 27。arm64 只限定运行时下载，通用模拟器构建仍编译两种架构。
+      - name: Prepare iOS 26.5 simulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          runtime=com.apple.CoreSimulator.SimRuntime.iOS-26-5
+          runtimes="$(xcrun simctl list runtimes available)"
+          if [[ "$runtimes" != *"$runtime"* ]]; then
+              xcodebuild -downloadPlatform iOS -buildVersion 26.5 -architectureVariant arm64
+          fi
+          device="$(xcrun simctl create 'iPhone 17' com.apple.CoreSimulator.SimDeviceType.iPhone-17 "$runtime")"
+          if [[ ! "$device" =~ ^[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$ ]]; then
+              echo "simctl 未返回有效的模拟器编号" >&2
+              exit 1
+          fi
+          echo "COULI_SIM_DESTINATION=platform=iOS Simulator,id=$device" >> "$GITHUB_ENV"
+
       - name: Verify
         id: verify
         working-directory: ios
@@ -115,7 +134,8 @@ jobs:
           for log in "$RUNNER_TEMP"/DerivedData/verify-logs/build_*.log; do
               [[ -f "$log" ]] || continue
               awk '
-                  /(^|: )(fatal )?error:|^Command .* failed|^Swift frontend.*crash/ {
+                  /(^|: )(fatal )?error:|^Command .* failed|^Swift frontend.*crash/ ||
+                  /^(Stack dump:|Please submit a bug report|LLVM ERROR:)|No space left on device/ {
                       print "Xcode | " substr($0, 1, 1024)
                       if (++count == 20) exit
                   }
