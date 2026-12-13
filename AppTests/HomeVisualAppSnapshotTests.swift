@@ -99,6 +99,7 @@ final class HomeVisualAppSnapshotTests: HomeAppTestCase {
                       file: StaticString = #filePath, testName: String = #function, line: UInt = #line) async {
         window?.isHidden = true
         window?.rootViewController = nil
+        await fixture.config.confirmAgentForVisualTest(file: file, line: line)
         AppColorBlockImages.reset()
         let root = HomeVisualAppHost.root(fixture, defaults: defaults, directory: storageRoot)
             .environment(\.colorScheme, dark ? .dark : .light).environment(\.dynamicTypeSize, size)

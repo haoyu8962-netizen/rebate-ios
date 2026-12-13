@@ -40,6 +40,7 @@ public final class ProductPageConfig: ObservableObject {
     /// 30143：回到搜索（经 Router 打开 Search）。
     public var onResearch: () -> Void = {}
     /// 【问问 AI】（经 Router 打开 AgentChat，routes.json 登记的 AI 助手路由；页面本身在 APP-10）。
+    public var showAgent = true
     public var onAskAI: () -> Void = {}
     /// 购买意图（APP-06b：App 交给 OpenPurchaseController.buy）。
     public var onBuyIntent: (_ product: [String: Any]) -> Void = { _ in }
@@ -264,9 +265,11 @@ public struct ProductDetailScreen: View {
         copyTpwd: Bool
     ) -> some View {
         ProductBottomBarLayout {
-            ProductBarEntry(icon: .chat, title: texts.text(ProductKeys.askAI), probeID: "product.askAI",
-                            action: config.onAskAI)
-                .accessibilityIdentifier("product.askAI")
+            if config.showAgent {
+                ProductBarEntry(icon: .chat, title: texts.text(ProductKeys.askAI), probeID: "product.askAI",
+                                action: config.onAskAI)
+                    .accessibilityIdentifier("product.askAI")
+            }
             buyButton(product, mapping: mapping, state: state, notInstalled: notInstalled, copyTpwd: copyTpwd)
                 .accessibilityFocused($buyFocused)
                 .accessibilityIdentifier("product.buy")

@@ -2,6 +2,7 @@ import SwiftUI
 
 /// 按钮种类（GUIDE §3：主 / 次 / 文字）。
 public enum CouliButtonKind: Sendable {
+    case agentBuy
     /// 狸橙实底、白字。一个区域一个。
     case primary
     /// 白底、控件边界描边、墨棕字。
@@ -130,6 +131,8 @@ struct CouliButtonStyle: ButtonStyle {
 
     static func foreground(kind: CouliButtonKind, enabled: Bool, pressed: Bool) -> Color {
         switch kind {
+        case .agentBuy:
+            enabled ? CouliColor.rebateText : CouliColor.token("button.primary.disabled.text")
         case .primary:
             CouliColor.token(primaryToken(enabled: enabled, pressed: pressed, part: "text"))
         case .secondary:
@@ -145,6 +148,8 @@ struct CouliButtonStyle: ButtonStyle {
 
     private func background(pressed: Bool) -> Color {
         switch kind {
+        case .agentBuy:
+            mutedDisabled ? CouliColor.token("button.primary.disabled.background") : CouliColor.rebateBackground
         case .primary:
             CouliColor.token(Self.primaryToken(enabled: enabled, pressed: pressed, part: "background"))
         case .secondary:

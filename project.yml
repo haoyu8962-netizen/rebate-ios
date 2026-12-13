@@ -93,7 +93,7 @@ targets:
       - package: Generated
       - package: Core
         products: [Config, Router, Privacy, Update, CouliNetwork, Session, SecureStore, ClientCore, BridgeHost, ProductSearch,
-                   TradeJump, Trade, Clipboard, OrderCore, MeCore, Push, HomeCore]
+                   TradeJump, Trade, Clipboard, OrderCore, MeCore, Push, HomeCore, AgentCore]
       - package: DesignSystem
       - package: Features
         products: [Home, Search, Product, Agent, Orders, Wallet, Me, Auth, Web, Login, Purchase]
@@ -168,6 +168,7 @@ schemes:
         - package: Core/MeCoreTests
         # APP-11：首页 SDUI（向量、本机存储、执行器）与首页 golden 截图（测试作者先写；实现方在 Core / Features 的 Package.swift 加对应 target）
         - package: Core/HomeCoreTests
+        - package: Core/AgentCoreTests
         - package: Features/HomeTests
         - package: DesignSystem/DesignSystemTests
         - package: Features/LoginTests

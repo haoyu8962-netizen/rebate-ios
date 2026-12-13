@@ -13,6 +13,7 @@ let features: [(name: String, task: String)] = [
 /// 个别 Feature 额外依赖的 Core 模块（仍只依赖 Core，不依赖其他 Feature）。
 /// Web（APP-04）：两类 WebView 容器用 BridgeHost 的协议判定、BridgeHost 分派与第三方页导航判定。
 let extraDependencies: [String: [Target.Dependency]] = [
+    "Agent": [.product(name: "AgentCore", package: "Core"), .product(name: "CouliNetwork", package: "Core")],
     "Home": [.product(name: "HomeCore", package: "Core"), .product(name: "CouliNetwork", package: "Core")],
     "Web": [.product(name: "BridgeHost", package: "Core")],
     // Login（APP-05a、APP-05b）：短信登录主链路的纯逻辑（LoginFlow）与执行器（LoginService）经 ApiClient 发码、登录、登出，

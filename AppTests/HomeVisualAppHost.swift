@@ -40,6 +40,6 @@ enum HomeVisualAppHost {
             .environmentObject(fixture.privacy).environmentObject(fixture.update)
             .environmentObject(permissions).environmentObject(fixture.login)
             .environmentObject(search).environmentObject(clipboard).environmentObject(me)
-            .environmentObject(fixture.home))
+            .environmentObject(fixture.config).environmentObject(fixture.home))
     }
 }

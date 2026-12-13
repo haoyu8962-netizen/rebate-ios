@@ -17,6 +17,7 @@ public struct BuyButton: View {
     private let rebate: RebateTagContent
     private let amountHidden: Bool
     private let context: BuyButtonContext
+    private let kind: CouliButtonKind
     private let state: BuyButtonState
     private let size: CouliButtonSize
     private let fillsWidth: Bool
@@ -28,6 +29,7 @@ public struct BuyButton: View {
         rebate: RebateTagContent,
         amountHidden: Bool = false,
         context: BuyButtonContext,
+        kind: CouliButtonKind = .primary,
         state: BuyButtonState = .normal,
         size: CouliButtonSize = .compact,
         fillsWidth: Bool = false,
@@ -39,6 +41,7 @@ public struct BuyButton: View {
         self.rebate = rebate
         self.amountHidden = amountHidden
         self.context = context
+        self.kind = kind
         self.state = state
         self.size = size
         self.fillsWidth = fillsWidth
@@ -75,7 +78,7 @@ public struct BuyButton: View {
     public var body: some View {
         CouliButton(
             title,
-            kind: .primary,
+            kind: kind,
             size: size,
             isLoading: state == .loading,
             isEnabled: state == .normal,

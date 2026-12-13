@@ -16,6 +16,12 @@ let placeholderModules: [String] = []
 let generated: Target.Dependency = .product(name: "Generated", package: "Generated")
 
 let coreTargets: [Target] = [
+    .target(name: "AgentCore", dependencies: ["CouliNetwork", generated]),
+    .testTarget(
+        name: "AgentCoreTests",
+        dependencies: ["AgentCore", "CouliNetwork", generated],
+        resources: [.copy("Fixtures")]
+    ),
     .target(
         name: "HomeCore",
         dependencies: ["CouliNetwork", "Router", "Update", "ClientCore", generated],
@@ -120,6 +126,7 @@ let placeholderTargets: [Target] = placeholderModules.map {
 }
 
 let coreProducts: [Product] = [
+    .library(name: "AgentCore", targets: ["AgentCore"]),
     .library(name: "HomeCore", targets: ["HomeCore"]),
     .library(name: "Config", targets: ["Config"]),
     .library(name: "Router", targets: ["Router"]),

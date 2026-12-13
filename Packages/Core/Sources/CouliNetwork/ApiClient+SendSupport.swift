@@ -28,7 +28,8 @@ extension ApiClient {
         let written = SendWrittenFlag()
         let blocked = SendWrittenFlag()
         let outcome = await transport.send(
-            ready.request, timeoutMillis: timeoutMillis, cancelWithTask: callValid != nil
+            ready.request, timeoutMillis: options.receiveAgentBytes == nil ? timeoutMillis : 90_000,
+            cancelWithTask: callValid != nil, receive: options.receiveAgentBytes
         ) { [weak self] in
             guard let self else {
                 return false
@@ -79,5 +80,12 @@ final class SendWrittenFlag: @unchecked Sendable {
     var value: Bool {
         get { lock.withLock { stored } }
         set { lock.withLock { stored = newValue } }
+    }
+}
+
+extension ApiClient {
+    func rejected(_ reason: String, _ options: RunOptions) -> ApiResult {
+        releaseHeld(options)
+        return .localReject(reason: reason)
     }
 }

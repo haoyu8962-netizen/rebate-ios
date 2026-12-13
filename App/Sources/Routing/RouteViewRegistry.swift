@@ -37,6 +37,7 @@ enum RouteViewRegistry {
             "Agreement": { AnyView(H5RouteView(destination: $0)) },
             // APP-06a：搜索（Features/Search）与商品详情（Features/Product）。
             "Search": { AnyView(SearchRouteView(destination: $0)) },
+            "AgentChat": { AnyView(AgentRouteView(destination: $0)) },
             "ProductDetail": { AnyView(ProductDetailRouteView(destination: $0)) },
             // APP-06b：授权管理（Features/Purchase）。
             "AuthManage": { AnyView(AuthManageRouteView(destination: $0)) },

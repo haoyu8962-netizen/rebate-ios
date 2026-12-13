@@ -16,6 +16,7 @@ public struct ProductCard<ImageContent: View>: View {
     private let data: ProductCardData
     private let layout: ProductCardLayout
     private let image: ImageContent
+    private let agent: AgentProductPresentation?
     private let onBuy: () -> Void
     private let onDisclaimer: (() -> Void)?
     private let disclaimerFocus: AccessibilityFocusState<Bool>.Binding?
@@ -36,6 +37,7 @@ public struct ProductCard<ImageContent: View>: View {
     public init(
         _ data: ProductCardData,
         layout: ProductCardLayout = .list,
+        agent: AgentProductPresentation? = nil,
         onBuy: @escaping () -> Void,
         onDisclaimer: (() -> Void)? = nil,
         disclaimerFocus: AccessibilityFocusState<Bool>.Binding? = nil,
@@ -45,7 +47,9 @@ public struct ProductCard<ImageContent: View>: View {
         @ViewBuilder image: () -> ImageContent
     ) {
         self.data = data
-        self.layout = layout
+        // 布局参数控制既有紧凑卡的尺寸。会话页总是传服务端商品的展示信息，包括旧 grid 历史。
+        self.layout = agent == nil ? layout : .agent
+        self.agent = agent
         self.onBuy = onBuy
         self.onDisclaimer = onDisclaimer
         self.disclaimerFocus = disclaimerFocus
@@ -76,8 +80,9 @@ public struct ProductCard<ImageContent: View>: View {
                 ProductImageFrame(side: CouliComponentMetric.listImage) { image }
                 VStack(alignment: .leading, spacing: CouliSpacing.s1) {
                     BadgedTitle(
-                        platform: data.platformName, platformCode: data.platformCode, title: data.title,
-                        style: .footnote, lineLimit: 2
+                        platform: agent?.platform ?? data.platformName, platformCode: agent?.code ?? data.platformCode,
+                        title: data.title,
+                        style: .footnote, lineLimit: 2, solidBadge: agent != nil
                     )
                     .accessibilityHidden(summarized)
                     .padding(
@@ -113,6 +118,13 @@ public struct ProductCard<ImageContent: View>: View {
         }
     }
 
+    private var visibleLines: [(text: String, spoken: String)] {
+        if let agent {
+            return agent.lines.map { ($0, $0) }
+        }
+        return data.subLines
+    }
+
     private var priceArea: some View {
         VStack(alignment: .leading, spacing: CouliSpacing.s1) {
             if !data.allTags.isEmpty {
@@ -123,12 +135,16 @@ public struct ProductCard<ImageContent: View>: View {
                     PriceTag(data.price, size: layout == .list ? .list : .compact)
                 }
                 // 金额隐藏时显示「预估返 ****」，不整个隐藏（F-IOS-06）。价格不可用、平台返利未开放时不显示返利。
-                if data.showsRebate {
+                if let agent {
+                    if !agent.condition.isEmpty {
+                        MatchBadge(agent.condition, kind: agent.matchKind)
+                    }
+                } else if data.showsRebate {
                     RebateTag(data.rebate.hidingAmount(data.amountHidden), placement: .list)
                 }
             }
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(data.subLines.enumerated()), id: \.offset) { _, line in
+                ForEach(Array(visibleLines.enumerated()), id: \.offset) { _, line in
                     SegmentedLine(text: line.text, spoken: line.spoken, style: .caption)
                 }
             }
@@ -165,11 +181,18 @@ public struct ProductCard<ImageContent: View>: View {
                     .padding(.leading, note == nil ? -CouliSpacing.s3 : 0)
                 }
             }
-            BuyButton(base: data.buyBase, rebate: data.rebate, amountHidden: data.amountHidden, context: buyContext,
-                      state: data.buyState, action: onBuy)
-                // 按钮比整行还宽时文字在按钮内折行（不截断）。
-                .fixedSize(horizontal: false, vertical: true)
-                .couliFlowPushTrailing()
+            BuyButton(
+                base: agent?.buttonBase ?? data.buyBase,
+                rebate: data.rebate,
+                amountHidden: agent?.hideRebate ?? data.amountHidden,
+                context: buyContext,
+                kind: agent == nil ? .primary : .agentBuy,
+                state: data.buyState,
+                action: onBuy
+            )
+            // 按钮比整行还宽时文字在按钮内折行（不截断）。
+            .fixedSize(horizontal: false, vertical: true)
+            .couliFlowPushTrailing()
         }
         // 不加 minHeight 外框：外框在有高度提议时会把换行后的两行压回一行高（按钮与口径按钮本身已是 44 高）。
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -180,7 +203,7 @@ public struct ProductCard<ImageContent: View>: View {
         if let onOpen {
             Color.clear
                 .accessibilityElement()
-                .accessibilityLabel(Text(verbatim: spokenLabel ?? ProductCardSpeech.list(data)))
+                .accessibilityLabel(Text(verbatim: spokenLabel ?? agent?.speech ?? ProductCardSpeech.list(data)))
                 .accessibilityAddTraits(.isButton)
                 .accessibilitySortPriority(1)
                 .accessibilityAction { onOpen() }
@@ -299,81 +322,6 @@ struct TagRow: View {
                 CouliTag(tag.text, style: tag.style == .info ? .neutralInfo : .outline)
             }
         }
-    }
-}
-
-/// 标题前放平台来源标签（行内，和标题同一段文字一起换行）。读屏合为一项、来源在前（adaptation-a11y-spec §8）。
-/// `isHeader`：详情页的「平台 + 商品名」是页面标题（A11yFocusProduct 第 10 项「平台、商品名，标题」，03 §10.5），
-/// 读屏角色为标题，可用标题转子定位；列表卡里的不是。
-public struct BadgedTitle: View {
-    private let platform: String
-    private let platformCode: String?
-    private let title: String
-    private let style: CouliTextStyle
-    private let weight: Font.Weight
-    private let lineLimit: Int?
-    private let isHeader: Bool
-    private let color: Color
-    @ScaledMetric private var fontSize: CGFloat
-    @Environment(\.displayScale) private var displayScale
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.colorScheme) private var colorScheme
-
-    public init(
-        platform: String,
-        platformCode: String? = nil,
-        title: String,
-        style: CouliTextStyle,
-        weight: Font.Weight = .regular,
-        lineLimit: Int?,
-        isHeader: Bool = false,
-        color: Color = CouliColor.textPrimary
-    ) {
-        self.color = color
-        self.platform = platform
-        self.platformCode = platformCode
-        self.title = title
-        self.style = style
-        self.weight = weight
-        self.lineLimit = lineLimit
-        self.isHeader = isHeader
-        _fontSize = ScaledMetric(wrappedValue: style.baseSize, relativeTo: style.relativeTo)
-    }
-
-    public var body: some View {
-        let badge = renderBadge()
-        // 标签在这一行的行框内上下居中（设计稿 vertical-align: top，高 20 落在 21 的行高里）。
-        let font = CouliFontMetrics.font(fontSize)
-        let offset = (font.ascender + font.descender - badge.size.height) / 2
-        (Text(Image(uiImage: badge)).baselineOffset(offset) + Text(verbatim: " " + title))
-            .couliFont(style, weight: weight)
-            .foregroundColor(color)
-            .lineLimit(lineLimit)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: Self.accessibilityText(platform: platform, title: title)))
-            .accessibilityAddTraits(Self.accessibilityTraits(isHeader: isHeader))
-    }
-
-    /// 合并朗读的文字：来源在前（「淘宝，标题」）。
-    static func accessibilityText(platform: String, title: String) -> String {
-        platform + PriceTerms.spokenPause + title
-    }
-
-    /// 读屏角色：详情标题为标题（isHeader），其余为静态文字。
-    static func accessibilityTraits(isHeader: Bool) -> AccessibilityTraits {
-        isHeader ? [.isStaticText, .isHeader] : .isStaticText
-    }
-
-    @MainActor
-    private func renderBadge() -> UIImage {
-        let renderer = ImageRenderer(
-            content: PlatformBadge(platform, platformCode: platformCode)
-                .environment(\.dynamicTypeSize, dynamicTypeSize)
-                .environment(\.colorScheme, colorScheme)
-        )
-        renderer.scale = displayScale
-        return renderer.uiImage ?? UIImage()
     }
 }
 

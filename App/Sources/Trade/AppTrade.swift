@@ -97,6 +97,9 @@ final class AppTrade {
         router.$path.sink { [weak self] path in
             MainActor.assumeIsolated { self?.refreshVisibility(path: path) }
         }.store(in: &subscriptions)
+        router.$tabRoot.dropFirst().sink { [weak self, weak router] root in
+            MainActor.assumeIsolated { self?.refreshVisibility(path: router?.path ?? [], root: root) }
+        }.store(in: &subscriptions)
         observeLoginResume(router: router, login: login)
         // 切换环境结束（成功或失败都已推进作废世代）：会话版本与导航栈都不变，在这里通知两页核对归属（D10-3931 ③）
         routing.environment.$switchAttempts.dropFirst().sink { [weak self] _ in
@@ -234,13 +237,18 @@ final class AppTrade {
 
     /// 剪贴板的敏感浮层（G12、H06：购买弹层一律按 auth_sheet 处理）：只看此刻仍在栈里的页面。
     var sensitiveOverlay: String? {
-        let alive = Set(router.path.map(\.id))
+        var alive = Set(router.path.map(\.id))
+        if router.tabRoot.route == AppSearchRoutes.agentChat {
+            alive.insert(router.tabRoot.id)
+        }
         let showing = pages.contains { id, page in
             alive.contains(id) && (page.purchase.map { Self.showsOverlay($0.state) } ?? false)
         }
         return showing ? ClipboardSensitive.overlayAuthSheet : nil
     }
+}
 
+extension AppTrade {
     // MARK: - 前后台
 
     /// 这个发起页此刻在前台（场景在前台且它是导航栈顶）。
@@ -258,12 +266,17 @@ final class AppTrade {
         refreshVisibility(path: router.path)
     }
 
-    private func refreshVisibility(path: [RouteDestination]) {
-        let alive = Set(path.map(\.id))
+    private func refreshVisibility(path: [RouteDestination], root: RouteDestination? = nil) {
+        let tab = root ?? router.tabRoot
+        let agentID = tab.route == AppSearchRoutes.agentChat ? tab.id : nil
+        var alive = Set(path.map(\.id))
+        if let agentID {
+            alive.insert(agentID)
+        }
         for id in pages.keys where !alive.contains(id) {
             pageLeft(id)
         }
-        let top = path.last?.id
+        let top = path.last?.id ?? agentID
         for (id, page) in pages {
             let visible = sceneActive && id == top
             guard visible != page.visible else { continue }
@@ -369,32 +382,5 @@ final class RouterPurchasePending: PurchasePending {
 
     func clear() {
         router.clearAction(PurchasePendingKeys.action)
-    }
-}
-
-/// 点击结果确认的平台状态并入配置（列表、详情的卡片映射与点击前核对都先读它，共性第 5、6 条）。
-@MainActor
-final class TradePurchaseStatusSource: PurchaseStatusSource {
-    private let config: AppConfig
-    private let overrides: PlatformStatusOverrides
-
-    init(config: AppConfig, overrides: PlatformStatusOverrides) {
-        self.config = config
-        self.overrides = overrides
-    }
-
-    func purchaseStatus(platform: String) -> String? {
-        overrides.status(platform) ?? config.purchaseStatus(platform: platform)
-    }
-
-    func observePurchaseStatus(_ handler: @escaping @MainActor () -> Void) -> SearchObservation {
-        let configObservation = config.observePurchaseStatus(handler)
-        let cancelOverrides = overrides.subscribe(handler)
-        return SearchObservation {
-            MainActor.assumeIsolated {
-                configObservation.cancel()
-                cancelOverrides()
-            }
-        }
     }
 }

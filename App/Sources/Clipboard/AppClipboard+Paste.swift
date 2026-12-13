@@ -10,6 +10,15 @@ import Router
 
 /// 用户主动粘贴、parse 结果与限流（AppClipboard 的执行层）。
 extension AppClipboard {
+    // 助手胶囊只做商品查询，普通文本、空白和邀请码均不发给助手或解析接口。
+    static let agentOrigin = "tab:" + AppSearchRoutes.agentChat
+    static let agentLookup = "product_lookup"
+
+    func beginAgentLookup() -> PasteDelivery? {
+        guard currentOrigin() == Self.agentOrigin else { return nil }
+        return beginPaste(entry: Self.agentLookup)
+    }
+
     // MARK: - 用户主动粘贴
 
     /// 粘贴入口此刻可用（已同意、没有限流、没有在途、没有敏感浮层）。
@@ -98,6 +107,12 @@ extension AppClipboard {
         let decision = ManualPasteAction.decide(
             entry: entry, text: text, rules: rules(), shareDomains: shareDomains(), selfWritten: selfWritten
         )
+        if entry == Self.agentLookup, decision.actionRaw != ManualPasteAction.parse,
+           decision.actionRaw != ManualPasteAction.invite {
+            let message = ClipboardDraftTexts.text(ParseResultAction.key(ParseResultAction.unrecognized))
+            show(origin, .unrecognized(message, prefill: nil))
+            return
+        }
         switch decision.actionRaw {
         case ManualPasteAction.openSearchTyping:
             if entry == ManualPasteAction.entryHome {
@@ -209,7 +224,7 @@ extension AppClipboard {
         switch action.actionRaw {
         case ParseResultAction.openDetail:
             guard let card = action.card else { return }
-            if !openDetail(card) {
+            if origin == Self.agentOrigin || !openDetail(card) {
                 show(origin, .cardList([ParseRow(card: card, errorCode: nil, hitRaw: nil)], traceId: action.traceId))
             }
         case ParseResultAction.cardList:

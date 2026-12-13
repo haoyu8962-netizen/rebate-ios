@@ -23,7 +23,7 @@ enum TransportOutcome: Sendable {
 ///   传输层自己不做任何重试（读接口的 1 次重试由 ApiClient 重新组装请求后发起）。
 /// - 每个超时值一个会话（timeoutIntervalForRequest 与 timeoutIntervalForResource 都设成该值）。
 /// - `cancelAll`：撤回同意、切换环境、清会话时取消全部在途任务。
-final class HttpTransport: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     static let kindTimeout = "timeout"
     static let kindDisconnect = "disconnect"
     static let kindNoEnvelope = "no_envelope"
@@ -34,6 +34,7 @@ final class HttpTransport: NSObject, URLSessionTaskDelegate, @unchecked Sendable
     private var sessions: [Int64: URLSession] = [:]
     private var tasks: [Int: URLSessionTask] = [:]
     private var nextId = 0
+    private var streams: [ObjectIdentifier: StreamReply] = [:]
     /// 只给测试用的观察 / 暂停点（FU-IOS-0711 R1-01），生产为 nil。见 `HttpTransportProbe`。
     /// 用单独的锁保存：`closeAll` 要在取传输锁之前读它（暂停点可能正持有传输锁）。
     private let probeLock = NSLock()
@@ -81,6 +82,7 @@ final class HttpTransport: NSObject, URLSessionTaskDelegate, @unchecked Sendable
         _ prepared: PreparedRequest,
         timeoutMillis: Int64,
         cancelWithTask: Bool = false,
+        receive: (@Sendable (Data) -> Bool)? = nil,
         isCurrent: @escaping @Sendable () -> Bool
     ) async -> TransportOutcome {
         var request = URLRequest(url: prepared.url)
@@ -94,15 +96,27 @@ final class HttpTransport: NSObject, URLSessionTaskDelegate, @unchecked Sendable
             request.httpBody = body
             request.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
         }
+        if receive != nil {
+            // SSE 以接收数据（包括心跳）重置空闲时限，整个请求仍受 session 资源时限约束。
+            request.timeoutInterval = min(request.timeoutInterval, 30)
+            request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        }
         let urlSession = session(timeoutMillis: timeoutMillis)
         let id: Int = lock.withLock {
             nextId += 1
             return nextId
         }
         let result = await withTaskCancellationHandler {
-            await withCheckedContinuation { continuation in
-                let task = urlSession.dataTask(with: request) { data, response, error in
-                    continuation.resume(returning: Self.outcome(data: data, response: response, error: error))
+            await withCheckedContinuation { (continuation: CheckedContinuation<TransportOutcome, Never>) in
+                let task: URLSessionDataTask
+                if let receive {
+                    task = urlSession.dataTask(with: request)
+                    let reply = StreamReply(receive: receive, continuation: continuation)
+                    lock.withLock { streams[ObjectIdentifier(task)] = reply }
+                } else {
+                    task = urlSession.dataTask(with: request) { data, response, error in
+                        continuation.resume(returning: Self.outcome(data: data, response: response, error: error))
+                    }
                 }
                 lock.withLock {
                     tasks[id] = task
@@ -122,6 +136,47 @@ final class HttpTransport: NSObject, URLSessionTaskDelegate, @unchecked Sendable
         }
         lock.withLock { tasks[id] = nil }
         return result
+    }
+
+    // 每个 URLSession 的默认委托队列串行执行，锁只管任务登记，业务处理不在锁内。
+    private final class StreamReply {
+        let receive: @Sendable (Data) -> Bool
+        let continuation: CheckedContinuation<TransportOutcome, Never>
+        var envelope = Data()
+        var stopped = false
+
+        init(receive: @escaping @Sendable (Data) -> Bool, continuation: CheckedContinuation<TransportOutcome, Never>) {
+            self.receive = receive
+            self.continuation = continuation
+        }
+    }
+
+    static func isEventStream(_ headers: [String: String]) -> Bool {
+        let type = headers.first { $0.key.lowercased() == "content-type" }?.value
+        let mime = type?.split(separator: ";").first?.trimmingCharacters(in: .whitespaces)
+        return mime?.lowercased() == "text/event-stream"
+    }
+
+    func urlSession(_: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        guard let reply = lock.withLock({ streams[ObjectIdentifier(dataTask)] }), !reply.stopped else { return }
+        if let response = dataTask.response as? HTTPURLResponse, response.statusCode == 200,
+           response.mimeType?.lowercased() == "text/event-stream" {
+            if reply.receive(data) {
+                return
+            }
+        } else if data.count <= 65_536 - reply.envelope.count {
+            reply.envelope.append(data)
+            return
+        }
+        reply.stopped = true
+        dataTask.cancel()
+    }
+
+    func urlSession(_: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard let reply = lock.withLock({ streams.removeValue(forKey: ObjectIdentifier(task)) }) else { return }
+        let result: TransportOutcome = reply.stopped ? .failure(kind: Self.kindCancelled)
+            : Self.outcome(data: reply.envelope, response: task.response, error: error)
+        reply.continuation.resume(returning: result)
     }
 
     /// 取消全部在途任务（结果按 cancelled，没有统一外壳）。
