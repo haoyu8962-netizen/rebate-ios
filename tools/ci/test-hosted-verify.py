@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """托管分组的保护用例。仅需 Python 和 bash，运行时不改工程、不调用 Xcode。"""
 import collections
+import json
+import os
 import re
 import runpy
 import subprocess
@@ -100,6 +102,40 @@ class HostedVerify(unittest.TestCase):
                 for name in results:
                     with self.assertRaises(ValueError):
                         check("success", "success", matrix, {k: v for k, v in results.items() if k != name})
+
+    def test_boot_retries_once_only_if_this_device_shut_down(self):
+        # 执行真实的状态栏函数，模拟首次 bootstatus 正常返回后设备却已关机。
+        setup = program({"part": "ui1", "select": ["CouliUITests/A"]}).split('step "xcodegen generate"')[0]
+        fake = r'''
+boots=0
+xcrun() {
+    case "$1 $2" in
+        "simctl list") printf '%s\n' "$devices"; return "$query" ;;
+        "simctl boot") [[ "$3" == target ]] || exit 77; ((++boots)) ;;
+        "simctl bootstatus") [[ "$3 $4" == "target -b" ]] || exit 78 ;;
+        "simctl status_bar")
+            [[ "$3 $4 $5 $6" == "target override --time 9:41" ]] || exit 79
+            if ((boots <= failures)); then return 149; fi ;;
+        *) exit 80 ;;
+    esac
+}
+fix_status_bar "platform=iOS Simulator,id=target"
+rc=$?
+echo "$boots"
+exit "$rc"
+'''
+        for state, query, failures, boots, code in [
+            ("Shutdown", 0, 0, 1, 0), ("Shutdown", 0, 1, 2, 0), ("Shutdown", 0, 2, 2, 149),
+            ("Booted", 0, 1, 1, 149), ("Booting", 0, 1, 1, 149), ("Shutdown", 1, 1, 1, 149),
+        ]:
+            with self.subTest(state=state, query=query, failures=failures), tempfile.TemporaryDirectory() as dd:
+                devices = [{"udid": "target", "state": state, "isAvailable": True},
+                           {"udid": "other", "state": "Shutdown", "isAvailable": True}]
+                env = dict(os.environ, COULI_DERIVED_DATA=dd, devices=json.dumps({"devices": {"iOS": devices}}),
+                           query=str(query), failures=str(failures))
+                result = subprocess.run(["/bin/bash", "-c", setup + fake, str(ci["VERIFY"])],
+                                        env=env, text=True, capture_output=True, timeout=10)
+                self.assertEqual((result.returncode, result.stdout.strip()), (code, str(boots)), result.stderr)
 
     def test_idle_process_fails_and_changing_logs_are_distinguishable(self):
         with tempfile.TemporaryDirectory() as tmp:

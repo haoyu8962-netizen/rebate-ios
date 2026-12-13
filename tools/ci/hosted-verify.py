@@ -21,6 +21,25 @@ UI = ("ui1", "ui2", "ui3", "ui4")
 DEBUG = ("packages", *APP, *UI)
 VISUAL = {"wallet": (757, 758, 760), "withdraw": (759,), "profile": (766, 767, 768)}
 
+# 仅包装托管作业中的启动步骤。bootstatus 可能先报告 Finished，随后设备已关机。
+# 复用原函数再启动同一台设备，不重跑后面的测试，失败时保留原错误码。
+HOSTED_BOOT = r'''fix_status_bar() {
+    local rc
+    fix_status_bar_once "$1" && return 0
+    rc=$?
+    xcrun simctl list devices available -j | python3 -I -B -c '
+import json, sys
+devices = json.load(sys.stdin)["devices"]
+matched = [d for group in devices.values() for d in group if d["udid"] == sys.argv[1]]
+sys.exit(not (len(matched) == 1 and matched[0]["isAvailable"] is True and matched[0]["state"] == "Shutdown"))
+' "${1##*id=}" || return "$rc"
+    RESULTS+=("INFO  启动时模拟器已关机（退出 ${rc}），重试一次启动和固定状态栏")
+    fix_status_bar_once "$1"
+}
+
+fix_status_bar_once() {
+'''
+
 
 def require(condition, message):
     if not condition:
@@ -76,6 +95,7 @@ def program(entry=None):
     raw = VERIFY.read_bytes()
     require(hashlib.sha256(raw).hexdigest() == VERIFY_SHA256, "verify.sh 已变更，须重新核对分段")
     lines = raw.decode().splitlines(keepends=True)
+    lines[lines.index("fix_status_bar() {\n")] = HOSTED_BOOT
 
     def section(first, last):
         return "".join(lines[first - 1:last])
