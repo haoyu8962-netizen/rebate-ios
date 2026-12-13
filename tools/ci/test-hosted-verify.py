@@ -307,6 +307,55 @@ step "test Debug" test_debug
         self.assertEqual(result.stdout.count("Pkg.C test"), 20)
         self.assertIn("31", result.stdout)
 
+    def test_interrupted_case_has_a_location_without_a_failed_event(self):
+        # 测试进程退出后，末尾的套件可以全绿。Xcode 仍在失败清单中多次列出同一个方法。
+        fake = r'''
+test_debug() {
+    echo "Test Case '-[CouliUITests.PurchaseTests testPrice]' started (Iteration 1 of 2)."
+    echo "/tmp/HIDDEN/Buy.swift:78: error: -[CouliUITests.PurchaseTests testPrice] : XCTAssertTrue failed - HIDDEN"
+    echo "/tmp/Other.swift:80: error: -[CouliUITests.PurchaseTests testPrice] : HIDDEN"
+    echo "Restarting after unexpected exit, crash, or test timeout; summary will include totals from previous launches."
+    echo "Test Suite 'Selected tests' passed"
+    printf 'Failing tests:\n\tPurchaseTests.testPrice()\n\tPurchaseTests.testPrice()\n\tPurchaseTests.testPrice()\n'
+    echo "** TEST FAILED **"
+    for i in {1..75}; do echo "filler"; done
+    return 65
+}
+step "test Debug" test_debug
+'''
+        setup = program({"part": "ui3", "select": ["CouliUITests/PurchaseTests"]}).split('step "xcodegen generate"')[0]
+        with tempfile.TemporaryDirectory() as dd:
+            result = subprocess.run(["/bin/bash", "-c", setup + fake, str(ci["VERIFY"])],
+                                    env=dict(os.environ, COULI_DERIVED_DATA=dd),
+                                    capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("FAIL  test Debug（退出 65", result.stdout)
+        self.assertEqual(result.stdout.count("filler"), 60)
+        self.assertEqual(result.stdout.count("CouliUITests.PurchaseTests testPrice | Buy.swift:78 断言失败"), 1)
+        self.assertIn("Xcode 报告测试进程重启", result.stdout)
+        self.assertNotIn("HIDDEN", result.stdout + result.stderr)
+        self.assertNotIn("Other.swift", result.stdout)
+
+    def test_xcode_list_is_scoped_deduplicated_and_does_not_guess_the_target(self):
+        with tempfile.TemporaryDirectory() as dd:
+            log = Path(dd) / "test.log"
+            log.write_bytes(b"\tOutside.testBefore()\n"
+                            b"Test Case '-[A.Shared testX]' started\n"
+                            b"/tmp/Private.swift:12: error: -[A.Shared testX] : HIDDEN\n"
+                            b"Test Case '-[B.Shared testX]' started\n"
+                            b"Test Case '-[A.Known testY]' failed\n"
+                            b"Failing tests:\r\n\tKnown.testY()\r\n\tShared.testX()\r\n"
+                            b"\tUnknown.testZ()\n\tUnknown.testZ()\n\tBad.testID()::HIDDEN\n"
+                            b"** TEST FAILED **\n\tOutside.testAfter()\n"
+                            b"Test Case '-[A.Known testY]' passed\n")
+            result = subprocess.run(["python3", "-I", "-B", "tools/ci/hosted-verify.py", "failures", str(log)],
+                                    capture_output=True, text=True, timeout=10, check=True)
+        self.assertIn("识别到 3 条", result.stdout)
+        self.assertEqual(result.stdout.count("Unknown testZ | 未找到源码位置"), 1)
+        self.assertIn("| Shared testX | 未找到源码位置", result.stdout)
+        self.assertIn("随后通过 | A.Known testY", result.stdout.splitlines()[-1])
+        self.assertNotRegex(result.stdout + result.stderr, "HIDDEN|Private|Outside|Bad|重启")
+
     def test_unavailable_diagnostics_preserve_visual_failure(self):
         setup = program({"part": "wallet"}).split('step "xcodegen generate"')[0]
         fake = r'''

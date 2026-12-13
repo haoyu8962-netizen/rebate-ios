@@ -234,20 +234,40 @@ def check(built, tested, matrix, results):
 def report_failures(log):
     """按 XCTest 方法归并重试。只展示标识、首次定位和固定分类，不转发断言内容。"""
     name = rb"-\[(\w{1,100}\.\w{1,180} test\w{0,240})\]"
-    outcome = re.compile(rb"^Test [Cc]ase '" + name + rb"' (failed|passed)\b")
+    outcome = re.compile(rb"^Test [Cc]ase '" + name + rb"' (started|failed|passed|skipped)\b")
     source = re.compile(rb"(?:^|/)([\w.+-]{1,128}\.swift:\d{1,8})(?::\d{1,6})?: error: " + name + rb" : ")
+    listed = re.compile(rb"[ \t]{1,16}(\w{1,180})\.(test\w{0,240})\(\)[ \t]*\r?\n?")
     locations, failed = {}, {}
+    candidates = defaultdict(set)
+    in_list = restarted = False
     with log.open("rb") as stream:
         for line in stream:
+            # 进程中断时可能没有 Test Case ... failed。Xcode 的清单按错误列出，且省略了目标名。
+            if in_list:
+                row = listed.fullmatch(line)
+                if row:
+                    short = b" ".join(row.groups())
+                    matches = candidates[short]
+                    case = next(iter(matches)) if len(matches) == 1 else short
+                    failed.setdefault(case, b"listed")
+                    continue
+                in_list = False
+            if line.rstrip(b"\r\n") == b"Failing tests:":
+                in_list = True
+                continue
+            if line.startswith(b"Restarting after unexpected exit, crash, or test timeout;"):
+                restarted = True
             result = outcome.match(line)
             if result:
                 case, status = result.groups()
-                if status == b"failed" or case in failed:
+                candidates[case.split(b".", 1)[1]].add(case)
+                if status == b"failed" or (status == b"passed" and case in failed):
                     failed[case] = status
             elif b".swift:" in line and b"error: -[" in line:
                 site = source.search(line)
                 if site:
                     location, case = site.groups()
+                    candidates[case.split(b".", 1)[1]].add(case)
                     reason = line[site.end():]
                     kind = "测试错误"
                     if b"Snapshot " in reason and b"does not match reference" in reason:
@@ -255,13 +275,14 @@ def report_failures(log):
                     elif reason.startswith(b"XCTAssert"):
                         kind = "断言失败"
                     locations.setdefault(case, f"{location.decode('ascii')} {kind}")
+    note = "。Xcode 报告测试进程重启（意外退出、崩溃或超时）" if restarted else ""
     if not failed:
-        print("XCTest | 未识别到用例失败记录")
+        print("XCTest | 未识别到用例失败记录" + note)
         return
-    print(f"XCTest | 识别到 {len(failed)} 条有过失败记录的用例，最多列出 20 条")
+    print(f"XCTest | 识别到 {len(failed)} 条有过失败记录的用例，最多列出 20 条{note}")
     # 首轮失败后通过的记录排在最后，以免挤掉仍失败的用例。
     for case in sorted(failed, key=lambda c: failed[c] == b"passed")[:20]:
-        status = "随后通过" if failed[case] == b"passed" else "失败"
+        status = {b"passed": "随后通过", b"failed": "失败", b"listed": "失败清单"}[failed[case]]
         print(f"XCTest | {status} | {case.decode('ascii')} | {locations.get(case, '未找到源码位置')}")
 
 
