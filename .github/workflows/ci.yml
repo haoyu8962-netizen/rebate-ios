@@ -1,4 +1,4 @@
-# 上游与 iOS 并列检出，不进入应用的源码扫描。校验仍走本机同一入口。
+# 上游与 iOS 并列检出，不进入应用的源码扫描。构建和分组测试共用 verify.sh 的原有检查。
 name: ci
 
 on:
@@ -7,16 +7,17 @@ on:
     branches: [main]
 
 jobs:
-  verify:
+  build:
     # 与本机双架构构建和界面验收使用同一版 Xcode。
     runs-on: xcode-27
-    env:
+    env: &xcode
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-    # 整包测试约 58 分钟，命中共用组件时还要串行复测多组界面。
-    # 钱包四组约 56 分钟，另留三组视觉复测和 Staging、Release 构建的时间。
-    timeout-minutes: 240
+    timeout-minutes: 150
+    outputs:
+      plan: ${{ steps.verify.outputs.plan }}
     steps:
-      - uses: actions/checkout@v4
+      - &source
+        uses: actions/checkout@v4
         with:
           path: ios
           # verify.sh 用 origin/main 计算需要重跑的视觉组，保留历史但不预取旧文件。
@@ -74,7 +75,8 @@ jobs:
 
       # 与本地验收版本一致。镜像预装的 SwiftFormat 0.64.8 会改判已有源码。
       # 使用各项目发布页的 macOS 包，校验归档后只加入当前作业的 PATH。
-      - name: Toolchain
+      - &tools
+        name: Toolchain
         shell: bash
         run: |
           set -euo pipefail
@@ -101,7 +103,9 @@ jobs:
           printf '%s\n' "$PWD" "$PWD/xcodegen/bin" >> "$GITHUB_PATH"
 
       # 镜像默认只带 iOS 27。arm64 只限定运行时下载，通用模拟器构建仍编译两种架构。
-      - name: Prepare iOS 26.5 simulator
+      - &simulator
+        name: Prepare iOS 26.5 simulator
+        timeout-minutes: 30
         shell: bash
         run: |
           set -euo pipefail
@@ -117,10 +121,12 @@ jobs:
           fi
           echo "COULI_SIM_DESTINATION=platform=iOS Simulator,id=$device" >> "$GITHUB_ENV"
 
-      - name: Verify
+      - name: Verify builds and enumerate tests
         id: verify
         working-directory: ios
-        run: tools/ci/verify.sh
+        run: |
+          python3 -I -B tools/ci/test-hosted-verify.py
+          python3 -I -B tools/ci/hosted-verify.py build
         env:
           COULI_DERIVED_DATA: ${{ runner.temp }}/DerivedData
           REBATE_PLATFORM_DIR: ${{ github.workspace }}/rebate-platform
@@ -141,3 +147,56 @@ jobs:
                   }
               ' "$log"
           done
+
+  tests:
+    needs: build
+    runs-on: xcode-27
+    env: *xcode
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix: ${{ fromJSON(needs.build.outputs.plan) }}
+    name: tests (${{ matrix.part }})
+    # 矩阵各自只写自己的键，最后按整轮累计 testmanagerd 重跑次数。
+    outputs:
+      packages: ${{ steps.run.outputs.packages }}
+      app1: ${{ steps.run.outputs.app1 }}
+      app2: ${{ steps.run.outputs.app2 }}
+      ui1: ${{ steps.run.outputs.ui1 }}
+      ui2: ${{ steps.run.outputs.ui2 }}
+      ui3: ${{ steps.run.outputs.ui3 }}
+      ui4: ${{ steps.run.outputs.ui4 }}
+      wallet: ${{ steps.run.outputs.wallet }}
+      withdraw: ${{ steps.run.outputs.withdraw }}
+      profile: ${{ steps.run.outputs.profile }}
+    steps:
+      - *source
+      - *tools
+      - *simulator
+      - name: Run tests
+        id: run
+        working-directory: ios
+        env:
+          COULI_DERIVED_DATA: ${{ runner.temp }}/DerivedData
+          PART: ${{ toJSON(matrix) }}
+        run: python3 -I -B tools/ci/hosted-verify.py test
+
+  # 保留原有的 verify 检查名。取消、缺组、重跑超限都不能通过。
+  verify:
+    needs: [build, tests]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/ci
+      - name: Check complete test coverage
+        env:
+          BUILT: ${{ needs.build.result }}
+          TESTED: ${{ needs.tests.result }}
+          PLAN: ${{ needs.build.outputs.plan }}
+          RESULTS: ${{ toJSON(needs.tests.outputs) }}
+        run: python3 -I -B tools/ci/hosted-verify.py check

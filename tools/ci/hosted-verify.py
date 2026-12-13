@@ -1,0 +1,224 @@
+#!/usr/bin/env python3
+"""在托管机上分开执行 verify.sh 的构建、全套 Debug 测试和按需的视觉复测。"""
+import hashlib
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+from collections import defaultdict
+from pathlib import Path
+
+VERIFY = Path("tools/ci/verify.sh")
+HEARTBEAT = 60
+IDLE_LIMIT = 30 * 60  # 超过单例 600 秒和一次普通重试，防止 xcodebuild 卡住耗尽整组时间。
+# 分段依赖原脚本的行号。原入口调整后先核对每一步的归属，禁止静默漏掉新增检查。
+VERIFY_SHA256 = "2043ff07e35778dd66e45674a23187230f5609ca22330d02c3162668783dccfa"
+APP = ("app1", "app2")
+UI = ("ui1", "ui2", "ui3", "ui4")
+DEBUG = ("packages", *APP, *UI)
+VISUAL = {"wallet": (757, 758, 760), "withdraw": (759,), "profile": (766, 767, 768)}
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def fingerprint(cases):
+    return hashlib.sha256("\n".join(sorted(cases)).encode()).hexdigest()
+
+
+def plan(enumeration, wallet, profile):
+    """按整个测试类均衡分配，包按目标全选。只把选择器、用例数和摘要传给下一台机器。"""
+    require(enumeration["errors"] == [], "Xcode 枚举出错")
+    (suite,) = enumeration["values"]
+    require(not suite["disabledTests"], "存在停用的测试")
+    groups = defaultdict(list)
+    for test in suite["enabledTests"]:
+        ident = test["identifier"]
+        require(re.fullmatch(r"\w+/\w+(/\w+\(\))?", ident), "无法识别的测试标识")
+        target, cls, *method = ident.split("/")
+        selector = f"{target}/{cls}" if target in ("CouliTests", "CouliUITests") else target
+        # 没有列出方法的基类也加入选择器。若实际跑出了未枚举的方法，结果比对会报错。
+        group = groups[selector]
+        if method:
+            group.append(ident)
+
+    selectors = {key: [] for key in DEBUG}
+    cases = {key: [] for key in DEBUG}
+    for key in sorted(groups, key=lambda k: (-len(groups[k]), k)):
+        if key.startswith("CouliTests/"):
+            part = min(APP, key=lambda p: len(cases[p]))
+        elif key.startswith("CouliUITests/"):
+            part = min(UI, key=lambda p: len(cases[p]))
+        else:
+            part = "packages"
+        selectors[part].append(key)
+        cases[part].extend(groups[key])
+
+    include = []
+    for part, ids in cases.items():
+        require(ids and len(ids) == len(set(ids)), f"{part} 为空或有重复的用例")
+        include.append({"part": part, "select": sorted(selectors[part]),
+                        "count": len(ids), "digest": fingerprint(ids)})
+    if wallet:
+        include.extend([{"part": "wallet"}, {"part": "withdraw"}])
+    if profile:
+        include.append({"part": "profile"})
+    return {"include": include}
+
+
+def program(entry=None):
+    """读取原脚本，不写回。每个作业都在独立检出上生成工程，使用同样的模拟器设置。"""
+    raw = VERIFY.read_bytes()
+    require(hashlib.sha256(raw).hexdigest() == VERIFY_SHA256, "verify.sh 已变更，须重新核对分段")
+    lines = raw.decode().splitlines(keepends=True)
+
+    def section(first, last):
+        return "".join(lines[first - 1:last])
+
+    if entry is None:
+        # 保留全部静态检查、三个构建、负向探针、Release 扫描和 Generated 一致性测试。
+        return section(1, 741) + r'''
+    step "枚举 Debug 测试" xcb -configuration Debug -destination "$DEST" test \
+        -enumerate-tests -test-enumeration-style flat -test-enumeration-format json \
+        -test-enumeration-output-path "$LOGS/tests.json"
+    if visual_groups_needed; then wallet=1; else wallet=0; fi
+    if visual_groups_needed "$ME_VISUAL_PATHS"; then profile=1; else profile=0; fi
+    echo "$wallet $profile" >"$LOGS/visual-groups" || exit 1
+''' + section(773, 788)
+
+    setup = section(1, 698) + section(723, 723) + section(735, 741)
+    part = entry["part"]
+    if part in VISUAL:
+        return setup + "".join(section(i, i) for i in VISUAL[part]) + "summary\n"
+
+    selectors = entry["select"]
+    require(part in DEBUG and selectors and all(re.fullmatch(r"\w+(/\w+)?", s) for s in selectors),
+            "无效测试组或选择器")
+    # 只给第一次 test 添加选择器。崩溃重跑的 test-without-building 必须只选中被中断的用例。
+    first = 'xcb "$@" -resultBundlePath "$result" -retry-tests-on-failure'
+    require(setup.count(first) == 1, "未找到唯一的 test_debug 首轮命令")
+    filters = " ".join("-only-testing:" + s for s in selectors)
+    setup = setup.replace(first, first + " " + filters)
+    return setup + section(742, 752) + "summary\n"
+
+
+def executed(nodes, bundle=None):
+    for node in nodes:
+        kind = node["nodeType"]
+        if kind in ("Unit test bundle", "UI test bundle"):
+            yield from executed(node["children"], node["name"])
+        elif kind == "Test Case":
+            require(bundle, "找不到测试所属的目标")
+            # 崩溃的首轮也有 Test Case 节点。只有后续重跑确实成功才能补齐这一项。
+            if node["result"] in ("Passed", "Expected Failure", "Skipped"):
+                yield bundle + "/" + node["nodeIdentifier"]
+        else:
+            yield from executed(node.get("children", []), bundle)
+
+
+def check_cases(entry, cases):
+    require(len(cases) == entry["count"] and fingerprint(cases) == entry["digest"],
+            f"{entry['part']} 的执行清单与枚举不符（预期 {entry['count']}，实际 {len(cases)}）")
+
+
+def coverage(entry, logs):
+    # xcodebuild 退出 0 仍可能漏跑。按用例身份核对，重试同一条不能顶替漏掉的另一条。
+    reruns = sorted(logs.glob("test-debug-rerun-*.xcresult"))
+    cases = set()
+    for result in [logs / "test-debug.xcresult", *reruns]:
+        data = subprocess.check_output(["xcrun", "xcresulttool", "get", "test-results", "tests",
+                                        "--path", str(result), "--compact"])
+        cases.update(executed(json.loads(data)["testNodes"]))
+    check_cases(entry, cases)
+    print(f"{entry['part']} 已核对 {len(cases)} 个测试，崩溃重跑 {len(reruns)} 轮")
+    return len(reruns)
+
+
+def check(built, tested, matrix, results):
+    require(built == tested == "success", f"构建 {built}，测试 {tested}")
+    parts = [entry["part"] for entry in matrix["include"]]
+    require(len(parts) == len(set(parts)) and set(DEBUG) <= set(parts) <= set(DEBUG) | VISUAL.keys(),
+            "分组计划缺失或重复")
+    require(("wallet" in parts) == ("withdraw" in parts), "钱包视觉复测缺组")
+    require({p for p, value in results.items() if value != ""} == set(parts),
+            "分组结果不完整")
+    require(all(results[p] in ("0", "1", "2") for p in parts), "重跑次数无效")
+    rounds = sum(int(results[p]) for p in parts)
+    require(rounds <= 2, "整轮 Debug 测试因 testmanagerd 崩溃重跑超过两轮")
+    return f"{len(parts)} 组全部通过，Debug 测试因 testmanagerd 崩溃重跑 {rounds} 轮"
+
+
+def progress(logs):
+    # step 将输出写入文件。仅报告近况，避免在托管日志里转发应用或夹具的原文。
+    try:
+        latest = max(logs.glob("*.log"), key=lambda p: p.stat().st_mtime_ns)
+        info = latest.stat()
+        size = info.st_size
+        with latest.open("rb") as f:
+            f.seek(max(0, size - 131072))
+            tail = f.read()
+        names = re.findall(rb"^Test [Cc]ase '-\[([\w.]+ \w+)\]' (started|passed|failed)", tail, re.M)
+        test = b" ".join(names[-1]).decode() if names else "暂无用例记录"
+        print(f"进度  最新日志 {size} 字节  {test}", flush=True)
+        return latest, size, info.st_mtime_ns
+    except (OSError, ValueError):
+        print("进度  正在等待日志", flush=True)
+
+
+def run(script, logs):
+    command = ["/bin/bash", "-c", script, str(VERIFY)]
+    last, changed = None, time.monotonic()
+    with subprocess.Popen(command, start_new_session=True) as proc:
+        while True:
+            try:
+                code = proc.wait(timeout=HEARTBEAT)
+                if code:
+                    raise SystemExit(code)
+                return
+            except subprocess.TimeoutExpired:
+                state = progress(logs)
+                if state != last:
+                    last, changed = state, time.monotonic()
+                elif time.monotonic() - changed >= IDLE_LIMIT:
+                    # 只结束本次启动的独立进程组，包含 bash 正在等待的 xcodebuild。
+                    os.killpg(proc.pid, signal.SIGTERM)
+                    try:
+                        proc.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    raise SystemExit("校验日志连续 30 分钟未更新，作业失败")
+
+
+def output(key, value):
+    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+        print(key + "=" + json.dumps(value, separators=(",", ":")), file=f)
+
+
+def main(command):
+    env = os.environ
+    if command == "check":
+        print(check(env["BUILT"], env["TESTED"], json.loads(env["PLAN"]), json.loads(env["RESULTS"])))
+        return
+    logs = Path(env["COULI_DERIVED_DATA"]) / "verify-logs"
+    if command == "build":
+        run(program(), logs)
+        wallet, profile = (int(v) for v in (logs / "visual-groups").read_text().split())
+        matrix = plan(json.loads((logs / "tests.json").read_bytes()), wallet, profile)
+        for entry in matrix["include"]:
+            print(entry["part"], entry.get("count", "视觉复测"))
+        output("plan", matrix)
+    elif command == "test":
+        entry = json.loads(env["PART"])
+        run(program(entry), logs)
+        output(entry["part"], coverage(entry, logs) if entry["part"] in DEBUG else 0)
+    else:
+        raise SystemExit("用法：hosted-verify.py build | test | check")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])
