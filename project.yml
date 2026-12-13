@@ -145,6 +145,8 @@ schemes:
       config: Debug
     test:
       config: Debug
+      # 中文快照按简体中文录制，跟随模拟器语言会改变文字排版（#9）。
+      language: zh-Hans
       gatherCoverageData: false
       # FU-IOS-TESTMANAGERD-LOST（D10-1447）：UI 测试自动抓屏改截图，不再录视频。
       # 默认 screenRecording 时模拟器里的 testmanagerd 在停止录屏处崩溃、xcodebuild 报 Lost connection to testmanagerd。
