@@ -221,6 +221,69 @@ exit "$query"
                 ci["run"]("exit 17", Path(tmp))
             self.assertEqual(failure.exception.code, 17)
 
+    def test_failed_step_keeps_early_locations_and_original_failure(self):
+        # 运行原来的 step。断言在末尾 60 行之前，日志含坏字节和不应公开的夹具值。
+        fake = r'''
+test_debug() {
+    printf '\377\000\n'
+    echo "/tmp/private path/A.swift:17:3: error: -[CouliTests.Foo testA] : XCTAssertEqual failed - HIDDEN"
+    echo "Test Case '-[CouliTests.Foo testA]' failed (0.1 seconds)."
+    echo "Test Case '-[CouliTests.Foo testA]' passed (0.1 seconds)."
+    echo "/tmp/B.swift:59: error: -[CouliTests.Bar testB] : failed - Snapshot \"HIDDEN\" does not match reference."
+    echo "Test Case '-[CouliTests.Bar testB]' failed (0.1 seconds)."
+    echo "Test Case '-[CouliTests.Bar testB]' failed (0.1 seconds)."
+    echo "Test Case '-[X.X testC]::HIDDEN' failed (1 second)."
+    for i in {1..75}; do echo "filler"; done
+    return 65
+}
+step "test Debug" test_debug
+'''
+        setup = program({"part": "app2", "select": ["CouliTests/A"]}).split('step "xcodegen generate"')[0]
+        with tempfile.TemporaryDirectory() as dd:
+            result = subprocess.run(["/bin/bash", "-c", setup + fake, str(ci["VERIFY"])],
+                                    env=dict(os.environ, COULI_DERIVED_DATA=dd),
+                                    capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("FAIL  test Debug（退出 65", result.stdout)
+        self.assertEqual(result.stdout.count("filler"), 60)
+        self.assertIn("CouliTests.Bar testB", result.stdout)
+        self.assertEqual(result.stdout.count("B.swift:59"), 1)
+        self.assertIn("快照不一致", result.stdout)
+        self.assertIn("CouliTests.Foo testA", result.stdout)
+        self.assertIn("A.swift:17", result.stdout)
+        self.assertIn("随后通过", result.stdout)
+        self.assertNotIn("HIDDEN", result.stdout + result.stderr)
+        self.assertNotIn("private path", result.stdout + result.stderr)
+
+    def test_failure_report_is_bounded_and_prioritizes_unresolved_cases(self):
+        with tempfile.TemporaryDirectory() as dd:
+            log = Path(dd) / "test.log"
+            lines = [f"Test Case '-[Pkg.C test{i}]' {status} (1 second).\n"
+                     for i in range(30) for status in ("failed", "passed")]
+            log.write_text("".join(lines) + "Test case '-[Pkg.C testLast]' failed (1 second).\n")
+            result = subprocess.run(["python3", "-I", "-B", "tools/ci/hosted-verify.py", "failures", str(log)],
+                                    capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("Pkg.C testLast", result.stdout)
+        self.assertEqual(result.stdout.count("Pkg.C test"), 20)
+        self.assertIn("31", result.stdout)
+
+    def test_unavailable_diagnostics_preserve_visual_failure(self):
+        setup = program({"part": "wallet"}).split('step "xcodegen generate"')[0]
+        fake = r'''
+python3() { [[ "$3 $4" == "tools/ci/hosted-verify.py failures" ]] && echo "diagnostic"; return 9; }
+visual_group() { echo "original"; return 65; }
+step "visual" visual_group wallet_visual_tests
+'''
+        with tempfile.TemporaryDirectory() as dd:
+            result = subprocess.run(["/bin/bash", "-c", setup + fake, str(ci["VERIFY"])],
+                                    env=dict(os.environ, COULI_DERIVED_DATA=dd),
+                                    capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("diagnostic", result.stdout)
+        self.assertIn("original", result.stdout)
+        self.assertIn("FAIL  visual（退出 65", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

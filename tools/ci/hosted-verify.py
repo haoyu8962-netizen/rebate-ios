@@ -151,6 +151,12 @@ def program(entry=None):
     echo "$wallet $profile" >"$LOGS/visual-groups" || exit 1
 ''' + section(773, 788)
 
+    # 只读本次失败步骤自己的日志，保留原来的日志尾部、汇总和退出码。
+    tail = '        tail -n 60 "$log"\n'
+    lines[lines.index(tail)] = r'''        if [[ "$1" == test_debug || "$1" == visual_group ]]; then
+            python3 -I -B tools/ci/hosted-verify.py failures "$log" || echo "无法提取 XCTest 失败位置"
+        fi
+''' + tail
     setup = section(1, 698) + section(723, 723) + section(735, 741)
     part = entry["part"]
     if part in VISUAL:
@@ -213,6 +219,40 @@ def check(built, tested, matrix, results):
     return f"{len(parts)} 组全部通过，Debug 测试因 testmanagerd 崩溃重跑 {rounds} 轮"
 
 
+def report_failures(log):
+    """按 XCTest 方法归并重试。只展示标识、首次定位和固定分类，不转发断言内容。"""
+    name = rb"-\[(\w{1,100}\.\w{1,180} test\w{0,240})\]"
+    outcome = re.compile(rb"^Test [Cc]ase '" + name + rb"' (failed|passed)\b")
+    source = re.compile(rb"(?:^|/)([\w.+-]{1,128}\.swift:\d{1,8})(?::\d{1,6})?: error: " + name + rb" : ")
+    locations, failed = {}, {}
+    with log.open("rb") as stream:
+        for line in stream:
+            result = outcome.match(line)
+            if result:
+                case, status = result.groups()
+                if status == b"failed" or case in failed:
+                    failed[case] = status
+            elif b".swift:" in line and b"error: -[" in line:
+                site = source.search(line)
+                if site:
+                    location, case = site.groups()
+                    reason = line[site.end():]
+                    kind = "测试错误"
+                    if b"Snapshot " in reason and b"does not match reference" in reason:
+                        kind = "快照不一致"
+                    elif reason.startswith(b"XCTAssert"):
+                        kind = "断言失败"
+                    locations.setdefault(case, f"{location.decode('ascii')} {kind}")
+    if not failed:
+        print("XCTest | 未识别到用例失败记录")
+        return
+    print(f"XCTest | 识别到 {len(failed)} 条有过失败记录的用例，最多列出 20 条")
+    # 首轮失败后通过的记录排在最后，以免挤掉仍失败的用例。
+    for case in sorted(failed, key=lambda c: failed[c] == b"passed")[:20]:
+        status = "随后通过" if failed[case] == b"passed" else "失败"
+        print(f"XCTest | {status} | {case.decode('ascii')} | {locations.get(case, '未找到源码位置')}")
+
+
 def progress(logs):
     # step 将输出写入文件。仅报告近况，避免在托管日志里转发应用或夹具的原文。
     try:
@@ -261,6 +301,12 @@ def output(key, value):
 
 def main(command):
     env = os.environ
+    if command == "failures":
+        try:
+            report_failures(Path(sys.argv[2]))
+        except OSError:
+            sys.exit("XCTest | 读取本步骤的测试日志失败")
+        return
     if command == "wait-runtime":
         try:
             wait_for_runtime(sys.argv[2])
@@ -283,7 +329,7 @@ def main(command):
         run(program(entry), logs)
         output(entry["part"], coverage(entry, logs) if entry["part"] in DEBUG else 0)
     else:
-        raise SystemExit("用法：hosted-verify.py build | test | check | wait-runtime <UDID>")
+        raise SystemExit("用法：hosted-verify.py build | test | check | wait-runtime <UDID> | failures <log>")
 
 
 if __name__ == "__main__":
