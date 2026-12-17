@@ -82,6 +82,7 @@ struct SearchPasteEntry: View {
                 RebateLookupEntry(clipboard: clipboard)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(CouliSpacing.s3)
         .background(
             RoundedRectangle(cornerRadius: CouliRadius.card, style: .continuous)
