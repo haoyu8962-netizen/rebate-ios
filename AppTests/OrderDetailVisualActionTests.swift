@@ -5,7 +5,7 @@ import SwiftUI
 import UIKit
 import XCTest
 
-/// APP-08v-b 详情按钮分区（G-O06：reason.action 与【查看流水】进状态卡、底栏只留【去提现】；一个描边、两个首实心）与
+/// APP-08v-b 详情按钮分区（G-O06：reason.action 与【查看流水】进状态卡；第 4 批新稿【去提现】从底栏挪成状态卡入口行；一个描边、两个首实心）与
 /// 未知状态（G-O08：不显示写动作，只【刷新】+「查看流水」）。按钮集合 / 顺序 / 去向不变由 OrderDetailVisualRulesTests 与 UI 真点保护。
 @MainActor
 final class OrderDetailVisualActionTests: OrderVisualTestCase {
@@ -45,22 +45,27 @@ final class OrderDetailVisualActionTests: OrderVisualTestCase {
         XCTAssertNil(host?.probes["orderDetail.bottomBar"], "无提现不画底栏")
     }
 
-    /// 已结算：【去提现】只在底栏（白底铺满整宽、顶部分隔线、通栏 48），卡内没有；扣回【查看流水】只在卡内。
-    func testWithdrawOnlyInBottomBarLedgerOnlyInCard() async throws {
+    /// 已结算：新稿没有底部固定栏，状态固有的【去提现】改成状态卡底部入口行「查看余额与提现」（去向不变，UI 用例真点断言 Withdraw）：
+    /// 在状态卡内、排在「问 AI 这笔订单」之后（两行之间 1 分隔线）、整行宽 = 状态卡宽 − 2 × 卡内边距 s4（16）、行高 ≥ 44；
+    /// 扣回【查看流水】只在卡内，扣回单没有提现行。
+    func testWithdrawIsWalletEntryRowInStatusCardLedgerOnlyInCard() async throws {
         try await openDetail("detail_settled")
-        let bar = try rect("orderDetail.bottomBar")
+        XCTAssertNil(host?.probes["orderDetail.bottomBar"], "新稿没有底部固定栏")
+        let card = try rect("orderDetail.statusCard")
         let withdraw = try rect("orderDetail.action.withdraw")
-        assertInside(withdraw, bar, "【去提现】在底栏")
-        XCTAssertFalse(try rect("orderDetail.statusCard").intersects(withdraw), "卡内没有【去提现】")
-        assertNear(bar.minX, 0, 0.5, "底栏铺满左缘")
-        assertNear(bar.maxX, 390, 0.5, "底栏铺满右缘")
-        assertNear(bar.maxY, 844, 0.5, "底栏白底延伸到窗口底（含安全区）")
-        assertNear(withdraw.height, 48, 1, "底栏主按钮高 48")
-        assertNear(withdraw.width, 358, 1, "通栏（左右 16）")
-        XCTAssertGreaterThanOrEqual(bar.maxY - withdraw.maxY, 34 - 0.5, "按钮下方留 max(安全区, 16)")
+        assertInside(withdraw, card, "提现入口行在状态卡内")
+        XCTAssertEqual(try record("orderDetail.action.withdraw.label").text, "查看余额与提现",
+                       "草稿键 order_detail.wallet_entry")
+        let ask = try rect("orderDetail.askAI")
+        XCTAssertGreaterThanOrEqual(withdraw.minY, ask.maxY - 0.5, "问 AI 在前、提现行在后")
+        assertDisjoint(ask, withdraw, "两行命中区不重叠")
+        assertNear(withdraw.width, card.width - 32, 1, "整行宽 = 状态卡宽 − 2 × 16")
+        XCTAssertGreaterThanOrEqual(withdraw.height, 43.5, "整行一个目标 ≥ 44")
+        XCTAssertLessThanOrEqual(withdraw.maxY, try rect("orderDetail.product").minY + 0.5, "提现行在商品卡之前")
 
         try await openDetail("detail_clawed_back")
         assertInside(try rect("orderDetail.action.ledger"), try rect("orderDetail.statusCard"), "【查看流水】在卡内")
+        XCTAssertNil(host?.probes["orderDetail.action.withdraw"], "扣回单没有提现行")
         XCTAssertNil(host?.probes["orderDetail.bottomBar"])
     }
 

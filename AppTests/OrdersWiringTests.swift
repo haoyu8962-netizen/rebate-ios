@@ -68,8 +68,9 @@ final class OrdersWiringTests: XCTestCase {
         XCTAssertEqual(router.path.last?.route, "OrderDetail")
         XCTAssertEqual(router.path.last?.params, ["order_id": .string("o1")])
         router.path.removeAll()
+        // 第 4 批新稿：右上 / 置顶「订单帮助」去 Help（UI-r3 pages.csv「新稿无找回入口，保留历史链接兼容」；FindOrder 路由仍注册）
         page.onFindOrder()
-        XCTAssertEqual(router.path.last?.route, "FindOrder")
+        XCTAssertEqual(router.path.last?.route, "Help")
         XCTAssertEqual(router.path.last?.params, [:])
         router.path.removeAll()
         page.onHome()

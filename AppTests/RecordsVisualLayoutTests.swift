@@ -66,8 +66,9 @@ final class RecordsVisualLayoutTests: RecordsVisualTestCase {
                                                                                                   "month": "10"]))
     }
 
-    /// W20：一月一张白卡（同月相邻行同一张卡，不同月不同卡）；行间 1 分隔线、行上下 12；行内容左距卡片 16。
-    func testW20OneCardPerMonthRowsSeparated() async throws {
+    /// W20（UI-r3 改版）：同月相邻行仍归一组（card 字段 = 月组，不同月不同组），但每笔一张白卡、卡间 12（RecordMonthCard 的
+    /// VStack spacing s3），组内不再画分隔线；行上下内边距 12（s3）、行内容左距卡 16（s4）不变。
+    func testW20OneCardPerRowGroupedByMonth() async throws {
         let (_, image) = try await openRecords(waitFor: "records.row.REJECTED")
         let october = try record("records.row.PENDING").card
         let september = try record("records.row.PAID").card
@@ -79,23 +80,27 @@ final class RecordsVisualLayoutTests: RecordsVisualTestCase {
             let cardRect = try rect(card)
             let upper = try rect("records.row.\(first)")
             let lower = try rect("records.row.\(second)")
-            assertInside(upper, cardRect, "\(first) 在卡内")
-            assertInside(lower, cardRect, "\(second) 在卡内")
+            assertInside(upper, cardRect, "\(first) 在月组内")
+            assertInside(lower, cardRect, "\(second) 在月组内")
             let gap = lower.minY - upper.maxY
-            XCTAssertTrue((-0.5...1.5).contains(gap), "\(first)/\(second) 行紧接（中间只有 1 分隔线），实际间隙 \(gap)")
-            XCTAssertTrue(hasDivider(image, between: upper.maxY - 1, and: lower.minY + 1,
-                                     span: (cardRect.minX + 20)...(cardRect.maxX - 20)), "\(first)/\(second) 之间有分隔线")
+            assertNear(gap, 12, 1, "\(first)/\(second) 两张卡间距 s3 = 12")
             for id in [first, second] {
                 let row = try rect("records.row.\(id)")
+                assertNear(row.width, cardRect.width, 0.5, "\(id) 卡与月组同宽")
                 assertNear(try rect("records.row.\(id).amount").minY - row.minY, 12, 1.5, "\(id) 行上内边距 12")
                 assertNear(row.maxY - (try rect("records.row.\(id).line")).maxY, 12, 1.5, "\(id) 行下内边距 12")
-                assertNear(try rect("records.row.\(id).amount").minX - cardRect.minX, 16, 1, "\(id) 行内容左距 16")
+                assertNear(try rect("records.row.\(id).amount").minX - row.minX, 16, 1, "\(id) 行内容左距 16")
+                // 每张卡本身是白底（surface）
+                XCTAssertGreaterThan(share(image, in: row.insetBy(dx: 4, dy: 4),
+                                           near: pixel(CouliColor.backgroundSurface, dark: false), tolerance: 3), 0.6,
+                                     "\(id) 白卡")
             }
+            // 卡间隙露出页面底（不是白卡连成一片）
+            let strip = CGRect(x: cardRect.minX + 20, y: upper.maxY + 3, width: cardRect.width - 40,
+                               height: max(gap - 6, 1))
+            let white = share(image, in: strip, near: pixel(CouliColor.backgroundSurface, dark: false), tolerance: 3)
+            XCTAssertLessThan(white, 0.5, "\(first)/\(second) 卡间露出页面底")
         }
-        // 卡片本身是白底（surface）
-        let cardRect = try rect(october)
-        XCTAssertGreaterThan(share(image, in: cardRect.insetBy(dx: 4, dy: 4),
-                                   near: pixel(CouliColor.backgroundSurface, dark: false), tolerance: 3), 0.6, "白卡")
     }
 
     // MARK: - 收起行（W21、W22）
@@ -134,8 +139,8 @@ final class RecordsVisualLayoutTests: RecordsVisualTestCase {
         }
     }
 
-    /// W22：收起行——金额 17/600、时间 · 渠道 + 脱敏账号 12 次文字、副文案只显示首句 14 主文字（其余句不画）；右侧 20 箭头朝下，
-    /// 展开后朝上（翻转）。
+    /// W22：收起行——金额 17/600、时间 · 渠道 + 脱敏账号 12 次文字、副文案只显示首句 14 主文字（其余句不画）；右侧 20 箭头朝右 ›（UI-r3），
+    /// 展开后卡头箭头朝下 ⌄。
     func testW22CollapsedRowFirstSentenceAndArrow() async throws {
         let (page, image) = try await openRecords(waitFor: "records.row.PENDING.line")
         try assertBase("records.row.PENDING.amount", 17, "金额")
@@ -155,21 +160,21 @@ final class RecordsVisualLayoutTests: RecordsVisualTestCase {
         let arrow = try rect("records.row.PENDING.arrow")
         assertNear(arrow.width, 20, 1, "箭头 20")
         XCTAssertGreaterThan(arrow.minX, try rect("records.row.PENDING.pill").maxX - 0.5, "箭头在胶囊右侧")
-        let down = await nearestIcon(image, in: arrow, candidates: ["chevron.down", "chevron.up"],
-                                     background: CouliColor.backgroundSurface, ink: CouliColor.textSecondary)
-        XCTAssertEqual(down, "chevron.down", "收起朝下")
+        let collapsed = await nearestIcon(image, in: arrow, candidates: ["chevron.right", "chevron.down", "chevron.up"],
+                                          background: CouliColor.backgroundSurface, ink: CouliColor.textSecondary)
+        XCTAssertEqual(collapsed, "chevron.right", "收起朝右 ›（UI-r3）")
         try page.toggle("PENDING")
         let expanded = await page.stable { $0.probes["records.detail.PENDING.header.arrow"] != nil }
         let flipped = try XCTUnwrap(expanded)
-        let up = await nearestIcon(flipped, in: try rect("records.detail.PENDING.header.arrow"),
-                                   candidates: ["chevron.down", "chevron.up"], background: CouliColor.backgroundSurface,
-                                   ink: CouliColor.textSecondary)
-        XCTAssertEqual(up, "chevron.up", "展开朝上")
+        let opened = await nearestIcon(flipped, in: try rect("records.detail.PENDING.header.arrow"),
+                                       candidates: ["chevron.right", "chevron.down", "chevron.up"],
+                                       background: CouliColor.backgroundSurface, ink: CouliColor.textSecondary)
+        XCTAssertEqual(opened, "chevron.down", "展开朝下 ⌄（UI-r3），与收起的 › 不同")
     }
 
     // MARK: - 展开卡（W23–W29）
 
-    /// W23：展开项单独成卡（与同月其余收起行的卡分开），卡头「申请金额」12 + 金额 28/700 等宽 + 胶囊 + 朝上箭头；展开时不再保留收起行。
+    /// W23：展开项单独成卡（与同月其余收起行的卡分开），卡头「申请金额」12 + 金额 28/700 等宽 + 胶囊 + 朝下箭头（UI-r3）；展开时不再保留收起行。
     func testW23ExpandedCardSeparateHeader() async throws {
         try await openRecords(expand: ["PENDING"])
         let detail = try rect("records.detail.PENDING")
@@ -182,7 +187,7 @@ final class RecordsVisualLayoutTests: RecordsVisualTestCase {
         XCTAssertEqual(try text("records.detail.PENDING.header.amount"), RecordsVisualData.money(1000))
         try assertWholeAmount("records.detail.PENDING.header.amount", inside: detail, "申请金额大数")
         XCTAssertEqual(try text("records.detail.PENDING.header.pill.text"), "审核中")
-        assertInside(try rect("records.detail.PENDING.header.arrow"), detail, "朝上箭头在卡内")
+        assertInside(try rect("records.detail.PENDING.header.arrow"), detail, "卡头箭头在卡内")
         assertNear(try rect("records.detail.PENDING.header.label").minX - detail.minX, 16, 1, "卡内边距 16")
     }
 

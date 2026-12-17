@@ -2,7 +2,7 @@ import XCTest
 
 /// APP-08v-b 订单详情真点（真实 App + 假服务 + `debug.order.log`）：所有资金 / 写动作按钮与查看类入口从真实控件点击出发，
 /// 断言精确路由、参数与次数（brief §4.4；G-O06 挪位置后落点与次数不变）；G-O08 未知状态；读屏顺序（规格 §6「状态 → 金额 → 原因 →
-/// 按钮」）；Android b r1 S2-2（申诉进度与按钮边缘错投）、S2-3（无底栏页底部安全区）。
+/// 按钮」）；Android b r1 S2-2（申诉进度与按钮边缘错投）、S2-3（页底安全区；第 4 批新稿整页无底栏）。
 @MainActor
 final class OrderDetailVisualUITests: XCTestCase, OrderVisualUITest {
     override func setUp() async throws {
@@ -64,10 +64,13 @@ final class OrderDetailVisualUITests: XCTestCase, OrderVisualUITest {
 
     // MARK: - 资金 / 写动作按钮（逐个真点）
 
-    func testWithdrawInBottomBarOpensWithdrawOnce() throws {
+    /// 第 4 批新稿：【去提现】改为状态卡入口行「查看余额与提现」，去向与次数不变。
+    func testWalletEntryRowOpensWithdrawOnce() throws {
         let app = try launchDetail("detail_settled")
-        let added = press(app, button(app, "withdraw"))
-        XCTAssertEqual(added.filter { $0.hasPrefix("route:") }, ["route:Withdraw"], "【去提现】→ Withdraw {}，一次")
+        let row = button(app, "withdraw")
+        XCTAssertEqual(row.label, "查看余额与提现", "入口行文案（草稿键 order_detail.wallet_entry）")
+        let added = press(app, row)
+        XCTAssertEqual(added.filter { $0.hasPrefix("route:") }, ["route:Withdraw"], "提现入口行 → Withdraw {}，一次")
     }
 
     func testAppealInCardOpensAppealOnce() throws {
@@ -147,8 +150,7 @@ final class OrderDetailVisualUITests: XCTestCase, OrderVisualUITest {
     func testAskAIOpensAgentChatWithOrderContext() throws {
         let app = try launchDetail("detail_estimated")
         let ask = node(app, "orderDetail.askAI")
-        app.swipeUp()
-        XCTAssertTrue(ask.waitForExistence(timeout: 5), "【问问 AI】整行在时间线之后")
+        XCTAssertTrue(ask.waitForExistence(timeout: 5), "「问 AI 这笔订单」是状态卡入口行（第 4 批新稿）")
         let added = press(app, ask)
         XCTAssertEqual(added.filter { $0.hasPrefix("route:") }, ["route:AgentChat?context.order_id=C"],
                        "AgentChat 带订单 context，不自动发送")
@@ -188,7 +190,8 @@ final class OrderDetailVisualUITests: XCTestCase, OrderVisualUITest {
 
     // MARK: - 读屏 / 安全区
 
-    /// 读屏顺序：返回 → 标题 → 状态标题 → 眼睛 → 返利金额 → 实付 → 原因区 heading → 卡内按钮 → 商品卡 → 时间线 → 问问 AI。
+    /// 读屏顺序（第 4 批新稿）：返回 → 标题 → 眼睛（首行「订单状态」小字读屏隐藏，眼睛在其行尾、位于状态标题之上）→ 状态标题 →
+    /// 返利大金额 → 实付小字 → 原因区 heading → 卡内按钮 → 问 AI 入口行（状态卡底部）→ 商品卡。
     func testReadingOrderStatusAmountReasonButton() throws {
         let app = try launchDetail("detail_blacklist")
         let items = try readingOrder(app)
@@ -202,23 +205,24 @@ final class OrderDetailVisualUITests: XCTestCase, OrderVisualUITest {
         let appeal = index(items, "【去申诉】") { $0.id == "orderDetail.action.appeal" }
         let product = index(items, "商品") { $0.label.contains("剃须刀") }
         let ask = index(items, "问问 AI") { $0.id == "orderDetail.askAI" }
-        let order = [title, status, eye, rebate, paid, heading, appeal, product, ask]
-        XCTAssertEqual(order, order.sorted(), "读屏顺序：状态 → 金额 → 原因 → 按钮 → 商品 → 问问 AI")
+        let order = [title, eye, status, rebate, paid, heading, appeal, ask, product]
+        XCTAssertEqual(order, order.sorted(), "读屏顺序：眼睛 → 状态 → 金额 → 原因 → 按钮 → 问 AI → 商品")
         XCTAssertTrue(items[heading].type == .staticText || items[heading].type == .other)
     }
 
-    /// Android b r1 S2-3：没有底栏的页面滚到底，最后一张卡（问问 AI）完整在主屏指示条之上。
+    /// Android b r1 S2-3：页面滚到底，最后一张卡（第 4 批新稿是订单进度卡）完整在主屏指示条之上。
     func testLastCardStaysAboveHomeIndicatorWithoutBottomBar() throws {
         let app = try launchDetail("detail_reviewing")
-        XCTAssertFalse(node(app, "orderDetail.action.withdraw").exists, "前提：没有底栏")
+        XCTAssertFalse(node(app, "orderDetail.action.withdraw").exists, "前提：审核中没有提现入口行")
         for _ in 0..<4 {
             app.swipeUp()
         }
         Thread.sleep(forTimeInterval: 0.8)
-        let ask = node(app, "orderDetail.askAI")
-        XCTAssertTrue(ask.exists)
+        let timeline = node(app, "orderDetail.timeline")
+        XCTAssertTrue(timeline.exists, "订单进度卡是末卡")
         let window = app.windows.firstMatch.frame
         let insetBottom = window.maxY - 34
-        XCTAssertLessThanOrEqual(ask.frame.maxY, insetBottom + 0.5, "末卡底边在安全区之上（\(ask.frame) / \(window)）")
+        XCTAssertLessThanOrEqual(timeline.frame.maxY, insetBottom + 0.5,
+                                 "末卡底边在安全区之上（\(timeline.frame) / \(window)）")
     }
 }

@@ -69,7 +69,10 @@ final class OrderListVisualReviewR2UITests: XCTestCase, TradeUITest {
         case .pageError:
             app = launch(start + ["-CouliFakeOrders", "history=2025-09-01"])
             XCTAssertTrue(element(app, firstCard).waitForExistence(timeout: 20), "列表出现")
+            // 第 4 批新稿：搜索框收在右上搜索图标后面，点开才出现（并聚焦）
+            element(app, "orders.searchToggle").tap()
             let field = app.textFields["orders.search"]
+            XCTAssertTrue(field.waitForExistence(timeout: 5), "点右上搜索展开搜索框")
             field.tap()
             field.typeText("pageerr\n")
             Thread.sleep(forTimeInterval: 1.5)
@@ -86,18 +89,18 @@ final class OrderListVisualReviewR2UITests: XCTestCase, TradeUITest {
             app.swipeUp()
         }
         XCTAssertTrue(tailElement.exists && tailElement.isHittable, "前提：\(tail) 列表尾 \(tailID) 已出现")
-        // 停在中部：从底部小步往回拖，直到【月份】可点为止（控件区在惰性列表里，滚出视口就不存在），并且搜索框已滚出视口（不在顶）、
-        // 列表尾不可见（不在底）。小步拖动、慢速，不甩动。
+        // 停在中部：从底部小步往回拖，直到【月份】可点为止（控件区在惰性列表里，滚出视口就不存在），并且它上方的子 Tab 已滚出视口
+        // （不在顶；第 4 批新稿搜索框默认收起，原「搜索框已滚出」改用紧挨筛选行上方的子 Tab 判）、列表尾不可见（不在底）。小步拖动、慢速，不甩动。
         let month = element(app, "orders.filter.month")
-        let search = app.textFields["orders.search"]
+        let tabs = element(app, "orders.tab.self")
         for _ in 0..<40 where !(month.exists && month.isHittable) {
             drag(app, from: 0.45, to: 0.55)
         }
-        for _ in 0..<10 where search.exists && search.isHittable {
+        for _ in 0..<10 where tabs.exists && tabs.isHittable {
             drag(app, from: 0.55, to: 0.5)
         }
         XCTAssertTrue(month.exists && month.isHittable, "前提：【月份】在视口内可点")
-        XCTAssertFalse(search.exists && search.isHittable, "前提：列表停在中部（搜索框已滚出，不在顶）")
+        XCTAssertFalse(tabs.exists && tabs.isHittable, "前提：列表停在中部（子 Tab 已滚出，不在顶）")
         XCTAssertFalse(tailElement.exists && tailElement.isHittable, "前提：列表停在中部（列表尾不可见，不在底）")
         // D10-362 ①：列表尾在惰性列表之外常驻——停在中部、不可见时也已建出（在读屏树里）。放到最后断言，先看是否卡死
         let tailBuilt = tailElement.exists

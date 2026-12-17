@@ -82,12 +82,33 @@ final class PrivacyVisualUITests: XCTestCase, MeVisualUITest {
         XCTAssertTrue(node(app, "about.page").waitForExistence(timeout: 10), "没有进关于")
         let items = try spoken(app)
         keep(items, "about-order")
-        assertOrder(items, ["关于凑狸", "凑狸", "版本 .*", "生成式 AI 服务公示", "复制诊断信息"])
+        assertOrder(items, ["关于凑狸", "凑狸", "版本 .*", "生成式 AI 服务公示", "用户协议", "隐私政策", "复制诊断信息"])
         node(app, "about.copy").tap()
         let done = "toast:已复制，可以粘贴给客服"
         let log = waitMeLog(app, done)
         XCTAssertEqual(count(log, done), 1, "提示一次：\(log)")
         XCTAssertEqual(count(log, "copy"), 1, "写入口一次：\(log)")
+    }
+
+    /// UI-r3 关于页协议两行：同一行连点两下只开一层协议页；返回后再点另一行照常打开（opening 在回到本页时复位）。
+    func testAboutAgreementDoubleTapOpensOnce() throws {
+        let app = try launchMe()
+        try requireMeLog(app)
+        enterSettings(app)
+        reveal(app, "settings.row.about").tap()
+        XCTAssertTrue(node(app, "about.page").waitForExistence(timeout: 10), "没有进关于")
+        let user = reveal(app, "about.agreement.agreement")
+        XCTAssertGreaterThanOrEqual(user.frame.height, 43.5, "行命中高")
+        user.doubleTap()
+        let entry = "route:Agreement"
+        _ = waitMeLog(app, entry)
+        Thread.sleep(forTimeInterval: 1.0)
+        XCTAssertEqual(count(meLog(app), entry), 1, "连点只开一层：\(meLog(app))")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(node(app, "about.page").waitForExistence(timeout: 10), "返回一次就回到关于（只压了一层）")
+        reveal(app, "about.agreement.privacy").tap()
+        let log = waitMeLog(app, entry, count: 2)
+        XCTAssertEqual(count(log, entry), 2, "回到关于后另一行照常打开：\(log)")
     }
 
     /// 真 `.sheet`：打不开半屏读屏顺序、默认 detent 下三个动作都点得到；重试一次；链接真点开帮助一次。

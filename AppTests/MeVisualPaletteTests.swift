@@ -17,16 +17,18 @@ final class MeVisualPaletteTests: MeVisualTestCase {
             line: line
         )
         let hero = try rect("me.hero", file: file, line: line)
-        let identity = try rect("me.identity", file: file, line: line)
-        let canvas = CGRect(x: 2, y: identity.midY - 8, width: 10, height: 16)
+        // UI-r3：页面顶部 320pt 是 brand.subtle → 透明的渐变（身份行不再是白卡，直接在渐变上），纯页底取渐变之下：画面底部左缘 16 的留白
+        let canvas = CGRect(x: 2, y: image.size.height - 24, width: 10, height: 16)
         XCTAssertGreaterThan(
             share(image, in: canvas, near: pixel(CouliColor.backgroundCanvas, dark: dark), tolerance: 3),
             0.9,
-            "页面底",
+            "页面底（渐变之下）",
             file: file,
             line: line
         )
-        let inside = CGRect(x: identity.maxX - 20, y: identity.minY + 6, width: 12, height: 8)
+        // 卡片底改取宫格白卡（标题行右侧空白处：卡右缘内 20、卡顶下 6）
+        let more = try rect("me.grid.more", file: file, line: line)
+        let inside = CGRect(x: more.maxX - 20, y: more.minY + 6, width: 12, height: 8)
         XCTAssertGreaterThan(
             share(image, in: inside, near: pixel(CouliColor.backgroundSurface, dark: dark), tolerance: 3),
             0.9,

@@ -9,7 +9,7 @@ import XCTest
 
 /// APP-08v-b iOS 测试 b v2：独立评审 r1（review-b-ios-r1.md）的测试缺口。
 /// - S2-2：【刷新】在 42901 共享禁用期内、请求在途时置灰（两帧一致后取色 = 禁用令牌底色）；禁用期内按钮动作零请求；
-/// - S2-1：已结算 + 下发【联系客服】：底栏【去提现】是实心主按钮，整页至少一个实心主按钮；
+/// - S2-1：已结算 + 下发【联系客服】：第 4 批新稿【去提现】改为状态卡入口行，与卡内【联系客服】各自可点、不重叠；
 /// - S2-4：【问问 AI】的 App 出口经 Router 判定后确实进入 AgentChat（Tab 根），参数带 context.order_id。
 ///
 /// 进程内没有触摸合成；读屏激活在宿主里也拿不到 SwiftUI 读屏树（b v2 首跑实测：`orderDetail.refresh` 找不到）。
@@ -107,26 +107,25 @@ final class OrderDetailVisualReviewR1Tests: OrderVisualTestCase {
 
     // MARK: - S2-1 已结算 + 联系客服
 
-    /// 已结算且下发 CONTACT_CS：卡内【联系客服】（单个，描边）、底栏【去提现】实心主按钮（品牌色）；整页至少一个实心主按钮。
-    func testSettledWithContactServiceKeepsFilledWithdraw() async throws {
+    /// 已结算且下发 CONTACT_CS：卡内【联系客服】（单个，描边）；【去提现】按第 4 批新稿是状态卡底部入口行「查看余额与提现」
+    /// （不再是底栏实心主按钮，原「整页至少一个实心主按钮」随新稿取消）：入口行在卡内按钮之下、各自命中 ≥ 44 且不重叠。
+    func testSettledWithContactServiceKeepsWalletEntryRow() async throws {
         var detail = try OrderVisualData.detail("detail_settled")
         detail["reason_action"] = ["CONTACT_CS"]
-        let (page, image) = try await openDetail(detail)
-        let pixels = ProductVisualPixels(image)
-        let primary = ProductVisualPixels.RGB(CouliColor.brandPrimary, dark: false)
+        let (_, image) = try await openDetail(detail)
+        XCTAssertNil(host?.probes["orderDetail.bottomBar"], "新稿没有底栏")
+        let card = try rect("orderDetail.statusCard")
         let withdraw = try rect("orderDetail.action.withdraw")
-        assertInside(withdraw, try rect("orderDetail.bottomBar"), "【去提现】在底栏")
+        assertInside(withdraw, card, "提现入口行在状态卡内")
         let contact = try rect("orderDetail.action.contact_cs")
-        assertInside(contact, try rect("orderDetail.statusCard"), "【联系客服】在卡内")
-        let withdrawFill = pixels.color(at: CGPoint(x: withdraw.minX + 6, y: withdraw.midY))
-        XCTAssertTrue(withdrawFill.near(primary, tolerance: 20),
-                      "底栏【去提现】是实心主按钮（底色 \(withdrawFill)，品牌色 \(primary)）")
-        let actions = page.probes.records.values
-            .filter { $0.id.hasPrefix("orderDetail.action.") && $0.role == "button" }
-        let filled = actions.filter {
-            pixels.color(at: CGPoint(x: $0.rect.minX + 6, y: $0.rect.midY)).near(primary, tolerance: 20)
-        }
-        XCTAssertFalse(filled.isEmpty, "整页至少一个实心主按钮（按钮：\(actions.map(\.id).sorted())）")
+        assertInside(contact, card, "【联系客服】在卡内")
+        XCTAssertGreaterThanOrEqual(withdraw.minY, try rect("orderDetail.action.contact_cs.hit").maxY - 0.5,
+                                    "入口行在卡内按钮之下")
+        XCTAssertGreaterThanOrEqual(withdraw.height, 43.5, "提现行命中 ≥ 44")
+        assertDisjoint(withdraw, try rect("orderDetail.action.contact_cs.hit"), "提现行与【联系客服】命中区不重叠")
+        let primary = ProductVisualPixels.RGB(CouliColor.brandPrimary, dark: false)
+        let fill = ProductVisualPixels(image).color(at: CGPoint(x: contact.minX + 6, y: contact.midY))
+        XCTAssertFalse(fill.near(primary, tolerance: 20), "单个卡内按钮是描边次按钮（\(fill)）")
     }
 
     // MARK: - S2-4【问问 AI】经 Router 落地

@@ -129,43 +129,52 @@ final class WalletVisualLayoutTests: WalletVisualTestCase {
 
     // MARK: - 预估区（W9–W12，G-W04、G-W07）
 
-    /// W9：两列——左钟表 +「预估收益」+ 问号（返利色）、¥56.78（22，返利色）、「其中已收货 ¥34.56」（12）；右「最早预计」（12）+「10 月结算」（22，主文字色）。
-    func testEstimateTwoColumns() async throws {
+    /// W9（UI-r3 改版）：预估卡首行「预估收益 + 问号」¥56.78（22）「其中已收货 ¥34.56」（12）同排（CouliFlowLayout，横距 s3 = 12），
+    /// 下一行写结算时间「最早预计 10 月结算」（12，次文字色；VStack spacing s2 = 8）。原两列 + 钟表图标取消；预估金额按稿用主文字色（稿 my-wallet.css
+    /// .cashEstimateRow4 b 不设颜色）。
+    func testEstimateRowThenTimingLine() async throws {
         let (_, image) = try await openWallet("normal", waitFor: "wallet.estimate")
         XCTAssertEqual(try text("wallet.estimate.left.value"), WalletVisualData.money(5678), "estimated_total_fen 原值")
         XCTAssertEqual(try text("wallet.estimate.left.note"), "其中已收货 " + WalletVisualData.money(3456))
         try assertBase("wallet.estimate.left.label", 14, "预估收益标签")
         try assertBase("wallet.estimate.left.value", 22, "预估金额")
         try assertBase("wallet.estimate.left.note", 12, "已收货附注")
-        XCTAssertEqual(try text("wallet.estimate.right.label"), texts.text("wallet.earliest_label"))
-        let month = try text("wallet.estimate.right.value")
-        XCTAssertTrue(month.contains("10") && month.hasSuffix("结算"), "右列「10 月结算」：\(month)")
-        try assertBase("wallet.estimate.right.label", 12, "最早预计标签")
-        try assertBase("wallet.estimate.right.value", 22, "月份")
-        let left = try rect("wallet.estimate.left.value")
-        let right = try rect("wallet.estimate.right.value")
-        XCTAssertTrue(sameRow(left, right), "两列数值同行对齐")
-        XCTAssertLessThan(left.maxX, right.minX, "左预估、右月份")
+        let labelRow = try rect("wallet.estimate.left.labelRow")
+        let value = try rect("wallet.estimate.left.value")
+        let note = try rect("wallet.estimate.left.note")
+        // 390 默认字号：卡内可用 390 − 2×16 − 2×16 = 326；标签行约 4×14 + 4 + 问号 14、金额约 6×13、附注约 11×12，加两处横距 12 不超过 326，同排
+        XCTAssertTrue(sameRow(labelRow, value) && sameRow(value, note), "默认宽度：标签、金额、附注同一行")
+        XCTAssertLessThan(labelRow.maxX, value.minX, "标签在金额左")
+        XCTAssertLessThan(value.maxX, note.minX, "金额在附注左")
+        assertNear(value.minX - labelRow.maxX, 12, 1, "标签行 → 金额 横距 s3 = 12")
+        let expected = texts.text("wallet.earliest_label") + " " + texts.format("wallet.earliest", ["month": "10"])
+        let timing = try text("wallet.estimate.right.value")
+        XCTAssertTrue(timing.hasPrefix(texts.text("wallet.earliest_label")) && timing.contains("10")
+            && timing.hasSuffix("结算"), "结算时间一行「最早预计 10 月结算」：\(timing)（期望形如 \(expected)）")
+        XCTAssertNil(host?.probes["wallet.estimate.right.label"], "不再有右列标签")
+        try assertBase("wallet.estimate.right.value", 12, "结算时间行 12")
+        let line = try rect("wallet.estimate.right.value")
+        let rowBottom = max(labelRow.maxY, value.maxY, note.maxY)
+        assertNear(line.minY - rowBottom, 8, 1.5, "首行 → 结算时间行 s2 = 8")
+        assertNear(line.minX, labelRow.minX, 0.5, "结算时间行与标签左对齐")
         XCTAssertEqual(try text("wallet.paused.text"), "其中 " + WalletVisualData.money(456) + " 暂缓入账")
-        let rebate = pixel(CouliColor.rebateText, dark: false)
         let primary = pixel(CouliColor.textPrimary, dark: false)
-        XCTAssertGreaterThan(count(image, in: left, near: rebate), 30, "预估金额返利色")
-        XCTAssertGreaterThan(count(image, in: right, near: primary), 30, "月份主文字色")
-        XCTAssertLessThan(count(image, in: right, near: rebate), 5, "月份不用返利色")
-        let clock = try rect("wallet.estimate.left.icon")
-        let found = await nearestIcon(image, in: clock, candidates: ["clock", "info.circle", "questionmark.circle"],
-                                      background: CouliColor.backgroundSurface, ink: CouliColor.rebateText)
-        XCTAssertEqual(found, "clock", "标签前钟表")
+        let secondary = pixel(CouliColor.textSecondary, dark: false)
+        XCTAssertGreaterThan(count(image, in: value, near: primary), 30, "预估金额主文字色（UI-r3）")
+        XCTAssertGreaterThan(count(image, in: line, near: secondary), 15, "结算时间次文字色")
+        XCTAssertLessThan(count(image, in: line, near: pixel(CouliColor.rebateText, dark: false)), 5, "结算时间不用返利色")
+        XCTAssertNil(host?.probes["wallet.estimate.left.icon"], "UI-r3 去掉标签前钟表")
         try assertHit("wallet.estimate.left.help.hit", covers: "wallet.estimate.left.help", "预估收益问号")
     }
 
-    /// W10（G-W07）：入账核对中放右列「结算进度 / 入账核对中」（22），不再是单独一行，不造月份。
-    func testOverdueRightColumn() async throws {
+    /// W10（G-W07）：入账核对中写在结算时间那一行（取代月份），不造月份，也不出旧的单独一行。
+    func testOverdueTimingLine() async throws {
         try await openWallet("overdue", waitFor: "wallet.estimate")
-        XCTAssertEqual(try text("wallet.estimate.right.label"), "结算进度", "草稿 wallet.settle_progress（G-W07）")
-        XCTAssertEqual(try text("wallet.estimate.right.value"), texts.text("wallet.overdue"))
-        try assertBase("wallet.estimate.right.value", 22, "入账核对中")
-        XCTAssertTrue(sameRow(try rect("wallet.estimate.left.value"), try rect("wallet.estimate.right.value")))
+        XCTAssertEqual(try text("wallet.estimate.right.value"), texts.text("wallet.overdue"), "入账核对中（G-W07）")
+        XCTAssertNil(host?.probes["wallet.estimate.right.label"], "UI-r3 不再有「结算进度」标签")
+        try assertBase("wallet.estimate.right.value", 12, "入账核对中 12（结算时间行）")
+        XCTAssertGreaterThanOrEqual(try rect("wallet.estimate.right.value").minY,
+                                    try rect("wallet.estimate.left.value").maxY - 0.5, "在预估金额之下")
         XCTAssertFalse(allTexts.contains { $0.hasSuffix("结算") }, "没有月份就不造月份")
         XCTAssertNil(host?.probes["wallet.overdue"], "旧的单独一行不再出现")
     }
@@ -216,8 +225,8 @@ final class WalletVisualLayoutTests: WalletVisualTestCase {
         XCTAssertNil(host?.probes["wallet.entry.Earnings"], "生产 since=null：没有收益入口")
     }
 
-    /// W13 / W14：收益入口打开时三列等分；收益看板用柱状图（不是折线 trend）。
-    func testEarningsEntryThreeColumnsBarChart() async throws {
+    /// W13 / W14：收益入口打开时三列等分；收益看板用趋势图（UI-r3 改为 trend，与「我的」宫格同一图标）。
+    func testEarningsEntryThreeColumnsTrendIcon() async throws {
         let (_, image) = try await openWallet("normal", earnings: true, waitFor: "wallet.entry.Earnings")
         let ids = ["wallet.entry.OrderList", "wallet.entry.Ledger", "wallet.entry.Earnings"]
         let cells = try ids.map { try rect($0) }
@@ -228,7 +237,7 @@ final class WalletVisualLayoutTests: WalletVisualTestCase {
         let icon = try rect("wallet.entry.Earnings.icon")
         let found = await nearestIcon(image, in: icon, candidates: ["chart.bar", "chart.line.uptrend.xyaxis"],
                                       background: CouliColor.backgroundSurface, ink: CouliColor.textPrimary)
-        XCTAssertEqual(found, "chart.bar", "收益看板柱状图（W14）")
+        XCTAssertEqual(found, "chart.line.uptrend.xyaxis", "收益看板趋势图（UI-r3，W14 改）")
     }
 
     // MARK: - 金额隐藏（W17）

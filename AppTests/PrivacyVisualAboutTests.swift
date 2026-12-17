@@ -65,7 +65,7 @@ final class PrivacyVisualAboutTests: PrivacyVisualTestCase {
         try assertInk(image, "about.filing.title", CouliColor.textSecondary, "分组名次文字")
     }
 
-    /// 通栏次按钮带 20 复制图标（间距 8）→ 8 → 居中说明 12；块间 16。
+    /// 通栏次按钮带 20 复制图标（间距 8）→ 8 → 居中说明 12；块间 16（页面 VStack spacing s4）。UI-r3 在公示与按钮之间多了协议两行卡（about.docs）。
     func testCopyBlock() async throws {
         let image = try await openAbout(waitFor: "about.copy.desc")
         let card = try rect("about.filing.card")
@@ -73,7 +73,9 @@ final class PrivacyVisualAboutTests: PrivacyVisualTestCase {
         let icon = try rect("about.copy.icon")
         let label = try record("about.copy.label")
         let desc = try rect("about.copy.desc")
-        assertNear(button.minY - card.maxY, 16, 2, "块间 16")
+        let docs = try rect("about.docs")
+        assertNear(docs.minY - card.maxY, 16, 2, "公示 → 协议卡 块间 16")
+        assertNear(button.minY - docs.maxY, 16, 2, "协议卡 → 按钮 块间 16")
         assertNear(button.width, Board.width, 1, "通栏")
         XCTAssertGreaterThanOrEqual(button.height, 47.5, "min 48")
         assertNear(icon.width, 20, 1, "图标 20")
@@ -89,12 +91,31 @@ final class PrivacyVisualAboutTests: PrivacyVisualTestCase {
         XCTAssertEqual(found, "doc.on.doc", "系统图标集（D10-559）")
     }
 
-    /// 登记前：AI 公示整节不显示，按钮块直接接头部；备案号行不显示（G-P23）。
+    /// UI-r3 关于页协议入口（app-about §2）：用户协议、隐私政策两行一张卡，通栏、行命中 ≥ 44、中间一条分隔线、上下顺序固定。
+    func testAgreementRows() async throws {
+        try await openAbout(waitFor: "about.agreement.privacy")
+        let docs = try rect("about.docs")
+        assertNear(docs.minX, Board.side, 1, "卡左 16")
+        assertNear(docs.width, Board.width, 1, "通栏")
+        let user = try rect("about.agreement.agreement")
+        let privacy = try rect("about.agreement.privacy")
+        for (name, row) in [("用户协议", user), ("隐私政策", privacy)] {
+            XCTAssertGreaterThanOrEqual(row.height, 43.5, "\(name) 行命中 ≥ 44")
+            assertInside(row, docs, "\(name) 在卡内")
+        }
+        XCTAssertLessThanOrEqual(user.maxY, privacy.minY + 0.5, "用户协议在上、隐私政策在下，不重叠")
+        XCTAssertEqual(try text("about.agreement.agreement.title"), "用户协议")
+        XCTAssertEqual(try text("about.agreement.privacy.title"), "隐私政策")
+        XCTAssertTrue(has("about.docs.divider"), "两行之间有分隔线")
+    }
+
+    /// 登记前：AI 公示整节不显示，协议卡直接接头部、按钮块接协议卡；备案号行不显示（G-P23）。
     func testBeforeFilingHidesSection() async throws {
         try await openAbout(filed: false, waitFor: "about.copy.button")
         XCTAssertFalse(has("about.filing.title"), "整节不显示")
         XCTAssertFalse(has("about.filing.card"))
         XCTAssertFalse(has("about.icp"), "G-P23")
-        try assertNear(rect("about.copy.button").minY - rect("about.versionText").maxY, 8 + 16, 2.5, "头部下 8 + 块间 16")
+        try assertNear(rect("about.docs").minY - rect("about.versionText").maxY, 8 + 16, 2.5, "头部下 8 + 块间 16")
+        try assertNear(rect("about.copy.button").minY - rect("about.docs").maxY, 16, 2, "协议卡 → 按钮 块间 16")
     }
 }
