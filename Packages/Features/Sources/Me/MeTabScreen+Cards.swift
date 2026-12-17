@@ -55,8 +55,8 @@ extension MeTabBody {
     static func icon(_ key: String) -> CouliIcon {
         let icons: [String: CouliIcon] = [
             "me.grid.orders": .orders, "me.grid.wallet": .wallet, "me.grid.ledger": .ledger,
-            "me.grid.withdraw_records": .clock, "me.grid.share": .link, "me.grid.auth": .link,
-            "me.grid.invite": .invite, "me.grid.backfill": .invite, "me.grid.favorites": .heart,
+            "me.grid.withdraw_records": .wallet, "me.grid.share": .share, "me.grid.auth": .link,
+            "me.grid.invite": .gift, "me.grid.backfill": .invite, "me.grid.favorites": .heart,
             "me.grid.earnings": .trend, "me.grid.help": .help, "me.grid.cs": .headset,
         ]
         return icons[key] ?? .settings

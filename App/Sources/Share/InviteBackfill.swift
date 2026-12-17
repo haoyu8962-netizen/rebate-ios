@@ -45,7 +45,7 @@ struct InviteBackfillRouteView: View {
             // 稿 invitation：白卡居中，图标 → 标题 → 输入框 → 通栏确认 → 取消。
             VStack(alignment: .center, spacing: CouliSpacing.s4) {
                 if eligible {
-                    CouliIconView(.invite, size: 28)
+                    CouliIconView(.gift, size: 28)
                         .foregroundColor(CouliColor.brandEmphasis)
                         .frame(width: CouliSpacing.s12 + CouliSpacing.s2, height: CouliSpacing.s12 + CouliSpacing.s2)
                         .background(CouliColor.brandSubtle,
