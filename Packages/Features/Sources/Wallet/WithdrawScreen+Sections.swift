@@ -96,6 +96,7 @@ extension WithdrawScreen {
                 .accessibilityIdentifier("withdraw.notice")
         }
         .couliCard()
+        .walletProbe("withdraw.balance", role: "card")
     }
 
     func header(_ display: WithdrawRulesDisplay) -> some View {
@@ -125,7 +126,6 @@ extension WithdrawScreen {
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .walletProbe("withdraw.balance", role: "card")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: texts.format(
             "withdraw.balance_line", ["amount": WalletMoney.spoken(display.balanceFen)]

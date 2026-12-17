@@ -47,8 +47,8 @@ struct WalletHeroPanel: View {
                 // 与「我的」余额卡同一组装饰圆环（UI-r3 两页共用余额卡），不接点击、不进读屏
                 .overlay {
                     GeometryReader { bounds in
-                        ForEach(0..<3, id: \.self) { index in
-                            let diameter = bounds.size.width * CGFloat(6 + index) / 10
+                        ForEach([0.6, 0.7, 0.8], id: \.self) { ratio in
+                            let diameter = bounds.size.width * ratio
                             Circle().stroke(CouliColor.textInverse.opacity(0.1), lineWidth: 1)
                                 .frame(width: diameter, height: diameter)
                                 .position(x: bounds.size.width, y: bounds.size.height / 2)

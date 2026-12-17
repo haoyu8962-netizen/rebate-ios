@@ -91,8 +91,7 @@ struct CatalogShelf: View {
                 }
                 Spacer()
                 if shelf.editing {
-                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                        .foregroundColor(CouliColor.brandEmphasis)
+                    CouliCheckGlyph(checked: selected)
                 } else {
                     Text("移除失效商品").couliFont(.footnote).foregroundColor(CouliColor.brandEmphasis)
                 }

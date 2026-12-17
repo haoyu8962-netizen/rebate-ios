@@ -26,7 +26,6 @@ public struct ShareOrderBadge: View {
                 Text(verbatim: "\(number)")
                     .couliFont(.caption, weight: .couliBold, monospacedDigits: true)
                     .foregroundColor(CouliColor.textInverse)
-                    .minimumScaleFactor(0.6)
                     .lineLimit(1)
                     .padding(2)
             } else {

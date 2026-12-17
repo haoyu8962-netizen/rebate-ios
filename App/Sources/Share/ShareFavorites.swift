@@ -186,8 +186,7 @@ struct FavoriteRows: View {
                             .couliFont(.footnote).foregroundColor(CouliColor.textSecondary)
                     }
                     Spacer()
-                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                        .foregroundColor(active ? CouliColor.brandEmphasis : CouliColor.textSecondary)
+                    CouliCheckGlyph(checked: selected, enabled: active)
                 }
                 .padding(CouliSpacing.s3)
                 .background(selected ? CouliColor.brandSubtle : CouliColor.backgroundSurface,

@@ -26,23 +26,18 @@ extension OrdersScreen {
             ? texts.pick(OrderKeys.allStatus, or: OrderKeys.groupPrefix + OrderQuery.all)
             : texts.text(OrderKeys.groupPrefix + current)
         return Menu {
-            ForEach(OrderQuery.groups, id: \.self) { group in
-                Button {
-                    controller.setGroup(group)
-                } label: {
-                    if group == current {
-                        Label {
-                            Text(verbatim: texts.text(OrderKeys.groupPrefix + group))
-                        } icon: {
-                            Image(systemName: "checkmark")
-                        }
-                    } else {
-                        Text(verbatim: texts.text(OrderKeys.groupPrefix + group))
-                    }
+            // 选中勾与「已选中」读法由系统 Picker 给
+            Picker(selection: Binding(get: { current }, set: { controller.setGroup($0) })) {
+                ForEach(OrderQuery.groups, id: \.self) { group in
+                    Text(verbatim: texts.text(OrderKeys.groupPrefix + group))
+                        .accessibilityIdentifier("orders.group.\(group)")
+                        .tag(group)
                 }
-                .accessibilityAddTraits(group == current ? [.isSelected] : [])
-                .accessibilityIdentifier("orders.group.\(group)")
+            } label: {
+                Text(verbatim: label)
             }
+            .pickerStyle(.inline)
+            .labelsHidden()
         } label: {
             OrderFilterLabel(label: label, chosen: current != OrderQuery.all, probe: "orders.filter.status")
         }
