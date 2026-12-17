@@ -4,44 +4,16 @@ import Generated
 import SwiftUI
 import UIKit
 
-public struct AgentActions {
-    public var text: (String) -> String
-    public var search: (String?) -> Void
-    public var quota: (String) -> Void
-    public var open: (ChatProduct) -> Void
-    public var buy: (ChatProduct) -> Void
-    public var prepare: (ChatProduct, ProductCardData) -> ProductCardData
-    public var consent: [String: String]
-    public var paste: AnyView?
-    public var pasteResult: AnyView?
-
-    public init(
-        text: @escaping (String) -> String, search: @escaping (String?) -> Void, quota: @escaping (String) -> Void,
-        open: @escaping (ChatProduct) -> Void,
-        buy: @escaping (ChatProduct) -> Void,
-        prepare: @escaping (ChatProduct, ProductCardData) -> ProductCardData,
-        consent: [String: String], paste: AnyView? = nil, pasteResult: AnyView? = nil
-    ) {
-        self.text = text
-        self.search = search
-        self.quota = quota
-        self.open = open
-        self.buy = buy
-        self.prepare = prepare
-        self.consent = consent
-        self.paste = paste
-        self.pasteResult = pasteResult
-    }
-}
-
 @MainActor
 public struct AgentScreen: View {
     @ObservedObject var chat: AgentChatController
     let actions: AgentActions
     @State private var report: ChatMessage?
-    @State private var follow = true
+    @State private var showInfo = false
+    @State var follow = true
     @State private var lastBeforeSend: String?
-    @FocusState private var editing: Bool
+    @FocusState var editing: Bool
+    @Environment(\.dynamicTypeSize) var typeSize
 
     public init(chat: AgentChatController, actions: AgentActions) {
         self.chat = chat
@@ -60,6 +32,7 @@ public struct AgentScreen: View {
             } else {
                 if !chat.availability.filing.isEmpty {
                     footnote(chat.availability.filing)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, CouliSpacing.s4)
                         .accessibilityIdentifier("agent.filing")
                 }
@@ -98,33 +71,48 @@ public struct AgentScreen: View {
         .sheet(item: $report) { message in
             AgentReportSheet(chat: chat, actions: actions, message: message.id)
         }
+        .sheet(isPresented: $showInfo) {
+            AgentInfoSheet(filing: chat.availability.filing, texts: text)
+                .presentationDetents([.medium, .large])
+        }
     }
 
     private var header: some View {
-        HStack {
-            Text(verbatim: text("agent.name"))
-                .couliFont(.title, weight: .couliSemibold)
+        HStack(spacing: CouliSpacing.s1) {
+            Text(verbatim: text("agent.draft.title"))
+                .couliFont(.heading, weight: .couliBold)
+                .foregroundColor(CouliColor.textPrimary)
                 .accessibilityAddTraits(.isHeader)
-            Spacer()
+                .frame(maxWidth: .infinity, alignment: .leading)
             if !chat.unavailable {
-                Button(text("agent.new_chat")) {
+                Button {
                     chat.newConversation()
                     follow = true
+                } label: {
+                    Image(systemName: "square.and.pencil").couliFont(.title).couliHitTarget()
                 }
                 .disabled(chat.busy || chat.needsConsent)
+                .accessibilityLabel(Text(verbatim: text("agent.new_chat")))
                 .accessibilityIdentifier("agent.new")
             }
+            Button { showInfo = true } label: {
+                CouliIconView(.info, size: CouliComponentMetric.iconMedium).couliHitTarget()
+            }
+            .accessibilityLabel(Text(verbatim: text("agent.draft.info")))
+            .accessibilityIdentifier("agent.info")
         }
-        .padding(CouliSpacing.s4)
-        .background(CouliColor.backgroundSurface)
+        .foregroundColor(CouliColor.textPrimary)
+        .padding(.leading, CouliSpacing.s4)
+        .padding(.trailing, CouliSpacing.s2)
+        .padding(.vertical, CouliSpacing.s2)
     }
 
     private var unavailable: some View {
-        VStack(spacing: CouliSpacing.s4) {
-            Text(verbatim: text("agent.unavailable_hint"))
-            CouliButton(text("agent.search"), fillsWidth: false) { actions.search(nil) }
+        ScrollView {
+            EmptyState(icon: .chat, title: text("agent.unavailable_hint"), actionTitle: text("agent.search"),
+                       actionKind: .primary) { actions.search(nil) }
+                .frame(maxWidth: .infinity)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityIdentifier("agent.unavailable")
     }
 
@@ -136,7 +124,11 @@ public struct AgentScreen: View {
                         Button(text("agent.history.earlier")) {
                             follow = false
                             Task { await chat.refresh(older: true) }
-                        }.disabled(chat.busy)
+                        }
+                        .couliFont(.footnote)
+                        .frame(maxWidth: .infinity)
+                        .frame(minHeight: CouliHitTarget.minimum)
+                        .disabled(chat.busy)
                     }
                     if chat.messages.isEmpty, !chat.busy {
                         welcome
@@ -145,27 +137,17 @@ public struct AgentScreen: View {
                         AgentMessageRow(chat: chat, actions: actions, message: message) { report = message }
                     }
                     if chat.busy {
-                        HStack {
+                        HStack(spacing: CouliSpacing.s2) {
                             ProgressView()
                             footnote(chat.toolStatus ?? text("agent.streaming_hint"))
                         }
+                        .padding(CouliSpacing.s3)
+                        .background(CouliColor.backgroundSurface,
+                                    in: RoundedRectangle(cornerRadius: CouliRadius.card, style: .continuous))
+                        .accessibilityElement(children: .combine)
                     }
                     actions.pasteResult
-                    if let problem = chat.problem {
-                        Text(verbatim: text(problem))
-                        if !chat.requireNewConversation, chat.quotaReset == nil {
-                            Button(text("agent.refresh")) { Task { await chat.refresh() } }.disabled(chat.busy)
-                        }
-                    }
-                    if chat.offerSearch {
-                        if chat.searchTerm != nil {
-                            footnote(text("agent.search_hint"))
-                        }
-                        Button(text("agent.search")) { actions.search(chat.searchTerm) }
-                    }
-                    if let action = chat.quotaAction {
-                        Button(text(action)) { actions.quota(action) }
-                    }
+                    states
                     if !chat.busy, !chat.expired, chat.quotaReset == nil, !chat.waitingForReply {
                         suggestions(chat.suggestions)
                     }
@@ -184,11 +166,18 @@ public struct AgentScreen: View {
             })
             .overlay(alignment: .bottomTrailing) {
                 if !follow {
-                    Button(text("agent.back_to_bottom")) {
+                    Button {
                         follow = true
                         proxy.scrollTo("end", anchor: .bottom)
+                    } label: {
+                        Label(text("agent.back_to_bottom"), systemImage: "arrow.down")
+                            .couliFont(.footnote, weight: .couliMedium)
+                            .padding(.horizontal, CouliSpacing.s3)
+                            .frame(minHeight: CouliHitTarget.minimum)
+                            .foregroundColor(CouliColor.textInverse)
+                            .background(CouliColor.brandPrimary, in: Capsule())
                     }
-                    .buttonStyle(.borderedProminent).padding(CouliSpacing.s2)
+                    .padding(CouliSpacing.s3)
                 }
             }
             .onChange(of: chat.messages.count) { _ in
@@ -214,106 +203,62 @@ public struct AgentScreen: View {
         }
     }
 
-    private func footnote(_ value: String) -> some View {
+    /// 出错、改去搜索、次数用完：一张说明卡，按钮跟在说明后面。
+    @ViewBuilder private var states: some View {
+        let problem = chat.problem
+        if problem != nil || chat.offerSearch || chat.quotaAction != nil {
+            VStack(alignment: .leading, spacing: CouliSpacing.s3) {
+                if let problem {
+                    HStack(alignment: .firstTextBaseline, spacing: CouliSpacing.s2) {
+                        CouliIconView(.alert, size: CouliComponentMetric.iconSmall)
+                            .foregroundColor(CouliColor.statusWarningText)
+                        Text(verbatim: text(problem)).couliFont(.body).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                if chat.offerSearch, chat.searchTerm != nil {
+                    footnote(text("agent.search_hint"))
+                }
+                CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: CouliSpacing.s2) {
+                    if problem != nil, !chat.requireNewConversation, chat.quotaReset == nil {
+                        CouliButton(text("agent.refresh"), kind: .secondary, size: .compact,
+                                    isEnabled: !chat.busy) { Task { await chat.refresh() } }
+                    }
+                    if chat.offerSearch {
+                        CouliButton(text("agent.search"), kind: .secondary, size: .compact, leadingIcon: .search) {
+                            actions.search(chat.searchTerm)
+                        }
+                    }
+                    if let action = chat.quotaAction {
+                        CouliButton(text(action), size: .compact) { actions.quota(action) }
+                    }
+                }
+            }
+            .couliCard(padding: CouliSpacing.s3)
+        }
+    }
+
+    func footnote(_ value: String) -> some View {
         Text(verbatim: value)
             .couliFont(.caption)
             .foregroundColor(CouliColor.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    private var welcome: some View {
-        VStack(alignment: .leading, spacing: CouliSpacing.s3) {
-            Image(systemName: CouliIcon.chat.rawValue)
-                .font(.largeTitle).foregroundColor(CouliColor.brandPrimary).accessibilityHidden(true)
-            Text(verbatim: text("agent.welcome")).couliFont(.title, weight: .couliSemibold)
-            if !chat.availability.examples.isEmpty {
-                footnote(text("agent.examples_title"))
-                ForEach(Array(chat.availability.examples.enumerated()), id: \.offset) { _, example in
-                    Button(example) { chat.draft = example; editing = true }
-                        .buttonStyle(.bordered)
+    private func suggestions(_ items: [ChatSuggestion]) -> some View {
+        CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: CouliSpacing.s2) {
+            ForEach(Array(items.enumerated()), id: \.offset) { _, option in
+                Button { send(option.message) } label: {
+                    chipLabel(option.title, icon: nil, wraps: true)
                 }
+                .buttonStyle(AgentChipStyle())
             }
         }
-        .accessibilityIdentifier("agent.welcome")
     }
 
-    private func suggestions(_ items: [ChatSuggestion]) -> some View {
-        ForEach(Array(items.enumerated()), id: \.offset) { _, option in
-            Button(option.title) { send(option.message) }.buttonStyle(.bordered)
-        }
-    }
-
-    private func send(_ value: String) {
+    func send(_ value: String) {
         editing = false
         follow = true
         Task { await chat.submit(value) }
-    }
-}
-
-extension AgentScreen {
-    // 用户主动粘贴走商品解析，额度用完仍可使用。查订单是一次手动发送，受 AI 配额限制。
-    private var shortcuts: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: CouliSpacing.s3) {
-                actions.paste
-                Button(text("agent.chip.orders")) { send(text("agent.chip.orders")) }
-                    .buttonStyle(.bordered)
-                    .disabled(chat.quotaReset != nil || chat.waitingForReply)
-                    .accessibilityIdentifier("agent.chip.orders")
-            }
-        }.disabled(chat.busy || chat.needsConsent)
-    }
-
-    @ViewBuilder private var composer: some View {
-        if chat.quotaReset != nil {
-            VStack(alignment: .leading, spacing: CouliSpacing.s2) {
-                shortcuts
-                footnote(text("agent.quota.input_disabled"))
-            }.padding(CouliSpacing.s3)
-        } else if chat.expired || chat.requireNewConversation {
-            CouliButton(text("agent.new_chat"), action: chat.newConversation).padding(CouliSpacing.s4)
-        } else {
-            VStack(alignment: .leading, spacing: CouliSpacing.s2) {
-                HStack {
-                    if let context = chat.context {
-                        Button { chat.clearContext() } label: {
-                            Label(contextName(context), systemImage: "xmark.circle")
-                        }
-                        .disabled(chat.busy || chat.needsConsent)
-                    } else {
-                        shortcuts
-                    }
-                }
-                HStack(alignment: .bottom, spacing: CouliSpacing.s2) {
-                    TextField(text("agent.input_placeholder"), text: $chat.draft, axis: .vertical)
-                        .lineLimit(1...5).focused($editing)
-                        .autocorrectionDisabled().disabled(chat.busy)
-                        .padding(CouliSpacing.s3)
-                        .background(CouliColor.backgroundMuted, in: RoundedRectangle(cornerRadius: CouliRadius.button))
-                        .accessibilityIdentifier("agent.input")
-                    if chat.sending {
-                        CouliButton(text("agent.stop"), kind: .secondary, isEnabled: chat.canStop, fillsWidth: false) {
-                            Task { await chat.stop() }
-                        }.accessibilityIdentifier("agent.stop")
-                    } else {
-                        CouliButton(text("agent.send"), isEnabled: !chat.busy && !chat.waitingForReply &&
-                            !chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, fillsWidth: false) {
-                                send(chat.draft)
-                            }.accessibilityIdentifier("agent.send")
-                    }
-                }
-            }
-            .frame(maxWidth: 680)
-            .padding(CouliSpacing.s3)
-            .frame(maxWidth: .infinity)
-            .background(CouliColor.backgroundSurface)
-        }
-    }
-
-    private func contextName(_ context: AgentContext) -> String {
-        switch context {
-        case .order: text("agent.context.order")
-        case .product: text("agent.context.product")
-        }
     }
 }

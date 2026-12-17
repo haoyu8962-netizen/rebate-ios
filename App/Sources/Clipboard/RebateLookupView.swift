@@ -42,6 +42,10 @@ struct RebateLookupView: View {
                 closeID: "lookup.close",
                 onClose: { clipboard.closeLookup(draft) },
                 content: {
+                    Text(verbatim: ClipboardDraftTexts.text("lookup.heading"))
+                        .couliFont(.body, weight: .couliSemibold)
+                        .foregroundColor(CouliColor.textPrimary)
+                        .accessibilityAddTraits(.isHeader)
                     editor
                     if let notice = draft.notice {
                         Text(verbatim: notice)
@@ -66,6 +70,9 @@ struct RebateLookupView: View {
                     ForEach(Array(draft.rows.enumerated()), id: \.offset) { index, row in
                         result(row, index: index, revision: draft.revision)
                             .id(index)
+                    }
+                    if draft.rows.isEmpty, !draft.searchByName {
+                        shortcuts
                     }
                 }, actions: {
                     CouliButton(submitTitle, isLoading: clipboard.busy,
@@ -170,6 +177,36 @@ struct RebateLookupView: View {
                 }
             }
         }
+    }
+
+    /// 稿 rebateCheck 的次要入口：按商品名搜索、优惠券与预估返利说明（帮助中心）。有结果或已提示改搜时不重复出现。
+    private var shortcuts: some View {
+        VStack(spacing: 0) {
+            shortcut("lookup.by_name", identifier: "lookup.byName") { clipboard.lookupSearch(draft) }
+            Rectangle().fill(CouliColor.borderSubtle).frame(height: 1).accessibilityHidden(true)
+            shortcut("lookup.help", identifier: "lookup.help") { clipboard.lookupHelp(draft) }
+        }
+        .padding(.horizontal, CouliSpacing.s4)
+        .background(CouliColor.backgroundCanvas, in: RoundedRectangle(cornerRadius: CouliRadius.card))
+    }
+
+    private func shortcut(_ key: String, identifier: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: CouliSpacing.s2) {
+                Text(verbatim: ClipboardDraftTexts.text(key))
+                    .couliFont(.footnote)
+                    .foregroundColor(CouliColor.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                CouliIconView(.chevron, size: CouliComponentMetric.iconSmall)
+                    .foregroundColor(CouliColor.textSecondary)
+            }
+            .frame(maxWidth: .infinity, minHeight: CouliHitTarget.minimum)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(CouliPlainButtonStyle())
+        .disabled(!clipboard.pasteEnabled)
+        .accessibilityIdentifier(identifier)
     }
 
     private var searchAlternative: some View {

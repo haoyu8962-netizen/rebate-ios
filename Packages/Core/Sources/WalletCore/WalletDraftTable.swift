@@ -4,7 +4,7 @@ import Foundation
 extension WalletDraftTexts {
     /// 钱包页（设计稿 Wallet*；BR-TEXT-01）与问号说明（BR-TEXT-14 表 C wallet.help.*）。
     static let walletPage: [String: String] = [
-        "wallet.title": "钱包",
+        "wallet.title": "我的钱包",
         "wallet.back": "返回",
         "wallet.withdrawable": "可提现余额",
         "wallet.records": "提现记录",
@@ -65,7 +65,7 @@ extension WalletDraftTexts {
 
     /// 提现页（设计稿 Withdraw*）、待确认（契约 pending_confirm.* 以外的几句）与二次验证面板（设计稿 WithdrawStepUp；G16）。
     static let withdrawPage: [String: String] = [
-        "withdraw.title": "提现申请",
+        "withdraw.title": "提现",
         "withdraw.notice.title": "提现须知",
         "withdraw.notice.limits": "本次额度与次数",
         "withdraw.notice.time": "审核与到账",

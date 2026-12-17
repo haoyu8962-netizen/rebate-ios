@@ -174,4 +174,11 @@ extension AppClipboard {
             open(Self.searchRoute, [:])
         }
     }
+
+    /// 先收起半屏再打开帮助中心，与改搜同一顺序。
+    func lookupHelp(_ draft: RebateLookup) {
+        guard lookup === draft, draft.origin == currentOrigin(), pasteEnabled, !blockActive else { return }
+        closeLookup(draft)
+        open(Self.helpRoute, [:])
+    }
 }

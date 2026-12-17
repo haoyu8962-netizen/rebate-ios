@@ -42,9 +42,20 @@ struct InviteBackfillRouteView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: CouliSpacing.s4) {
+            // 稿 invitation：白卡居中，图标 → 标题 → 输入框 → 通栏确认 → 取消。
+            VStack(alignment: .center, spacing: CouliSpacing.s4) {
                 if eligible {
+                    CouliIconView(.invite, size: 28)
+                        .foregroundColor(CouliColor.brandEmphasis)
+                        .frame(width: CouliSpacing.s12 + CouliSpacing.s2, height: CouliSpacing.s12 + CouliSpacing.s2)
+                        .background(CouliColor.brandSubtle,
+                                    in: RoundedRectangle(cornerRadius: CouliRadius.card, style: .continuous))
+                        .accessibilityHidden(true)
                     Text(verbatim: texts.text("invite.post_login.title")).couliFont(.title, weight: .couliBold)
+                        .foregroundColor(CouliColor.textPrimary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
                     HStack {
                         TextField(texts.text("invite.backfill.placeholder"), text: Binding(get: { input }, set: edit))
                             .textInputAutocapitalization(.characters)
@@ -63,26 +74,34 @@ struct InviteBackfillRouteView: View {
                     .background(CouliColor.backgroundCanvas, in: RoundedRectangle(cornerRadius: CouliRadius.card))
                     Text(verbatim: texts.text("invite.notice_inviter")).couliFont(.footnote)
                         .foregroundColor(CouliColor.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     if !message.isEmpty || (!input.isEmpty && code == nil) {
                         Text(verbatim: message.isEmpty ? texts.text("error.30401") : message).couliFont(.footnote)
                             .foregroundColor(CouliColor.brandEmphasis)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     CouliButton(
                         texts.text("hub.bind"),
                         isLoading: busy,
                         isEnabled: code != nil && !blocked && !busy,
+                        fillsWidth: true,
                         action: submit
                     )
                     .accessibilityIdentifier("invite.backfill.submit")
                 } else {
                     Text(verbatim: texts.text("hub.ineligible")).couliFont(.body)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 CouliButton(texts.text("invite.post_login.skip"), kind: .text, isEnabled: !busy) {
                     _ = me.close(page: destination.id)
                 }
             }
+            .couliCard(padding: CouliSpacing.s4)
             .frame(maxWidth: 600)
             .padding(CouliSpacing.s4)
+            .frame(maxWidth: .infinity)
         }
         .navigationTitle(texts.text("hub.backfill"))
         .navigationBarTitleDisplayMode(.inline)

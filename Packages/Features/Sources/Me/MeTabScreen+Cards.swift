@@ -57,7 +57,7 @@ extension MeTabBody {
             "me.grid.orders": .orders, "me.grid.wallet": .wallet, "me.grid.ledger": .ledger,
             "me.grid.withdraw_records": .clock, "me.grid.share": .link, "me.grid.auth": .link,
             "me.grid.invite": .invite, "me.grid.backfill": .invite, "me.grid.favorites": .heart,
-            "me.grid.earnings": .barChart, "me.grid.help": .help, "me.grid.cs": .headset,
+            "me.grid.earnings": .trend, "me.grid.help": .help, "me.grid.cs": .headset,
         ]
         return icons[key] ?? .settings
     }

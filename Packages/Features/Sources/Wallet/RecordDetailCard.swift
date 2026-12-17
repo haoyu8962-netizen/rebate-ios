@@ -3,7 +3,7 @@ import SwiftUI
 import WalletCore
 
 /// 展开项（W23–W29，画板 WithdrawRecordsPending-v2 / Paid-v2 / Failed-v2）：单独成卡（描边 + 阴影、内边距 16、块间 12）。
-/// 卡头「申请金额」12 + 28/700 等宽大数 + 胶囊 + 朝上箭头（整块一个收起目标）→ 状态块（主句 17、附句 12 次文字；失败原因 17 + 退回句 14；
+/// 卡头「申请金额」12 + 28/700 等宽大数 + 胶囊 + 朝下箭头（整块一个收起目标）→ 状态块（主句 17、附句 12 次文字；失败原因 17 + 退回句 14；
 /// 账号类失败【修改收款账号】通栏描边在此）→ 分隔线 → 明细字段表（手续费 / 代扣个税为 0 不写）→ 交易流水号两行 +【复制】→ 客服行。
 /// 明细与流水号取同一份详情（共性第 28、34 条）；回调全部是渲染时取出的 `RecordsActions`（带版本与身份）。
 struct RecordDetailCard: View {
@@ -81,9 +81,9 @@ struct RecordDetailCard: View {
                     .couliFlowPushTrailing(.inlineOnly)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            // UI-r3：展开时箭头朝下（收起行朝右）
             CouliIconView(.chevronDown, size: CouliComponentMetric.iconMedium, relativeTo: .footnote)
                 .foregroundColor(CouliColor.textSecondary)
-                .rotationEffect(.degrees(180))
                 .walletProbe(probe + ".header.arrow", role: "icon")
         }
         .frame(maxWidth: .infinity, minHeight: CouliHitTarget.minimum, alignment: .leading)

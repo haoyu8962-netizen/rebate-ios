@@ -59,13 +59,17 @@ extension WalletScreen {
         return AmountNote(parts.first ?? "", amountFen: fen, suffix: parts.dropFirst().joined())
     }
 
-    /// 预估区（W9–W12）：白卡两列——左「钟表 + 预估收益 + 问号」（返利色）、22/600 金额、「其中已收货 ¥x」12；右「最早预计 /
-    /// {M} 月结算」或入账核对中时「结算进度 / 入账核对中」（G-W07），两者都没有就只有左列（不造）。下面暂缓条、口径说明。
+    /// 预估区（UI-r3）：白卡首行「预估收益 + 问号、金额、其中已收货 ¥x」（放不下时依次换行）→ 结算时间一行（有月份写「最早预计 {M} 月结算」，
+    /// 入账核对中时写「入账核对中」，G-W07 的取舍不变；都没有就不画）→ 暂缓条 → 口径说明。金额与月份只取 `WalletSummaryDisplay`。
     func estimatedCard(_ view: WalletSummaryDisplay) -> some View {
-        VStack(alignment: .leading, spacing: CouliSpacing.s3) {
-            WalletEstimateColumns(
-                left: estimateLeft(view), right: estimateRight(view)
-            )
+        VStack(alignment: .leading, spacing: CouliSpacing.s2) {
+            estimateRow(view)
+            if let timing = estimateTiming(view) {
+                WalletText(timing, style: .caption, probe: "wallet.estimate.right.value")
+                    .foregroundColor(CouliColor.textSecondary)
+                    .walletProbe("wallet.estimate.right", role: "row")
+                    .accessibilityIdentifier("wallet.earliest")
+            }
             if let paused = view.pausedLine {
                 pausedStrip(paused.fen)
             }
@@ -81,20 +85,13 @@ extension WalletScreen {
         .accessibilityIdentifier("wallet.estimated")
     }
 
-    private func estimateLeft(_ view: WalletSummaryDisplay) -> some View {
+    private func estimateRow(_ view: WalletSummaryDisplay) -> some View {
         let hidden = mask.hidden
         let label = texts.text("wallet.estimated")
-        // 返利强调色与 AmountGrid 同一判定（GUIDE §7.1：金额可见且为正才用；隐藏时按类别）
-        let accent = AmountGridItem(label: label, value: .amount(view.estimated.fen), isRebate: true)
-            .usesRebateAccent(amountHidden: hidden)
         let received = note("wallet.received", fen: view.receivedLine.fen)
         let value = view.estimated.maskedText ?? WalletMoney.text(view.estimated.fen)
-        return VStack(alignment: .leading, spacing: CouliSpacing.s1) {
+        return CouliFlowLayout(horizontalSpacing: CouliSpacing.s3, verticalSpacing: CouliSpacing.s1) {
             HStack(spacing: CouliSpacing.s1) {
-                if accent {
-                    CouliIconView(.clock, size: CouliComponentMetric.iconSmall, relativeTo: .footnote)
-                        .walletProbe("wallet.estimate.left.icon", role: "icon")
-                }
                 WalletText(label, style: .footnote, probe: "wallet.estimate.left.label")
                     .accessibilityLabel(Text(verbatim: label + PriceTerms.spokenPause
                             + (hidden ? PriceTerms.spokenAmountHidden : WalletMoney.spoken(view.estimated.fen))))
@@ -105,12 +102,14 @@ extension WalletScreen {
                     probe: "wallet.estimate.left.help",
                     focus: $estimatedHelpFocused
                 ) { open(help: "estimated") }
+                    .foregroundColor(CouliColor.textSecondary)
             }
             .couliLineBox(.footnote)
+            .foregroundColor(CouliColor.textPrimary)
             .walletProbe("wallet.estimate.left.labelRow", role: "row")
-            .foregroundColor(accent ? CouliColor.rebateText : CouliColor.textSecondary)
             WalletAmount(text: value, style: .title, probe: "wallet.estimate.left.value")
-                .foregroundColor(accent ? CouliColor.rebateText : CouliColor.textPrimary)
+                .foregroundColor(CouliColor.textPrimary)
+                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 .accessibilityHidden(true)
             WalletText(received.display(hidden: hidden), style: .caption, monospacedDigits: true,
                        probe: "wallet.estimate.left.note")
@@ -120,29 +119,13 @@ extension WalletScreen {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// 右列：有月份写「最早预计 / {M} 月结算」；入账核对中写「结算进度 / 入账核对中」（G-W07）；都没有返回 nil（不造）。
-    private func estimateRight(_ view: WalletSummaryDisplay) -> AnyView? {
-        let pair: (String, String)? = if view.overdueNote {
-            (texts.text("wallet.settle_progress"), texts.text("wallet.overdue"))
-        } else if let month = view.earliestMonth {
-            (texts.text("wallet.earliest_label"), texts.format("wallet.earliest", ["month": month]))
-        } else {
-            nil
+    /// 结算时间一行：入账核对中优先（G-W07），否则「最早预计」+ 月份；都没有返回 nil（不造）。
+    private func estimateTiming(_ view: WalletSummaryDisplay) -> String? {
+        if view.overdueNote {
+            return texts.text("wallet.overdue")
         }
-        guard let (label, value) = pair else { return nil }
-        return AnyView(
-            VStack(alignment: .leading, spacing: CouliSpacing.s1) {
-                WalletText(label, style: .caption, probe: "wallet.estimate.right.label")
-                    .foregroundColor(CouliColor.textSecondary)
-                    .couliLineBox(.footnote)
-                WalletText(value, style: .title, weight: .couliSemibold, probe: "wallet.estimate.right.value")
-                    .foregroundColor(CouliColor.textPrimary)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .walletProbe("wallet.estimate.right", role: "column")
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("wallet.earliest")
-        )
+        guard let month = view.earliestMonth else { return nil }
+        return texts.text("wallet.earliest_label") + " " + texts.format("wallet.earliest", ["month": month])
     }
 
     /// 「其中 {x} 暂缓入账」+ 问号（浅底条：上下 8、左右 12、12 号字；问号 14，命中区 44 溢出不撑高）。
@@ -168,7 +151,7 @@ extension WalletScreen {
         .accessibilityIdentifier("wallet.paused")
     }
 
-    /// 入口行（W13 / W14）：列数 = 入口数、卡内边距 8；收益看板（开关可见时）用柱状图标。去向不变（经执行器 → Router）。
+    /// 入口行（W13 / W14）：列数 = 入口数、卡内边距 8；收益看板（开关可见时）用趋势图标（UI-r3）。去向不变（经执行器 → Router）。
     func entries(_ actions: WalletActions) -> some View {
         var items = [
             EntryGridItem(id: WalletRoutes.orderList, title: texts.text("wallet.entry.orders"), icon: .orders),
@@ -176,7 +159,7 @@ extension WalletScreen {
         ]
         if controller.earningsVisible {
             items.append(EntryGridItem(
-                id: WalletRoutes.earnings, title: texts.text("wallet.entry.earnings"), icon: .barChart
+                id: WalletRoutes.earnings, title: texts.text("wallet.entry.earnings"), icon: .trend
             ))
         }
         // EntryGrid 自带卡片底（不再套一层 couliCard）
@@ -210,33 +193,5 @@ extension WalletScreen {
             title: texts.text("wallet.help.\(topic)_title"), text: texts.text("wallet.help.\(topic)"), texts: texts,
             bodyStyle: .footnote, okKind: .secondary, close: { help = nil }
         )
-    }
-}
-
-/// 预估区两列：两列等宽（间距 12），辅助字号档（≈ 200% 起）或任一列放不下时上下排（预估在上）；没有右列时左列独占。
-struct WalletEstimateColumns<Left: View>: View {
-    let left: Left
-    let right: AnyView?
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    var body: some View {
-        Group {
-            if let right {
-                if dynamicTypeSize >= .accessibility1 {
-                    VStack(alignment: .leading, spacing: CouliSpacing.s4) {
-                        left
-                        right
-                    }
-                } else {
-                    HStack(alignment: .top, spacing: CouliSpacing.s3) {
-                        left
-                        right
-                    }
-                }
-            } else {
-                left
-            }
-        }
-        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 }

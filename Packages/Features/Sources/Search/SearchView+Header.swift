@@ -8,7 +8,6 @@ extension SearchView {
             searchBar
             if !snapshot.tabs.isEmpty, snapshot.phase != .idle {
                 tabsRow
-                Rectangle().fill(CouliColor.borderSubtle).frame(height: 1).accessibilityHidden(true)
             }
             if snapshot.phase != .idle, snapshot.phase != .unavailable {
                 sortRow
@@ -80,37 +79,51 @@ extension SearchView {
         )
     }
 
+    /// 平台 Tab（稿 shops4）：浅底圆角容器内等宽分段，图标 + 平台名，选中项白底品牌色。平台多到放不下时横向滚动。
     private var tabsRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: CouliSpacing.s2) {
-                ForEach(snapshot.tabs, id: \.self) { platform in
-                    tabButton(platform)
-                }
-            }
-            .padding(.horizontal, CouliSpacing.s2)
+        ViewThatFits(in: .horizontal) {
+            tabItems(fill: true)
+            ScrollView(.horizontal, showsIndicators: false) { tabItems(fill: false) }
         }
+        .padding(CouliSpacing.s1)
+        .background(
+            CouliColor.backgroundCanvas,
+            in: RoundedRectangle(cornerRadius: CouliRadius.card, style: .continuous)
+        )
+        .padding(.horizontal, CouliSpacing.s4)
+        .padding(.bottom, CouliSpacing.s2)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text(verbatim: texts.text(SearchKeys.tabsLabel)))
     }
 
-    private func tabButton(_ platform: String) -> some View {
+    private func tabItems(fill: Bool) -> some View {
+        HStack(spacing: CouliSpacing.s1) {
+            ForEach(snapshot.tabs, id: \.self) { platform in
+                tabButton(platform, fill: fill)
+            }
+        }
+    }
+
+    private func tabButton(_ platform: String, fill: Bool) -> some View {
         let selected = platform == snapshot.platform
+        let shape = RoundedRectangle(cornerRadius: CouliRadius.button, style: .continuous)
         return Button {
             controller.selectTab(platform)
         } label: {
-            VStack(spacing: CouliSpacing.s1) {
+            HStack(spacing: CouliSpacing.s2) {
+                PlatformIcon(platformCode: platform, size: .select)
+                    .accessibilityHidden(true)
                 Text(verbatim: texts.text(SearchErrorText.platformKey(platform)))
-                    .couliFont(.body, weight: selected ? .couliSemibold : .regular)
-                    .foregroundColor(selected ? CouliColor.brandEmphasis : CouliColor.textSecondary)
+                    .couliFont(.footnote, weight: selected ? .couliSemibold : .regular)
+                    .foregroundColor(selected ? CouliColor.brandEmphasis : CouliColor.textPrimary)
                     .fixedSize()
-                Capsule()
-                    .fill(selected ? CouliColor.brandPrimary : Color.clear)
-                    .frame(height: 3)
             }
             .padding(.horizontal, CouliSpacing.s3)
-            .frame(minWidth: CouliHitTarget.minimum, minHeight: CouliHitTarget.minimum)
+            .frame(maxWidth: fill ? .infinity : nil, minHeight: CouliHitTarget.minimum)
+            .background(selected ? CouliColor.backgroundSurface : Color.clear, in: shape)
+            .contentShape(shape)
         }
-        .buttonStyle(CouliPlainButtonStyle(cornerRadius: CouliRadius.small))
+        .buttonStyle(CouliPlainButtonStyle(cornerRadius: CouliRadius.button))
         .disabled(snapshot.blocked)
         .accessibilityAddTraits(selected ? [.isSelected] : [])
         .accessibilityIdentifier("search.tab.\(platform)")

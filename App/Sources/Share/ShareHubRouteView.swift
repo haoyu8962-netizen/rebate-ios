@@ -60,6 +60,8 @@ struct HomePromotionRow: View {
             let invite = PromotionEntry.available(me, route: "InviteShare")
             let earnings = PromotionEntry.available(me, route: MeView.earnings)
             let orders = PromotionEntry.available(me, route: "OrderList")
+            // 稿 rebateServices4：没有收益看板时标题右侧换成钱包。
+            let wallet = !earnings && PromotionEntry.available(me, route: MeView.wallet)
             if share || invite || earnings || orders {
                 VStack(alignment: .leading, spacing: CouliSpacing.s2) {
                     CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: 0) {
@@ -68,17 +70,9 @@ struct HomePromotionRow: View {
                             .foregroundColor(CouliColor.textPrimary)
                             .accessibilityAddTraits(.isHeader)
                         if earnings {
-                            Button { open(MeView.earnings) } label: {
-                                HStack(spacing: CouliSpacing.s1) {
-                                    Text(verbatim: texts.text("hub.earnings")).couliFont(.footnote)
-                                    CouliIconView(.chevron, size: CouliComponentMetric.iconSmall)
-                                }
-                                .foregroundColor(CouliColor.textSecondary)
-                                .frame(minHeight: CouliHitTarget.minimum)
-                            }
-                            .buttonStyle(CouliPlainButtonStyle())
-                            .accessibilityIdentifier("home.earnings")
-                            .couliFlowPushTrailing()
+                            headerLink(texts.text("hub.earnings"), route: MeView.earnings, id: "home.earnings")
+                        } else if wallet {
+                            headerLink(me.deps.texts.text("me.grid.wallet"), route: MeView.wallet, id: "home.wallet")
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -101,6 +95,20 @@ struct HomePromotionRow: View {
                 }
             }
         }
+    }
+
+    private func headerLink(_ title: String, route: String, id: String) -> some View {
+        Button { open(route) } label: {
+            HStack(spacing: CouliSpacing.s1) {
+                Text(verbatim: title).couliFont(.footnote)
+                CouliIconView(.chevron, size: CouliComponentMetric.iconSmall)
+            }
+            .foregroundColor(CouliColor.textSecondary)
+            .frame(minHeight: CouliHitTarget.minimum)
+        }
+        .buttonStyle(CouliPlainButtonStyle())
+        .accessibilityIdentifier(id)
+        .couliFlowPushTrailing()
     }
 
     /// 首页没有订单摘要时，只给有权限的用户真实订单入口，不拼装进度或返利数字。

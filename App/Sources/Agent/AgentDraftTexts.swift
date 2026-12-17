@@ -3,6 +3,16 @@ import Foundation
 enum AgentDraftTexts {
     static let feedback = ["agent.draft.like": "有帮助", "agent.draft.dislike": "没帮助"]
 
+    // UI-r3 第 4 批新稿文案，字典暂无对应键。
+    static let page = [
+        "agent.draft.title": ShellDraftTexts.tabAgent,
+        "agent.draft.info": "关于 AI 助手",
+        "agent.draft.hero_title": "今天想买什么？",
+        "agent.draft.hero_hint": "试试说出商品和规格",
+        "agent.draft.chip.help": "订单帮助",
+        "agent.draft.chip.wallet": "查余额",
+    ]
+
     // 待法务定稿，发布构建不以草稿取得同意。
     #if DEBUG
     static let consent = [

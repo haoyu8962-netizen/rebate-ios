@@ -32,6 +32,7 @@ final class AppClipboard: ObservableObject {
     static let configFlag = "clipboard.enabled.ios"
     static let homeOriginPrefix = "home:"
     static let searchRoute = "Search"
+    static let helpRoute = "Help"
     static let productDetailRoute = "ProductDetail"
     static let loginRoute = "Login"
     /// routes.json Search.q 的 maxLength。

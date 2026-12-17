@@ -96,3 +96,35 @@ struct AgentReportSheet: View {
         }
     }
 }
+
+/// 标题右上的说明：AI 生成标识、推广说明与备案信息。
+struct AgentInfoSheet: View {
+    let filing: String
+    let texts: (String) -> String
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: CouliSpacing.s4) {
+            Text(verbatim: texts("agent.name"))
+                .couliFont(.title, weight: .couliSemibold)
+                .accessibilityAddTraits(.isHeader)
+            ScrollView {
+                VStack(alignment: .leading, spacing: CouliSpacing.s3) {
+                    ForEach(
+                        [texts("agent.welcome"), texts("ai_label"), texts("agent.disclaimer.commission"), filing]
+                            .filter { !$0.isEmpty },
+                        id: \.self
+                    ) { line in
+                        Text(verbatim: line).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .couliFont(.body)
+            }
+            CouliButton(texts("agent.report.close"), kind: .secondary, fillsWidth: true) { dismiss() }
+        }
+        .padding(CouliSpacing.s5)
+        .background(CouliColor.backgroundSurface)
+        .accessibilityAction(.escape) { dismiss() }
+    }
+}

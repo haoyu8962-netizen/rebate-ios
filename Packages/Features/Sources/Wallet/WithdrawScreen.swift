@@ -166,8 +166,9 @@ public struct WithdrawScreen: View {
                     notices(snapshot, flowState, actions, flowActions)
                     if let display = snapshot.display(slaDefault: texts) {
                         balanceAndRules(display)
+                        payoutRow(snapshot, actions)
                         amountCard(snapshot, display, flowState, actions)
-                        infoCard(snapshot, display, actions)
+                        infoCard(snapshot, display)
                     }
                 }
                 .padding(.top, CouliSpacing.s2)

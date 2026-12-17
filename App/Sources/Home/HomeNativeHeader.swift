@@ -32,10 +32,18 @@ struct HomeNativeHeader: View {
             let owner = PromotionEntry.owner(home: home.controller.identity, me: me.currentIdentity)
             HomeClipboardArea(clipboard: clipboard) {
                 HomePlatformRail(home: home, controller: home.controller, config: home.config, clipboard: clipboard)
-                HomeRebateDeck(clipboard: clipboard) {
+                HomeRebateDeck(clipboard: clipboard, search: {
                     guard clipboard.homeRoot() else { return }
                     home.routing.router.open(RouteRequest(route: "Search", from: .inApp))
-                }
+                }, guide: {
+                    guard clipboard.homeRoot() else { return }
+                    // 与标题行「新手指南」同一去向
+                    if let guide = home.controller.state.homeShortcuts.first(where: \.isBeginnerGuide)?.tap {
+                        home.controller.open(guide)
+                    } else {
+                        home.routing.router.open(RouteRequest(route: "Help", from: .inApp))
+                    }
+                })
                 if let owner {
                     HomePromotionRow(home: home, config: home.config, repo: me.deps.repo, owner: owner)
                 }

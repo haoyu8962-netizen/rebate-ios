@@ -67,7 +67,7 @@ private struct AgentRouteContent: View {
         let source = search.purchaseStatus
         let hidden = mask.hidden
         return AgentScreen(chat: page.chat, actions: AgentActions(
-            text: { AgentDraftTexts.feedback[$0] ?? texts.text($0) },
+            text: { AgentDraftTexts.feedback[$0] ?? AgentDraftTexts.page[$0] ?? texts.text($0) },
             search: { query in
                 let values: [String: JSONValue] = query.map { ["q": .string($0)] } ?? [:]
                 router.open(RouteRequest(route: AppSearchRoutes.search, values: values, from: .inApp))
@@ -110,8 +110,29 @@ private struct AgentRouteContent: View {
             },
             consent: AgentDraftTexts.consent,
             paste: AnyView(AgentPasteEntry(clipboard: clipboard)),
-            pasteResult: AnyView(SearchPasteResult(clipboard: clipboard, origin: AppClipboard.agentOrigin))
+            pasteResult: AnyView(SearchPasteResult(clipboard: clipboard, origin: AppClipboard.agentOrigin)),
+            shortcuts: shortcuts, heroArt: heroArt
         ))
+    }
+
+    // 品牌插画沿用首页查返利卡的资源；稿里的商品照片是演示样本，不入库。
+    private var heroArt: AnyView {
+        AnyView(Image("rebate-ticket").resizable().scaledToFit())
+    }
+
+    private var shortcuts: [AgentShortcut] {
+        [
+            shortcut("agent.chip.help", title: "agent.draft.chip.help", icon: .help, route: "Help"),
+            shortcut("agent.chip.wallet", title: "agent.draft.chip.wallet", icon: .wallet, route: "Wallet"),
+        ]
+    }
+
+    // 只接本构建已登记的路由；登录等前置条件由路由守卫处理。
+    private func shortcut(_ id: String, title: String, icon: CouliIcon, route: String) -> AgentShortcut {
+        AgentShortcut(id: id, title: AgentDraftTexts.page[title] ?? "", icon: icon) {
+            guard page.canAct else { return }
+            router.open(RouteRequest(route: route, from: .inApp))
+        }
     }
 }
 
@@ -128,14 +149,19 @@ struct AgentPasteControl: View {
     let begin: @MainActor () -> PasteDelivery?
 
     var body: some View {
-        HStack(spacing: CouliSpacing.s2) {
-            SystemPasteControl(style: .tinted, isEnabled: enabled, identifier: "agent.paste") {
+        // 系统粘贴控件的文字由系统给（「粘贴」），说明文字跟在控件后，外面套一层和其他快捷入口一样的胶囊。
+        HStack(spacing: CouliSpacing.s1) {
+            SystemPasteControl(style: .capsule, isEnabled: enabled, identifier: "agent.paste") {
                 begin()
             }
+            .fixedSize()
             Text(verbatim: AppSearchTexts().text("clipboard.paste_hint.agent"))
-                .couliFont(.caption).foregroundColor(CouliColor.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
+                .couliFont(.footnote).foregroundColor(CouliColor.brandEmphasis)
+                .lineLimit(1)
+                .padding(.trailing, CouliSpacing.s3)
         }
+        .background(CouliColor.backgroundSurface, in: Capsule())
+        .overlay(Capsule().strokeBorder(CouliColor.borderSubtle, lineWidth: CouliComponentMetric.controlBorderWidth))
     }
 }
 

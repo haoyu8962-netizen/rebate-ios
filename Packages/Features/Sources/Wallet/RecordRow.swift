@@ -64,7 +64,7 @@ struct RecordStatusLine {
 }
 
 /// 收起行（W21、W22）：左「提现 ¥x」17/600 + 时间 · 渠道 + 脱敏账号 12 次文字 + 副文案首句 14 主文字；右状态胶囊（与金额同行，放不下换到
-/// 金额下方）+ 20 向下箭头。整行一个目标（展开），读屏读金额、状态、时间账号与完整副文案，展开状态在 value 里。
+/// 金额下方）+ 20 向右箭头（UI-r3：收起 ›、展开 ⌄）。整行一个目标（展开），读屏读金额、状态、时间账号与完整副文案，展开状态在 value 里。
 /// 测量：`records.row.<id>`（`card` = 所在月卡）、`.amount` / `.channel` / `.line` / `.pill*` / `.arrow`。
 struct RecordRow: View {
     let face: RecordFace
@@ -94,7 +94,7 @@ struct RecordRow: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                CouliIconView(.chevronDown, size: CouliComponentMetric.iconMedium, relativeTo: .footnote)
+                CouliIconView(.chevron, size: CouliComponentMetric.iconMedium, relativeTo: .footnote)
                     .foregroundColor(CouliColor.textSecondary)
                     .walletProbe(probe + ".arrow", role: "icon")
             }
@@ -105,7 +105,7 @@ struct RecordRow: View {
             // 整行 / 卡头一个读屏目标：内部文字不另成子元素（名称由按钮的 accessibilityLabel 给）
             .accessibilityElement(children: .ignore)
         }
-        .buttonStyle(CouliPlainButtonStyle(cornerRadius: 0))
+        .buttonStyle(CouliPlainButtonStyle(cornerRadius: CouliRadius.card))
         .accessibilityLabel(Text(verbatim: face.spoken(full: true, texts: texts)))
         .accessibilityValue(Text(verbatim: texts.text("withdraw_records.collapsed")))
         .accessibilityHint(Text(verbatim: texts.text("withdraw_records.expand")))
@@ -114,7 +114,7 @@ struct RecordRow: View {
     }
 }
 
-/// 一张月卡（同月相邻的收起行，行间 1 分隔线，左右内缩 16；W20）。测量：`card`。
+/// 同月相邻的收起行（UI-r3：每笔一张白卡、卡间 12，不再合成一张带分隔线的月卡）。测量：`card` = 这一组。
 struct RecordMonthCard: View {
     let faces: [RecordFace]
     let card: String
@@ -123,18 +123,14 @@ struct RecordMonthCard: View {
     let keeper: RecordListKeeper
 
     var body: some View {
-        VStack(spacing: 0) {
-            ForEach(Array(faces.enumerated()), id: \.element.item.withdrawalId) { index, face in
-                if index > 0 {
-                    RecordDivider()
-                        .padding(.horizontal, CouliSpacing.s4)
-                }
+        VStack(spacing: CouliSpacing.s3) {
+            ForEach(faces, id: \.item.withdrawalId) { face in
                 RecordRow(face: face, card: card, texts: texts, actions: actions)
+                    .recordCard()
                     .recordPlace(face.item.withdrawalId, keeper: keeper)
             }
         }
         .frame(maxWidth: .infinity)
-        .recordCard()
         .walletProbe(card, role: "card")
     }
 }

@@ -15,26 +15,31 @@ struct AgentMessageRow: View {
     var body: some View {
         if message.fromUser {
             Text(verbatim: message.text)
+                .couliFont(.body)
+                .foregroundColor(CouliColor.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(CouliSpacing.s3)
-                .background(CouliColor.brandSubtle, in: RoundedRectangle(cornerRadius: CouliRadius.card))
+                .background(CouliColor.brandSubtle,
+                            in: RoundedRectangle(cornerRadius: CouliRadius.card, style: .continuous))
+                .padding(.leading, CouliSpacing.s8)
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .accessibilityIdentifier("agent.message.user")
         } else {
             VStack(alignment: .leading, spacing: CouliSpacing.s2) {
-                AiLabel(message.aiLabel.isEmpty ? text("ai_label") : message.aiLabel)
                 if !message.text.isEmpty {
-                    Text(verbatim: message.text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    Text(verbatim: message.text)
+                        .couliFont(.body)
+                        .foregroundColor(CouliColor.textPrimary)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(CouliSpacing.s3)
+                        .background(CouliColor.backgroundSurface,
+                                    in: RoundedRectangle(cornerRadius: CouliRadius.card, style: .continuous))
+                        .padding(.trailing, CouliSpacing.s4)
                 }
                 ForEach(message.cards) { card in
                     if card.products.isEmpty {
-                        let notice = card.noticeKey.map(text) ?? ""
-                        Text(verbatim: notice.isEmpty ? card.fallback : notice)
-                            .couliFont(.footnote).foregroundColor(CouliColor.textSecondary)
-                        if !chat.busy, !chat.expired {
-                            ForEach(Array(card.actions.enumerated()), id: \.offset) { _, option in
-                                Button(option.title) { Task { await chat.submit(option.message) } }
-                            }
-                        }
+                        notice(card)
                     } else {
                         ForEach(card.products) { product in AgentProductRow(product: product, actions: actions) }
                         Text(verbatim: text("agent.disclaimer.commission"))
@@ -43,8 +48,14 @@ struct AgentMessageRow: View {
                     }
                 }
                 if message.stopped {
-                    Text(verbatim: text("agent.cancelled")).couliFont(.caption)
+                    HStack(spacing: CouliSpacing.s1) {
+                        Image(systemName: "stop.circle").accessibilityHidden(true)
+                        Text(verbatim: text("agent.cancelled"))
+                    }
+                    .couliFont(.caption)
+                    .foregroundColor(CouliColor.textSecondary)
                 }
+                byline
                 if !chat.busy, !chat.expired, !message.text.isEmpty || !message.cards.isEmpty {
                     responseActions
                 }
@@ -52,6 +63,37 @@ struct AgentMessageRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityIdentifier("agent.message.assistant")
         }
+    }
+
+    // 每条回答都带 AI 生成标识（BR-TEXT-16），新稿放在回答下方。
+    private var byline: some View {
+        HStack(spacing: CouliSpacing.s1) {
+            CouliIconView(.chat, size: CouliComponentMetric.iconSmall)
+            Text(verbatim: message.aiLabel.isEmpty ? text("ai_label") : message.aiLabel)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .couliFont(.caption)
+        .foregroundColor(CouliColor.textSecondary)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func notice(_ card: ChatCard) -> some View {
+        let notice = card.noticeKey.map(text) ?? ""
+        return VStack(alignment: .leading, spacing: CouliSpacing.s2) {
+            Text(verbatim: notice.isEmpty ? card.fallback : notice)
+                .couliFont(.footnote).foregroundColor(CouliColor.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if !chat.busy, !chat.expired, !card.actions.isEmpty {
+                CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: CouliSpacing.s2) {
+                    ForEach(Array(card.actions.enumerated()), id: \.offset) { _, option in
+                        CouliButton(option.title, kind: .secondary, size: .compact) {
+                            Task { await chat.submit(option.message) }
+                        }
+                    }
+                }
+            }
+        }
+        .couliCard(padding: CouliSpacing.s3)
     }
 
     private var responseActions: some View {

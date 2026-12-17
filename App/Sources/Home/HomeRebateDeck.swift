@@ -2,11 +2,13 @@ import Clipboard
 import DesignSystem
 import SwiftUI
 
-/// 原生互动卡只陈列已经接入的动作。系统分页接管横划，纵向滚动仍交给首页。
+/// 原生互动卡只陈列已经接入的动作（查返利、商品名搜索、新手指南）。系统分页接管横划，纵向滚动仍交给首页。
 /// 不轮播，不在切换时读剪贴板。系统粘贴按钮与手输入口是两个独立的可访问操作。
 struct HomeRebateDeck: View {
     @ObservedObject var clipboard: AppClipboard
     let search: () -> Void
+    /// 新手指南（稿 learn 卡）：首页下发的新手指南入口，没有时打开帮助中心。
+    let guide: () -> Void
     @Environment(\.dynamicTypeSize) private var size
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selected = 0
@@ -14,7 +16,7 @@ struct HomeRebateDeck: View {
 
     private let teal = Color("DeckTeal")
     private let shape = RoundedRectangle(cornerRadius: CouliSpacing.s5, style: .continuous)
-    private let pages = ["home.deck.lookup", "home.deck.search"]
+    private let pages = ["home.deck.lookup", "home.deck.search", "home.deck.guide"]
 
     var body: some View {
         VStack(spacing: 0) {
@@ -63,11 +65,16 @@ struct HomeRebateDeck: View {
 
     private func card(_ index: Int) -> some View {
         let lookup = index == 0
+        let learn = index == 2
         let compact = size > .large
         return VStack(alignment: .leading, spacing: CouliSpacing.s2) {
             cardHeading(index, compact: compact)
             Spacer(minLength: 0)
-            cardActions(lookup)
+            if learn {
+                guideActions
+            } else {
+                cardActions(lookup)
+            }
         }
         .padding(.horizontal, CouliSpacing.s4)
         .padding(.top, compact ? CouliSpacing.s4 : CouliSpacing.s1)
@@ -76,9 +83,11 @@ struct HomeRebateDeck: View {
         .fixedSize(horizontal: false, vertical: true)
         .foregroundColor(CouliColor.textInverse)
         .background {
+            let pressed = CouliColor.token("button.primary.pressed.background")
             let colors = lookup ? [teal, Color("DeckLight")] :
-                [CouliColor.token("button.primary.pressed.background"), CouliColor.brandPrimary]
-            LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing)
+                learn ? [CouliColor.brandPrimary, pressed] : [pressed, CouliColor.brandPrimary]
+            LinearGradient(colors: colors, startPoint: learn ? .topLeading : .leading,
+                           endPoint: learn ? .bottomTrailing : .trailing)
                 .overlay {
                     GeometryReader { proxy in
                         ForEach(1...5, id: \.self) { radius in
@@ -92,7 +101,7 @@ struct HomeRebateDeck: View {
         }
         .clipShape(shape)
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(lookup ? "clipboard.homeCard" : "home.deck.searchCard")
+        .accessibilityIdentifier(lookup ? "clipboard.homeCard" : learn ? "home.deck.guideCard" : "home.deck.searchCard")
     }
 
     private func cardHeading(_ index: Int, compact: Bool) -> some View {
@@ -102,7 +111,8 @@ struct HomeRebateDeck: View {
                 Text(verbatim: HomeDraftTexts.text(pages[index], [:]))
                     .couliFont(.title, weight: .couliBold)
                     .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier(lookup ? "clipboard.homeCard.text" : "home.deck.search.title")
+                    .accessibilityIdentifier(lookup ? "clipboard.homeCard.text" :
+                        index == 2 ? "home.deck.guide.title" : "home.deck.search.title")
                 Text(verbatim: HomeDraftTexts.text(pages[index] + ".hint", [:]))
                     .couliFont(.footnote, weight: .couliMedium)
             }
@@ -113,7 +123,7 @@ struct HomeRebateDeck: View {
                     Image("rebate-ticket").resizable().scaledToFit()
                         .frame(width: 110, height: 94).accessibilityHidden(true)
                 } else {
-                    CouliIconView(.search, size: 58).frame(width: 110, height: 94)
+                    CouliIconView(index == 2 ? .help : .search, size: 58).frame(width: 110, height: 94)
                         .accessibilityHidden(true)
                 }
             }
@@ -153,6 +163,34 @@ struct HomeRebateDeck: View {
             .disabled(lookup && !clipboard.pasteEnabled)
             .opacity(lookup && !clipboard.pasteEnabled ? 0.55 : 1)
             .accessibilityIdentifier(lookup ? "lookup.open" : "home.deck.search")
+            .couliFlowPushTrailing()
+        }
+    }
+
+    /// 稿 deckFoot4：左侧来源说明，右侧白底动作。
+    private var guideActions: some View {
+        CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: CouliSpacing.s1) {
+            HStack(spacing: CouliSpacing.s1) {
+                CouliIconView(.info, size: CouliComponentMetric.iconSmall)
+                Text(verbatim: HomeDraftTexts.text("home.rail.guide", [:]))
+                    .couliFont(.footnote, weight: .couliMedium)
+            }
+            .frame(minHeight: CouliHitTarget.minimum)
+            .accessibilityHidden(true)
+            Button(action: guide) {
+                HStack(spacing: CouliSpacing.s1) {
+                    Text(verbatim: HomeDraftTexts.text("home.deck.guide.action", [:]))
+                        .couliFont(.footnote, weight: .couliSemibold)
+                    CouliIconView(.chevron, size: CouliComponentMetric.iconSmall)
+                }
+                .foregroundColor(CouliColor.brandEmphasis)
+                .padding(.horizontal, CouliSpacing.s4)
+                .padding(.vertical, CouliSpacing.s1)
+                .frame(minHeight: CouliHitTarget.minimum)
+                .background(CouliColor.textInverse, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("home.deck.guide")
             .couliFlowPushTrailing()
         }
     }
