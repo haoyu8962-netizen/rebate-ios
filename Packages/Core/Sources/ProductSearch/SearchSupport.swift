@@ -226,3 +226,41 @@ public enum SearchErrorText {
         return text + texts.format(traceSuffixKey, ["trace6": trace6])
     }
 }
+
+/// 热词只是一组可提交的普通关键词。与商品分页分开请求，不解读服务端给出的路由或默认词。
+@MainActor
+public final class SearchHotWords {
+    public let keywords: [String]
+    public let isCurrent: @MainActor () -> Bool
+
+    private init(_ keywords: [String], isCurrent: @escaping @MainActor () -> Bool) {
+        self.keywords = keywords
+        self.isCurrent = isCurrent
+    }
+
+    public static func load(
+        api: SearchApi, expected: RequestOwnership, isCurrent: @escaping @MainActor () -> Bool
+    ) async -> SearchHotWords? {
+        guard !Task.isCancelled, isCurrent() else { return nil }
+        let result = await api.send(
+            ApiCall(operationId: "getSearchHotWords"), isValid: { !Task.isCancelled }, expected: expected
+        )
+        guard !Task.isCancelled, isCurrent(), case let .success(data, _, _) = result else { return nil }
+        let words = parse(data)
+        return words.isEmpty ? nil : SearchHotWords(words, isCurrent: isCurrent)
+    }
+
+    /// 保留配置顺序，按契约计 Unicode 码点。只取首十项，不将其他字段用作文字或跳转。
+    nonisolated static func parse(_ data: Data?) -> [String] {
+        guard let items = JSON.parse(data)?["hot_words"] as? [Any] else { return [] }
+        var seen: Set<String> = []
+        return items.prefix(10).compactMap { item in
+            guard let raw = JSON.object(item)?["text"] as? String, (1...20).contains(raw.unicodeScalars.count)
+            else { return nil }
+            let word = SearchQuery.normalizeKeyword(raw)
+            guard !word.isEmpty, word.rangeOfCharacter(from: .controlCharacters) == nil,
+                  seen.insert(word).inserted else { return nil }
+            return word
+        }
+    }
+}

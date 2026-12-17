@@ -139,12 +139,12 @@ public struct OrderDetailScreen: View {
         }
     }
 
-    /// 详情按钮的出口（位置挪了，去向与次数不变）：【联系客服】先交统一客服出口，没接时照旧经 Router 打开；其余经 Router 打开（无参数）。
+    /// 详情按钮的出口：【联系客服】先交统一客服出口，没接时照旧经 Router 打开；其余经 Router 打开（无参数）。
     func perform(_ button: OrderActionButton) {
         if button.actionRaw == "contact_cs", config.onContactService() {
             return
         }
-        config.onOpen(RouteTarget(route: button.route, params: [:]))
+        config.onOpen(RouteTarget(route: button.displayRoute, params: [:]))
     }
 }
 
@@ -166,5 +166,16 @@ struct OrderDetailActionSplit {
             bar = actions.buttons.filter { $0.actionRaw == "withdraw" }
             unknownLedger = nil
         }
+    }
+}
+
+/// 旧响应仍识别 CLAIM，原生按钮只提供无参订单帮助，不提供主动找回。保留历史深链的解释方式。
+extension OrderActionButton {
+    var displayRoute: String {
+        actionRaw == "claim" ? "Help" : route
+    }
+
+    var displayLabelKey: String {
+        actionRaw == "claim" ? OrderKeys.helpEntry : labelKey
     }
 }

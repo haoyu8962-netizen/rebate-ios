@@ -46,13 +46,15 @@ extension AppClipboard {
         let round: Int64
         let session: UInt64
         let epoch: UInt64
+        let lookupRevision: Int?
     }
 
     func startRead(entry: String, autoTask: Bool = false) -> PasteDelivery {
         counter += 1
         let ticket = PasteTicket(
             id: counter, entry: entry, autoTask: autoTask, origin: currentOrigin(), screen: screenGen,
-            manual: manualGen, round: watcher.round, session: deps.sessionGeneration(), epoch: deps.networkEpoch()
+            manual: manualGen, round: watcher.round, session: deps.sessionGeneration(), epoch: deps.networkEpoch(),
+            lookupRevision: lookup?.revision
         )
         reading = ticket.id
         readCount += 1
@@ -81,9 +83,17 @@ extension AppClipboard {
         busy = !tasks.isEmpty
         guard ticket.round == watcher.round, ticket.screen == screenGen,
               ticket.manual == manualGen, currentOrigin() == ticket.origin, overlayClear(),
+              ticket.lookupRevision == lookup?.revision,
               deps.privacy() == .consented, deps.sessionGeneration() == ticket.session,
               deps.networkEpoch() == ticket.epoch, !blockActive
         else { return }
+        if let lookup, lookup.origin == ticket.origin, !ticket.autoTask {
+            if let text, !text.isEmpty {
+                history.record(ClipboardText.sha256(text))
+                lookup.edit(text)
+            }
+            return
+        }
         handlePaste(entry: ticket.entry, text: text, origin: ticket.origin, autoTask: ticket.autoTask)
     }
 
@@ -122,7 +132,8 @@ extension AppClipboard {
         }
     }
 
-    func manualParse(_ upload: String, title: String?, origin: String) {
+    func manualParse(_ upload: String, title: String?, origin: String,
+                     receive: (@MainActor (ParseAction) -> Void)? = nil) {
         let gen = manualGen
         let screen = screenGen
         let session = deps.sessionGeneration()
@@ -151,7 +162,11 @@ extension AppClipboard {
                 busy = false
             }
             guard !Task.isCancelled, !outcome.dropped, stillOwned(), let action = outcome.action else { return }
-            act(action, origin: origin, retry: ParseRetry(upload: upload, title: title))
+            if let receive {
+                receive(action)
+            } else {
+                act(action, origin: origin, retry: ParseRetry(upload: upload, title: title))
+            }
         }
     }
 

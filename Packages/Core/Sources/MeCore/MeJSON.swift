@@ -99,6 +99,7 @@ public enum MeJson {
               let risk = raw["risk"] as? [String: Any]
         else { return nil }
         return MeProfile(
+            inviteBlock: MeProfile.InviteBlock.parse(value),
             raw: raw,
             userId: raw["user_id"] as? String ?? "",
             nickname: raw["nickname"] as? String ?? "",
@@ -167,6 +168,19 @@ public struct AppealList {
 
 /// 已校验的 Me 快照（页面用；只放本任务显示的字段，`raw` 是 13 个契约字段）。
 public struct MeProfile {
+    public enum InviteBlock: String, Sendable {
+        case selfMinor = "self_minor"
+        case unavailable
+
+        static func parse(_ value: Any?) -> Self? {
+            guard let fields = value as? [String: Any], let reason = fields["invite_blocked_reason"] as? String,
+                  let block = Self(rawValue: reason) else { return nil }
+            // 明确的未成年限制优先。仅当服务端明确无邀请码时才保留 unavailable 的说明入口。
+            return block == .selfMinor || fields["invite_code"] is NSNull ? block : nil
+        }
+    }
+
+    public let inviteBlock: InviteBlock?
     public let raw: [String: Any]
     public let userId: String
     public let nickname: String
@@ -190,7 +204,8 @@ public struct MeProfile {
         var raw = raw
         raw["nickname"] = nickname
         return MeProfile(
-            raw: raw, userId: userId, nickname: nickname, inviteCode: inviteCode, inviterBound: inviterBound,
+            inviteBlock: inviteBlock, raw: raw, userId: userId, nickname: nickname,
+            inviteCode: inviteCode, inviterBound: inviterBound,
             phoneBound: phoneBound, maskedPhone: maskedPhone, withdrawableFen: withdrawableFen,
             estimatedTotalFen: estimatedTotalFen, riskState: riskState, reasonCategory: reasonCategory,
             frozenUntil: frozenUntil

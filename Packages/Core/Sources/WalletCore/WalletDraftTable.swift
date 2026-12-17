@@ -66,6 +66,9 @@ extension WalletDraftTexts {
     /// 提现页（设计稿 Withdraw*）、待确认（契约 pending_confirm.* 以外的几句）与二次验证面板（设计稿 WithdrawStepUp；G16）。
     static let withdrawPage: [String: String] = [
         "withdraw.title": "提现申请",
+        "withdraw.notice.title": "提现须知",
+        "withdraw.notice.limits": "本次额度与次数",
+        "withdraw.notice.time": "审核与到账",
         "withdraw.amount_label": "提现金额",
         "withdraw.realname_placeholder": "完成实名后可输入",
         "withdraw.payout_label": "收款账号",

@@ -14,6 +14,8 @@ import ProductSearch
 enum SearchDraftTexts {
     /// TODO(N-27) 待定稿，不得提审。键 → 草稿文字。
     static let drafts: [String: String] = [
+        "search.layout.grid": "切换到双列",
+        "search.layout.list": "切换到单列",
         // 平台名（contracts/enums/platform 的显示名未入契约字典）
         "platform.taobao": "淘宝",
         "platform.jd": "京东",
@@ -48,6 +50,7 @@ enum SearchDraftTexts {
         "card.price_stale": "价格可能已变化，以下单页为准",
         // Search / SearchTyping
         "search.back": "返回",
+        "search.hot_words.title": "热门搜索",
         "search.placeholder": "搜索商品",
         "search.clear": "清除",
         "search.submit": "搜索",
@@ -90,6 +93,8 @@ enum SearchDraftTexts {
         "product.ask_ai": "问问 AI",
         "product.image": "商品图片，{title}",
         "product.research": "重新搜索",
+        // 底栏组合胶囊左段【分享赚】（商品详情 v3，APP-13s；只在本构建能打开 ProductShare 时出现）
+        "product.share": "分享赚",
         // 购买意图（只在 Debug / Staging 冒烟时提示；TODO(APP-06b) 换成 open 流程）
         "product.buy_intent.debug": "已发出购买意图（APP-06b 接 open 流程）",
     ]

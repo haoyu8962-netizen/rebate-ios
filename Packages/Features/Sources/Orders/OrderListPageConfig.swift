@@ -14,7 +14,7 @@ public final class OrderListPageConfig: ObservableObject {
     public let anchor: OrderAnchorKeeper
     /// 打开详情（经 Router：OrderDetail {order_id}）。
     public var onOpenDetail: (_ orderId: String) -> Void = { _ in }
-    /// 「未跟单？去找回」（经 Router：FindOrder）。
+    /// 订单帮助（沿用回调名，打开无参 Help）。
     public var onFindOrder: () -> Void = {}
     /// 空态【去首页逛逛】（经 Router：Home）。
     public var onHome: () -> Void = {}

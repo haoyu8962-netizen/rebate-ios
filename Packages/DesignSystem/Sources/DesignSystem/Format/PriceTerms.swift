@@ -26,6 +26,7 @@ public enum PriceTerms {
     public static let separator = " · "
     /// 无券状态（GUIDE §7.2.1 副行「无券」）。
     public static let noCoupon = "无券"
+    static let hasCoupon = "有券"
 
     // MARK: 预售（BR-PRICE-22；BR-TEXT-12 细则 tag.presale、presale.price_note）
 

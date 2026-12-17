@@ -38,6 +38,7 @@ final class AppClipboard: ObservableObject {
     static let searchQueryMax = 100
     static let lastChangeKey = "ios_change_seen"
 
+    @Published var lookup: RebateLookup?
     @Published var prompt: ClipboardPrompt?
     @Published var result: ClipboardResult?
     /// 42901 限流中：所有粘贴入口与提示条按钮置灰（执行层另拦），含登录页邀请码【粘贴】（共性第 6 条）。
@@ -267,6 +268,7 @@ final class AppClipboard: ObservableObject {
         } else {
             publishOwner()
         }
+        updateLookupOrigin()
         if let result, result.origin != origin {
             self.result = nil
         }
@@ -279,6 +281,7 @@ final class AppClipboard: ObservableObject {
         lastOrigin = currentOrigin()
         prompt = nil
         result = nil
+        lookup = nil
         publishOwner()
         cancelTasks()
     }

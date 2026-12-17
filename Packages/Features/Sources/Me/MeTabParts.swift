@@ -134,13 +134,13 @@ struct MeIconButton: View {
     }
 }
 
-/// 默认头像：56 圆、`background.muted`，人形 32 次文字色；装饰，不进读屏。
+/// 使用本地品牌头像；装饰，不进读屏。
 struct MeAvatar: View {
     var body: some View {
         ZStack {
-            Circle().fill(CouliColor.backgroundMuted)
-            CouliIconView(.user, size: CouliComponentMetric.iconMedium + CouliSpacing.s3)
-                .foregroundColor(CouliColor.textSecondary)
+            Circle().fill(CouliColor.backgroundSurface).couliShadow(.card)
+            Image("me-mark").resizable().scaledToFit()
+                .frame(width: 40, height: 40)
                 .meProbe("me.avatar.icon", role: "icon")
         }
         .frame(width: CouliSpacing.s12 + CouliSpacing.s2, height: CouliSpacing.s12 + CouliSpacing.s2)

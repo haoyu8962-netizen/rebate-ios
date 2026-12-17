@@ -35,7 +35,7 @@ extension AppOrders {
         }
         let router = router
         return AnyView(PendingTrackSlotView(host: host, texts: texts, padded: true) {
-            router.open(RouteRequest(route: AppOrderRoutes.findOrder, from: .inApp))
+            router.open(RouteRequest(route: AppOrderRoutes.help, from: .inApp))
         })
     }
 

@@ -9,7 +9,7 @@ enum OrderKeys {
     static let title = "order_list.title"
     static let tabSelf = "order_list.tab.self"
     static let tabShare = "order_list.tab.share"
-    static let findEntry = "order_list.find_entry"
+    static let helpEntry = "order_list.help_entry"
     static let searchPlaceholder = "order_list.search.placeholder"
     static let searchPlaceholderShare = "order_list.search.placeholder_share"
     static let searchLabel = "order_list.search.label"

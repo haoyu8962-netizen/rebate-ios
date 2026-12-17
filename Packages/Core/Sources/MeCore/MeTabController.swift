@@ -60,9 +60,12 @@ public final class MeTabController: ObservableObject, MeReader {
 
     /// 页面显示的规则（MeView）。只用本执行器身份的快照。
     public func view(_ snapshot: MeSnapshot, masked: Bool) -> MeViewModel {
-        let me = snapshot.identity == identity ? snapshot.me : nil
+        var raw = snapshot.identity == identity ? snapshot.me?.raw : nil
+        if deps.env.hidesPromotion {
+            raw?["invite_code"] = nil
+        }
         return MeView.model(
-            level: identity.level, me: me?.raw, masked: masked, availableRoutes: deps.env.availableRoutes(),
+            level: identity.level, me: raw, masked: masked, availableRoutes: deps.env.availableRoutes(),
             earningsFlag: deps.env.earningsFlag()
         )
     }
@@ -90,7 +93,8 @@ public final class MeTabController: ObservableObject, MeReader {
     /// 【复制】邀请码（G19）：捕获渲染时的码与版本，执行时核对仍是当前快照里的同一个码；只走统一写入口。
     public func copyInviteCode(version: Int, code: String) {
         let snapshot = deps.repo.state
-        guard alive, snapshot.version == version, snapshot.identity == identity, snapshot.me?.inviteCode == code else {
+        guard alive, !deps.env.hidesPromotion, snapshot.version == version, snapshot.identity == identity,
+              snapshot.me?.inviteCode == code else {
             return
         }
         let written = deps.env.copy(code)

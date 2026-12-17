@@ -1,0 +1,199 @@
+import Clipboard
+import DesignSystem
+import SwiftUI
+
+/// 原生互动卡只陈列已经接入的动作。系统分页接管横划，纵向滚动仍交给首页。
+/// 不轮播，不在切换时读剪贴板。系统粘贴按钮与手输入口是两个独立的可访问操作。
+struct HomeRebateDeck: View {
+    @ObservedObject var clipboard: AppClipboard
+    let search: () -> Void
+    @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var selected = 0
+    @State private var height: CGFloat = 164
+
+    private let teal = Color("DeckTeal")
+    private let shape = RoundedRectangle(cornerRadius: CouliSpacing.s5, style: .continuous)
+    private let pages = ["home.deck.lookup", "home.deck.search"]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            TabView(selection: $selected) {
+                ForEach(pages.indices, id: \.self) { index in
+                    card(index)
+                        .background {
+                            GeometryReader { geometry in
+                                Color.clear.preference(key: CardHeight.self, value: geometry.size.height)
+                            }
+                        }
+                        .accessibilityHidden(index != selected)
+                        .tag(index)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .frame(height: height)
+            .onPreferenceChange(CardHeight.self) { value in
+                if value > 0 {
+                    height = max(164, value.rounded(.up))
+                }
+            }
+            .clipShape(shape)
+            .background { stack }
+            .padding(.horizontal, CouliSpacing.s3)
+            pagination
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("home.deck")
+    }
+
+    private var stack: some View {
+        ZStack {
+            shape.fill(CouliColor.brandPrimary)
+                .rotationEffect(.degrees(-5))
+                .offset(x: -CouliSpacing.s3)
+            shape.fill(teal)
+                .rotationEffect(.degrees(5))
+                .offset(x: CouliSpacing.s3)
+        }
+        .padding(.top, CouliSpacing.s5)
+        .padding(.bottom, CouliSpacing.s1)
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+    }
+
+    private func card(_ index: Int) -> some View {
+        let lookup = index == 0
+        let compact = size > .large
+        return VStack(alignment: .leading, spacing: CouliSpacing.s2) {
+            cardHeading(index, compact: compact)
+            Spacer(minLength: 0)
+            cardActions(lookup)
+        }
+        .padding(.horizontal, CouliSpacing.s4)
+        .padding(.top, compact ? CouliSpacing.s4 : CouliSpacing.s1)
+        .padding(.bottom, CouliSpacing.s3)
+        .frame(maxWidth: .infinity, minHeight: 164, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .foregroundColor(CouliColor.textInverse)
+        .background {
+            let colors = lookup ? [teal, Color("DeckLight")] :
+                [CouliColor.token("button.primary.pressed.background"), CouliColor.brandPrimary]
+            LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing)
+                .overlay {
+                    GeometryReader { proxy in
+                        ForEach(1...5, id: \.self) { radius in
+                            let diameter = proxy.size.width * CGFloat(radius) / 3
+                            Circle().stroke(CouliColor.textInverse.opacity(0.10), lineWidth: 1)
+                                .frame(width: diameter, height: diameter)
+                                .position(x: proxy.size.width, y: proxy.size.height)
+                        }
+                    }
+                }
+        }
+        .clipShape(shape)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(lookup ? "clipboard.homeCard" : "home.deck.searchCard")
+    }
+
+    private func cardHeading(_ index: Int, compact: Bool) -> some View {
+        let lookup = index == 0
+        return HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: CouliSpacing.s2) {
+                Text(verbatim: HomeDraftTexts.text(pages[index], [:]))
+                    .couliFont(.title, weight: .couliBold)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier(lookup ? "clipboard.homeCard.text" : "home.deck.search.title")
+                Text(verbatim: HomeDraftTexts.text(pages[index] + ".hint", [:]))
+                    .couliFont(.footnote, weight: .couliMedium)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if !compact {
+                if lookup {
+                    Image("rebate-ticket").resizable().scaledToFit()
+                        .frame(width: 110, height: 94).accessibilityHidden(true)
+                } else {
+                    CouliIconView(.search, size: 58).frame(width: 110, height: 94)
+                        .accessibilityHidden(true)
+                }
+            }
+        }
+    }
+
+    private func cardActions(_ lookup: Bool) -> some View {
+        CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: CouliSpacing.s1) {
+            if lookup {
+                SystemPasteControl(style: .capsule, isEnabled: clipboard.pasteEnabled,
+                                   identifier: "clipboard.homeCard.paste") {
+                    clipboard.beginPaste(entry: ManualPasteAction.entryHome)
+                }
+                .fixedSize()
+                .couliProbe("clipboard.homeCard.paste", role: "independent-hit")
+            }
+            Button {
+                if lookup {
+                    clipboard.beginLookup()
+                } else {
+                    search()
+                }
+            } label: {
+                HStack(spacing: CouliSpacing.s1) {
+                    Text(verbatim: lookup ? ClipboardDraftTexts.text("lookup.title") :
+                        HomeDraftTexts.text("home.deck.search.action", [:]))
+                        .couliFont(.footnote, weight: .couliSemibold)
+                    CouliIconView(.chevron, size: CouliComponentMetric.iconSmall)
+                }
+                .foregroundColor(teal)
+                .padding(.horizontal, CouliSpacing.s4)
+                .padding(.vertical, CouliSpacing.s1)
+                .frame(minHeight: CouliHitTarget.minimum)
+                .background(CouliColor.textInverse, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(lookup && !clipboard.pasteEnabled)
+            .opacity(lookup && !clipboard.pasteEnabled ? 0.55 : 1)
+            .accessibilityIdentifier(lookup ? "lookup.open" : "home.deck.search")
+            .couliFlowPushTrailing()
+        }
+    }
+
+    private var pagination: some View {
+        HStack(spacing: 0) {
+            ForEach(pages.indices, id: \.self) { index in
+                Button { activate(index) } label: {
+                    Circle().fill(index == selected ? CouliColor.textPrimary : CouliColor.borderControl)
+                        .frame(width: CouliSpacing.s2, height: CouliSpacing.s2)
+                        .couliHitTarget()
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: HomeDraftTexts.text("home.deck.switch", [:])))
+        .accessibilityValue(Text(verbatim: HomeDraftTexts.text("home.deck.page",
+                                                               [
+                                                                   "index": String(selected + 1),
+                                                                   "count": String(pages.count),
+                                                               ])))
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: activate(selected + 1)
+            case .decrement: activate(selected - 1)
+            @unknown default: return
+            }
+        }
+    }
+
+    private func activate(_ index: Int) {
+        guard pages.indices.contains(index) else { return }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { selected = index }
+    }
+
+    private struct CardHeight: PreferenceKey {
+        static let defaultValue: CGFloat = 0
+
+        static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+            value = max(value, nextValue())
+        }
+    }
+}

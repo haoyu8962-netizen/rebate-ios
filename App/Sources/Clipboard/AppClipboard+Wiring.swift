@@ -198,6 +198,7 @@ extension AppClipboard {
         lastOrigin = currentOrigin()
         prompt = nil
         result = nil
+        lookup = nil
         publishOwner()
         cancelTasks()
     }

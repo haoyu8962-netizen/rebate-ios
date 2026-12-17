@@ -2,6 +2,11 @@ import DesignSystem
 import HomeCore
 import SwiftUI
 
+public extension EnvironmentValues {
+    /// 正式首页将标准平台与新手入口提到原生头部；预览和基本模式仍按原配置显示。
+    @Entry var homeUsesPlatformRail: Bool = false
+}
+
 /// 一张区段卡（Main-v3）。颜色、圆角、阴影、字号一律取令牌（深色模式随令牌映射，不写死色值）。
 struct HomeSectionView: View {
     let section: HomeSectionUi
@@ -11,6 +16,7 @@ struct HomeSectionView: View {
     /// 列表行位置记录（宽度变化时保留滚动锚点）；nil 不记录。
     var rows: HomeRowFrames?
     @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.homeUsesPlatformRail) private var usesPlatformRail
     var body: some View {
         card.background {
             if let rows {
@@ -73,26 +79,31 @@ struct HomeSectionView: View {
             .padding(CouliSpacing.s4)
             .homeCard()
         case "icon_grid":
-            // 列数按 props 的 columns，不随屏宽增加；格间距 竖 16 / 横 8（Main-v3 金刚区）
-            // 大字号下每格放不下格名前两个字时减列（不缩字、不逐字竖排，FU-IOS-ADAPT-CHECK ③）
-            let iconColumns = HomeVisualRules.iconColumns(
-                section.columns, availableWidth: column - CouliSpacing.s4 * 2,
-                titles: section.items.compactMap(\.title), size: size, spacing: CouliSpacing.s2
-            )
-            LazyVGrid(
-                columns: Array(repeating: GridItem(.flexible(), spacing: CouliSpacing.s2, alignment: .top),
-                               count: iconColumns),
-                spacing: CouliSpacing.s4
-            ) {
-                ForEach(Array(section.items.enumerated()), id: \.element.id) { index, item in
-                    HomeIconCell(item: item, controller: controller)
-                        .couliProbe("home.icon.\(section.id).\(index)", role: "icon-cell")
-                }
+            let icons = section.items.enumerated().filter { _, item in
+                !usesPlatformRail || (item.lessonPlatform == nil && !item.isBeginnerGuide)
             }
-            .padding(CouliSpacing.s4)
-            .homeCard()
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("home.section.\(section.id)")
+            if !icons.isEmpty {
+                // 列数按 props 的 columns，不随屏宽增加；格间距 竖 16 / 横 8（Main-v3 金刚区）
+                // 大字号下每格放不下格名前两个字时减列（不缩字、不逐字竖排，FU-IOS-ADAPT-CHECK ③）
+                let iconColumns = HomeVisualRules.iconColumns(
+                    section.columns, availableWidth: column - CouliSpacing.s4 * 2,
+                    titles: icons.compactMap(\.element.title), size: size, spacing: CouliSpacing.s2
+                )
+                LazyVGrid(
+                    columns: Array(repeating: GridItem(.flexible(), spacing: CouliSpacing.s2, alignment: .top),
+                                   count: iconColumns),
+                    spacing: CouliSpacing.s4
+                ) {
+                    ForEach(icons, id: \.element.id) { index, item in
+                        HomeIconCell(item: item, controller: controller)
+                            .couliProbe("home.icon.\(section.id).\(index)", role: "icon-cell")
+                    }
+                }
+                .padding(CouliSpacing.s4)
+                .homeCard()
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("home.section.\(section.id)")
+            }
         default:
             // 活动入口：2 列等宽白卡（无标题）；只有一张时占整行
             VStack(alignment: .leading, spacing: CouliSpacing.s3) {

@@ -32,7 +32,9 @@ final class AppMe: ObservableObject {
     static let agreement = "Agreement"
     static let help = "Help"
     static let recordConsent = "recordConsent"
-    static let loginOnly: Set<String> = [riskNotice, appeal]
+    static let loginOnly: Set<String> = [
+        riskNotice, appeal, DiscoveryFeed.favorites, AppShare.hub, AppShare.route, "InviteBackfill",
+    ]
 
     let client: ApiClient
     let router: Router
@@ -45,6 +47,10 @@ final class AppMe: ObservableObject {
     let local: MeLocalStore
     let mask: AmountMaskStore
     let gates: MeGates
+    let inviteBindGate = RetryAfterGate()
+    let favoriteReadGate = RetryAfterGate()
+    let rankReadGate = RetryAfterGate()
+    @Published var promotionBlocked = false
     let tickets: NavigationTickets
     let credentialsReadable: @MainActor () -> Bool
     let lifetimes: WebRouteLifetimes
@@ -169,6 +175,21 @@ final class AppMe: ObservableObject {
         MeLocalCleaner.shared.onCleared = { [weak self] in self?.objectWillChange.send() }
     }
 
+    /// 首页和详情共用会话级 Me 读取，不在受限会话中取数，不代替在途读取。
+    func ensurePromotionStatus(force: Bool = false) {
+        let identity = currentIdentity
+        guard identity.member, sessionScope() == "full", isCurrent(identity), !gates.read.active,
+              force || (deps.repo.inFlight == 0 && deps.repo.me(of: identity) == nil) else { return }
+        deps.repo.refresh(identity, page: boundReader)
+    }
+
+    var canPromote: Bool {
+        guard !hidesPromotion, currentIdentity.member, sessionScope() == "full",
+              let profile = deps.repo.me(of: currentIdentity),
+              profile.riskState == "normal", let code = profile.inviteCode else { return false }
+        return code.range(of: "^[2-9A-HJ-NP-Z]{6}$", options: .regularExpression) != nil
+    }
+
     // MARK: - 绑定手机号之后
 
     /// 绑定成功的共享结算（APP-05b R1-02，APP-13a 共性第 25 条）：按绑定请求的固定归属发新一轮 getMe，更新「我的」与设置共用的 Me 快照。
@@ -217,6 +238,10 @@ final class AppMe: ObservableObject {
             let sessionChanged = next.account != previous.account || next.request != previous.request
                 || next.level != previous.level
             if sessionChanged {
+                inviteBindGate.reset()
+                favoriteReadGate.reset()
+                rankReadGate.reset()
+                promotionBlocked = false
                 gates.reset()
                 deps.repo.reset(next)
                 if previous.member {
@@ -307,11 +332,15 @@ final class AppMe: ObservableObject {
     private func clearSessionMemory() {
         clearedCount += 1
         cs.invalidate()
+        favoriteReadGate.reset()
+        rankReadGate.reset()
         gates.reset()
         deps.repo.reset()
         scroll.reset()
     }
+}
 
+extension AppMe {
     // MARK: - 推送
 
     /// 推送令牌来源变化后（Debug 假来源）重新同步一次（测试用）。

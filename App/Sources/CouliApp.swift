@@ -155,6 +155,7 @@ struct CouliApp: App {
             notify: backends.notify
         )
         me.clipboard = shop.clipboard
+        shop.search.share.me = me
         let open: @MainActor (String) -> Void = { [weak me] route in me?.cs.open(from: route) }
         wallet.customerService = open
         wallet.meReadGate = me.gates.read

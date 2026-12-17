@@ -3,7 +3,7 @@ import OrderCore
 import SwiftUI
 
 /// 待跟单卡区（设计稿 ProductPendingTrack / ProductPendingTrackDecided）：每张卡白底圆角，钟表 +「订单同步中」+ 说明（{platform_name} 取平台名）；
-/// 右上关闭（读屏「关闭订单同步提示」，44 命中区）；show_claim_entry 时出「未跟单？去找回」；通知行（分隔线 + 铃铛 + perm.push.card_hint +
+/// 右上关闭（读屏「关闭订单同步提示」，44 命中区）；show_claim_entry 时出「订单帮助」；通知行（分隔线 + 铃铛 + perm.push.card_hint +
 /// 【开启通知】）只在 `notificationRow` 时出现。42901 禁用、关闭在途（任一位置）时关闭按钮不可点。没有卡时整块为空。
 /// 订单列表、商品详情、搜索页共用（App 把它作为 AnyView 交给 Product / Search 页面；Feature 之间不互相依赖）。
 public struct PendingTrackCardsView: View {
@@ -125,7 +125,7 @@ private struct PendingTrackCard: View {
                 .accessibilityIdentifier("pendingTrack.close")
             }
             if card.claimEntry {
-                CouliButton(texts.text("pending_track_card.claim"), kind: .text, size: .compact, action: onClaim)
+                CouliButton(texts.text(OrderKeys.helpEntry), kind: .text, size: .compact, action: onClaim)
                     .accessibilityIdentifier("pendingTrack.claim")
             }
             if card.notificationRow {

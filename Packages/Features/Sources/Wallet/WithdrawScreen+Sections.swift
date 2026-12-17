@@ -86,6 +86,18 @@ extension WithdrawScreen {
 
     /// 余额卡（W37，设计稿 Withdraw：标签 14 → 34/700 等宽大数 → 次数 12）。文案仍是契约键 withdraw.balance_line，按 {amount} 拆开排版；
     /// 整卡一个读屏元素（A11yFocusWithdraw）。
+    /// 额度与次数的合并读屏项和「提现须知」按钮互相独立。
+    func balanceAndRules(_ display: WithdrawRulesDisplay) -> some View {
+        VStack(alignment: .leading, spacing: CouliSpacing.s1) {
+            header(display)
+            WithdrawLinkButton(title: texts.text("withdraw.notice.title"), probe: "withdraw.notice",
+                               weight: .couliMedium, inset: 0) { rulesHelp = true }
+                .accessibilityFocused($rulesHelpFocused)
+                .accessibilityIdentifier("withdraw.notice")
+        }
+        .couliCard()
+    }
+
     func header(_ display: WithdrawRulesDisplay) -> some View {
         let slot = "\u{1}"
         let parts = texts.format("withdraw.balance_line", ["amount": slot]).components(separatedBy: slot)
@@ -113,7 +125,6 @@ extension WithdrawScreen {
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .couliCard()
         .walletProbe("withdraw.balance", role: "card")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: texts.format(

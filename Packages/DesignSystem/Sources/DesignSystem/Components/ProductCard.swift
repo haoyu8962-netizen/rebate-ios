@@ -15,6 +15,7 @@ public enum ProductCardLayout: Sendable {
 public struct ProductCard<ImageContent: View>: View {
     private let data: ProductCardData
     private let layout: ProductCardLayout
+    private let search: SearchCardPresentation?
     private let image: ImageContent
     private let onBuy: () -> Void
     private let onDisclaimer: (() -> Void)?
@@ -42,6 +43,7 @@ public struct ProductCard<ImageContent: View>: View {
         onOpen: (() -> Void)? = nil,
         spokenLabel: String? = nil,
         framed: Bool = true,
+        search: SearchCardPresentation? = nil,
         @ViewBuilder image: () -> ImageContent
     ) {
         self.data = data
@@ -52,6 +54,7 @@ public struct ProductCard<ImageContent: View>: View {
         self.onOpen = onOpen
         self.spokenLabel = spokenLabel
         self.framed = framed
+        self.search = search
         self.image = image()
     }
 
@@ -62,7 +65,7 @@ public struct ProductCard<ImageContent: View>: View {
 
     /// 辅助字号档（≈200% 起）：价格区（标签、价格、返利、副行）移出右栏、占整卡宽，金额整段不拆。
     private var priceAreaFullWidth: Bool {
-        dynamicTypeSize >= .accessibility1
+        search?.grid == true || dynamicTypeSize >= .accessibility1
     }
 
     /// 卡内文字合进整卡一项（只读看得见的内容，D10-1248 ⑦）。
@@ -72,29 +75,30 @@ public struct ProductCard<ImageContent: View>: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: CouliSpacing.s2) {
-            ImageLeadingLayout(spacing: CouliSpacing.s3) {
-                ProductImageFrame(side: CouliComponentMetric.listImage) { image }
-                VStack(alignment: .leading, spacing: CouliSpacing.s1) {
-                    BadgedTitle(
-                        platform: data.platformName, platformCode: data.platformCode, title: data.title,
-                        style: .footnote, lineLimit: 2
-                    )
-                    .accessibilityHidden(summarized)
-                    .padding(
-                        .trailing,
-                        layout == .agent && ProductCardData.showsDisclaimerButton(data)
-                            ? CouliSpacing.s6 + CouliSpacing.s1 : 0
-                    )
-                    if !priceAreaFullWidth {
-                        priceArea
+            if search?.grid == true {
+                ProductImageFrame(side: nil) { image }
+                productTitle
+            } else {
+                ImageLeadingLayout(spacing: CouliSpacing.s3) {
+                    ProductImageFrame(side: CouliComponentMetric.listImage) { image }
+                    VStack(alignment: .leading, spacing: CouliSpacing.s1) {
+                        productTitle
+                        if !priceAreaFullWidth {
+                            priceArea
+                            if search != nil {
+                                bottomRow
+                            }
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
             if priceAreaFullWidth {
                 priceArea
             }
-            bottomRow
+            if priceAreaFullWidth || search == nil {
+                bottomRow
+            }
             if disclaimerExpanded, onDisclaimer == nil, ProductCardData.showsDisclaimerButton(data) {
                 Text(verbatim: data.disclaimer)
                     .couliFont(.caption)
@@ -103,7 +107,7 @@ public struct ProductCard<ImageContent: View>: View {
             }
         }
         .background(summaryElement)
-        .modifier(ProductCardFrame(framed: framed))
+        .modifier(ProductCardFrame(framed: framed, grid: search?.grid == true))
         .overlay(alignment: .topTrailing) {
             if layout == .agent, ProductCardData.showsDisclaimerButton(data) {
                 DisclaimerInfoButton(isExpanded: disclaimerBinding, accessibilityLabel: data.disclaimerButtonLabel)
@@ -113,22 +117,44 @@ public struct ProductCard<ImageContent: View>: View {
         }
     }
 
+    private var productTitle: some View {
+        BadgedTitle(
+            platform: data.platformName, platformCode: data.platformCode, title: data.title,
+            style: .footnote, lineLimit: 2
+        )
+        .accessibilityHidden(summarized)
+        .padding(
+            .trailing,
+            layout == .agent && ProductCardData.showsDisclaimerButton(data)
+                ? CouliSpacing.s6 + CouliSpacing.s1 : 0
+        )
+    }
+
     private var priceArea: some View {
         VStack(alignment: .leading, spacing: CouliSpacing.s1) {
-            if !data.allTags.isEmpty {
-                TagRow(tags: data.allTags)
+            let tags = search?.tags ?? data.allTags
+            if !tags.isEmpty {
+                TagRow(tags: tags)
             }
             CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: CouliSpacing.s1) {
                 if !data.hidesPrice {
-                    PriceTag(data.price, size: layout == .list ? .list : .compact)
+                    PriceTag(data.price, size: layout == .list && search?.grid != true ? .list : .compact)
+                    if let coupon = search?.coupon {
+                        Text(verbatim: coupon)
+                            .couliFont(.caption)
+                            .foregroundColor(CouliColor.priceText)
+                            .padding(.horizontal, CouliSpacing.s1)
+                            .background(CouliColor.brandSubtle, in: RoundedRectangle(cornerRadius: CouliRadius.small))
+                            .fixedSize()
+                    }
                 }
                 // 金额隐藏时显示「预估返 ****」，不整个隐藏（F-IOS-06）。价格不可用、平台返利未开放时不显示返利。
-                if data.showsRebate {
+                if data.showsRebate, search?.usesAmountButton != true {
                     RebateTag(data.rebate.hidingAmount(data.amountHidden), placement: .list)
                 }
             }
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(data.subLines.enumerated()), id: \.offset) { _, line in
+                ForEach(Array((search?.lines ?? data.subLines).enumerated()), id: \.offset) { _, line in
                     SegmentedLine(text: line.text, spoken: line.spoken, style: .caption)
                 }
             }
@@ -140,7 +166,7 @@ public struct ProductCard<ImageContent: View>: View {
     private var bottomRow: some View {
         CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: CouliSpacing.s1) {
             if layout == .list {
-                let note = data.amountHidden || !data.showsRebate ? nil : data.settlementNote
+                let note = search != nil || data.amountHidden || !data.showsRebate ? nil : data.settlementNote
                 let showsInfo = ProductCardData.showsDisclaimerButton(data)
                 if note != nil || showsInfo {
                     HStack(spacing: 0) {
@@ -165,11 +191,23 @@ public struct ProductCard<ImageContent: View>: View {
                     .padding(.leading, note == nil ? -CouliSpacing.s3 : 0)
                 }
             }
-            BuyButton(base: data.buyBase, rebate: data.rebate, amountHidden: data.amountHidden, context: buyContext,
-                      state: data.buyState, action: onBuy)
+            if search?.readOnly != true {
+                Group {
+                    if let search, search.usesAmountButton {
+                        CouliButton(search.actionTitle, kind: .text, size: .compact,
+                                    accessibilityLabel: search.actionLabel, horizontalPadding: CouliSpacing.s2,
+                                    action: onBuy)
+                            .background(CouliColor.brandSubtle, in: Capsule())
+                    } else {
+                        BuyButton(base: search?.actionTitle ?? data.buyBase, rebate: data.rebate,
+                                  amountHidden: data.amountHidden || search != nil, context: buyContext,
+                                  state: data.buyState, action: onBuy)
+                    }
+                }
                 // 按钮比整行还宽时文字在按钮内折行（不截断）。
                 .fixedSize(horizontal: false, vertical: true)
                 .couliFlowPushTrailing()
+            }
         }
         // 不加 minHeight 外框：外框在有高度提议时会把换行后的两行压回一行高（按钮与口径按钮本身已是 44 高）。
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -180,7 +218,7 @@ public struct ProductCard<ImageContent: View>: View {
         if let onOpen {
             Color.clear
                 .accessibilityElement()
-                .accessibilityLabel(Text(verbatim: spokenLabel ?? ProductCardSpeech.list(data)))
+                .accessibilityLabel(Text(verbatim: spokenLabel ?? search?.summary ?? ProductCardSpeech.list(data)))
                 .accessibilityAddTraits(.isButton)
                 .accessibilitySortPriority(1)
                 .accessibilityAction { onOpen() }
@@ -302,88 +340,14 @@ struct TagRow: View {
     }
 }
 
-/// 标题前放平台来源标签（行内，和标题同一段文字一起换行）。读屏合为一项、来源在前（adaptation-a11y-spec §8）。
-/// `isHeader`：详情页的「平台 + 商品名」是页面标题（A11yFocusProduct 第 10 项「平台、商品名，标题」，03 §10.5），
-/// 读屏角色为标题，可用标题转子定位；列表卡里的不是。
-public struct BadgedTitle: View {
-    private let platform: String
-    private let platformCode: String?
-    private let title: String
-    private let style: CouliTextStyle
-    private let weight: Font.Weight
-    private let lineLimit: Int?
-    private let isHeader: Bool
-    private let color: Color
-    @ScaledMetric private var fontSize: CGFloat
-    @Environment(\.displayScale) private var displayScale
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.colorScheme) private var colorScheme
-
-    public init(
-        platform: String,
-        platformCode: String? = nil,
-        title: String,
-        style: CouliTextStyle,
-        weight: Font.Weight = .regular,
-        lineLimit: Int?,
-        isHeader: Bool = false,
-        color: Color = CouliColor.textPrimary
-    ) {
-        self.color = color
-        self.platform = platform
-        self.platformCode = platformCode
-        self.title = title
-        self.style = style
-        self.weight = weight
-        self.lineLimit = lineLimit
-        self.isHeader = isHeader
-        _fontSize = ScaledMetric(wrappedValue: style.baseSize, relativeTo: style.relativeTo)
-    }
-
-    public var body: some View {
-        let badge = renderBadge()
-        // 标签在这一行的行框内上下居中（设计稿 vertical-align: top，高 20 落在 21 的行高里）。
-        let font = CouliFontMetrics.font(fontSize)
-        let offset = (font.ascender + font.descender - badge.size.height) / 2
-        (Text(Image(uiImage: badge)).baselineOffset(offset) + Text(verbatim: " " + title))
-            .couliFont(style, weight: weight)
-            .foregroundColor(color)
-            .lineLimit(lineLimit)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: Self.accessibilityText(platform: platform, title: title)))
-            .accessibilityAddTraits(Self.accessibilityTraits(isHeader: isHeader))
-    }
-
-    /// 合并朗读的文字：来源在前（「淘宝，标题」）。
-    static func accessibilityText(platform: String, title: String) -> String {
-        platform + PriceTerms.spokenPause + title
-    }
-
-    /// 读屏角色：详情标题为标题（isHeader），其余为静态文字。
-    static func accessibilityTraits(isHeader: Bool) -> AccessibilityTraits {
-        isHeader ? [.isStaticText, .isHeader] : .isStaticText
-    }
-
-    @MainActor
-    private func renderBadge() -> UIImage {
-        let renderer = ImageRenderer(
-            content: PlatformBadge(platform, platformCode: platformCode)
-                .environment(\.dynamicTypeSize, dynamicTypeSize)
-                .environment(\.colorScheme, colorScheme)
-        )
-        renderer.scale = displayScale
-        return renderer.uiImage ?? UIImage()
-    }
-}
-
 /// 列表卡的卡底（白底圆角 16 + 卡片阴影 + 内边距 12）；`framed == false` 时只占满宽度。
 private struct ProductCardFrame: ViewModifier {
     let framed: Bool
+    let grid: Bool
 
     func body(content: Content) -> some View {
         if framed {
-            content.couliCard(padding: CouliSpacing.s3)
+            content.couliCard(padding: grid ? CouliSpacing.s2 : CouliSpacing.s3)
         } else {
             content.frame(maxWidth: .infinity, alignment: .leading)
         }

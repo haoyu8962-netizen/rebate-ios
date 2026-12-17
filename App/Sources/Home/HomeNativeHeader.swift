@@ -3,15 +3,17 @@ import DesignSystem
 import Generated
 import Home
 import HomeCore
+import MeCore
 import Privacy
 import Router
 import SwiftUI
 
 /// 首页原生头部（APP-11v G-V02；不属 SDUI，G26 行为不变）：作为首页列表的首项，与 SDUI 卡同一条纵向滚动、同一列宽。
-/// - 已同意：剪贴板提示条（商品 / 邀请）→ 本页粘贴结果 → 游客价值卡（只游客）→ 常驻粘贴卡；
+/// - 已同意：剪贴板提示与结果 → 平台教程 → 互动卡 → 会员或游客入口。
 /// - 基本模式：基本模式提示条 → 游客价值卡（基本模式同游客底稿）；不画粘贴卡（基本模式不读剪贴板）。
 /// 由 RootView 组装（它持有剪贴板、隐私、Router），经环境值交给 HomeRouteView 放进 HomeSduiScreen 的 header 槽。
 struct HomeNativeHeader: View {
+    @EnvironmentObject private var me: AppMe
     @ObservedObject var home: AppHome
     @ObservedObject var clipboard: AppClipboard
     let basic: Bool
@@ -27,7 +29,24 @@ struct HomeNativeHeader: View {
                 guest
             }
         } else {
-            HomeClipboardArea(clipboard: clipboard) { guest }
+            let owner = PromotionEntry.owner(home: home.controller.identity, me: me.currentIdentity)
+            HomeClipboardArea(clipboard: clipboard) {
+                HomePlatformRail(home: home, controller: home.controller, config: home.config, clipboard: clipboard)
+                HomeRebateDeck(clipboard: clipboard) {
+                    guard clipboard.homeRoot() else { return }
+                    home.routing.router.open(RouteRequest(route: "Search", from: .inApp))
+                }
+                if let owner {
+                    HomePromotionRow(home: home, config: home.config, repo: me.deps.repo, owner: owner)
+                }
+                HomeRankEntry(config: home.config)
+                guest
+            }
+            // 资料未到时分享区没有子视图。由常驻的首页头部发起读取，两边的会员身份都就绪后再取。
+            .task(id: owner) {
+                guard !Task.isCancelled, let owner, owner == me.currentIdentity else { return }
+                me.ensurePromotionStatus()
+            }
         }
     }
 }
@@ -37,11 +56,14 @@ extension EnvironmentValues {
     @Entry var homeNativeHeader: AnyView?
 }
 
-/// 首页顶部吸顶的搜索行（G-V02：不随列表滚动）：左搜索入口（按钮语义）+ 右【问 AI】浅底次按钮（经 Router 打开 AgentChat）。
-/// iOS 尚无 AI 入口开关（APP-10 未做，`agent.entry.visible` 未接），【问 AI】常显。内容列限宽 600 居中（与列表同一列）。
+/// 首页吸顶栏。消息入口仅在会员且版本可用时展示，其余场景保持问 AI。
 struct HomeSearchRow: View {
     let onSearch: () -> Void
-    let onAskAI: () -> Void
+    let messages: Bool
+    let onAccessory: () -> Void
+    @EnvironmentObject private var me: AppMe
+    var onLookup: (() -> Void)?
+    var lookupEnabled = false
     /// 首页弹窗是否在显示（APP-11v-b：弹窗关闭后读屏焦点回到搜索入口，APP-11 共性第 3 条）；nil = 不接。
     var popupShowing: AnyPublisher<Bool, Never>?
     @Environment(\.dynamicTypeSize) private var size
@@ -51,18 +73,39 @@ struct HomeSearchRow: View {
     @State private var searchFocusRequests = 0
 
     var body: some View {
-        // 辅助字号档（≥ AX1）时重新排布：搜索入口独占一行，【问 AI】换到下一行靠右，两者都按大字号显示，不再挤在同一行里逐字折行
-        let layout = size.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .trailing, spacing: CouliSpacing.s2))
-            : AnyLayout(HStackLayout(spacing: CouliSpacing.s2))
-        layout {
-            HomeSearchEntry(identifier: "home.search", onSearch: onSearch, focus: $searchFocused,
-                            focusRequests: searchFocusRequests)
-                .frame(maxWidth: .infinity)
-            HomeTonalButton(title: HomeDraftTexts.text("home.search.ask_ai", [:]), icon: .chat, probeID: "home.askAI",
-                            action: onAskAI)
-                .fixedSize()
-                .accessibilityShowsLargeContentViewer()
+        HStack(spacing: CouliSpacing.s1) {
+            let layout = size >= .xxLarge
+                ? AnyLayout(VStackLayout(alignment: .trailing, spacing: CouliSpacing.s1))
+                : AnyLayout(HStackLayout(spacing: 0))
+            layout {
+                HomeSearchEntry(identifier: "home.search", onSearch: onSearch, focus: $searchFocused,
+                                focusRequests: searchFocusRequests)
+                    .frame(maxWidth: .infinity)
+                if let onLookup {
+                    Button(action: onLookup) {
+                        Text(verbatim: ClipboardDraftTexts.text("lookup.title"))
+                            .couliFont(.footnote, weight: .couliSemibold)
+                            .foregroundColor(CouliColor.textInverse)
+                            .padding(.horizontal, CouliSpacing.s4)
+                            .frame(minHeight: CouliHitTarget.minimum)
+                            .background(CouliColor.brandPrimary, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!lookupEnabled)
+                    .opacity(lookupEnabled ? 1 : 0.55)
+                    .fixedSize().accessibilityIdentifier("home.lookup")
+                }
+            }
+            .padding(CouliSpacing.s1)
+            .background(CouliColor.backgroundCanvas, in: RoundedRectangle(cornerRadius: CouliSpacing.s6))
+            Button(action: onAccessory) {
+                CouliIconView(messages ? .bell : .chat).foregroundColor(CouliColor.textPrimary).couliHitTarget()
+            }
+            .buttonStyle(CouliPlainButtonStyle())
+            .accessibilityLabel(Text(verbatim: messages ? me.deps.texts.text("me.bell") :
+                    HomeDraftTexts.text("home.search.ask_ai", [:])))
+            .accessibilityIdentifier(messages ? "home.messages" : "home.askAI")
+            .accessibilityShowsLargeContentViewer()
         }
         .frame(maxWidth: HomeSearchRow.maxColumn)
         .couliProbe("home.column.search", role: "column")
@@ -92,8 +135,7 @@ struct HomeSearchRow: View {
     static let maxTypeSize = DynamicTypeSize.accessibility3
 }
 
-/// 首页 / 基本模式的搜索入口（Main-v3：按钮语义的假输入框）：20 搜索图标 + 占位「搜商品名，或粘贴商品链接」17 次要色（G-V09 草稿键
-/// `search.placeholder`，首页与基本模式同键）；surface 底、控件边 1、圆角 12、最小高 44。占位折行不截断。
+/// 首页与基本模式共用的搜索入口。长文案随字号折行。
 struct HomeSearchEntry: View {
     let identifier: String
     let onSearch: () -> Void
@@ -101,34 +143,27 @@ struct HomeSearchEntry: View {
     var focus: AccessibilityFocusState<Bool>.Binding?
     var focusRequests = 0
     /// 占位文字实际字号（与 `couliFont(.body)` 同一缩放曲线；受所在搜索行的字号上限约束）。
-    @ScaledMetric(relativeTo: .body) private var fontSize = CouliTextStyle.body.baseSize
+    @ScaledMetric(relativeTo: .footnote) private var fontSize = CouliTextStyle.footnote.baseSize
     private var placeholder: String {
-        HomeDraftTexts.text("search.placeholder", [:])
+        HomeDraftTexts.text("home.search.placeholder", [:])
     }
 
     var body: some View {
         Button(action: onSearch) {
             HStack(spacing: CouliSpacing.s2) {
-                CouliIconView(.search, size: 20)
+                CouliIconView(.search, size: 18)
                 Text(verbatim: placeholder)
-                    .couliFont(.body)
+                    .couliFont(.footnote)
                     .fixedSize(horizontal: false, vertical: true)
                     .couliTextProbe(identifier + ".label", role: "search-label", text: placeholder,
-                                    fontSize: fontSize, baseFontSize: CouliTextStyle.body.baseSize)
+                                    fontSize: fontSize, baseFontSize: CouliTextStyle.footnote.baseSize)
                 Spacer(minLength: 0)
             }
             .foregroundColor(CouliColor.textSecondary)
             .padding(.vertical, CouliSpacing.s2)
             .padding(.horizontal, CouliSpacing.s3)
             .frame(minHeight: CouliHitTarget.minimum)
-            .background(
-                RoundedRectangle(cornerRadius: CouliRadius.button, style: .continuous)
-                    .fill(CouliColor.backgroundSurface)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: CouliRadius.button, style: .continuous)
-                    .stroke(CouliColor.borderControl, lineWidth: 1)
-            )
+            .background(CouliColor.backgroundCanvas, in: RoundedRectangle(cornerRadius: CouliSpacing.s6))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

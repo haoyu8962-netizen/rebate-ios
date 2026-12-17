@@ -3,7 +3,7 @@ import Generated
 import OrderCore
 import SwiftUI
 
-/// 列表头部（brief §2.1，Orders-v2 自上而下）：标题行（视觉 44）→ 置顶找回行（G-O04）→ 断网提示条 → 子 Tab → 搜索框 → 分组胶囊 → 筛选行。
+/// 列表头部（brief §2.1，Orders-v2 自上而下）：标题行（视觉 44）→ 置顶帮助行（G-O04）→ 断网提示条 → 子 Tab → 搜索框 → 分组胶囊 → 筛选行。
 /// 胶囊与筛选视觉 32、命中区 44 由上下各 6 的透明扩展给出（不撑高视觉，两行扩展相接不重叠，§9 风险 1）。
 extension OrdersScreen {
     // MARK: - 标题行
@@ -18,7 +18,7 @@ extension OrdersScreen {
             if !snapshot.claimPinned {
                 // 右上入口（置顶时不显示，G-O04）。标识 orders.findEntry 也是登录 / OAuth 冒烟「进了订单页」的标志，不改
                 Button(action: config.onFindOrder) {
-                    OrderProbedText(texts.text(OrderKeys.findEntry), style: .footnote, weight: .couliSemibold,
+                    OrderProbedText(texts.text(OrderKeys.helpEntry), style: .footnote, weight: .couliSemibold,
                                     probeID: "orders.findEntry.label")
                         .foregroundColor(CouliColor.brandEmphasis)
                         .fixedSize(horizontal: false, vertical: true)
@@ -55,13 +55,13 @@ extension OrdersScreen {
         .padding(.top, CouliSpacing.s2)
     }
 
-    /// 置顶找回行（OrdersClaimPinned）：`brand.subtle` 浅底圆角整行，找回图标 20 + 「未跟单？去找回」17/600 + ›；整行一个目标 → FindOrder。
+    /// 置顶帮助行（OrdersClaimPinned）：`brand.subtle` 浅底圆角整行，提示图标 20 + 「订单帮助」17/600 + ›；整行打开 Help。
     var pinnedFindRow: some View {
         Button(action: config.onFindOrder) {
             HStack(alignment: .center, spacing: CouliSpacing.s2) {
-                CouliIconView(.claim, size: CouliComponentMetric.iconMedium)
+                CouliIconView(.info, size: CouliComponentMetric.iconMedium)
                     .couliProbe("orders.findPinned.icon", role: "icon")
-                OrderProbedText(texts.text(OrderKeys.findEntry), style: .body, weight: .couliSemibold,
+                OrderProbedText(texts.text(OrderKeys.helpEntry), style: .body, weight: .couliSemibold,
                                 probeID: "orders.findPinned.label")
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: CouliSpacing.s2)

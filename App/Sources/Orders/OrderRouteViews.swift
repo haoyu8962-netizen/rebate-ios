@@ -116,6 +116,11 @@ struct H5RouteView: View {
         H5RouteContainer(web: web, destination: destination) {
             router.close(destination)
         }
+        .background {
+            if destination.route == "InviteShare" {
+                InviteShareAnchor(panel: web.invitePanel, id: destination.id)
+            }
+        }
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)
     }

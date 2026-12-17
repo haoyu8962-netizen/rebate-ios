@@ -23,6 +23,8 @@ public enum ProductKeys {
     public static let notInstalled = "trade.not_installed"
     /// 淘宝未安装、本次走了口令复制步骤后的主按钮字【复制淘口令】（ProductJumpNotInstalled-v2，G-D11 草稿键，CT-16f）。
     public static let copyTpwd = "trade.not_installed.copy_tpwd"
+    /// 底栏组合胶囊左段【分享赚】（商品详情 v3；草稿键，APP-13s）。
+    public static let share = "product.share"
     /// 30143（商品信息已失效，请重新搜索，error-codes navigate → Search）。
     static let refExpiredCode = 30143
     /// 30141（商品已下架，置灰；BR-PRICE-21）。
@@ -45,6 +47,10 @@ public final class ProductPageConfig: ObservableObject {
     public var onBuyIntent: (_ product: [String: Any]) -> Void = { _ in }
     /// 【看看相似商品】（BR-PRICE-08：同平台、原样标题；详情首次进入、没点过购买也可用，共性第 15 条）。
     public var onSimilar: (_ product: [String: Any]) -> Void = { _ in }
+    /// 【分享赚】（APP-13s：经 Router 打开 ProductShare）。nil = 本构建的 Router 打不开 ProductShare（since 未发布：内测 / Release 包），
+    /// 底栏不画这一段。
+    public var canShare: ([String: Any]) -> Bool = { _ in false }
+    public var onShare: ((_ product: [String: Any]) -> Void)?
     /// 本页的购买执行器（APP-06b）：底栏按钮的加载 / 限流 / 安装提示、超时条；浮层由 App 盖在页面之上。
     public var purchase: OpenPurchaseController?
     /// 待跟单卡（APP-08 G07：外跳回到前台后拉一次，只显示同平台那一张；设计稿 ProductPendingTrack 在内容与底栏之间）。App 给，卡片视图在
@@ -61,6 +67,7 @@ public final class ProductPageConfig: ObservableObject {
 /// APP-06v-a）：组件库导航栏（返回 + 居中标题）→ 可滚内容列（头图 contain → 价格大卡 → 口径块常驻全文）→ 底栏（【问问 AI】竖排入口
 /// + 购买按钮，200% 时按测量改两行）。价格走势、收藏（APP-16，G-D01）、分享赚（G-D02）、搜相似商品（APP-SIM，G-D06）不在这里。
 /// 公开态（游客 / 基本模式）版式相同。取数、判定与购买执行器不变（只改版式）。
+/// APP-13s：本构建能打开 ProductShare 时（`ProductPageConfig.onShare` 非 nil），购买按钮左侧接组合胶囊左段【分享赚】（商品详情 v3）。
 public struct ProductDetailScreen: View {
     private let config: ProductPageConfig
     @ObservedObject private var controller: ProductDetailController
@@ -263,14 +270,26 @@ public struct ProductDetailScreen: View {
         _ product: [String: Any], mapping: ProductCardMapping, state: BuyButtonState, notInstalled: Bool,
         copyTpwd: Bool
     ) -> some View {
-        ProductBottomBarLayout {
+        let buy = buyButton(product, mapping: mapping, state: state, notInstalled: notInstalled, copyTpwd: copyTpwd)
+            .accessibilityFocused($buyFocused)
+            .accessibilityIdentifier("product.buy")
+            .couliProbe("product.buy", role: "hit")
+        // 【分享赚】（商品详情 v3 组合胶囊左段）：只在本构建能打开 ProductShare 时画；下架不画。
+        let onShare = config.canShare(product) ? config.onShare : nil
+        return ProductBottomBarLayout {
             ProductBarEntry(icon: .chat, title: texts.text(ProductKeys.askAI), probeID: "product.askAI",
                             action: config.onAskAI)
                 .accessibilityIdentifier("product.askAI")
-            buyButton(product, mapping: mapping, state: state, notInstalled: notInstalled, copyTpwd: copyTpwd)
-                .accessibilityFocused($buyFocused)
-                .accessibilityIdentifier("product.buy")
-                .couliProbe("product.buy", role: "hit")
+            if let onShare {
+                HStack(spacing: 0) {
+                    ProductShareSegment(title: texts.text(ProductKeys.share)) { onShare(product) }
+                        .accessibilityIdentifier("product.share")
+                    buy
+                        .padding(.leading, -ProductShareSegment.overlap)
+                }
+            } else {
+                buy
+            }
         }
     }
 }

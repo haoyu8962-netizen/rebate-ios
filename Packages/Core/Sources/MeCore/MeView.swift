@@ -45,13 +45,16 @@ public enum MeView {
     public static let messages = "Messages"
     public static let wallet = "Wallet"
 
-    /// 宫格顺序照 Me 稿（收藏夹、分享赚不在路由表，不显示，G31）。item 是稿上的名字，界面经 `MeDraftTexts.gridKey` 取键。
+    /// 宫格顺序照 Me 稿（分享选品与编辑页都可用才显示）。item 是稿上的名字，界面经 `MeDraftTexts.gridKey` 取键。
     public static let memberGrid: [GridCell] = [
         GridCell(group: groupOrders, item: "我的订单", route: "OrderList"),
         GridCell(group: groupOrders, item: "钱包", route: "Wallet"),
         GridCell(group: groupOrders, item: "余额流水", route: "Ledger"),
-        GridCell(group: groupOrders, item: "找回订单", route: "FindOrder"),
+        GridCell(group: groupOrders, item: "提现记录", route: "WithdrawRecords"),
+        GridCell(group: groupMore, item: "我的收藏", route: "Favorites"),
+        GridCell(group: groupPromo, item: "分享赚", route: "ShareHub"),
         GridCell(group: groupPromo, item: "邀请好友", route: "InviteShare"),
+        GridCell(group: groupPromo, item: "补填邀请码", route: "InviteBackfill"),
         GridCell(group: groupPromo, item: "收益看板", route: earnings),
         GridCell(group: groupMore, item: "帮助中心", route: "Help"),
         GridCell(group: groupMore, item: "联系客服", route: nil),
@@ -65,7 +68,8 @@ public enum MeView {
 
     static func grid(_ specs: [GridCell], _ routes: Set<String>, _ earnings: Bool?) -> [GridCell] {
         specs.filter { cell in
-            (cell.route != Self.earnings || earnings == true) && (cell.route.map(routes.contains) ?? true)
+            (cell.route != "ShareHub" || routes.contains("ProductShare"))
+                && (cell.route != Self.earnings || earnings == true) && (cell.route.map(routes.contains) ?? true)
         }
     }
 

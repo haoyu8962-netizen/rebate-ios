@@ -2,6 +2,7 @@ import Config
 import DesignSystem
 import Generated
 import Home
+import MeCore
 import Privacy
 import Router
 import SwiftUI
@@ -238,10 +239,23 @@ struct RootView: View {
                     onSettings: { router.open(RouteRequest(route: "Settings", from: .inApp)) }
                 )
             } else {
+                let owner = me.currentIdentity
+                let messages = owner.member && me.availableRoutes().contains(MeView.messages)
                 VStack(spacing: 0) {
                     HomeSearchRow(
                         onSearch: { router.open(RouteRequest(route: "Search", from: .inApp)) },
-                        onAskAI: { router.open(RouteRequest(route: AppSearchRoutes.agentChat, from: .inApp)) },
+                        messages: messages,
+                        onAccessory: {
+                            guard clipboard.homeRoot(), me.currentIdentity == owner else { return }
+                            if messages {
+                                guard me.isCurrent(owner),
+                                      me.availableRoutes().contains(MeView.messages) else { return }
+                                me.open(MeView.messages, params: [:], from: nil)
+                            } else {
+                                router.open(RouteRequest(route: AppSearchRoutes.agentChat, from: .inApp))
+                            }
+                        },
+                        onLookup: clipboard.beginLookup, lookupEnabled: clipboard.pasteEnabled,
                         popupShowing: home.popupShowing
                     )
                     #if DEBUG
@@ -255,10 +269,13 @@ struct RootView: View {
                     RouteViewRegistry.view(for: root)
                 }
                 // 搜索行与状态栏区域也是页面底色（Main-v3），不露出 Tab 容器的系统白底
-                .background(CouliColor.backgroundCanvas.ignoresSafeArea())
+                .background(CouliColor.backgroundSurface.ignoresSafeArea())
                 // 正式首页根（深链被拦后的验收接口）；.contain 保留子元素各自的标识，不覆盖
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("home.root")
+                .environment(\.homeUsesPlatformRail, true)
+                .modifier(HomeLessonSheet(home: home, controller: home.controller, config: home.config,
+                                          clipboard: clipboard))
             }
         }
         .environment(\.homeNativeHeader, AnyView(header))

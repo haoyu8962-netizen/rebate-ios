@@ -71,6 +71,7 @@ public struct MeTabScreen: View {
 }
 
 struct MeTabBody: View {
+    @Environment(\.dynamicTypeSize) var identityType
     @ObservedObject var controller: MeTabController
     /// 执行时取「这一次进入」的执行器（onChange 闭包里的 `controller` 可能是上一次渲染的，R3-01）。
     let host: MePageHost<MeTabController>
@@ -132,7 +133,15 @@ struct MeTabBody: View {
             }
             .accessibilityIdentifier("me.scroll")
         }
-        .background(CouliColor.backgroundCanvas.ignoresSafeArea())
+        .background {
+            CouliColor.backgroundCanvas.ignoresSafeArea()
+            LinearGradient(colors: [CouliColor.brandSubtle, CouliColor.brandSubtle.opacity(0)],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(height: 320)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .ignoresSafeArea(edges: .top)
+                .allowsHitTesting(false)
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(view.loginPrompt ? "me.guestPage" : "me.page")
         .couliToast($notices.current, topInset: CouliHitTarget.minimum)
@@ -163,7 +172,7 @@ struct MeTabBody: View {
 
     /// 标题栏：高 44，「我的」22/600 左对齐；铃铛视觉 24、命中 44。G04：没有未读数，不画红点、不读「有未读」。
     private func titleBar(_ view: MeViewModel, _ actions: MeTabActions) -> some View {
-        HStack(spacing: CouliSpacing.s2) {
+        HStack(spacing: 0) {
             MeText(texts.text("me.title"), style: .title, weight: .couliSemibold, probe: "me.title")
                 .foregroundColor(CouliColor.textPrimary)
                 .accessibilityAddTraits(.isHeader)
@@ -177,10 +186,19 @@ struct MeTabBody: View {
                         .meProbe("me.bell.hit", role: "hit")
                 }
                 .buttonStyle(CouliPlainButtonStyle(cornerRadius: CouliRadius.small))
-                // 图标贴页边 16，命中区向外溢出
-                .padding(.trailing, (CouliComponentMetric.iconDefault - CouliHitTarget.minimum) / 2)
                 .accessibilityLabel(Text(verbatim: texts.text("me.bell")))
                 .accessibilityIdentifier("me.bell")
+            }
+            if let settings = view.grid.first(where: { $0.route == "Settings" }) {
+                Button { actions.tap(settings) } label: {
+                    CouliIconView(.settings, size: CouliComponentMetric.iconMedium)
+                        .foregroundColor(CouliColor.textPrimary)
+                        .couliHitTarget()
+                }
+                .buttonStyle(CouliPlainButtonStyle())
+                .accessibilityLabel(Text(verbatim: texts.text("me.grid.settings")))
+                .accessibilityIdentifier("me.settings")
+                .padding(.trailing, (CouliComponentMetric.iconMedium - CouliHitTarget.minimum) / 2)
             }
         }
         .padding(.horizontal, CouliSpacing.s4)

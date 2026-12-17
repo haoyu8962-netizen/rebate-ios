@@ -186,7 +186,7 @@ extension OrderDetailScreen {
             HStack(spacing: CouliSpacing.s3) {
                 ForEach(Array(buttons.enumerated()), id: \.offset) { _, button in
                     CouliButton(
-                        texts.text(button.labelKey), kind: .primary, fillsWidth: true
+                        texts.text(button.displayLabelKey), kind: .primary, fillsWidth: true
                     ) {
                         perform(button)
                     }

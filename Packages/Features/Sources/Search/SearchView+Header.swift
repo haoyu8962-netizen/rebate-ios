@@ -159,6 +159,9 @@ extension SearchView {
             .disabled(snapshot.blocked)
             .accessibilityFocused($priceChipFocused)
             .accessibilityIdentifier("search.filter.price")
+            if supportsGrid, !snapshot.items.isEmpty || !snapshot.fallbackItems.isEmpty {
+                layoutToggle
+            }
         }
         .padding(.horizontal, CouliSpacing.s4)
         .padding(.bottom, CouliSpacing.s1)

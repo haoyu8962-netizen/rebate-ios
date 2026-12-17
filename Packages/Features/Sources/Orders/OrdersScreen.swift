@@ -4,7 +4,7 @@ import OrderCore
 import SwiftUI
 
 /// 订单列表（OrderList 路由，订单 Tab 根；设计稿 Orders、OrdersShare、OrdersEmpty、OrdersShareEmpty、OrdersSearch*、OrdersFilter*、
-/// OrdersStale、AdaptNarrowOrders、A11yHitOrders）：标题「订单」+ 右上常驻「未跟单？去找回」（G06）；子 Tab「自购 / 分享」；搜索框
+/// OrdersStale、AdaptNarrowOrders、A11yHitOrders）：标题「订单」+ 右上常驻「订单帮助」（G06）；子 Tab「自购 / 分享」；搜索框
 /// （提交才搜，G11）；状态分组胶囊（横滑、选中项滚入可见区）；【平台】【月份】半屏单选 + 眼睛（G21）；自购子 Tab 顶部待跟单卡（G07）；
 /// 列表卡整卡可点进详情，卡内【复制】是独立目标；末行出现时翻页；底部「上拉加载更多」/ 翻页错误 + trace6 +【重试】/ 搜索结果条数 /
 /// earliest_visible_date 提示（AC-S1-73）。整页可下拉刷新；大屏内容限宽居中。

@@ -89,7 +89,7 @@ struct TabShellView<Home: View>: View {
             }
         }
         // 品牌色只作用于标签栏的选中项（D10-831 ①）；页面内容在 Page 里还原系统默认 tint，全局 AccentColor 另开单
-        .tint(CouliColor.brandPrimary)
+        .tint(CouliColor.brandEmphasis)
         .modifier(ShellTabBarMinimize())
         .modifier(ShellSelectionResync(taps: taps))
         .onAppear {
@@ -104,7 +104,7 @@ struct TabShellView<Home: View>: View {
         }
     }
 
-    /// 一个 Tab 页：页面底色铺满（含标签栏下方，滚动内容从玻璃下透出；不另垫实色条、不设标签栏背景），内容 tint 还原系统默认，
+    /// 一个 Tab 页：页面底色铺满（含标签栏下方，滚动内容从玻璃下透出；iOS 26 保持系统玻璃底，经典标签栏使用页面表面色），内容 tint 还原系统默认，
     /// 系统标签项（文字 + SF Symbols 图标，选中态的实心变体由系统换）。组件目录页的标签栏样例用同一个配置。
     struct Page: ViewModifier {
         let tab: ShellTab
@@ -120,7 +120,7 @@ struct TabShellView<Home: View>: View {
                     Label {
                         Text(verbatim: tab.item.title)
                     } icon: {
-                        Image(systemName: tab.item.systemImage)
+                        Image(systemName: tab.item.systemImage).symbolVariant(.none)
                     }
                 }
                 .tag(tab)
@@ -143,7 +143,8 @@ struct ShellTabBarMinimize: ViewModifier {
         if #available(iOS 26.0, *) {
             content.tabBarMinimizeBehavior(.onScrollDown)
         } else {
-            content
+            content.toolbarBackground(CouliColor.backgroundSurface, for: .tabBar)
+                .toolbarBackground(.visible, for: .tabBar)
         }
     }
 }
