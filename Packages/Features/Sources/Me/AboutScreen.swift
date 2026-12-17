@@ -6,6 +6,7 @@ import SwiftUI
 /// （agent.filing_text 原文，空串整节不显示）；用户协议、隐私政策两行；【复制诊断信息】+ 说明句；备案号行不显示（TODO(N-33)）。
 public struct AboutScreen: View {
     @ObservedObject var controller: AboutController
+    @State private var opening = false
 
     public init(controller: AboutController) {
         self.controller = controller
@@ -34,6 +35,7 @@ public struct AboutScreen: View {
         .meNavigation(texts.text("about.title"))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("about.page")
+        .onAppear { opening = false }
         .meToast(controller.toast, texts: texts) { controller.consumeToast($0) }
     }
 
@@ -84,6 +86,9 @@ public struct AboutScreen: View {
                 }
                 MeRow(title: texts.text(row.0), identifier: "about.agreement." + row.1, style: .settings,
                       settingsMinHeight: CouliHitTarget.minimum, probe: "about.agreement." + row.1) {
+                    // 转场中的第二次点击不再压一层
+                    guard !opening else { return }
+                    opening = true
                     controller.deps.env.open(SettingsItems.agreement, params: ["type": row.1], from: nil)
                 }
             }

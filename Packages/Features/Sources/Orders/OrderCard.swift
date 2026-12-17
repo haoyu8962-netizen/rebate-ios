@@ -100,16 +100,17 @@ struct OrderCard: View {
 
     /// 末行：一个金额（`OrderAmountLine`：放不下时金额换行或框内横滑，不截断）+ 行尾 ›。
     private var footer: some View {
-        let primary = OrderPrimaryAmount.cell(item)
-        let side = primary.rebate ? "right" : "left"
-        return HStack(alignment: .center, spacing: CouliSpacing.s2) {
-            OrderAmountLine(
-                label: texts.text(primary.cell.labelKey),
-                amount: OrderListAmountText.display(primary.cell, hidden: hidden && primary.rebate),
-                style: .body, weight: .couliSemibold, probe: probe + ".amount.\(side)"
-            )
-            .foregroundColor(OrderPrimaryAmount.color(primary.cell, rebate: primary.rebate, hidden: hidden,
-                                                      status: item.displayStatus))
+        HStack(alignment: .center, spacing: CouliSpacing.s2) {
+            if let primary = OrderPrimaryAmount.cell(item) {
+                OrderAmountLine(
+                    label: texts.text(primary.cell.labelKey),
+                    amount: OrderListAmountText.display(primary.cell, hidden: hidden && primary.rebate),
+                    style: .body, weight: .couliSemibold,
+                    probe: probe + ".amount." + (primary.rebate ? "right" : "left")
+                )
+                .foregroundColor(OrderPrimaryAmount.color(primary.cell, rebate: primary.rebate, hidden: hidden,
+                                                          status: item.displayStatus))
+            }
             Spacer(minLength: CouliSpacing.s2)
             CouliIconView(.chevron, size: CouliComponentMetric.iconInline, relativeTo: .body)
                 .foregroundColor(CouliColor.textSecondary)

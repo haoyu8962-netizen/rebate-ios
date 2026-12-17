@@ -52,7 +52,7 @@ enum ShareDraftTexts {
         "share.auth_required": "分享前需完成{platform_name}授权",
         "share.go_auth": "去授权",
         // 预估推广收益提示条
-        "share.est_promo.note": "仅你可见，以平台结算为准",
+        "share.est_promo.note": "以平台结算为准",
         // 商品图（ShareMaterialPicker）
         "share.images.title": "选择素材",
         "share.images.selected": "已选 {n} / {total}",

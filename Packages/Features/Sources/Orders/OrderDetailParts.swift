@@ -18,11 +18,13 @@ struct OrderDetailAmounts: View {
         let primary = OrderPrimaryAmount.cell(summary)
         let left = OrderAmountCells.view(summary).left
         VStack(alignment: .leading, spacing: CouliSpacing.s1) {
-            cell(primary.cell, rebate: primary.rebate, style: .heading, weight: .couliBold,
-                 probe: primary.rebate ? "orderDetail.amount.rebate" : "orderDetail.amount.paid")
-                .foregroundColor(OrderPrimaryAmount.color(primary.cell, rebate: primary.rebate, hidden: hidden,
-                                                          status: summary.displayStatus))
-            if primary.rebate {
+            if let primary {
+                cell(primary.cell, rebate: primary.rebate, style: .heading, weight: .couliBold,
+                     probe: primary.rebate ? "orderDetail.amount.rebate" : "orderDetail.amount.paid")
+                    .foregroundColor(OrderPrimaryAmount.color(primary.cell, rebate: primary.rebate, hidden: hidden,
+                                                              status: summary.displayStatus))
+            }
+            if primary?.rebate != false {
                 cell(left, rebate: false, style: .footnote, weight: .regular, probe: "orderDetail.amount.paid")
                     .foregroundColor(CouliColor.textSecondary)
             }

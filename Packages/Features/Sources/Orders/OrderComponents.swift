@@ -96,15 +96,16 @@ enum OrderTone {
     }
 }
 
-/// 卡上与详情大字只写一个金额（第 4 批新稿）：有返利类格写返利类格，没有（已付定金、本单无返利、未知状态）写实付 / 已付定金格。
+/// 卡上与详情大字只写一个金额（第 4 批新稿）：有返利类格写返利类格，已付定金写定金；本单无返利、未知状态不写（nil）。
 /// 取值、标签键、隐藏规则仍全部来自 `OrderAmountCells`。`rebate` = 写的是返利类格（隐藏开关管得着）。
 enum OrderPrimaryAmount {
-    static func cell(_ summary: OrderSummary) -> (cell: AmountCellView, rebate: Bool) {
+    static func cell(_ summary: OrderSummary) -> (cell: AmountCellView, rebate: Bool)? {
         let view = OrderAmountCells.view(summary)
         if let right = view.right {
             return (right, true)
         }
-        return (view.left, false)
+        // 无返利与未知状态不在返利位置写金额（BR-TEXT-02）；已付定金照常显示
+        return summary.displayStatus == .depositPaid ? (view.left, false) : nil
     }
 
     /// 金额色：返利类格有金额（或已隐藏）时取状态色调；「返利 ¥0」、扣回、0 与实付格不上强调色（与原两列金额格同一判法）。
@@ -125,63 +126,6 @@ enum OrderLayout {
     static let imageSize: CGFloat = 64
     /// 半屏选项区高度上限：屏高的 45%（一次定下的常量）。
     @MainActor static let sheetOptionsMaxHeight = (UIScreen.main.bounds.height * 0.45).rounded()
-}
-
-/// 金额格（03 §10.2 AmountGrid）：左实付 / 已付定金，右返利类（只用服务端字段；金额为 null 的格整格不显示，不补 0，H07 同口径）。
-/// 隐藏开关只管返利类格（实付与已付定金不隐藏，G21），所以两格分开交给 AmountGrid。
-struct OrderAmountBlock: View {
-    let summary: OrderSummary
-    let texts: OrderTexts
-    let hidden: Bool
-    var valueStyle: CouliTextStyle = .title
-
-    var body: some View {
-        let view = OrderAmountCells.view(summary)
-        let left = view.left.fen.map { AmountGridItem(label: texts.text(view.left.labelKey), value: .amount($0)) }
-        let right = view.right.flatMap { cell in
-            cell.fen.map {
-                AmountGridItem(label: texts.text(cell.labelKey), value: .amount(cell.minus ? -$0 : $0), isRebate: true)
-            }
-        }
-        if left != nil || right != nil {
-            OrderSplitAmountGrid(left: left, right: right, hidden: hidden, valueStyle: valueStyle)
-                .accessibilityIdentifier("order.amounts")
-        }
-    }
-}
-
-/// 两格分开控制隐藏：返利格跟开关，实付格永远显示。并排时左实付右返利；放不下（任一格最宽金额段超过半宽）或辅助字号档纵排、返利在上。
-struct OrderSplitAmountGrid: View {
-    let left: AmountGridItem?
-    let right: AmountGridItem?
-    let hidden: Bool
-    let valueStyle: CouliTextStyle
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    var body: some View {
-        if let left, let right {
-            ViewThatFits(in: .horizontal) {
-                if dynamicTypeSize < .accessibility1 {
-                    HStack(alignment: .top, spacing: CouliSpacing.s4) {
-                        AmountGrid(items: [left], valueStyle: valueStyle, amountHidden: false)
-                            .fixedSize(horizontal: true, vertical: false)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        AmountGrid(items: [right], valueStyle: valueStyle, amountHidden: hidden)
-                            .fixedSize(horizontal: true, vertical: false)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                VStack(alignment: .leading, spacing: CouliSpacing.s3) {
-                    AmountGrid(items: [right], valueStyle: valueStyle, amountHidden: hidden)
-                    AmountGrid(items: [left], valueStyle: valueStyle, amountHidden: false)
-                }
-            }
-        } else if let left {
-            AmountGrid(items: [left], valueStyle: valueStyle, amountHidden: false)
-        } else if let right {
-            AmountGrid(items: [right], valueStyle: valueStyle, amountHidden: hidden)
-        }
-    }
 }
 
 /// 商品图：image_url 加载中、为 null 或失败时露出占位底（APP-06a 第 22 条）；装饰，读屏不读。无图时占位写「商品图」；

@@ -54,7 +54,8 @@ extension OrdersScreen {
                 searchOpen = false
             } else {
                 searchOpen = true
-                searchFocused = true
+                // 框要到下一轮才挂上；只在点击时聚焦，滑回顶部或从详情返回不弹键盘
+                Task { @MainActor in searchFocused = true }
             }
         } label: {
             CouliIconView(.search, size: CouliComponentMetric.iconMedium)
@@ -193,12 +194,6 @@ extension OrdersScreen {
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             .onSubmit { controller.submitSearch() }
-            // 点右上搜索图标展开时，框出现即聚焦（同一次点击里框还没挂上时，上面那次聚焦可能落空）
-            .onAppear {
-                if searchOpen {
-                    searchFocused = true
-                }
-            }
             .accessibilityLabel(Text(verbatim: texts.text(OrderKeys.searchLabel)))
             .accessibilityIdentifier("orders.search")
             if !snapshot.searchText.isEmpty {
