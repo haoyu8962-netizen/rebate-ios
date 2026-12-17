@@ -61,6 +61,61 @@ enum OrderKeys {
     static let creditExpectedMonth = "order_timeline.credit_expected_month"
     static let hiddenSpoken = "amount_mask.hidden_spoken"
     static let groupPrefix = "order_status_group."
+    // 第 4 批新稿的文案（App 的 AppOrderTexts 草稿；取不到时退回后面注明的原键，见 `OrderTexts.pick(_:or:)`）
+    static let pageTitle = "order_list.page_title" // → title
+    static let tabSelfOrders = "order_list.tab.self_orders" // → tabSelf
+    static let tabShareOrders = "order_list.tab.share_orders" // → tabShare
+    static let allStatus = "order_list.filter.all_status" // → order_status_group.all
+    static let tail = "order_list.tail" // → ledger.line.order_tail
+    static let ledgerTail = "ledger.line.order_tail"
+    static let paidAt = "order_list.paid_at" // → 只有时间
+    static let statusCaption = "order_detail.status_caption" // → 不显示
+    static let progress = "order_detail.progress" // → timeline
+    static let askAIOrder = "order_detail.ask_ai_order" // → askAI
+    static let walletEntry = "order_detail.wallet_entry" // → 按钮原文案
+}
+
+extension OrderTexts {
+    /// 新稿的键取不到（空串）时退回原键。
+    func pick(_ key: String, or fallback: String) -> String {
+        let value = text(key)
+        return value.isEmpty ? text(fallback) : value
+    }
+}
+
+/// 订单状态的色调（第 4 批新稿：列表卡状态点与金额、详情大金额与进度点；纯视图映射，判定仍是 display_status）。
+/// 预估类强调色、已结算成功色、已扣回错误色、已失效 / 无返利 / 未知次文字色。
+enum OrderTone {
+    static func color(_ status: DisplayStatus) -> Color {
+        switch status {
+        case .credited, .creditedPartClawed: CouliColor.statusSuccessText
+        case .clawedBack: CouliColor.statusErrorText
+        case .invalid, .noRebate, .unknown: CouliColor.textSecondary
+        default: CouliColor.brandEmphasis
+        }
+    }
+}
+
+/// 卡上与详情大字只写一个金额（第 4 批新稿）：有返利类格写返利类格，没有（已付定金、本单无返利、未知状态）写实付 / 已付定金格。
+/// 取值、标签键、隐藏规则仍全部来自 `OrderAmountCells`。`rebate` = 写的是返利类格（隐藏开关管得着）。
+enum OrderPrimaryAmount {
+    static func cell(_ summary: OrderSummary) -> (cell: AmountCellView, rebate: Bool) {
+        let view = OrderAmountCells.view(summary)
+        if let right = view.right {
+            return (right, true)
+        }
+        return (view.left, false)
+    }
+
+    /// 金额色：返利类格有金额（或已隐藏）时取状态色调；「返利 ¥0」、扣回、0 与实付格不上强调色（与原两列金额格同一判法）。
+    static func color(_ cell: AmountCellView, rebate: Bool, hidden: Bool, status: DisplayStatus) -> Color {
+        let text = OrderListAmountText.display(cell, hidden: hidden && rebate)
+        if rebate, status == .clawedBack, text != nil {
+            return CouliColor.statusErrorText
+        }
+        let accent = rebate && text != nil && !cell.fixedZero && !cell.minus && (hidden || (cell.fen ?? 0) > 0)
+        return accent ? OrderTone.color(status) : (rebate ? CouliColor.textSecondary : CouliColor.textPrimary)
+    }
 }
 
 /// 布局常量。
@@ -68,8 +123,6 @@ enum OrderLayout {
     /// 大屏（最小宽度 ≥ 600）内容限宽居中（APP-05a 第 17 条）。
     static let maxContentWidth: CGFloat = 600
     static let imageSize: CGFloat = 64
-    /// 分组 / 筛选胶囊视觉高（brief §2.1；命中区另由上下扩展补到 44）。
-    static let chipHeight = CouliSpacing.s8
     /// 半屏选项区高度上限：屏高的 45%（一次定下的常量）。
     @MainActor static let sheetOptionsMaxHeight = (UIScreen.main.bounds.height * 0.45).rounded()
 }

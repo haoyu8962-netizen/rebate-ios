@@ -54,7 +54,7 @@ final class AppOrders: ObservableObject, OrderListEnv, PendingTrackEnv {
     let cache: OrderCacheStore
     let mask: AmountMaskStore
     let restorer: OrderPageRestorer
-    let texts = OrderDraftTexts()
+    let texts = AppOrderTexts()
     let lifetimes: WebRouteLifetimes
     let api: OrderApi
     let client: ApiClient

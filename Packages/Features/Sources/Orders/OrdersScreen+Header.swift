@@ -3,32 +3,34 @@ import Generated
 import OrderCore
 import SwiftUI
 
-/// 列表头部（brief §2.1，Orders-v2 自上而下）：标题行（视觉 44）→ 置顶帮助行（G-O04）→ 断网提示条 → 子 Tab → 搜索框 → 分组胶囊 → 筛选行。
-/// 胶囊与筛选视觉 32、命中区 44 由上下各 6 的透明扩展给出（不撑高视觉，两行扩展相接不重叠，§9 风险 1）。
+/// 列表头部（第 4 批新稿「我的订单」）：标题行（大标题 + 右上 搜索、眼睛、订单帮助）→ 置顶帮助行（G-O04）→ 断网提示条 → 下划线子 Tab
+/// → 搜索框（新稿没有常驻搜索框：点右上搜索图标才展开，有搜索词时一直展开）→ 一行三个等宽下拉（状态、平台、月份）。
 extension OrdersScreen {
     // MARK: - 标题行
 
     var titleBar: some View {
-        HStack(alignment: .center, spacing: CouliSpacing.s2) {
-            OrderProbedText(texts.text(OrderKeys.title), style: .title, weight: .couliSemibold, probeID: "orders.title")
+        HStack(alignment: .center, spacing: CouliSpacing.s1) {
+            OrderProbedText(texts.pick(OrderKeys.pageTitle, or: OrderKeys.title), style: .title, weight: .couliBold,
+                            probeID: "orders.title")
                 .foregroundColor(CouliColor.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: CouliSpacing.s2)
+            searchToggle
+            AmountMaskButton(mask: mask, texts: texts)
+                .couliProbe("orders.mask.hit", role: "hit")
+                .fixedSize()
             if !snapshot.claimPinned {
-                // 右上入口（置顶时不显示，G-O04）。标识 orders.findEntry 也是登录 / OAuth 冒烟「进了订单页」的标志，不改
+                // 右上「订单帮助」（信息图标；置顶时不显示，G-O04）。标识 orders.findEntry 也是登录 / OAuth 冒烟「进了订单页」的标志，不改
                 Button(action: config.onFindOrder) {
-                    OrderProbedText(texts.text(OrderKeys.helpEntry), style: .footnote, weight: .couliSemibold,
-                                    probeID: "orders.findEntry.label")
-                        .foregroundColor(CouliColor.brandEmphasis)
-                        .fixedSize(horizontal: false, vertical: true)
-                        // 辅助字号下会折行、掉出标题行：带描边，明确是按钮（D10-1223 按钮口径）
-                        .couliTextButtonOutline(dynamicTypeSize.isAccessibilitySize)
-                        .frame(minWidth: CouliHitTarget.minimum, minHeight: CouliHitTarget.minimum)
-                        .contentShape(Rectangle())
+                    CouliIconView(.info, size: CouliComponentMetric.iconMedium)
+                        .foregroundColor(CouliColor.textPrimary)
+                        .couliProbe("orders.findEntry.label", role: "icon")
+                        .couliHitTarget()
                 }
                 .buttonStyle(CouliPlainButtonStyle())
                 .couliProbe("orders.findEntry", role: "hit")
+                .accessibilityLabel(Text(verbatim: texts.text(OrderKeys.helpEntry)))
                 .accessibilityIdentifier("orders.findEntry")
             }
         }
@@ -37,6 +39,33 @@ extension OrdersScreen {
         .couliProbe("orders.titleRow", role: "row")
         .frame(maxWidth: OrderLayout.maxContentWidth)
         .frame(maxWidth: .infinity)
+    }
+
+    /// 搜索框是否展开：点过右上搜索图标，或框里有字、或当前查询带搜索词（返回、恢复后照样看得到搜索条件）。
+    var searchShown: Bool {
+        searchOpen || !snapshot.searchText.isEmpty || snapshot.query.keyword != nil
+    }
+
+    /// 右上搜索图标：收起时展开搜索框并聚焦；已展开且没有搜索词时收起，有搜索词时只聚焦（清空仍用框内【清除】）。
+    var searchToggle: some View {
+        Button {
+            if searchShown, snapshot.searchText.isEmpty, snapshot.query.keyword == nil {
+                searchFocused = false
+                searchOpen = false
+            } else {
+                searchOpen = true
+                searchFocused = true
+            }
+        } label: {
+            CouliIconView(.search, size: CouliComponentMetric.iconMedium)
+                .foregroundColor(searchShown ? CouliColor.brandEmphasis : CouliColor.textPrimary)
+                .couliHitTarget()
+        }
+        .buttonStyle(CouliPlainButtonStyle())
+        .couliProbe("orders.searchToggle", role: "hit")
+        .accessibilityLabel(Text(verbatim: texts.text(OrderKeys.searchLabel)))
+        .accessibilityValue(Text(verbatim: texts.text(searchShown ? OrderKeys.expanded : OrderKeys.collapsed)))
+        .accessibilityIdentifier("orders.searchToggle")
     }
 
     var controls: some View {
@@ -48,11 +77,12 @@ extension OrdersScreen {
                 staleBanner(at).padding(.bottom, CouliSpacing.s3)
             }
             scopeTabs.padding(.bottom, CouliSpacing.s3)
-            searchField.padding(.bottom, CouliSpacing.s3)
-            groupChips
+            if searchShown {
+                searchField.padding(.bottom, CouliSpacing.s3)
+            }
             filterRow
         }
-        .padding(.top, CouliSpacing.s2)
+        .padding(.top, CouliSpacing.s1)
     }
 
     /// 置顶帮助行（OrdersClaimPinned）：`brand.subtle` 浅底圆角整行，提示图标 20 + 「订单帮助」17/600 + ›；整行打开 Help。
@@ -107,26 +137,33 @@ extension OrdersScreen {
 
     // MARK: - 子 Tab / 搜索
 
+    /// 下划线子 Tab「自购订单 / 分享订单」：选中强调色 600 + 下方 2 粗强调色线，未选次文字色；命中区 ≥ 44。
     var scopeTabs: some View {
-        HStack(spacing: CouliSpacing.s1) {
+        HStack(alignment: .bottom, spacing: CouliSpacing.s5) {
             ForEach([OrderQuery.selfScope, OrderQuery.shareScope], id: \.self) { scope in
                 let selected = snapshot.query.scope == scope
+                let label = scope == OrderQuery.selfScope
+                    ? texts.pick(OrderKeys.tabSelfOrders, or: OrderKeys.tabSelf)
+                    : texts.pick(OrderKeys.tabShareOrders, or: OrderKeys.tabShare)
                 Button {
                     if !selected {
                         searchFocused = false
+                        searchOpen = false
                         controller.setScope(scope)
                     }
                 } label: {
-                    Text(verbatim: texts.text(scope == OrderQuery.selfScope ? OrderKeys.tabSelf : OrderKeys.tabShare))
-                        .couliFont(.footnote, weight: selected ? .couliSemibold : .regular)
-                        .foregroundColor(selected ? CouliColor.textPrimary : CouliColor.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, minHeight: CouliHitTarget.minimum)
-                        .background(
-                            RoundedRectangle(cornerRadius: CouliRadius.small, style: .continuous)
-                                .fill(selected ? CouliColor.backgroundSurface : Color.clear)
-                        )
-                        .contentShape(Rectangle())
+                    VStack(alignment: .leading, spacing: CouliSpacing.s1) {
+                        Text(verbatim: label)
+                            .couliFont(.body, weight: selected ? .couliSemibold : .regular)
+                            .foregroundColor(selected ? CouliColor.brandEmphasis : CouliColor.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Capsule()
+                            .fill(selected ? CouliColor.brandEmphasis : Color.clear)
+                            .frame(height: CouliComponentMetric.controlBorderWidth * 2)
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                    .frame(minWidth: CouliHitTarget.minimum, minHeight: CouliHitTarget.minimum, alignment: .bottom)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(CouliPlainButtonStyle())
                 .disabled(snapshot.blocked)
@@ -134,11 +171,8 @@ extension OrdersScreen {
                 .accessibilityAddTraits(selected ? [.isSelected] : [])
                 .accessibilityIdentifier("orders.tab.\(scope)")
             }
+            Spacer(minLength: 0)
         }
-        .padding(CouliSpacing.s1)
-        .background(
-            RoundedRectangle(cornerRadius: CouliRadius.button, style: .continuous).fill(CouliColor.backgroundMuted)
-        )
         .couliProbe("orders.tabs", role: "tabs")
     }
 
@@ -159,6 +193,12 @@ extension OrdersScreen {
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             .onSubmit { controller.submitSearch() }
+            // 点右上搜索图标展开时，框出现即聚焦（同一次点击里框还没挂上时，上面那次聚焦可能落空）
+            .onAppear {
+                if searchOpen {
+                    searchFocused = true
+                }
+            }
             .accessibilityLabel(Text(verbatim: texts.text(OrderKeys.searchLabel)))
             .accessibilityIdentifier("orders.search")
             if !snapshot.searchText.isEmpty {

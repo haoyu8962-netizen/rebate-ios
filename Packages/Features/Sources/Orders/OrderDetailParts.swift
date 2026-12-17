@@ -2,119 +2,42 @@ import DesignSystem
 import Generated
 import OrderCore
 import SwiftUI
-import UIKit
 
-// APP-08v-b 订单详情的小部件（brief §2.4）：两列金额（左返利、右实付，G-O07）、卡内按钮（视觉 40 + 透明命中扩展，G-O06）、
+// APP-08v-b 订单详情的小部件（brief §2.4；金额按第 4 批新稿改为一个大金额 + 实付小字）：卡内按钮（视觉 40 + 透明命中扩展，G-O06）、
 // 强调色文字入口（命中 44）、骨架。测量只在有接收方（Debug 测试宿主）时上报，Release 没有接收方、不多画任何视图。
 
-/// 详情的两列金额格（brief §2.4-2；AdaptLargeTextOrderDetail）：**左返利类、右实付**（与列表相反，G-O07）；返利 28/700（返利色；
-/// INVALID「¥0」与扣回「-¥8」墨棕），实付 22/600 墨棕，数值底对齐。只用服务端字段：金额为 null 的格只显示标签、不补 0、不推算；
-/// DEPOSIT_PAID 只一格「已付定金」，NO_REBATE / 未知状态只一格实付（`OrderAmountCells` 不变）。两格各自放得进半宽就并排，
-/// 否则或辅助字号档上下排、返利在上。隐藏开关只管返利类格（「****」，读「金额已隐藏」）；实付 / 定金不隐藏。
+/// 详情状态卡的金额（第 4 批新稿）：一个大金额（标题级 700，状态色调；返利类格优先，没有时为实付 / 已付定金，`OrderPrimaryAmount`），
+/// 大金额是返利类格时下面另起一行小字「实付金额 ¥x」（次文字色，列表卡上拿掉的实付在这里看）。取值、标签、隐藏规则同原两列金额格：
+/// 只用服务端字段、null 不补 0；隐藏开关只管返利类格（「****」，读「金额已隐藏」），实付 / 定金不隐藏。读屏每格一项「标签，金额」。
 struct OrderDetailAmounts: View {
     let summary: OrderSummary
     let texts: OrderTexts
     let hidden: Bool
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @ScaledMetric(relativeTo: CouliTextStyle.heading.relativeTo) private var rebateSize = CouliTextStyle.heading
-        .baseSize
-    @ScaledMetric(relativeTo: CouliTextStyle.title.relativeTo) private var paidSize = CouliTextStyle.title.baseSize
 
     var body: some View {
-        let view = OrderAmountCells.view(summary)
-        OrderDetailAmountsLayout(
-            columnSpacing: CouliSpacing.s4, rowSpacing: CouliSpacing.s3,
-            forceStacked: dynamicTypeSize >= .accessibility1
-        ) {
-            if let right = view.right {
-                cell(right, rebate: true)
+        let primary = OrderPrimaryAmount.cell(summary)
+        let left = OrderAmountCells.view(summary).left
+        VStack(alignment: .leading, spacing: CouliSpacing.s1) {
+            cell(primary.cell, rebate: primary.rebate, style: .heading, weight: .couliBold,
+                 probe: primary.rebate ? "orderDetail.amount.rebate" : "orderDetail.amount.paid")
+                .foregroundColor(OrderPrimaryAmount.color(primary.cell, rebate: primary.rebate, hidden: hidden,
+                                                          status: summary.displayStatus))
+            if primary.rebate {
+                cell(left, rebate: false, style: .footnote, weight: .regular, probe: "orderDetail.amount.paid")
+                    .foregroundColor(CouliColor.textSecondary)
             }
-            cell(view.left, rebate: false)
         }
     }
 
-    private func cell(_ cell: AmountCellView, rebate: Bool) -> some View {
+    private func cell(_ cell: AmountCellView, rebate: Bool, style: CouliTextStyle, weight: Font.Weight,
+                      probe: String) -> some View {
         let text = OrderListAmountText.display(cell, hidden: hidden && rebate)
-        let accent = rebate && text != nil && !cell.fixedZero && !cell.minus && (hidden || (cell.fen ?? 0) > 0)
         let label = texts.text(cell.labelKey)
-        let style: CouliTextStyle = rebate ? .heading : .title
-        let weight: Font.Weight = rebate ? .couliBold : .couliSemibold
-        let size = rebate ? rebateSize : paidSize
         let spoken = rebate && hidden && cell.maskable && cell.fen != nil ? texts.text(OrderKeys.hiddenSpoken)
             : (text ?? "")
-        return VStack(alignment: .leading, spacing: CouliSpacing.s1) {
-            Text(verbatim: label)
-                .couliFont(.caption)
-                .foregroundColor(accent ? CouliColor.brandEmphasis : CouliColor.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            if let text {
-                CouliUnbreakableText(text, size: style.baseSize, weight: weight, relativeTo: style.relativeTo,
-                                     probeID: rebate ? "orderDetail.amount.rebate" : "orderDetail.amount.paid",
-                                     role: "amount", lineHeightMultiple: style.lineHeightMultiple,
-                                     naturalWidth: Self.naturalWidth(
-                                         text,
-                                         size: size,
-                                         weight: rebate ? .bold : .semibold
-                                     ))
-                                     .foregroundColor(accent ? CouliColor.brandEmphasis : CouliColor.textPrimary)
-                                     .id(size)
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: spoken.isEmpty ? label : label + PriceTerms.spokenPause + spoken))
-    }
-
-    /// 同一字体（系统字体、等宽数字）下金额段的单行宽度（APP-06v K6：隐藏副本在环境变化时不一定再报一次）。
-    static func naturalWidth(_ text: String, size: CGFloat, weight: UIFont.Weight) -> CGFloat {
-        let font = UIFont.monospacedDigitSystemFont(ofSize: size, weight: weight)
-        return (text as NSString).size(withAttributes: [.font: font]).width
-    }
-}
-
-/// 两列 / 上下排（子视图顺序即读屏与纵排顺序：返利格在前、实付格在后）：两格的理想宽都放得进半宽就并排、数值底对齐，
-/// 否则上下排、返利在上。
-struct OrderDetailAmountsLayout: Layout {
-    let columnSpacing: CGFloat
-    let rowSpacing: CGFloat
-    let forceStacked: Bool
-
-    private func sideBySide(_ subviews: Subviews, width: CGFloat?) -> Bool {
-        guard subviews.count == 2, !forceStacked else { return false }
-        guard let width, width.isFinite else { return true }
-        let column = (width - columnSpacing) / 2
-        return subviews.allSatisfy { $0.sizeThatFits(.unspecified).width <= column + 0.5 }
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
-        if sideBySide(subviews, width: proposal.width) {
-            let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
-            let width = proposal.width ?? (sizes.map(\.width).reduce(0, +) + columnSpacing)
-            return CGSize(width: width, height: sizes.map(\.height).max() ?? 0)
-        }
-        let row = ProposedViewSize(width: proposal.width, height: nil)
-        let sizes = subviews.map { $0.sizeThatFits(row) }
-        let height = sizes.map(\.height).reduce(0, +) + rowSpacing * CGFloat(max(sizes.count - 1, 0))
-        return CGSize(width: proposal.width ?? (sizes.map(\.width).max() ?? 0), height: height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
-        if sideBySide(subviews, width: bounds.width) {
-            let column = (bounds.width - columnSpacing) / 2
-            let tallest = subviews.map { $0.sizeThatFits(.unspecified).height }.max() ?? 0
-            for (index, subview) in subviews.enumerated() {
-                let height = subview.sizeThatFits(.unspecified).height
-                subview.place(at: CGPoint(x: bounds.minX + CGFloat(index) * (column + columnSpacing),
-                                          y: bounds.minY + tallest - height),
-                              proposal: ProposedViewSize(width: column, height: nil))
-            }
-            return
-        }
-        var originY = bounds.minY
-        let row = ProposedViewSize(width: bounds.width, height: nil)
-        for subview in subviews {
-            subview.place(at: CGPoint(x: bounds.minX, y: originY), proposal: row)
-            originY += subview.sizeThatFits(row).height + rowSpacing
-        }
+        return OrderAmountLine(label: label, amount: text, style: style, weight: weight, probe: probe)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: spoken.isEmpty ? label : label + PriceTerms.spokenPause + spoken))
     }
 }
 

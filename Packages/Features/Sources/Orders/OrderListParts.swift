@@ -4,7 +4,7 @@ import OrderCore
 import SwiftUI
 import UIKit
 
-// APP-08v-a 订单列表的小部件（brief §2.1–§2.3）：带测量的文字、状态胶囊、单号 +【复制】排法、两列金额格。
+// APP-08v-a 订单列表与详情的小部件：带测量的文字、单号 +【复制】排法（详情商品卡）、一个金额的一行。
 // 测量只在有接收方（Debug 测试宿主）时上报，Release 没有接收方、不多画任何视图。
 
 /// 令牌文字 + 测量（实际字号随系统字号缩放，与 `couliFont` 同一缩放曲线）。`probeID` 为 nil 时不量。
@@ -45,50 +45,6 @@ extension View {
         } else {
             self
         }
-    }
-}
-
-// MARK: - 状态胶囊
-
-/// 状态胶囊的图标（纯视图映射，brief §2.2）：预估类钟表；INVALID / NO_REBATE / 未知用 i；CLAWED_BACK 警告三角；已结算圆圈对勾。
-enum OrderStatusIcon {
-    static func icon(_ status: DisplayStatus) -> CouliIcon {
-        switch status {
-        case .credited, .creditedPartClawed: .check
-        case .clawedBack: .alert
-        case .invalid, .noRebate, .unknown: .info
-        default: .clock
-        }
-    }
-
-    /// 已结算（CREDITED / CREDITED_PART_CLAWED）用松叶绿成功色，其余中性。
-    static func settled(_ status: DisplayStatus) -> Bool {
-        status == .credited || status == .creditedPartClawed
-    }
-}
-
-/// 列表卡的状态胶囊：高 22（最小高，随字号增高）、左右 8、圆角满、12 字 + 14 图标；中性次要底 + 次文字，已结算成功底 + 成功字。
-struct OrderStatusPill: View {
-    let summary: OrderSummary
-    let texts: OrderTexts
-    let hidden: Bool
-    let probe: String
-
-    var body: some View {
-        let status = summary.displayStatus
-        let settled = OrderStatusIcon.settled(status)
-        HStack(alignment: .center, spacing: CouliSpacing.s1) {
-            CouliIconView(OrderStatusIcon.icon(status), size: CouliComponentMetric.iconSmall, relativeTo: .caption)
-                .couliProbe(probe + ".icon", role: "icon")
-            OrderProbedText(OrderStatusLine.label(summary, texts: texts, hidden: hidden), style: .caption,
-                            probeID: probe + ".label")
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .foregroundColor(settled ? CouliColor.statusSuccessText : CouliColor.textSecondary)
-        .padding(.horizontal, CouliSpacing.s2)
-        .frame(minHeight: CouliComponentMetric.tagMinHeight)
-        .background(Capsule().fill(settled ? CouliColor.statusSuccessBackground : CouliColor.backgroundMuted))
-        .couliProbe(probe, role: "pill")
     }
 }
 
@@ -214,5 +170,49 @@ private extension View {
     func probedNumber(_ probe: String, text: String, size: CGFloat) -> some View {
         couliTextProbe(probe + ".number", role: "text", text: text, fontSize: size,
                        baseFontSize: CouliTextStyle.caption.baseSize)
+    }
+}
+
+// MARK: - 一个金额（标签 + 金额）
+
+/// 「预估返 ¥2.34」这样一行（列表卡末行、详情大金额、详情实付行共用）：标签与金额同一行；放不下时金额换到标签下一行；金额段本身也放不下
+/// （320 宽、辅助字号档）时在框内横向滚动（末端渐隐，同单号排法）。金额段始终单行、不截断、不缩字。金额为 nil 时只有标签（不补 0）。
+/// 颜色由调用方给（foregroundColor）。`probe`：金额段测量编号（标签另报 `<probe>.label`）。
+struct OrderAmountLine: View {
+    let label: String
+    let amount: String?
+    let style: CouliTextStyle
+    let weight: Font.Weight
+    let probe: String?
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: CouliSpacing.s1) {
+                labelText.fixedSize()
+                amountText
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                labelText
+                amountText
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                labelText
+                if amount != nil {
+                    CouliDigitsScroller(probe: probe.map { $0 + ".scroller" }) { amountText }
+                }
+            }
+        }
+    }
+
+    private var labelText: some View {
+        OrderProbedText(label, style: style, weight: weight, probeID: probe.map { $0 + ".label" })
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private var amountText: some View {
+        if let amount {
+            CouliUnbreakableText(amount, size: style.baseSize, weight: weight, relativeTo: style.relativeTo,
+                                 probeID: probe, role: "amount", lineHeightMultiple: style.lineHeightMultiple)
+        }
     }
 }
