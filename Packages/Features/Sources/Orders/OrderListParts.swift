@@ -184,6 +184,16 @@ struct OrderAmountLine: View {
     let style: CouliTextStyle
     let weight: Font.Weight
     let probe: String?
+    @ScaledMetric private var size: CGFloat
+
+    init(label: String, amount: String?, style: CouliTextStyle, weight: Font.Weight, probe: String?) {
+        self.label = label
+        self.amount = amount
+        self.style = style
+        self.weight = weight
+        self.probe = probe
+        _size = ScaledMetric(wrappedValue: style.baseSize, relativeTo: style.relativeTo)
+    }
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -212,7 +222,21 @@ struct OrderAmountLine: View {
     @ViewBuilder private var amountText: some View {
         if let amount {
             CouliUnbreakableText(amount, size: style.baseSize, weight: weight, relativeTo: style.relativeTo,
-                                 probeID: probe, role: "amount", lineHeightMultiple: style.lineHeightMultiple)
+                                 probeID: probe, role: "amount", lineHeightMultiple: style.lineHeightMultiple,
+                                 naturalWidth: naturalWidth(amount))
+                .id(size)
         }
+    }
+
+    /// 同一字体（系统字体、等宽数字）下金额段的单行宽度（APP-06v K6：隐藏副本在环境变化时不一定再报一次）。
+    private func naturalWidth(_ text: String) -> CGFloat {
+        let uiWeight: UIFont.Weight = switch weight {
+        case .bold: .bold
+        case .semibold: .semibold
+        case .medium: .medium
+        default: .regular
+        }
+        let font = UIFont.monospacedDigitSystemFont(ofSize: size, weight: uiWeight)
+        return (text as NSString).size(withAttributes: [.font: font]).width
     }
 }
