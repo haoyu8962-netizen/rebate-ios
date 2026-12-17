@@ -49,6 +49,7 @@ enum ShellDraftTexts {
     static let tabHome = "首页"
     /// TODO(N-16) 待法务定稿，不得提审。
     static let tabAgent = "AI 助手"
+    static let tabSearch = "搜索"
     /// TODO(N-16) 待法务定稿，不得提审。
     static let tabOrders = "订单"
     /// TODO(N-16) 待法务定稿，不得提审。

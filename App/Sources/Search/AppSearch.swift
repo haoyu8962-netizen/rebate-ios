@@ -42,7 +42,7 @@ final class AppSearch: ObservableObject {
     /// 购买（APP-06b）：每个详情页、搜索页一份 OpenPurchaseController；点击结果确认的平台状态并入卡片映射。
     /// nil = 不接购买（单测组合）：页面按 APP-06a 只到购买意图。
     let trade: AppTrade?
-    private let purchaseStatus: PurchaseStatusSource
+    let purchaseStatus: PurchaseStatusSource
     /// 路由真正出栈（返回、清栈、整栈替换）时执行 leave；只是被盖住不算（与 WebView 容器同一判定）。
     let lifetimes: WebRouteLifetimes
     /// 进程回收恢复（共性 20）：按路由身份保存页面状态并持久化，冷启动外壳出现后重开。
@@ -210,7 +210,13 @@ final class AppSearch: ObservableObject {
                 router.open(RouteRequest(route: AppSearchRoutes.search, from: .inApp))
             }
         }
-        page.onAskAI = { router.open(RouteRequest(route: AppSearchRoutes.agentChat, from: .inApp)) }
+        page.showAgent = config.agentAccess.available
+        page.onAskAI = {
+            let values: [String: JSONValue] = destination.params["product_key"].map {
+                ["context": .object(["product_key": $0])]
+            } ?? [:]
+            router.open(RouteRequest(route: AppSearchRoutes.agentChat, values: values, from: .inApp))
+        }
         // 购买（APP-06b）：open 流程、TradeJump、JumpTip、AuthSheet、link_jump 上报都在 OpenPurchaseController。
         page.onBuyIntent = { [weak purchase] product in purchase?.buy(product, spm: AppSearchSpm.productBottom) }
         page.onSimilar = { [weak purchase] product in purchase?.similar(product) }

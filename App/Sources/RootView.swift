@@ -24,6 +24,9 @@ struct RootView: View {
     @EnvironmentObject private var clipboard: AppClipboard
     @EnvironmentObject private var me: AppMe
     @EnvironmentObject private var home: AppHome
+    @EnvironmentObject private var config: AppConfig
+    @StateObject private var agent = AppAgentSession()
+
     #if DEBUG
     @State private var showsDebugPanel = false
     #endif
@@ -149,6 +152,11 @@ struct RootView: View {
                     RouteViewRegistry.view(for: destination)
                 }
         }
+        .environmentObject(agent)
+        .onChange(of: login.sessionVersion) { _ in checkAgent() }
+        .onChange(of: environment.switchAttempts) { _ in checkAgent() }
+        .onChange(of: privacy.state.decision) { _ in checkAgent() }
+        .onChange(of: config.agentAccess) { _ in checkAgent() }
         #if DEBUG
         .sheet(isPresented: $showsDebugPanel) {
             DebugPanelView(store: environment, update: update)
@@ -188,7 +196,14 @@ struct RootView: View {
         } else {
             TabShellView(
                 root: router.tabRoot,
-                onSelect: { _ = routing.selectTab($0) },
+                onSelect: { tab in
+                    if tab == .agent, !config.agentAccess.available {
+                        router.open(RouteRequest(route: AppSearchRoutes.search, from: .inApp))
+                    } else {
+                        _ = routing.selectTab(tab)
+                    }
+                },
+                showAgent: config.agentAccess.available,
                 home: { root in homeTab(root) }
             )
             .onAppear {
@@ -256,6 +271,7 @@ struct RootView: View {
                             }
                         },
                         onLookup: clipboard.beginLookup, lookupEnabled: clipboard.pasteEnabled,
+                        showAgent: config.agentAccess.available,
                         popupShowing: home.popupShowing
                     )
                     #if DEBUG
@@ -340,3 +356,17 @@ enum DebugStartTab {
     static var applied = false
 }
 #endif
+
+private extension RootView {
+    func checkAgent() {
+        guard agent.isActive else { return }
+        guard privacy.state.decision == .consented, PrivacyWithdrawalCleanup.runner.credentialsReadable else {
+            agent.invalidate()
+            return
+        }
+        agent.discardIfChanged(
+            login.client.currentOwnership(credentialsReadable: true),
+            availability: config.agentAccess
+        )
+    }
+}

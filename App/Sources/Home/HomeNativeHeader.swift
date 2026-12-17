@@ -56,11 +56,12 @@ extension EnvironmentValues {
     @Entry var homeNativeHeader: AnyView?
 }
 
-/// 首页吸顶栏。消息入口仅在会员且版本可用时展示，其余场景保持问 AI。
+/// 首页吸顶栏。消息入口仅在会员且版本可用时展示，其余场景保持问 AI；AI 助手入口服从客户端开关。
 struct HomeSearchRow: View {
     let onSearch: () -> Void
     let messages: Bool
     let onAccessory: () -> Void
+    var showAgent = true
     @EnvironmentObject private var me: AppMe
     var onLookup: (() -> Void)?
     var lookupEnabled = false
@@ -98,14 +99,16 @@ struct HomeSearchRow: View {
             }
             .padding(CouliSpacing.s1)
             .background(CouliColor.backgroundCanvas, in: RoundedRectangle(cornerRadius: CouliSpacing.s6))
-            Button(action: onAccessory) {
-                CouliIconView(messages ? .bell : .chat).foregroundColor(CouliColor.textPrimary).couliHitTarget()
+            if messages || showAgent {
+                Button(action: onAccessory) {
+                    CouliIconView(messages ? .bell : .chat).foregroundColor(CouliColor.textPrimary).couliHitTarget()
+                }
+                .buttonStyle(CouliPlainButtonStyle())
+                .accessibilityLabel(Text(verbatim: messages ? me.deps.texts.text("me.bell") :
+                        HomeDraftTexts.text("home.search.ask_ai", [:])))
+                .accessibilityIdentifier(messages ? "home.messages" : "home.askAI")
+                .accessibilityShowsLargeContentViewer()
             }
-            .buttonStyle(CouliPlainButtonStyle())
-            .accessibilityLabel(Text(verbatim: messages ? me.deps.texts.text("me.bell") :
-                    HomeDraftTexts.text("home.search.ask_ai", [:])))
-            .accessibilityIdentifier(messages ? "home.messages" : "home.askAI")
-            .accessibilityShowsLargeContentViewer()
         }
         .frame(maxWidth: HomeSearchRow.maxColumn)
         .couliProbe("home.column.search", role: "column")

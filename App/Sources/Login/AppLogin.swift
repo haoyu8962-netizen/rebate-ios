@@ -28,6 +28,16 @@ final class AppLogin: ObservableObject {
     private var sessionExpiredPending = false
     /// 剪贴板识别（APP-07）：登录页邀请码【粘贴】（CouliApp 创建后接上）。
     weak var clipboard: AppClipboard?
+    weak var agentConfig: AppConfig? {
+        didSet { syncAgentEntry() }
+    }
+
+    private func syncAgentEntry() {
+        agentConfig?.agentSessionChanged(
+            generation: client.sessionGeneration, state: routing.currentSession, bindingEpoch: phone.epoch
+        )
+    }
+
     /// 待绑定码（APP-17c）：进程内唯一的一份（G21）。剪贴板确认、邀请链接分流、登录页小字行、短信登录请求（以后一键登录）都用它；
     /// 撤回同意、基本模式、切换环境时由剪贴板接线清除（AppClipboard+Wiring）。
     let pendingInvite = PendingInviteCode()
@@ -112,6 +122,7 @@ final class AppLogin: ObservableObject {
     /// （FU-IOS-PHONE-BINDING-COLDSTART，D10-2676）。
     private func wireSessionHooks() {
         routing.onSessionStateChanged = { [weak self] in
+            self?.syncAgentEntry()
             self?.sessionVersion &+= 1
             self?.sessionStateSynced()
             // 受限 → full 的刷新不一定走启动协调，会话状态变化时也同步一次

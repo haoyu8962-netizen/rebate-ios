@@ -42,6 +42,7 @@ public final class ProductPageConfig: ObservableObject {
     /// 30143：回到搜索（经 Router 打开 Search）。
     public var onResearch: () -> Void = {}
     /// 【问问 AI】（经 Router 打开 AgentChat，routes.json 登记的 AI 助手路由；页面本身在 APP-10）。
+    public var showAgent = true
     public var onAskAI: () -> Void = {}
     /// 购买意图（APP-06b：App 交给 OpenPurchaseController.buy）。
     public var onBuyIntent: (_ product: [String: Any]) -> Void = { _ in }
@@ -277,9 +278,11 @@ public struct ProductDetailScreen: View {
         // 【分享赚】（商品详情 v3 组合胶囊左段）：只在本构建能打开 ProductShare 时画；下架不画。
         let onShare = config.canShare(product) ? config.onShare : nil
         return ProductBottomBarLayout {
-            ProductBarEntry(icon: .chat, title: texts.text(ProductKeys.askAI), probeID: "product.askAI",
-                            action: config.onAskAI)
-                .accessibilityIdentifier("product.askAI")
+            if config.showAgent {
+                ProductBarEntry(icon: .chat, title: texts.text(ProductKeys.askAI), probeID: "product.askAI",
+                                action: config.onAskAI)
+                    .accessibilityIdentifier("product.askAI")
+            }
             if let onShare {
                 HStack(spacing: 0) {
                     ProductShareSegment(title: texts.text(ProductKeys.share)) { onShare(product) }

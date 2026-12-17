@@ -11,6 +11,7 @@ public struct BadgedTitle: View {
     private let style: CouliTextStyle
     private let weight: Font.Weight
     private let lineLimit: Int?
+    private let solidBadge: Bool
     private let isHeader: Bool
     private let color: Color
     @ScaledMetric private var fontSize: CGFloat
@@ -25,6 +26,7 @@ public struct BadgedTitle: View {
         style: CouliTextStyle,
         weight: Font.Weight = .regular,
         lineLimit: Int?,
+        solidBadge: Bool = false,
         isHeader: Bool = false,
         color: Color = CouliColor.textPrimary
     ) {
@@ -35,6 +37,7 @@ public struct BadgedTitle: View {
         self.style = style
         self.weight = weight
         self.lineLimit = lineLimit
+        self.solidBadge = solidBadge
         self.isHeader = isHeader
         _fontSize = ScaledMetric(wrappedValue: style.baseSize, relativeTo: style.relativeTo)
     }
@@ -64,10 +67,27 @@ public struct BadgedTitle: View {
         isHeader ? [.isStaticText, .isHeader] : .isStaticText
     }
 
+    @ViewBuilder private var titleBadge: some View {
+        if solidBadge, let platformCode, ["taobao", "tmall", "jd", "pdd"].contains(platformCode) {
+            Text(verbatim: platform)
+                .couliFont(.caption, weight: .couliMedium)
+                .foregroundColor(CouliColor.token("button.primary.default.text"))
+                .padding(.horizontal, CouliSpacing.s1)
+                .frame(minHeight: CouliComponentMetric.badgeMinHeight)
+                .background(
+                    CouliColor.token("platform.tag." + platformCode),
+                    in: RoundedRectangle(cornerRadius: CouliRadius.tag)
+                )
+                .fixedSize()
+        } else {
+            PlatformBadge(platform, platformCode: platformCode)
+        }
+    }
+
     @MainActor
     private func renderBadge() -> UIImage {
         let renderer = ImageRenderer(
-            content: PlatformBadge(platform, platformCode: platformCode)
+            content: titleBadge
                 .environment(\.dynamicTypeSize, dynamicTypeSize)
                 .environment(\.colorScheme, colorScheme)
         )

@@ -1,4 +1,4 @@
-# 远端仓库建好后启用。内容只调用本机 CI 入口，保证本机与远端同一套检查。
+# 上游与 iOS 并列检出，不进入应用的源码扫描。构建和分组测试共用 verify.sh 的原有检查。
 name: ci
 
 on:
@@ -7,13 +7,196 @@ on:
     branches: [main]
 
 jobs:
-  verify:
-    runs-on: macos-26
-    timeout-minutes: 60
+  build:
+    # 与本机双架构构建和界面验收使用同一版 Xcode。
+    runs-on: xcode-27
+    env: &xcode
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    timeout-minutes: 150
+    outputs:
+      plan: ${{ steps.verify.outputs.plan }}
     steps:
-      - uses: actions/checkout@v4
-      # TODO(APP-01 后续): 托管机的 Xcode 版本与 xcodegen / swiftlint / swiftformat 安装方式待远端建好后核定。
-      - name: Verify
-        run: tools/ci/verify.sh
+      - &source
+        uses: actions/checkout@v4
+        with:
+          path: ios
+          # verify.sh 用 origin/main 计算需要重跑的视觉组，保留历史但不预取旧文件。
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+
+      # 锁只提供提交号，仓库和目录由工作流指定。
+      - name: Read locked upstream commits
+        id: lock
+        working-directory: ios
+        shell: bash
+        run: |
+          python3 -I - contract.lock <<'PY'
+          import json, os, re, sys
+          with open(sys.argv[1], encoding="utf-8") as f:
+              lock = json.load(f)
+          sha = re.compile(r"[0-9a-f]{40}")
+          out = []
+          for key in ("rebate_platform", "design_tokens"):
+              commit = (lock.get(key) or {}).get("commit")
+              if not isinstance(commit, str) or not sha.fullmatch(commit):
+                  sys.exit(f"contract.lock {key}.commit 不是 40 位小写十六进制提交号")
+              out.append(f"{key}={commit}\n")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              f.writelines(out)
+          PY
+
+      # sync.sh 同时读取契约和客户端事件、权限、签名测试向量等规格。
+      - name: Checkout rebate-platform at locked commit
+        uses: actions/checkout@v4
+        with:
+          repository: haoyu8962-netizen/rebate-platform
+          ref: ${{ steps.lock.outputs.rebate_platform }}
+          path: rebate-platform
+          fetch-depth: 1
+          sparse-checkout: |
+            /contracts/
+            /specs/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      # check-design-tokens.py 需要核对 f088f04 是锁定提交的祖先。
+      - name: Checkout couli at locked commit
+        uses: actions/checkout@v4
+        with:
+          repository: haoyu8962-netizen/couli
+          ref: ${{ steps.lock.outputs.design_tokens }}
+          path: couli
+          fetch-depth: 0
+          sparse-checkout: |
+            /design/tokens/design-tokens.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      # 与本地验收版本一致。镜像预装的 SwiftFormat 0.64.8 会改判已有源码。
+      # 使用各项目发布页的 macOS 包，校验归档后只加入当前作业的 PATH。
+      - &tools
+        name: Toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcrun simctl list runtimes
+          tools_dir="$(mktemp -d "$RUNNER_TEMP/ios-tools.XXXXXX")"
+          cd "$tools_dir"
+          fetch_tool() {
+              curl --proto '=https' --location --fail --silent --show-error \
+                  --retry 3 --connect-timeout 20 --max-time 120 \
+                  --output tool.zip "https://github.com/$1/releases/download/$2/$3"
+              echo "$4  tool.zip" | shasum -a 256 -c -
+              unzip -q tool.zip
+          }
+          fetch_tool nicklockwood/SwiftFormat 0.63.1 swiftformat.zip \
+              385ef1a263ba28685157b98c5536b9c9105e124518f28b7ef8a2bee4b167eaeb
+          fetch_tool realm/SwiftLint 0.65.1 portable_swiftlint.zip \
+              c1e429b0599cf1b516f369a2d9ec04eaf0e436f3c12b637df8851fa52ff694d0
+          fetch_tool yonaskolb/XcodeGen 2.46.0 xcodegen.zip \
+              4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806
+          ./swiftformat --version
+          ./swiftlint version
+          ./xcodegen/bin/xcodegen --version
+          printf '%s\n' "$PWD" "$PWD/xcodegen/bin" >> "$GITHUB_PATH"
+
+      # 镜像默认只带 iOS 27。arm64 只限定运行时下载，通用模拟器构建仍编译两种架构。
+      - &simulator
+        name: Prepare iOS 26.5 simulator
+        timeout-minutes: 30
+        shell: bash
+        run: |
+          set -euo pipefail
+          runtime=com.apple.CoreSimulator.SimRuntime.iOS-26-5
+          runtimes="$(xcrun simctl list runtimes available)"
+          if [[ "$runtimes" != *"$runtime"* ]]; then
+              xcodebuild -downloadPlatform iOS -buildVersion 26.5 -architectureVariant arm64
+          fi
+          device="$(xcrun simctl create 'iPhone 17' com.apple.CoreSimulator.SimDeviceType.iPhone-17 "$runtime")"
+          if [[ ! "$device" =~ ^[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$ ]]; then
+              echo "simctl 未返回有效的模拟器编号" >&2
+              exit 1
+          fi
+          echo "COULI_SIM_DESTINATION=platform=iOS Simulator,id=$device" >> "$GITHUB_ENV"
+
+      - name: Verify builds and enumerate tests
+        id: verify
+        working-directory: ios
+        run: |
+          python3 -I -B tools/ci/test-hosted-verify.py
+          python3 -I -B tools/ci/hosted-verify.py build
         env:
           COULI_DERIVED_DATA: ${{ runner.temp }}/DerivedData
+          REBATE_PLATFORM_DIR: ${{ github.workspace }}/rebate-platform
+          COULI_DIR: ${{ github.workspace }}/couli
+
+      # 并行编译可能把第一条错误挤出 verify.sh 的末尾 60 行。
+      - name: Show Xcode build errors
+        if: failure() && steps.verify.outcome == 'failure'
+        shell: bash
+        run: |
+          for log in "$RUNNER_TEMP"/DerivedData/verify-logs/build_*.log; do
+              [[ -f "$log" ]] || continue
+              awk '
+                  /(^|: )(fatal )?error:|^Command .* failed|^Swift frontend.*crash/ ||
+                  /^(Stack dump:|Please submit a bug report|LLVM ERROR:)|No space left on device/ {
+                      print "Xcode | " substr($0, 1, 1024)
+                      if (++count == 20) exit
+                  }
+              ' "$log"
+          done
+
+  tests:
+    needs: build
+    runs-on: xcode-27
+    env: *xcode
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix: ${{ fromJSON(needs.build.outputs.plan) }}
+    name: tests (${{ matrix.part }})
+    # 矩阵各自只写自己的键，最后按整轮累计 testmanagerd 重跑次数。
+    outputs:
+      packages: ${{ steps.run.outputs.packages }}
+      app1: ${{ steps.run.outputs.app1 }}
+      app2: ${{ steps.run.outputs.app2 }}
+      ui1: ${{ steps.run.outputs.ui1 }}
+      ui2: ${{ steps.run.outputs.ui2 }}
+      ui3: ${{ steps.run.outputs.ui3 }}
+      ui4: ${{ steps.run.outputs.ui4 }}
+      wallet: ${{ steps.run.outputs.wallet }}
+      withdraw: ${{ steps.run.outputs.withdraw }}
+      profile: ${{ steps.run.outputs.profile }}
+    steps:
+      - *source
+      - *tools
+      - *simulator
+      - name: Run tests
+        id: run
+        working-directory: ios
+        env:
+          COULI_DERIVED_DATA: ${{ runner.temp }}/DerivedData
+          PART: ${{ toJSON(matrix) }}
+        run: python3 -I -B tools/ci/hosted-verify.py test
+
+  # 保留原有的 verify 检查名。取消、缺组、重跑超限都不能通过。
+  verify:
+    needs: [build, tests]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/ci
+      - name: Check complete test coverage
+        env:
+          BUILT: ${{ needs.build.result }}
+          TESTED: ${{ needs.tests.result }}
+          PLAN: ${{ needs.build.outputs.plan }}
+          RESULTS: ${{ toJSON(needs.tests.outputs) }}
+        run: python3 -I -B tools/ci/hosted-verify.py check

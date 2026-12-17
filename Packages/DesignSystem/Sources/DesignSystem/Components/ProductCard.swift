@@ -17,6 +17,7 @@ public struct ProductCard<ImageContent: View>: View {
     private let layout: ProductCardLayout
     private let search: SearchCardPresentation?
     private let image: ImageContent
+    private let agent: AgentProductPresentation?
     private let onBuy: () -> Void
     private let onDisclaimer: (() -> Void)?
     private let disclaimerFocus: AccessibilityFocusState<Bool>.Binding?
@@ -37,6 +38,7 @@ public struct ProductCard<ImageContent: View>: View {
     public init(
         _ data: ProductCardData,
         layout: ProductCardLayout = .list,
+        agent: AgentProductPresentation? = nil,
         onBuy: @escaping () -> Void,
         onDisclaimer: (() -> Void)? = nil,
         disclaimerFocus: AccessibilityFocusState<Bool>.Binding? = nil,
@@ -47,7 +49,9 @@ public struct ProductCard<ImageContent: View>: View {
         @ViewBuilder image: () -> ImageContent
     ) {
         self.data = data
-        self.layout = layout
+        // 布局参数控制既有紧凑卡的尺寸。会话页总是传服务端商品的展示信息，包括旧 grid 历史。
+        self.layout = agent == nil ? layout : .agent
+        self.agent = agent
         self.onBuy = onBuy
         self.onDisclaimer = onDisclaimer
         self.disclaimerFocus = disclaimerFocus
@@ -119,8 +123,8 @@ public struct ProductCard<ImageContent: View>: View {
 
     private var productTitle: some View {
         BadgedTitle(
-            platform: data.platformName, platformCode: data.platformCode, title: data.title,
-            style: .footnote, lineLimit: 2
+            platform: agent?.platform ?? data.platformName, platformCode: agent?.code ?? data.platformCode,
+            title: data.title, style: .footnote, lineLimit: 2, solidBadge: agent != nil
         )
         .accessibilityHidden(summarized)
         .padding(
@@ -128,6 +132,13 @@ public struct ProductCard<ImageContent: View>: View {
             layout == .agent && ProductCardData.showsDisclaimerButton(data)
                 ? CouliSpacing.s6 + CouliSpacing.s1 : 0
         )
+    }
+
+    private var visibleLines: [(text: String, spoken: String)] {
+        if let agent {
+            return agent.lines.map { ($0, $0) }
+        }
+        return search?.lines ?? data.subLines
     }
 
     private var priceArea: some View {
@@ -149,12 +160,16 @@ public struct ProductCard<ImageContent: View>: View {
                     }
                 }
                 // 金额隐藏时显示「预估返 ****」，不整个隐藏（F-IOS-06）。价格不可用、平台返利未开放时不显示返利。
-                if data.showsRebate, search?.usesAmountButton != true {
+                if let agent {
+                    if !agent.condition.isEmpty {
+                        MatchBadge(agent.condition, kind: agent.matchKind)
+                    }
+                } else if data.showsRebate, search?.usesAmountButton != true {
                     RebateTag(data.rebate.hidingAmount(data.amountHidden), placement: .list)
                 }
             }
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array((search?.lines ?? data.subLines).enumerated()), id: \.offset) { _, line in
+                ForEach(Array(visibleLines.enumerated()), id: \.offset) { _, line in
                     SegmentedLine(text: line.text, spoken: line.spoken, style: .caption)
                 }
             }
@@ -199,8 +214,9 @@ public struct ProductCard<ImageContent: View>: View {
                                     action: onBuy)
                             .background(CouliColor.brandSubtle, in: Capsule())
                     } else {
-                        BuyButton(base: search?.actionTitle ?? data.buyBase, rebate: data.rebate,
-                                  amountHidden: data.amountHidden || search != nil, context: buyContext,
+                        BuyButton(base: agent?.buttonBase ?? search?.actionTitle ?? data.buyBase, rebate: data.rebate,
+                                  amountHidden: agent?.hideRebate ?? (data.amountHidden || search != nil),
+                                  context: buyContext, kind: agent == nil ? .primary : .agentBuy,
                                   state: data.buyState, action: onBuy)
                     }
                 }
@@ -218,7 +234,8 @@ public struct ProductCard<ImageContent: View>: View {
         if let onOpen {
             Color.clear
                 .accessibilityElement()
-                .accessibilityLabel(Text(verbatim: spokenLabel ?? search?.summary ?? ProductCardSpeech.list(data)))
+                .accessibilityLabel(Text(verbatim: spokenLabel ?? agent?.speech ?? search?.summary
+                        ?? ProductCardSpeech.list(data)))
                 .accessibilityAddTraits(.isButton)
                 .accessibilitySortPriority(1)
                 .accessibilityAction { onOpen() }
