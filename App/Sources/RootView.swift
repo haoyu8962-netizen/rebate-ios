@@ -270,8 +270,8 @@ struct RootView: View {
                                 router.open(RouteRequest(route: AppSearchRoutes.agentChat, from: .inApp))
                             }
                         },
-                        onLookup: clipboard.beginLookup, lookupEnabled: clipboard.pasteEnabled,
                         showAgent: config.agentAccess.available,
+                        onLookup: clipboard.beginLookup, lookupEnabled: clipboard.pasteEnabled,
                         popupShowing: home.popupShowing
                     )
                     #if DEBUG
