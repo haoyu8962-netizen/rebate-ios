@@ -103,6 +103,7 @@ struct InviteBackfillRouteView: View {
             .padding(CouliSpacing.s4)
             .frame(maxWidth: .infinity)
         }
+        .background(CouliColor.backgroundCanvas.ignoresSafeArea())
         .navigationTitle(texts.text("hub.backfill"))
         .navigationBarTitleDisplayMode(.inline)
         .onReceive(me.inviteBindGate.$blocked) { blocked = $0 }
