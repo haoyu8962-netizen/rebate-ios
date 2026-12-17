@@ -12,6 +12,7 @@
 | 接口、错误码、枚举、桥、路由、文案 | `contracts/snapshot/`（从 `../rebate-platform/contracts/` 按 `contract.lock` 锁定的提交转写，禁止手改） |
 | 设计令牌 | `contracts/snapshot/design/design-tokens.json`（从规划仓库 `design/tokens/design-tokens.json` 按 `contract.lock` 转写） |
 | 设计稿 | `../couli-runs/design-hifi/`（`GUIDE.md`、`flow-map.md`、`adaptation-a11y-spec.md`、`project/*.dc.html`） |
+| 界面规则（改系统控件前先读；设计稿只管信息结构，外形用系统组件） | 规划仓库 `../couli` 的 `design/ui-rules/README.md` 与 `design/ui-rules/ios.md`（读远端主干，同上） |
 
 ## 2. 命令
 
