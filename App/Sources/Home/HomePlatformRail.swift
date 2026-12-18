@@ -92,9 +92,14 @@ struct HomePlatformRail: View {
                         .fixedSize()
                         .frame(maxWidth: fit ? .infinity : nil)
                         .contentShape(Rectangle())
+                        // 整格一项：格内先合成一个读屏元素再包成按钮（同金刚区格子）。在按钮外用 children: .combine
+                        // 时，XCUI 无障碍树里平台名仍单独挂成子节点。
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(Text(verbatim: [
+                            controller.text("platform." + code), controller.text("home.rail.lookup"),
+                        ].joined(separator: ", ")))
                     }
                     .buttonStyle(CouliPlainButtonStyle())
-                    .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("home.platform." + code)
                 }
             }
