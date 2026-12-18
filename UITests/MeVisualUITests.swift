@@ -9,8 +9,8 @@ final class MeVisualUITests: XCTestCase, MeVisualUITest {
     }
 
     /// 已登录读屏顺序（§4.2，含隐藏读法）：标题栏（我的 → 消息 → 设置齿轮）→ 引导条整句一次（不因样式切分读两遍）→ 关闭 → 昵称 → 邀请人
-    /// （UI-r3 与昵称同排）→ 码 → 复制 → 余额 → 眼睛 →「钱包 ›」（D-21）→【提现】→ 预估 → 各组。「订单与钱包」按 D-21 含「找回订单」：
-    /// 实现已按 UI-r3 删去，与规则冲突，待负责人定。
+    /// （UI-r3 与昵称同排）→ 码 → 复制 → 余额 → 眼睛 →「钱包 ›」（D-21）→【提现】→ 预估 → 各组。「订单与钱包」照 UI-r3 personal.js
+    /// rebateGroup 只有我的订单、提现记录、余额流水；负责人 2026-12-18 定不再提供「找回订单」，读屏树里不得出现。
     func testMemberReadingOrder() throws {
         let app = try launchMe(fake: "guide=1")
         XCTAssertTrue(node(app, "me.guideBar").waitForExistence(timeout: 10), "没有引导条")
@@ -21,10 +21,11 @@ final class MeVisualUITests: XCTestCase, MeVisualUITest {
         assertOrder(items, [
             "我的", "消息中心", "设置", "通知没有开启，跟单和提现到账的消息可能收不到。去开启", "关闭提示", "凑狸用户",
             "邀请人：已绑定", "我的邀请码\\s*K7M3QX", "复制(我的)?邀请码", "可提现余额，金额已隐藏", "显示金额", "钱包", "提现",
-            "预估收益，金额已隐藏", "订单与钱包", "我的订单", "提现记录", "余额流水", "找回订单", "推广与邀请", "邀请好友", "更多服务",
+            "预估收益，金额已隐藏", "订单与钱包", "我的订单", "提现记录", "余额流水", "推广与邀请", "邀请好友", "更多服务",
             "帮助中心", "联系客服", "授权管理",
         ])
         XCTAssertFalse(items.contains { $0.label == "去开启" }, "「去开启」不单独成读屏项")
+        XCTAssertFalse(items.contains { $0.label.contains("找回订单") }, "没有「找回订单」（负责人 2026-12-18）")
         XCTAssertFalse(items.contains { $0.label == "可提现余额" }, "不再单读标题（否则读两遍「可提现余额」，眼睛夹在中间）")
     }
 

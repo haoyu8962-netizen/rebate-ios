@@ -96,7 +96,9 @@ final class MeVectorTests: XCTestCase {
                     } else if group == "diagnostics" {
                         try runDiagnostics(row, label)
                     } else {
-                        let expected = try object(row["expect"], label)
+                        let expected = try withoutFindOrderCell(
+                            group, row, object(row["expect"], label), label
+                        )
                         let actual = try evaluate(group, row, permissions, label)
                         try match(actual, expected, label)
                         try checkRoutes(actual, routes, label)
@@ -271,6 +273,37 @@ final class MeVectorTests: XCTestCase {
         default:
             throw failure(label + ".unhandledGroup")
         }
+    }
+
+    /// 负责人 2026-12-18 决定：三端不再提供「找回订单」入口（未转链等原因没跟踪到的订单无法找回，联盟订单跟踪已足够），
+    /// 「我的」宫格去掉这一格，原位置按 UI-r3 新稿改为「订单帮助」（走 Help，不在宫格）。共用向量 specs/me-vectors.json
+    /// 三端同一份，且整份 / 前缀字节被 PrivacyVisualGuardTests、MeVisualFundsGuardTests、SettingsVisualGuardTests 的
+    /// sha256 锁定，向量文件随三端同步更新前，只在这里从 meView 的期望宫格剔除这一格：会员向量必须恰好含一格
+    /// （orders_wallet, 找回订单, FindOrder），其他向量一格也没有；向量文件更新后这里会失败，届时删掉本函数。
+    /// 剔除后其余格仍按原顺序逐项全等（grid 是 exactChildren），实际宫格多出任何一格（含 FindOrder）都会失败。
+    private func withoutFindOrderCell(
+        _ group: String, _ row: JSONObject, _ expected: JSONObject, _ label: String
+    ) throws -> JSONObject {
+        guard group == "meView" else { return expected }
+        let grid = try array(expected["grid"], label + ".grid")
+        let isFindOrder: (Any) -> Bool = { cell in
+            guard let cell = cell as? JSONObject else { return false }
+            return (cell["item"] as? String) == "找回订单" || (cell["route"] as? String) == "FindOrder"
+        }
+        let removed = grid.filter(isFindOrder)
+        if try string(row, "levelRaw") == "member" {
+            XCTAssertTrue(removed.count == 1, label + ".findOrderCell.count")
+            if let cell = removed.first as? JSONObject {
+                XCTAssertTrue(cell["group"] as? String == "orders_wallet", label + ".findOrderCell.group")
+                XCTAssertTrue(cell["item"] as? String == "找回订单", label + ".findOrderCell.item")
+                XCTAssertTrue(cell["route"] as? String == "FindOrder", label + ".findOrderCell.route")
+            }
+        } else {
+            XCTAssertTrue(removed.isEmpty, label + ".findOrderCell.none")
+        }
+        var adjusted = expected
+        adjusted["grid"] = grid.filter { !isFindOrder($0) }
+        return adjusted
     }
 
     private func runPush(_ row: JSONObject, _ label: String) throws {

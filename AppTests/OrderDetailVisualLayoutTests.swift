@@ -316,4 +316,33 @@ final class OrderDetailVisualLayoutTests: OrderVisualTestCase {
         try assertFont("orderDetail.askAI.label", base: 17, "问 AI 文字")
         XCTAssertNil(host?.probes["orderDetail.askAI.icon"], "新稿没有 32 方块图标")
     }
+
+    // MARK: - 页尾「订单帮助」（第 4 批新稿；负责人 2026-12-18 不做找回订单）
+
+    /// UI-r3 statement.js orderPage 末尾 `panel(row('issues', '订单帮助') + …)`：每笔订单详情页尾一张整行可点的「订单帮助」卡。
+    /// 普通状态与未知状态都有（未知状态只去掉写动作，帮助入口不是写动作）：在状态卡 / 商品卡 / 订单进度卡（有则）之下、是内容列里
+    /// 最后一块（下缘 = 内容列下缘 − 内边距 16）、左右与其他卡同在内容列内（内容列 ± 16）；整行一个目标 ≥ 44 且包住文字；
+    /// 文字「订单帮助」17（body）；与其他卡不重叠；与旧响应 CLAIM 的卡内按钮不是同一个元素（编号不同）。
+    func testHelpCardIsLastBelowTimelineInContentColumn() async throws {
+        for name in ["detail_estimated", "detail_settled", "detail_no_rebate", "detail_unknown"] {
+            try await openDetail(name, canvas: .init(height: 1400))
+            if name == "detail_estimated" {
+                XCTAssertNotNil(host?.probes["orderDetail.timeline"], "前提：\(name) 有订单进度卡")
+            }
+            let content = try rect("orderDetail.content")
+            let help = try rect("orderDetail.help")
+            let label = try record("orderDetail.help.label")
+            XCTAssertEqual(label.text, "订单帮助", "\(name) 页尾文字（OrderKeys.helpEntry）")
+            try assertFont("orderDetail.help.label", base: 17, "\(name) 订单帮助文字")
+            assertHit(help, covers: label.rect, "\(name) 订单帮助整行")
+            assertNear(help.minX, content.minX + 16, 1, "\(name) 左边与内容列对齐（内边距 16）")
+            assertNear(help.maxX, content.maxX - 16, 1, "\(name) 右边与内容列对齐（内边距 16）")
+            assertNear(help.maxY, content.maxY - 16, 1, "\(name) 是内容列最后一块")
+            for other in ["orderDetail.statusCard", "orderDetail.product", "orderDetail.timeline"] {
+                guard let card = host?.probes[other]?.rect else { continue }
+                XCTAssertGreaterThanOrEqual(help.minY, card.maxY - 0.5, "\(name) 在 \(other) 之下")
+                assertDisjoint(help, card, "\(name) 与 \(other) 不重叠")
+            }
+        }
+    }
 }

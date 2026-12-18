@@ -280,13 +280,13 @@ extension MeVisualLayoutTests {
     // MARK: - 宫格（M14）
 
     /// 每组一张白卡：左右下 8、上 16、标题缩进 8、标题 17、格高 ≥ 72、图标 24；列数 = 本组格数（最多 4，EntryGrid columns: min(4, n)），
-    /// 格宽 = (358 − 左右 8 × 2) / 列数。分组与顺序照 01 Me 行 / app-me §42（D-21，负责人 2026-12-04）：「订单与钱包」= 我的订单、提现记录、余额流水、
-    /// 找回订单（「钱包」改为余额卡「钱包 ›」）；「设置」改到标题栏齿轮（UI-r3 memberHeading4）。注意：UI-r3 稿删了「找回订单」格，与 D-21 和
-    /// 契约向量 me-vectors 冲突，这里按规则写，待负责人定。
+    /// 格宽 = (358 − 左右 8 × 2) / 列数。分组与顺序照 UI-r3 personal.js personPage4：「订单与钱包」= 我的订单、提现记录、余额流水，3 格 3 列
+    /// （rebateGroup，--slots:3；「钱包」改为余额卡「钱包 ›」）；「设置」改到标题栏齿轮（UI-r3 memberHeading4）。负责人 2026-12-18 定：不再提供
+    /// 「找回订单」入口（取代 12-04 D-21 的四格），订单帮助在「订单」页右上，不在宫格。
     func testGridGeometryAndOrder() async throws {
         try await open(waitFor: "me.grid.more")
         let groups: [(String, [String])] = [
-            ("orders_wallet", ["我的订单", "提现记录", "余额流水", "找回订单"]),
+            ("orders_wallet", ["我的订单", "提现记录", "余额流水"]),
             ("promo", ["邀请好友"]),
             ("more", ["帮助中心", "联系客服", "授权管理"]),
         ]
@@ -312,6 +312,7 @@ extension MeVisualLayoutTests {
         for gone in ["我的收藏", "分享赚", "收益看板", "补填邀请码"] {
             XCTAssertFalse(has("me.cell.\(gone)"), "\(gone) 不显示（since.ios 为 null / 本端无页面）")
         }
+        XCTAssertFalse(has("me.cell.找回订单"), "找回订单不显示（负责人 2026-12-18）")
     }
 
     /// 公开版：收益看板紧跟邀请好友、图标是 UI-r3 的 trend（personal.js promoters 'trend'；原 G-M17 柱状图已被新稿替换）；开关或路由任一不满足都不显示。

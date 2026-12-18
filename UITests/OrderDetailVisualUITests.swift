@@ -91,10 +91,18 @@ final class OrderDetailVisualUITests: XCTestCase, OrderVisualUITest {
         XCTAssertEqual(added.filter { $0.hasPrefix("route:") }, ["route:Ledger"], "【查看流水】→ Ledger {}")
     }
 
-    /// reason.action 的 CLAIM / REAUTH（测试内派生：失效单下发两个动作）：【去找回】→ FindOrder、【去授权】→ AuthManage。
+    /// reason.action 的 CLAIM / REAUTH（测试内派生：失效单下发两个动作）：旧响应的 CLAIM 显示为【订单帮助】→ Help {}（负责人 2026-12-18
+    /// 不再提供找回订单；UI-r3 statement.js orderPage 底部 row('issues', '订单帮助')，pages.csv issues 行宿主 Help）、【去授权】→ AuthManage。
     func testClaimAndReauthRoutes() throws {
-        for (action, route) in [("claim", "route:FindOrder"), ("reauth", "route:AuthManage")] {
+        for (action, route) in [("claim", "route:Help"), ("reauth", "route:AuthManage")] {
             let app = try launchDetail("detail_no_rebate", change: ["reason_action": ["CLAIM", "REAUTH"]])
+            if action == "claim" {
+                // 页尾另有同名「订单帮助」行（orderDetail.help）：这里只按标识符 orderDetail.action.claim 取卡内按钮，不按文字找
+                let claim = button(app, action)
+                XCTAssertTrue(claim.waitForExistence(timeout: 10), "【订单帮助】卡内按钮存在")
+                XCTAssertEqual(claim.label, "订单帮助", "CLAIM 显示为订单帮助，不是去找回")
+                XCTAssertTrue(node(app, "orderDetail.help").exists, "页尾订单帮助行同时存在，是另一个元素")
+            }
             let added = press(app, button(app, action))
             XCTAssertEqual(added.filter { $0.hasPrefix("route:") }, [route], "【\(action)】")
             app.terminate()
@@ -131,6 +139,22 @@ final class OrderDetailVisualUITests: XCTestCase, OrderVisualUITest {
     }
 
     // MARK: - 查看类入口
+
+    /// 页尾「订单帮助」（UI-r3 statement.js orderPage 末尾 row('issues', '订单帮助')；负责人 2026-12-18 不做找回订单）：
+    /// 普通状态与未知状态都有；真点一次 → 只发一次 Help 路由、不带参数（契约 Help 只收 article_id），不发请求、不走客服。
+    func testHelpCardOpensHelpOnceWithoutParams() throws {
+        for name in ["detail_estimated", "detail_unknown"] {
+            let app = try launchDetail(name)
+            let help = node(app, "orderDetail.help")
+            XCTAssertTrue(help.waitForExistence(timeout: 10), "\(name) 页尾有订单帮助")
+            XCTAssertEqual(help.label, "订单帮助", "\(name) 读屏名称")
+            let added = press(app, help)
+            XCTAssertEqual(added.filter { $0.hasPrefix("route:") }, ["route:Help"], "\(name) 订单帮助 → Help {}，一次")
+            XCTAssertTrue(added.filter { $0.hasPrefix("cs:") || $0.hasPrefix("request:") }.isEmpty,
+                          "\(name) 不走客服、不发请求：\(added)")
+            app.terminate()
+        }
+    }
 
     func testViewHelpOpensConfiguredArticle() throws {
         let app = try launchDetail("detail_settled")
@@ -191,7 +215,7 @@ final class OrderDetailVisualUITests: XCTestCase, OrderVisualUITest {
     // MARK: - 读屏 / 安全区
 
     /// 读屏顺序（第 4 批新稿）：返回 → 标题 → 眼睛（首行「订单状态」小字读屏隐藏，眼睛在其行尾、位于状态标题之上）→ 状态标题 →
-    /// 返利大金额 → 实付小字 → 原因区 heading → 卡内按钮 → 问 AI 入口行（状态卡底部）→ 商品卡。
+    /// 返利大金额 → 实付小字 → 原因区 heading → 卡内按钮 → 问 AI 入口行（状态卡底部）→ 商品卡 → 页尾「订单帮助」（UI-r3 orderPage 末行）。
     func testReadingOrderStatusAmountReasonButton() throws {
         let app = try launchDetail("detail_blacklist")
         let items = try readingOrder(app)
@@ -205,12 +229,14 @@ final class OrderDetailVisualUITests: XCTestCase, OrderVisualUITest {
         let appeal = index(items, "【去申诉】") { $0.id == "orderDetail.action.appeal" }
         let product = index(items, "商品") { $0.label.contains("剃须刀") }
         let ask = index(items, "问问 AI") { $0.id == "orderDetail.askAI" }
-        let order = [title, eye, status, rebate, paid, heading, appeal, ask, product]
-        XCTAssertEqual(order, order.sorted(), "读屏顺序：眼睛 → 状态 → 金额 → 原因 → 按钮 → 问 AI → 商品")
+        let help = index(items, "订单帮助") { $0.id == "orderDetail.help" }
+        let order = [title, eye, status, rebate, paid, heading, appeal, ask, product, help]
+        XCTAssertEqual(order, order.sorted(), "读屏顺序：眼睛 → 状态 → 金额 → 原因 → 按钮 → 问 AI → 商品 → 页尾订单帮助")
         XCTAssertTrue(items[heading].type == .staticText || items[heading].type == .other)
     }
 
-    /// Android b r1 S2-3：页面滚到底，最后一张卡（第 4 批新稿是订单进度卡）完整在主屏指示条之上。
+    /// Android b r1 S2-3：页面滚到底，最后一张卡（第 4 批新稿：订单进度卡之后的页尾「订单帮助」卡，UI-r3 statement.js orderPage
+    /// 末尾）完整在主屏指示条之上；订单进度卡在它之上。
     func testLastCardStaysAboveHomeIndicatorWithoutBottomBar() throws {
         let app = try launchDetail("detail_reviewing")
         XCTAssertFalse(node(app, "orderDetail.action.withdraw").exists, "前提：审核中没有提现入口行")
@@ -219,10 +245,13 @@ final class OrderDetailVisualUITests: XCTestCase, OrderVisualUITest {
         }
         Thread.sleep(forTimeInterval: 0.8)
         let timeline = node(app, "orderDetail.timeline")
-        XCTAssertTrue(timeline.exists, "订单进度卡是末卡")
+        let help = node(app, "orderDetail.help")
+        XCTAssertTrue(timeline.exists, "订单进度卡存在")
+        XCTAssertTrue(help.exists, "页尾订单帮助卡是末卡")
+        XCTAssertLessThanOrEqual(timeline.frame.maxY, help.frame.minY + 0.5, "订单进度卡在订单帮助之上")
         let window = app.windows.firstMatch.frame
         let insetBottom = window.maxY - 34
-        XCTAssertLessThanOrEqual(timeline.frame.maxY, insetBottom + 0.5,
-                                 "末卡底边在安全区之上（\(timeline.frame) / \(window)）")
+        XCTAssertLessThanOrEqual(help.frame.maxY, insetBottom + 0.5,
+                                 "末卡底边在安全区之上（\(help.frame) / \(window)）")
     }
 }
