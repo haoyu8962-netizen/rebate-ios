@@ -1,3 +1,4 @@
+import AgentCore
 import BridgeHost
 import ClientCore
 import Combine
@@ -7,6 +8,7 @@ import Foundation
 import Generated
 import os
 import ProductSearch
+import Router
 
 /// App 的配置存储（03 §4.3；APP-03b）：持有 Core 的 `ConfigStore`，把快照发布给各 Feature。
 ///
@@ -27,6 +29,17 @@ final class AppConfig: ObservableObject {
         ConfigSignKeys.parse(Bundle.main.object(forInfoDictionaryKey: signKeysInfoKey) as? String ?? "")
     }
 
+    // 与快照同步刷新，避免每次重绘 Tab、搜索、订单时都解码整个配置。
+    @Published private(set) var agentAccess = AgentAvailability(config: "{}")
+    private struct EntryScope: Equatable {
+        let generation: UInt64
+        let state: SessionState
+        let bindingEpoch: UInt64
+    }
+
+    private var entryScope: EntryScope?
+    private var entryAfter: UInt64 = 0
+    private var entryConfirmed = false
     @Published private(set) var snapshotJson: String
     @Published private(set) var source: String
 
@@ -61,8 +74,7 @@ final class AppConfig: ObservableObject {
         environmentRegistry.replace(cleaner)
         observation = store.observe { [weak self] updated in
             MainActor.assumeIsolated {
-                self?.snapshotJson = updated.snapshotJson
-                self?.source = updated.sourceRaw
+                self?.apply(updated)
             }
         }
     }
@@ -111,7 +123,34 @@ final class AppConfig: ObservableObject {
         wasBackgrounded = true
     }
 
-    /// 50304 search_disabled：要一份此刻之后才发出的配置（APP-06a 共性 2、8）。还没冷启动时不拉（环境闸门未通过）。
+    /// BR-AI-12：换号、退出或手机绑定变化时先收起。ConfigStore 会合并在途请求后的刷新。
+    func agentSessionChanged(generation: UInt64, state: SessionState, bindingEpoch: UInt64 = 0) {
+        // 冷启动 getMe 只补齐既有事实。实际绑定成功才会改变 PhoneBindingStore.epoch。
+        let access: SessionState = state == .phoneBound ? .loggedIn : state
+        let next = EntryScope(generation: generation, state: access, bindingEpoch: bindingEpoch)
+        guard entryScope != next else { return }
+        entryScope = next
+        entryAfter = store.issuedFetchId
+        entryConfirmed = false
+        agentAccess = AgentAvailability(config: "{}")
+        requestFresh()
+    }
+
+    private func apply(_ updated: ConfigStore) {
+        let snapshot = updated.snapshotJson
+        // 本地文件和包内示例没有本次身份的确认。相同内容的 200 或有效的 304 也可以恢复。
+        let confirmed = updated.appliedFetchId > entryAfter
+        if confirmed != entryConfirmed || (confirmed && snapshotJson != snapshot) {
+            agentAccess = AgentAvailability(config: confirmed ? snapshot : "{}")
+            entryConfirmed = confirmed
+        }
+        if snapshotJson != snapshot {
+            snapshotJson = snapshot
+        }
+        source = updated.sourceRaw
+    }
+
+    /// 50304 或身份变化后请求新配置。环境闸门未通过、还没冷启动时不拉。
     func requestFresh() {
         guard started else { return }
         store.requestFresh()

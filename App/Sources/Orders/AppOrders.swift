@@ -365,6 +365,7 @@ final class AppOrders: ObservableObject, OrderListEnv, PendingTrackEnv {
             return true
         }
         // G-I02：【问问 AI】打开 AgentChat 并带本单 context（不自动发送；与商品详情【问问 AI】同一路由）
+        page.showAgent = config.agentAccess.available
         page.onAskAI = { Self.exit(router, "AgentChat", ["context": .object(["order_id": .string(orderId)])]) }
         return page
     }

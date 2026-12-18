@@ -178,7 +178,7 @@ public struct AiLabel: View {
             .padding(.horizontal, CouliSpacing.s2)
             .frame(minHeight: CouliComponentMetric.badgeMinHeight)
             .background(RoundedRectangle(cornerRadius: CouliRadius.small).fill(CouliColor.backgroundMuted))
-            .fixedSize()
+            .fixedSize(horizontal: false, vertical: true)
             .accessibilityLabel(Text(verbatim: text))
     }
 }

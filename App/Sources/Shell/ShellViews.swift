@@ -57,6 +57,7 @@ struct TabShellView<Home: View>: View {
     /// Router 当前的 Tab 根目的地。
     let root: RouteDestination
     let onSelect: (ShellTab) -> Void
+    var showAgent = true
     @ViewBuilder let home: (RouteDestination) -> Home
     @State private var retainedHome = RouteDestination(route: RoutePolicy.home)
     /// 每次点 Tab 加一：外壳随之重算，选中绑定把 Router 的当前 Tab 推回标签栏。系统标签栏在点击时先自己切到目标项、再经绑定问外壳；
@@ -85,7 +86,7 @@ struct TabShellView<Home: View>: View {
                         Color.clear
                     }
                 }
-                .modifier(Page(tab: tab))
+                .modifier(Page(tab: tab, showAgent: showAgent))
             }
         }
         // 品牌色只作用于标签栏的选中项（D10-831 ①）；页面内容在 Page 里还原系统默认 tint，全局 AccentColor 另开单
@@ -108,6 +109,14 @@ struct TabShellView<Home: View>: View {
     /// 系统标签项（文字 + SF Symbols 图标，选中态的实心变体由系统换）。组件目录页的标签栏样例用同一个配置。
     struct Page: ViewModifier {
         let tab: ShellTab
+        var showAgent = true
+
+        private var item: ShellTabItem {
+            if tab == .agent, !showAgent {
+                return ShellTabItem(title: ShellDraftTexts.tabSearch, systemImage: "magnifyingglass")
+            }
+            return tab.item
+        }
 
         func body(content: Content) -> some View {
             content
@@ -118,9 +127,9 @@ struct TabShellView<Home: View>: View {
                 .tint(.blue)
                 .tabItem {
                     Label {
-                        Text(verbatim: tab.item.title)
+                        Text(verbatim: item.title)
                     } icon: {
-                        Image(systemName: tab.item.systemImage)
+                        Image(systemName: item.systemImage)
                     }
                 }
                 .tag(tab)

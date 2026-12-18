@@ -64,6 +64,7 @@ final class OrderVisualHost {
 
     /// 打开订单详情（经 Router 推入，路由栈里有这一页，出栈生命周期与生产一致）。
     func showDetail(_ orderId: String, _ canvas: Canvas = Canvas()) async throws {
+        await fixture.config.confirmAgentForVisualTest()
         page = .detail(orderId)
         let router = fixture.routing.router
         router.open(RouteRequest(route: "OrderDetail", values: ["order_id": .string(orderId)], from: .inApp))

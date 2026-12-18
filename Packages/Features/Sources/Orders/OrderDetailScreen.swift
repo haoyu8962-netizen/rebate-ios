@@ -17,6 +17,7 @@ public final class OrderDetailPageConfig: ObservableObject {
     /// /v1/config.help_links（「查看说明」的目标；未配置为 nil）。
     public var helpLinks: () -> [String: Any]? = { nil }
     /// 【问问 AI】（G-I02，与 Android 同）：打开 AgentChat 并带本单 context.order_id、不自动发送。nil = 不显示入口。
+    public var showAgent = true
     public var onAskAI: (() -> Void)?
     public var now: () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
 
@@ -123,7 +124,7 @@ public struct OrderDetailScreen: View {
                     statusCard(detail, actions: actions, split: split, snapshot: snapshot)
                     productCard(detail)
                     timelineCard(detail)
-                    if let onAskAI = config.onAskAI {
+                    if config.showAgent, let onAskAI = config.onAskAI {
                         askAIRow(onAskAI)
                     }
                 }

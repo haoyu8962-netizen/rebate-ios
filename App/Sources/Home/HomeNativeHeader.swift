@@ -38,10 +38,11 @@ extension EnvironmentValues {
 }
 
 /// 首页顶部吸顶的搜索行（G-V02：不随列表滚动）：左搜索入口（按钮语义）+ 右【问 AI】浅底次按钮（经 Router 打开 AgentChat）。
-/// iOS 尚无 AI 入口开关（APP-10 未做，`agent.entry.visible` 未接），【问 AI】常显。内容列限宽 600 居中（与列表同一列）。
+/// AI 助手入口服从客户端开关。内容列与列表等宽。
 struct HomeSearchRow: View {
     let onSearch: () -> Void
     let onAskAI: () -> Void
+    var showAgent = true
     /// 首页弹窗是否在显示（APP-11v-b：弹窗关闭后读屏焦点回到搜索入口，APP-11 共性第 3 条）；nil = 不接。
     var popupShowing: AnyPublisher<Bool, Never>?
     @Environment(\.dynamicTypeSize) private var size
@@ -59,10 +60,16 @@ struct HomeSearchRow: View {
             HomeSearchEntry(identifier: "home.search", onSearch: onSearch, focus: $searchFocused,
                             focusRequests: searchFocusRequests)
                 .frame(maxWidth: .infinity)
-            HomeTonalButton(title: HomeDraftTexts.text("home.search.ask_ai", [:]), icon: .chat, probeID: "home.askAI",
-                            action: onAskAI)
+            if showAgent {
+                HomeTonalButton(
+                    title: HomeDraftTexts.text("home.search.ask_ai", [:]),
+                    icon: .chat,
+                    probeID: "home.askAI",
+                    action: onAskAI
+                )
                 .fixedSize()
                 .accessibilityShowsLargeContentViewer()
+            }
         }
         .frame(maxWidth: HomeSearchRow.maxColumn)
         .couliProbe("home.column.search", role: "column")

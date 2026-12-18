@@ -22,6 +22,7 @@ public enum CouliSpacing {
 
 /// 圆角（pt），对应 tokens.radius。
 public enum CouliRadius {
+    public static let tag = metric(DesignTokens.radius, "tag", group: "radius")
     public static let small = metric(DesignTokens.radius, "small", group: "radius")
     public static let button = metric(DesignTokens.radius, "button", group: "radius")
     public static let card = metric(DesignTokens.radius, "card", group: "radius")
