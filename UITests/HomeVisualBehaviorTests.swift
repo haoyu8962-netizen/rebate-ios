@@ -94,7 +94,9 @@ final class HomeVisualBehaviorTests: HomeVisualUITestCase {
             XCTAssertEqual(app.descendants(matching: .any).matching(identifier: cell.identifier).count, 1,
                            "平台栏每个平台只有一个入口")
             XCTAssertTrue(cell.label.hasPrefix(name), "平台入口整格读平台名：\(cell.label)")
-            XCTAssertFalse(cell.staticTexts[name].exists, "平台名不再单独停留，整格读一次")
+            // 第 4 批新稿：平台名挂在哪看不出来，失败时带上整格的元素树（只在失败时取，判据不变）
+            let separateName = cell.staticTexts[name].exists
+            XCTAssertFalse(separateName, "平台名不再单独停留，整格读一次：\(separateName ? cell.debugDescription : "")")
             assertHit(cell)
         }
         for name in names.values {
