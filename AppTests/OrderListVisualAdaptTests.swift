@@ -40,8 +40,13 @@ final class OrderListVisualAdaptTests: OrderVisualTestCase {
             XCTAssertGreaterThan(right.fontSize, right.baseFontSize, "\(width)：金额随字号放大（真 200%）")
             XCTAssertNil(host?.probes["order.card.STRESS.amount.left"], "\(width)：实付不在卡上（只写一个金额）")
             let label = try record("order.card.STRESS.amount.right.label")
-            XCTAssertLessThanOrEqual(label.rect.minY, right.rect.minY + 0.5,
-                                     "\(width)：标签与金额同一行或在金额上一行（放不下时金额换到标签下，OrderAmountLine）")
+            // 标签与金额同一行，或标签整体在金额上一行（放不下时金额换到标签下，OrderAmountLine）；标签排到金额下面判失败。
+            // 同一行（第①档，首行基线对齐）不能比 minY：金额按令牌行高（1.5 倍）占位、字居中，标签框是字体自身行高，
+            // 两框顶边本来就差几 pt。所以比纵向中心：相差不到较矮一框的半高才算同一行。
+            let sameLine = abs(label.rect.midY - right.rect.midY) <= min(label.rect.height, right.rect.height) / 2
+            let labelAbove = label.rect.maxY <= right.rect.minY + 0.5
+            XCTAssertTrue(sameLine || labelAbove,
+                          "\(width)：标签 \(label.rect) 与金额 \(right.rect) 不在同一行、标签也不在金额上一行")
             let tail = try record("order.card.STRESS.number")
             assertInside(tail.rect, card, "\(width)：尾号整段在卡内")
             let status = try record("order.card.STRESS.status.label")
