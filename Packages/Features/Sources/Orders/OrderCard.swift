@@ -13,6 +13,7 @@ struct OrderCard: View {
     let now: Int64
     let onOpen: () -> Void
     let onCopy: (String) -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var probe: String {
         "order.card.\(item.orderId)"
@@ -98,7 +99,7 @@ struct OrderCard: View {
         }
     }
 
-    /// 末行：一个金额（`OrderAmountLine`：放不下时金额换行或框内横滑，不截断）+ 行尾 ›。
+    /// 末行：一个金额（`OrderAmountLine`：放不下时金额换行或框内横滑，不截断）+ 行尾 ›（辅助字号档不画 ›，整行留给金额）。
     private var footer: some View {
         HStack(alignment: .center, spacing: CouliSpacing.s2) {
             if let primary = OrderPrimaryAmount.cell(item) {
@@ -111,9 +112,14 @@ struct OrderCard: View {
                 .foregroundColor(OrderPrimaryAmount.color(primary.cell, rebate: primary.rebate, hidden: hidden,
                                                           status: item.displayStatus))
             }
-            Spacer(minLength: CouliSpacing.s2)
-            CouliIconView(.chevron, size: CouliComponentMetric.iconInline, relativeTo: .body)
-                .foregroundColor(CouliColor.textSecondary)
+            if dynamicTypeSize.isAccessibilitySize {
+                // 辅助字号档不画行尾 ›（它随字号放大后占掉约 45pt，320 宽下金额会被挤进横滑并渐隐尾数）；整卡本来就是一个点击目标
+                Spacer(minLength: 0)
+            } else {
+                Spacer(minLength: CouliSpacing.s2)
+                CouliIconView(.chevron, size: CouliComponentMetric.iconInline, relativeTo: .body)
+                    .foregroundColor(CouliColor.textSecondary)
+            }
         }
     }
 
