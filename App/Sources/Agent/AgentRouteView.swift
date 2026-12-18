@@ -117,7 +117,7 @@ private struct AgentRouteContent: View {
 
     // 品牌插画沿用首页查返利卡的资源；稿里的商品照片是演示样本，不入库。
     private var heroArt: AnyView {
-        AnyView(Image("rebate-ticket").resizable().scaledToFit())
+        AnyView(Image(decorative: "rebate-ticket").resizable().scaledToFit())
     }
 
     private var shortcuts: [AgentShortcut] {

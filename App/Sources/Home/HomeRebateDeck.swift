@@ -120,7 +120,7 @@ struct HomeRebateDeck: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             if !compact {
                 if lookup {
-                    Image("rebate-ticket").resizable().scaledToFit()
+                    Image(decorative: "rebate-ticket").resizable().scaledToFit()
                         .frame(width: 110, height: 94).accessibilityHidden(true)
                 } else {
                     CouliIconView(index == 2 ? .help : .search, size: 58).frame(width: 110, height: 94)

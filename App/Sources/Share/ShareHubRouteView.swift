@@ -241,7 +241,7 @@ struct ShareHubRouteView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if size <= .large {
-                    Image("promo-air").resizable().scaledToFit()
+                    Image(decorative: "promo-air").resizable().scaledToFit()
                         .frame(width: 92).accessibilityHidden(true)
                 }
             }
