@@ -81,8 +81,10 @@ final class HomeRenderUITests: XCTestCase {
                     leaks.insert(element.label)
                 }
             }
-            if labeled(app, "不含运费及会员价等优惠").firstMatch.exists {
-                reachedFooter = true
+            // 第 4 批新稿：页底说明一进页面就在无障碍树里（非懒加载），双入口在 LazyVGrid 里要滚到才生成；
+            // 所以要页底说明真的进了窗口、且所有区段卡都见过才停
+            reachedFooter = reachedFooter || footerOnScreen(app)
+            if reachedFooter, seen.count == markers.count {
                 break
             }
             app.swipeUp()
@@ -107,6 +109,12 @@ final class HomeRenderUITests: XCTestCase {
         for key in Self.rawKeys {
             XCTAssertEqual(occurrences(footer, key), 0, "页底说明里出现键名 \(key)：\(footer)")
         }
+    }
+
+    /// 第 4 批新稿：页底说明句的元素真的进了窗口（frame 与窗口相交），而不只是存在于无障碍树里。
+    private func footerOnScreen(_ app: XCUIApplication) -> Bool {
+        let window = app.windows.firstMatch.frame
+        return labeled(app, "不含运费及会员价等优惠").allElementsBoundByIndex.contains { $0.frame.intersects(window) }
     }
 
     /// 页底说明的全部文字：屏幕上最后一件商品以下、含任一说明句或键名的元素，去掉被另一个含它文字的元素包住的子元素

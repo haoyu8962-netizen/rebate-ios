@@ -70,7 +70,13 @@ final class HomeVisualBehaviorTests: HomeVisualUITestCase {
         XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "clipboard.homeCard.paste").count, 1)
         assertHit(element("clipboard.homeCard.paste"))
         // 第 4 批新稿：粘贴控件在互动卡第一张（查返利卡）里，卡上插图是装饰，读屏跳过
-        XCTAssertFalse(element("clipboard.homeCard").images.firstMatch.exists, "互动卡插图应对读屏隐藏")
+        // 第 4 批新稿：卡内还有系统粘贴控件（UIPasteControl 自带图标）与「查返利」按钮，只排除落在这两个控件里的图片，其余即装饰插图外露
+        let controls = ["clipboard.homeCard.paste", "lookup.open"].map { element($0).frame.insetBy(dx: -1, dy: -1) }
+        let exposed = element("clipboard.homeCard").images.allElementsBoundByIndex.filter { image in
+            !controls.contains { $0.contains(image.frame) }
+        }
+        let report = exposed.map { "[id=\($0.identifier) label=\($0.label) frame=\($0.frame)]" }
+        XCTAssertTrue(exposed.isEmpty, "互动卡插图应对读屏隐藏，卡内多出的图片：\(report)")
         XCTAssertFalse(app.staticTexts["支持淘宝、京东、拼多多"].exists)
         // 第 4 批新稿：平台入口从金刚区提到原生平台栏（home.platform.<平台>，整格一个读屏元素）；只列购买已开的平台
         let names = ["taobao": "淘宝", "jd": "京东", "pdd": "拼多多"]
