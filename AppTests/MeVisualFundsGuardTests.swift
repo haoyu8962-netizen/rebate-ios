@@ -48,10 +48,12 @@ final class MeVisualFundsGuardTests: XCTestCase {
     /// 是真缺陷，
     /// 在本任务单独修（F-X-14、followups.md:151、03 受限会话不拉取），改动点就在这三个文件。解钉后由 `testExecutorLinesKept` 钉住其余逻辑。
     /// test-change（D10-561 ①，#24）：MeDraftTexts.swift 只放行 G-S05 的 `SettingsItems.idDelete` 标题映射这一行，原哈希不变。
+    /// test-change（第 4 批界面，负责人 2026-12-18 同意更新基线）：MeView、MeJSON、MeDraftTexts、AppMe+Env 四个文件换成第 4 批合入后的哈希。
+    /// 改动是宫格去掉「找回订单」、加提现记录 / 我的收藏 / 分享赚 / 补填邀请码，和 BR-INV-19 的推广入口隐藏；不涉及金额字段。其余九个文件哈希不变。
     func testLogicFilesByteIdentical() throws {
         let pinned: [String: String] = [
             "Packages/Core/Sources/MeCore/MeView.swift":
-                "9b7e3cd3c9cad8792b59e6b5e3f9fd41a7efa131c95610c71e11b8837f4fb58c",
+                "6be108e275b39b7bc61e875e7adc4f3ad496a31f5eb6becb18fa8f6f84bb9ef9",
             "Packages/Core/Sources/MeCore/MeRepository.swift":
                 "55711ac215088cd3dbe71c11c0e3add2d2c9d988284397d70b1ab206b1b75c5b",
             "Packages/Core/Sources/MeCore/MePresentation.swift":
@@ -63,10 +65,10 @@ final class MeVisualFundsGuardTests: XCTestCase {
             "Packages/Core/Sources/MeCore/CustomerServiceEntry.swift":
                 "7596cfc8831a223a9732acfc2e7adc817c580b399da60b73095ad03e38d17132",
             "Packages/Core/Sources/MeCore/MeJSON.swift":
-                "37f6c4469139b9ba850fdc6550b442c85eb111eceb4de74c06dfe4cb6005534b",
+                "344cfb3cd896c92d6d1893fa59246df2d44f8c14e3783362fed0e035eb8df9c9",
             "Packages/Core/Sources/MeCore/MeDraftTexts.swift":
-                "d10dff3d0ceae9ca36fb8ba704ca9f21a6df1329522ffa775d0e1ccd9550e751",
-            "App/Sources/Me/AppMe+Env.swift": "6f7304030d4697b01419b533f0ff36d3cb6011f76adf501828b33544157760ac",
+                "1dc86bf83229d4c5e5395dafb196a02c246b46e6846a763e82fc5979a78ce43d",
+            "App/Sources/Me/AppMe+Env.swift": "07d55dd78a53883ed8cb4350f3af2c061a758b682af56c7a32478e1fc16eeca2",
             "App/Sources/Me/AppMe+Flows.swift": "5fb08371a46e880a1e7eb20b0471bbb76f85eb192e3a9ba0074c3ede352f0af6",
             "App/Sources/Me/AppMeTexts.swift": "8d696683f1cf48dbe271770c368659581d54db44aac39f8c12cb10150792db01",
             "App/Sources/Me/MeRouteViews.swift": "3a32258056218f8c4b0f97f86ed93f02c1302a14740bd5de27d3990b11da9a72",
@@ -90,8 +92,10 @@ final class MeVisualFundsGuardTests: XCTestCase {
                 // refresh 本身不加 guard：受限判定只在自动路径的 autoRefresh
                 "guard alive, identity.member else { return false }\n"
                     + "        return deps.repo.refresh(identity, page: self, pull: pull)",
-                "guard alive, snapshot.version == version, snapshot.identity == identity, "
-                    + "snapshot.me?.inviteCode == code else {",
+                // test-change（第 4 批界面，负责人 2026-12-18 同意更新基线）：复制邀请码的判定多了 BR-INV-19 的 hidesPromotion，
+                // 版本、身份、码三项核对仍在同一条 guard 里，一项不少。
+                "guard alive, !deps.env.hidesPromotion, snapshot.version == version, snapshot.identity == identity,\n"
+                    + "              snapshot.me?.inviteCode == code else {",
                 "guard alive, snapshot.version == version, snapshot.identity == identity, "
                     + "snapshot.me != nil else { return }",
                 "deps.env.open(MeView.wallet, params: [:], from: nil)",
@@ -132,6 +136,9 @@ final class MeVisualFundsGuardTests: XCTestCase {
     /// 放行新键 `privacy.system_permissions.purpose.push`。F-IOS-68 ④ 收紧：整行匹配（含 me.amount_shown，原来是 contains）、
     /// 值里不许反斜杠（防插值）、文件头不许 BOM（解码会吃掉 BOM）。原哈希不变。
     /// test-change（D10-1838）：另放行新键 `privacy_center.personalization_reverted`（个性化回滚提示）一行，原哈希不变。
+    /// test-change（第 4 批界面，负责人 2026-12-18 同意更新基线）：基线哈希换成第 4 批合入后的草稿表——删 `me.grid.find_order`
+    /// （负责人同日定不做找回订单），加 `me.grid.withdraw_records`、`me.grid.backfill`、`me.grid.share`、`me.grid.favorites` 四个宫格名。
+    /// 放行行与 cs.safety 的规则不变，以后仍只许新增。
     func testDraftTableOnlyAdds() throws {
         let path = "Packages/Core/Sources/MeCore/MeDraftTable.swift"
         let data = try read(path)
@@ -145,7 +152,7 @@ final class MeVisualFundsGuardTests: XCTestCase {
         let added = #"^\s*"(me\.amount_shown|notify\.not_asked|settings\.delete_account"#
             + #"|privacy\.system_permissions\.purpose\.push|privacy_center\.personalization_reverted)": "[^"\\]*",$"#
         XCTAssertEqual(digest(try droppingLines(of: Data(restored.utf8), matching: added)),
-                       "1188ce7f79435b7ee164a4000b170665b54296f0353faa2287ba165788a669f1", "已有草稿被改")
+                       "0f87b815d3849c5a93d969a659980bdbd83608121f3f8346f99f0c0e0080d61e", "已有草稿被改")
     }
 
     /// F-IOS-68 ④（S2-1、S2-3）：放行的 `idDelete` 映射只许在 settingsKeys 的 resetTip 之后；文件头不许 BOM。
