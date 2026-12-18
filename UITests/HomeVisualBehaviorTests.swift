@@ -120,12 +120,29 @@ final class HomeVisualBehaviorTests: HomeVisualUITestCase {
             try launch(.standard(scene: "no_rebate_" + kind))
             let info = try reveal("home.info.\(kind).0")
             assertHit(info)
+            // 诊断（整套跑 feed 偶发点进详情页）：点按前留整屏截图与 i / 父卡 / 窗口 / 底栏的位置，判断是点偏还是被父卡抢点
+            let frames = infoTapFrames(kind, info)
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "info-before-tap-\(kind)"
+            shot.lifetime = .keepAlways
+            add(shot)
+            XCTContext.runActivity(named: "info-before-tap-\(kind)：\(frames)") { _ in }
             info.tap()
             let content = element("home.info.content.\(kind).0")
-            XCTAssertTrue(content.waitForExistence(timeout: 5))
+            XCTAssertTrue(content.waitForExistence(timeout: 5),
+                          "i 点按后没有展开说明；点按前 \(frames)；product.header=\(element("product.header").exists)")
             XCTAssertTrue(content.label.contains("价格按单件计算"))
             XCTAssertFalse(element("product.header").exists, "i 的触摸不得被父卡抢走")
         }
+    }
+
+    /// 诊断用：点按前 i、父卡、窗口、底栏的 frame 与点按落点（tap() 点元素中心）。
+    private func infoTapFrames(_ kind: String, _ info: XCUIElement) -> String {
+        let card = element("home.product.\(kind).0")
+        let tabBar = app.tabBars.firstMatch
+        return "info=\(info.frame) tapAt=(\(info.frame.midX), \(info.frame.midY)) " +
+            "card=\(card.exists ? "\(card.frame)" : "无") window=\(app.windows.firstMatch.frame) " +
+            "tabBar=\(tabBar.exists ? "\(tabBar.frame)" : "无")"
     }
 
     func testMoreAndPromptCloseHitTargets() throws {
