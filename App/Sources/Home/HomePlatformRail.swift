@@ -82,24 +82,26 @@ struct HomePlatformRail: View {
                                 .scaleEffect(54 / PlatformIconSize.grid.points)
                                 .frame(width: 54, height: 54)
                                 .clipShape(Circle())
+                            // 两行文字不单独进无障碍树，整格由按钮读一次（见下方 accessibilityLabel）
                             Text(verbatim: controller.text("platform." + code))
                                 .couliFont(.body, weight: .couliSemibold)
                                 .foregroundColor(CouliColor.textPrimary)
+                                .accessibilityRepresentation { EmptyView() }
                             Text(verbatim: controller.text("home.rail.lookup"))
                                 .couliFont(.footnote, weight: .couliMedium)
                                 .foregroundColor(CouliColor.brandEmphasis)
+                                .accessibilityRepresentation { EmptyView() }
                         }
                         .fixedSize()
                         .frame(maxWidth: fit ? .infinity : nil)
                         .contentShape(Rectangle())
-                        // 整格一项：格内先合成一个读屏元素再包成按钮（同金刚区格子）。在按钮外用 children: .combine
-                        // 时，XCUI 无障碍树里平台名仍单独挂成子节点。
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(Text(verbatim: [
-                            controller.text("platform." + code), controller.text("home.rail.lookup"),
-                        ].joined(separator: ", ")))
                     }
                     .buttonStyle(CouliPlainButtonStyle())
+                    // 整格读一次「平台名, 查返利」。用 accessibilityRepresentation 去掉内部文字，而不是
+                    // accessibilityElement(children:)：后者在 XCUI 无障碍树里仍把平台名挂成子节点（同 PlatformBadge）。
+                    .accessibilityLabel(Text(verbatim: [
+                        controller.text("platform." + code), controller.text("home.rail.lookup"),
+                    ].joined(separator: ", ")))
                     .accessibilityIdentifier("home.platform." + code)
                 }
             }
