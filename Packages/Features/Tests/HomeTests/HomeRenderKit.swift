@@ -232,6 +232,9 @@ struct HomePixelScan {
     let contentTop: CGFloat?
     let contentBottom: CGFloat?
     /// 最上与最下内容行之间，连续全是底色的最长一段（pt）。只画出部分区段时，中间会留大片空白。
+    /// 这一项用更低的阈值（差 > 2）判「有东西」：首页改成白底（surface）后白卡与底色同色，卡内留白（如今日精选价格行与
+    /// 「预估返」之间约 58pt）按 > 6 会整行算成底色、误报缺卡；而画出来的卡两侧总有 shadow.card 的淡影（实测差 3–6），
+    /// 没画出来的卡（只剩占位）连影子都没有，所以低阈值仍能抓到缺卡，又不把卡内留白当空白。
     let longestInnerBlank: CGFloat
     /// 缩小后按 4 位量化的不同颜色数。
     let distinctColors: Int
@@ -250,8 +253,8 @@ struct HomePixelScan {
         let background = (Int(pixels[probe]), Int(pixels[probe + 1]), Int(pixels[probe + 2]))
         var top: Int?
         var bottom: Int?
-        var blank = 0
-        var longest = 0
+        // 每行是否有「淡痕」（差 > 2，含卡片阴影）；只用于数中间空白，上下沿仍按 > 6 判，其他用到上下沿的断言口径不变
+        var faint = [Bool](repeating: false, count: height)
         var colors = Set<UInt32>()
         var chroma = 0
         for row in 0..<height {
@@ -259,8 +262,12 @@ struct HomePixelScan {
             for column in stride(from: 0, to: width, by: step) {
                 let index = (row * width + column) * 4
                 let red = Int(pixels[index]), green = Int(pixels[index + 1]), blue = Int(pixels[index + 2])
-                if abs(red - background.0) > 6 || abs(green - background.1) > 6 || abs(blue - background.2) > 6 {
+                let delta = max(abs(red - background.0), abs(green - background.1), abs(blue - background.2))
+                if delta > 6 {
                     content = true
+                }
+                if delta > 2 {
+                    faint[row] = true
                 }
                 chroma = max(chroma, max(red, green, blue) - min(red, green, blue))
                 if row % 8 == 0, column % 8 == 0 {
@@ -268,16 +275,16 @@ struct HomePixelScan {
                 }
             }
             if content {
-                if top == nil {
-                    top = row
-                }
-                if bottom != nil {
-                    longest = max(longest, blank)
-                }
+                top = top ?? row
                 bottom = row
-                blank = 0
-            } else if top != nil {
-                blank += 1
+            }
+        }
+        var longest = 0
+        if let top, let bottom {
+            var blank = 0
+            for row in top...bottom {
+                blank = faint[row] ? 0 : blank + 1
+                longest = max(longest, blank)
             }
         }
         contentTop = top.map { CGFloat($0) / scale }

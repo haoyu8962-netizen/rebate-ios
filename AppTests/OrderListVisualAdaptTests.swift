@@ -29,6 +29,10 @@ final class OrderListVisualAdaptTests: OrderVisualTestCase {
             assertNear(card.minX, content.minX + 16, 1, "\(width)：卡片左边距 16")
             assertNear(card.maxX, content.maxX - 16, 1, "\(width)：卡片右边距 16（没被金额撑宽）")
             try assertWholeAmount("order.card.STRESS.amount.right", inside: card, "\(width)：预估返 ¥99999.99")
+            // 诊断（不放宽下面的墨迹判据）：金额段放不下时 OrderAmountLine 退到 CouliDigitsScroller，横滑条只在真的溢出时出现，
+            // 溢出时末端 16pt 渐隐会把尾数压淡到墨迹阈值以下——这时字形右端离测量框约「右侧留白 + 3pt」，正是墨迹判据要抓的情形。
+            XCTAssertNil(host?.probes["order.card.STRESS.amount.right.scroller.scrollHint"],
+                         "\(width)：金额段进了横滑并溢出（末端渐隐盖住尾数，不是整段可见）")
             try assertAmountInkFillsFrame("order.card.STRESS.amount.right", image: image, background: surface,
                                           "\(width)：预估返字形没被父级裁切")
             let right = try record("order.card.STRESS.amount.right")

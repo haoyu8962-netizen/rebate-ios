@@ -164,7 +164,20 @@ final class MeVisualLayoutTests: MeVisualTestCase {
         XCTAssertGreaterThanOrEqual(copy.minX, code.maxX - 0.5, "复制在码之后")
         XCTAssertLessThanOrEqual(copy.minX - code.maxX, 10, "复制紧随码末字")
         try assertHitCentered("me.invite.copy.hit", covers: "me.invite.copy", visual: 16, "复制")
-        assertDisjoint(try rect("me.invite.copy.hit"), inviter, "复制命中区不盖邀请人")
+        // 旧断言「命中区与邀请人不相交」是邀请人与复制同一行时的写法。新稿邀请人是上一行昵称旁的不可点标签，邀请码行与它只隔 s1 4；
+        // 16 的图标配 44 命中区、以图标为中心，上沿必然伸进标签下沿（稿里复制按钮本身也用负外边距把命中区伸进上下行）。
+        // 换成三条：图标本身不碰标签、命中区压入不过文字中线、不盖别的可点控件——邀请码行上移贴到标签上、或命中区抢别的点击时仍会失败。
+        let hit = try rect("me.invite.copy.hit")
+        let tag = inviter.insetBy(dx: -CouliSpacing.s2, dy: -CouliSpacing.s1)
+        assertDisjoint(copy, tag, "复制图标不压邀请人标签（标签 = 文字外扩内边距 8 / 4）")
+        XCTAssertGreaterThanOrEqual(
+            hit.minY, inviter.midY,
+            "复制命中区最多压到邀请人文字下半（点标签上半不会误触复制）：命中区上沿 \(hit.minY)，文字中线 \(inviter.midY)"
+        )
+        let records = page.map { Array($0.probes.records.values) } ?? []
+        for other in records where other.role == "hit" && other.id != "me.invite.copy.hit" {
+            assertDisjoint(hit, other.rect, "复制命中区不盖 \(other.id)")
+        }
         XCTAssertGreaterThan(count(image, in: copy, near: pixel(CouliColor.textLink, dark: false)), 5, "复制图标链接色")
     }
 

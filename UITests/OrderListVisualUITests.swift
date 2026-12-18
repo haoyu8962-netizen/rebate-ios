@@ -128,7 +128,9 @@ final class OrderListVisualUITests: XCTestCase, OrderVisualUITest {
     /// 右上搜索（新稿没有常驻搜索框）：默认没有框；点开才出现并弹键盘；没有搜索词时再点收起、键盘收回；
     /// 收起后滚动列表、进详情再返回都不弹键盘、不自己展开（OrdersScreen.searchToggle：只在点击时聚焦）。
     func testSearchToggleOpensOnlyOnTapAndNeverPopsKeyboardAfterScrollOrBack() throws {
-        let app = try launchOrders(list: list(), expect: "A")
+        // 补 A 的详情报文：只给列表时详情页是「内容不存在」，等不到 orderDetail.product。取与列表卡 A 同单（同标题、同单号）的
+        // detail_price_compare_risk；这条用例只看键盘与搜索框，详情内容不参与断言。
+        let app = try launchOrders(list: list(), details: ["A": detail("detail_price_compare_risk")], expect: "A")
         let toggle = node(app, "orders.searchToggle")
         let field = app.textFields["orders.search"]
         XCTAssertFalse(field.exists, "默认没有搜索框")
@@ -147,7 +149,11 @@ final class OrderListVisualUITests: XCTestCase, OrderVisualUITest {
         XCTAssertFalse(keyboardShown(app), "收起后滚动不弹键盘")
         XCTAssertFalse(field.exists, "收起后滚动不自己展开")
         openDetail(app, "A")
-        app.buttons.element(boundBy: 0).tap()
+        // 详情页隐藏了系统导航栏，返回是自绘页头 NavBar 左上的按钮（读屏名取字典 order_detail.back「返回」，没有标识）；
+        // 按读屏名点，不再按「第 0 个按钮」点（层级里排在前面的按钮随版式变）。
+        let back = app.buttons["返回"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 5), "详情页头有返回")
+        back.tap()
         XCTAssertTrue(node(app, "order.card.A").waitForExistence(timeout: 10), "返回列表")
         Thread.sleep(forTimeInterval: 0.8)
         XCTAssertFalse(keyboardShown(app), "从详情返回不弹键盘")

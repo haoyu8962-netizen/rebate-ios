@@ -104,7 +104,11 @@ final class PrivacyVisualUITests: XCTestCase, MeVisualUITest {
         _ = waitMeLog(app, entry)
         Thread.sleep(forTimeInterval: 1.0)
         XCTAssertEqual(count(meLog(app), entry), 1, "连点只开一层：\(meLog(app))")
-        app.navigationBars.buttons.firstMatch.tap()
+        // 协议页是 H5RouteView（可信容器），隐藏了系统导航栏，页头是自绘 NavBar：左上返回没有标识，读屏名暂为英文占位「Back」
+        // （WebScreens.backLabel，TODO N-21 换字典「返回」后也认）。按读屏名点它；网页打不开时没有网页历史，返回即关掉这一层。
+        let back = app.buttons.matching(NSPredicate(format: "label IN %@", ["Back", "返回"])).firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 5), "协议页页头有返回")
+        back.tap()
         XCTAssertTrue(node(app, "about.page").waitForExistence(timeout: 10), "返回一次就回到关于（只压了一层）")
         reveal(app, "about.agreement.privacy").tap()
         let log = waitMeLog(app, entry, count: 2)
