@@ -167,11 +167,14 @@ class HomeVisualUITestCase: XCTestCase {
         return try JSONDecoder().decode(type, from: Data(json.utf8))
     }
 
+    /// 命中区下限 44pt；减 0.01 只为吸收滚动后帧坐标的浮点误差（如 43.99999999999994），不是放宽 44pt 要求。
+    private static let minimumHitSide: CGFloat = 44 - 0.01
+
     func assertHit(_ target: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(target.exists, file: file, line: line)
         XCTAssertTrue(target.isHittable, file: file, line: line)
-        XCTAssertGreaterThanOrEqual(target.frame.width, 44, file: file, line: line)
-        XCTAssertGreaterThanOrEqual(target.frame.height, 44, file: file, line: line)
+        XCTAssertGreaterThanOrEqual(target.frame.width, Self.minimumHitSide, file: file, line: line)
+        XCTAssertGreaterThanOrEqual(target.frame.height, Self.minimumHitSide, file: file, line: line)
     }
 
     func keepTree(_ name: String) {
