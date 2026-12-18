@@ -163,7 +163,8 @@ final class HomeVisualBehaviorTests: HomeVisualUITestCase {
 
     func testWidthChangePreservesTheVisibleProductAnchor() throws {
         try launch()
-        let anchor = try reveal("home.product.feed.0")
+        // 第 4 批新稿：该用例要 feed.0 作锚点行（顶边在视口内），不点按，用原判据不多滑
+        let anchor = try reveal("home.product.feed.0", forTap: false)
         let offset = anchor.frame.minY - element("home.list").frame.minY
         HomeUITestSignalNames.post("com.couli.app.debug.uitest.home-visual.width-840")
         UIWait.until("同一实例完成宽度变化", ceiling: 5) {
