@@ -121,6 +121,7 @@ public struct OrderDetailScreen: View {
                 statusCard(detail, actions: actions, split: split, snapshot: snapshot)
                 productCard(detail)
                 timelineCard(detail)
+                helpCard
             }
             .padding(CouliSpacing.s4)
             .frame(maxWidth: OrderLayout.maxContentWidth)
@@ -128,6 +129,30 @@ public struct OrderDetailScreen: View {
             .frame(maxWidth: .infinity)
         }
         .refreshable { await controller.refreshAndWait() }
+    }
+
+    /// 页尾「订单帮助」整行入口（第 4 批新稿：每笔订单详情底部固定有；负责人 2026-12-18 定不做找回订单，订单问题统一从这里进帮助）。
+    /// 经 Router 打开 Help（契约里 Help 只收 article_id，不带订单参数）。整行一个点击目标，行尾 ›。
+    var helpCard: some View {
+        let title = texts.text(OrderKeys.helpEntry)
+        return Button {
+            config.onOpen(RouteTarget(route: "Help", params: [:]))
+        } label: {
+            HStack(alignment: .center, spacing: CouliSpacing.s2) {
+                OrderProbedText(title, style: .body, probeID: "orderDetail.help.label")
+                    .foregroundColor(CouliColor.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: CouliSpacing.s2)
+                CouliIconView(.chevron, size: CouliComponentMetric.iconInline, relativeTo: .body)
+                    .foregroundColor(CouliColor.textSecondary)
+            }
+            .couliCard()
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(CouliPlainButtonStyle())
+        .couliProbe("orderDetail.help", role: "hit")
+        .accessibilityLabel(Text(verbatim: title))
+        .accessibilityIdentifier("orderDetail.help")
     }
 
     /// 详情按钮的出口：【联系客服】先交统一客服出口，没接时照旧经 Router 打开；其余经 Router 打开（无参数）。
