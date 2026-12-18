@@ -10,7 +10,8 @@ final class HomeVisualBehaviorTests: HomeVisualUITestCase {
         let icons = element("home.section.icons")
         assertHit(search)
         XCTAssertEqual(search.elementType, .button)
-        XCTAssertEqual(search.label, "搜商品名，或粘贴商品链接")
+        // 第 4 批新稿首页吸顶栏占位（home.search.placeholder）
+        XCTAssertEqual(search.label, "搜商品名或粘贴链接")
         XCTAssertFalse(app.textFields["home.search"].exists)
         XCTAssertTrue(element("home.list").descendants(matching: .any)["home.guest.value"].exists)
         XCTAssertTrue(element("home.list").descendants(matching: .any)["clipboard.homeCard.paste"].exists)
@@ -68,12 +69,27 @@ final class HomeVisualBehaviorTests: HomeVisualUITestCase {
         XCTAssertEqual(try diagnostics().pasteControlClass, "UIPasteControl")
         XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "clipboard.homeCard.paste").count, 1)
         assertHit(element("clipboard.homeCard.paste"))
-        XCTAssertFalse(element("home.paste.illustration").isHittable)
+        // 第 4 批新稿：粘贴控件在互动卡第一张（查返利卡）里，卡上插图是装饰，读屏跳过
+        XCTAssertFalse(element("clipboard.homeCard").images.firstMatch.exists, "互动卡插图应对读屏隐藏")
         XCTAssertFalse(app.staticTexts["支持淘宝、京东、拼多多"].exists)
-        for name in ["淘宝", "京东", "拼多多"] {
-            let cells = app.buttons.matching(NSPredicate(format: "label == %@", name))
-            XCTAssertEqual(cells.count, 1, "金刚区整格读一次平台名")
-            assertHit(cells.firstMatch)
+        // 第 4 批新稿：平台入口从金刚区提到原生平台栏（home.platform.<平台>，整格一个读屏元素）；只列购买已开的平台
+        let names = ["taobao": "淘宝", "jd": "京东", "pdd": "拼多多"]
+        let rail = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "home.platform.")).allElementsBoundByIndex
+        XCTAssertFalse(rail.isEmpty, "平台栏至少有一个平台入口")
+        for cell in rail {
+            let code = String(cell.identifier.dropFirst("home.platform.".count))
+            let name = try XCTUnwrap(names[code], "未知平台入口：\(cell.identifier)")
+            XCTAssertEqual(app.descendants(matching: .any).matching(identifier: cell.identifier).count, 1,
+                           "平台栏每个平台只有一个入口")
+            XCTAssertTrue(cell.label.hasPrefix(name), "平台入口整格读平台名：\(cell.label)")
+            XCTAssertFalse(cell.staticTexts[name].exists, "平台名不再单独停留，整格读一次")
+            assertHit(cell)
+        }
+        for name in names.values {
+            let grid = NSPredicate(format: "label == %@ AND NOT (identifier BEGINSWITH %@)", name, "home.platform.")
+            XCTAssertEqual(app.buttons.matching(grid).count, 0,
+                           "平台已移出金刚区，不再有只读平台名的格子：\(name)")
         }
         let scroll = try reveal("home.product.scroll.0")
         XCTAssertEqual(scroll.elementType, .button)

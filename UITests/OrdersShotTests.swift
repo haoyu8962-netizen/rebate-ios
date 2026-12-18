@@ -68,8 +68,14 @@ final class OrdersShotTests: XCTestCase, TradeUITest {
         let copy = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier == 'order.copy' OR label BEGINSWITH '复制订单号'")).firstMatch
         XCTAssertTrue(copy.waitForExistence(timeout: 5), "自购单长按出「复制订单号」")
-        // 不复制：点菜单外关掉
-        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.03)).tap()
+        // 不复制：点菜单外关掉。不点状态栏一带（dy 0.03 落在系统状态栏，触摸到不了菜单的遮罩，菜单不关）：
+        // 有系统给的遮罩区就点它，否则点卡片与菜单下方、标签栏上方的空白遮罩
+        let dismiss = app.otherElements["PopoverDismissRegion"].firstMatch
+        if dismiss.exists {
+            dismiss.tap()
+        } else {
+            app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)).tap()
+        }
         XCTAssertTrue(copy.waitForNonExistence(timeout: 5), "菜单关闭")
         element(app, "orders.tab.share").tap()
         XCTAssertTrue(element(app, "order.card.ord-s1").waitForExistence(timeout: 10))

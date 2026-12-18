@@ -39,15 +39,19 @@ final class HomeRenderUITests: XCTestCase {
     // MARK: - P1
 
     /// 包内默认页同结构（金刚区 + 双入口，golden default_home）：两张卡都在屏幕上画出来。
+    /// 第 4 批新稿：正式首页把淘宝 / 京东 / 拼多多与「新人指南」提到原生平台栏，金刚区只留品类格（以「食品生鲜」认）；
+    /// 双入口里指向 FindOrder 的「订单没显示怎么办」统一显示为「订单帮助」（不做找回订单）。
     func testDefaultHomeDrawsBothSectionCards() {
         let app = launchHome(page: "default_home")
-        XCTAssertTrue(labeled(app, "新人指南").firstMatch.waitForExistence(timeout: 20), "前提：第一张卡（金刚区）画出来了")
-        var found = labeled(app, "订单没显示怎么办").firstMatch.waitForExistence(timeout: 5)
+        XCTAssertTrue(labeled(app, "食品生鲜").firstMatch.waitForExistence(timeout: 20), "前提：第一张卡（金刚区）画出来了")
+        var found = labeled(app, "订单帮助").firstMatch.waitForExistence(timeout: 5)
         for _ in 0..<3 where !found {
             app.swipeUp()
-            found = labeled(app, "订单没显示怎么办").firstMatch.exists
+            found = labeled(app, "订单帮助").firstMatch.exists
         }
-        XCTAssertTrue(found, "第二张卡（双入口：新人怎么拿返利 / 订单没显示怎么办）没有画出来")
+        XCTAssertTrue(found, "第二张卡（双入口：新人怎么拿返利 / 订单帮助）没有画出来")
+        XCTAssertTrue(labeled(app, "新人怎么拿返利").firstMatch.exists, "双入口的另一格（新人怎么拿返利）没有画出来")
+        XCTAssertFalse(labeled(app, "订单没显示怎么办").firstMatch.exists, "FindOrder 入口应显示为订单帮助，不再出旧标题")
     }
 
     // MARK: - P1 + P2
@@ -59,8 +63,9 @@ final class HomeRenderUITests: XCTestCase {
         let markers: [(String, () -> Bool)] = [
             ("公告", { self.labeled(app, "确认收货后").firstMatch.exists }),
             ("轮播", { self.labeled(app, "测试活动").firstMatch.exists }),
-            ("金刚区", { self.labeled(app, "新人指南").firstMatch.exists }),
-            ("双入口", { self.labeled(app, "订单没显示怎么办").firstMatch.exists }),
+            // 第 4 批新稿：平台与新手入口在原生平台栏，金刚区以品类格认；FindOrder 入口显示为「订单帮助」
+            ("金刚区", { self.labeled(app, "食品生鲜").firstMatch.exists }),
+            ("双入口", { self.labeled(app, "订单帮助").firstMatch.exists }),
             ("今日精选", { app.staticTexts["今日精选"].exists }),
             ("超市百货", { app.staticTexts["超市百货"].exists }),
         ]
