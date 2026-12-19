@@ -88,6 +88,11 @@ final class ShellSystemTabBarSourceTests: XCTestCase {
         XCTAssertEqual(found, [], "不加兼容开关、不覆盖标签栏材质（D10-826 ②）")
     }
 
+    /// 标签图标用哪种变体由系统标签栏决定，外壳不指定（有人照设计稿改成线框图标，rebate-ios#10）。
+    func testShellLeavesTabIconVariantToSystem() throws {
+        XCTAssertNil(try tabShellSource().firstMatch(#"\.symbolVariants?\b"#), "外壳不指定标签图标的变体，交给系统")
+    }
+
     func testEveryConfigurationInfoPlistSourceLacksCompatibilityFlag() throws {
         let root = try repositoryRoot()
         var files = ["project.yml", "App/Info.plist"]
