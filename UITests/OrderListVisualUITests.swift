@@ -14,6 +14,12 @@ final class OrderListVisualUITests: XCTestCase, OrderVisualUITest {
              "cursor:visual-next-2": listPage("list_self_empty")]
     }
 
+    /// 子 Tab「自购订单」在读屏树里的项：已换系统分段，段文字上的标识 orders.tab.self 能否传到系统段按钮未验证——
+    /// 先认标识，认不到就认分段里名为「自购订单」的段按钮（SegmentedTab 同一读法）。
+    static func isSelfScopeTab(_ item: ProductVisualA11yItem) -> Bool {
+        item.id == "orders.tab.self" || (item.type == .button && item.label == "自购订单")
+    }
+
     /// 读屏（第 4 批新稿）：标题「我的订单」→ 右上 搜索 → 眼睛 → 订单帮助 → 子 Tab（选中）→ 状态 / 平台 / 月份下拉 → 卡片整卡一项
     /// （平台、商品名、件数、完整单号、实付与返利、状态；平台只读一次）。卡上没有【复制】停留点（复制是整卡项的自定义动作 + 长按菜单）；
     /// 默认没有搜索框。
@@ -25,7 +31,7 @@ final class OrderListVisualUITests: XCTestCase, OrderVisualUITest {
         let search = index(items, "右上搜索") { $0.id == "orders.searchToggle" }
         let eye = index(items, "眼睛") { $0.id == "order.mask" }
         let help = index(items, "订单帮助") { $0.id == "orders.findEntry" }
-        let tab = index(items, "子 Tab 自购") { $0.id == "orders.tab.self" }
+        let tab = index(items, "子 Tab 自购") { Self.isSelfScopeTab($0) }
         let status = index(items, "状态下拉") { $0.id == "orders.filter.status" }
         let platform = index(items, "平台筛选") { $0.id == "orders.filter.platform" }
         let month = index(items, "月份筛选") { $0.id == "orders.filter.month" }
@@ -54,7 +60,7 @@ final class OrderListVisualUITests: XCTestCase, OrderVisualUITest {
             XCTAssertTrue(row.waitForExistence(timeout: 5), "置顶行存在")
             let items = try readingOrder(app)
             let pinned = index(items, "置顶行") { $0.id == "orders.findPinned" }
-            let tab = index(items, "子 Tab") { $0.id == "orders.tab.self" }
+            let tab = index(items, "子 Tab") { Self.isSelfScopeTab($0) }
             XCTAssertLessThan(pinned, tab, "读屏：置顶行在子 Tab 前")
             let before = log(app)
             tapEdge(row, edge)

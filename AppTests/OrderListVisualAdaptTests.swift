@@ -72,7 +72,8 @@ final class OrderListVisualAdaptTests: OrderVisualTestCase {
         XCTAssertNil(host?.probes["order.card.STRESS.copy"], "卡上没有【复制】（在长按菜单）")
     }
 
-    /// 320 × 200% 已选长筛选值（「拼多多」「2026 年 10 月」）：三个下拉与标题行三个按钮命中区 ≥ 44、两两不重叠，眼睛完整在内容列内（共性第 11 条）。
+    /// 320 × 200% 已选长筛选值（「拼多多」「2026 年 10 月」）：三个下拉整项换行（不挤一行）；三个下拉与标题行三个按钮命中区 ≥ 44、
+    /// 两两不重叠，眼睛完整在内容列内（共性第 11 条）。
     func testFont200NarrowFiltersAndEyeKeepFullTargets() async throws {
         var script = try listScript()
         script.pages["self"] = try .data(OrderVisualData.page("month_options"))
@@ -89,7 +90,7 @@ final class OrderListVisualAdaptTests: OrderVisualTestCase {
         let content = try rect("orders.content")
         let eye = try rect("orders.mask.hit")
         assertInside(eye, content, "眼睛命中区完整在内容列内")
-        // 新稿：右上 搜索 / 眼睛 / 订单帮助 + 一行三个下拉（状态、平台、月份；大字号下框内换行、框随字增高）
+        // 新稿：右上 搜索 / 眼睛 / 订单帮助 + 三个下拉（状态、平台、月份；放得下一行三等分，大字号窄屏放不下时整项换行）
         let targets = try [
             rect("orders.filter.status.hit"), rect("orders.filter.platform.hit"), rect("orders.filter.month.hit"),
             eye, rect("orders.searchToggle"), rect("orders.findEntry"),
@@ -97,6 +98,9 @@ final class OrderListVisualAdaptTests: OrderVisualTestCase {
         for id in ["status", "platform", "month"] {
             assertInside(try rect("orders.filter.\(id).label"), content, "\(id) 下拉完整在内容列内")
         }
+        let filters = try ["status", "platform", "month"].map { try rect("orders.filter.\($0).label") }
+        XCTAssertFalse(sameRow(filters[0], filters[1]) && sameRow(filters[1], filters[2]),
+                       "320 × 200%：三等分放不下时整项换行，不再三个挤在一行（OrderFilterRowLayout）")
         for (index, lhs) in targets.enumerated() {
             XCTAssertGreaterThanOrEqual(lhs.height, 43.5, "目标 \(index) 命中 ≥ 44")
             XCTAssertGreaterThanOrEqual(lhs.width, 43.5, "目标 \(index) 命中宽 ≥ 44")

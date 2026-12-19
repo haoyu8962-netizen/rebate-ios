@@ -48,14 +48,16 @@ final class SearchSmokeTests: XCTestCase {
     func testSmokeSearchTabsSortFilterDetail() {
         let app = launch()
         search(app, "milk")
-        XCTAssertTrue(element(app, "search.tab.jd").exists)
-        XCTAssertTrue(element(app, "search.tab.pdd").exists)
-        // A11yHitSearch：返回、【搜索】、Tab、排序、筛选胶囊命中区不小于 44pt。
-        for id in ["search.back", "search.submit", "search.tab.taobao", "search.sort.relevance", "search.filter.coupon",
+        XCTAssertTrue(SegmentedTab.searchPlatform(app, "jd").exists)
+        XCTAssertTrue(SegmentedTab.searchPlatform(app, "pdd").exists)
+        // A11yHitSearch：返回、【搜索】、排序、筛选胶囊命中区不小于 44pt。平台切换已换系统分段（界面规则 ios.md §1），
+        // 段高由系统定（约 32），不再按 44 量每段；只验段在、可点（外层容器 minHeight 44 由布局保证）。
+        for id in ["search.back", "search.submit", "search.sort.relevance", "search.filter.coupon",
                    "search.filter.price"] {
             assertHit(element(app, id), id)
         }
-        element(app, "search.tab.jd").tap()
+        XCTAssertTrue(SegmentedTab.searchPlatform(app, "taobao").isHittable, "平台段「淘宝」可点")
+        SegmentedTab.searchPlatform(app, "jd").tap()
         XCTAssertTrue(element(app, "search.card.0").waitForExistence(timeout: 10))
         element(app, "search.sort.final_price_asc").tap()
         XCTAssertTrue(element(app, "search.card.0").waitForExistence(timeout: 10))
@@ -132,7 +134,7 @@ final class SearchSmokeTests: XCTestCase {
         pause()
         save(app, "SearchDisclaimerNote")
         app.buttons["知道了"].tap()
-        element(app, "search.tab.jd").tap()
+        SegmentedTab.searchPlatform(app, "jd").tap()
         XCTAssertTrue(element(app, "search.card.0").waitForExistence(timeout: 10))
         pause()
         save(app, "Search-tab-jd")
@@ -176,7 +178,7 @@ final class SearchSmokeTests: XCTestCase {
         XCTAssertTrue(element(app, "search.loadMoreError").waitForExistence(timeout: 10))
         pause()
         save(app, "Search-load-more-error-trace6")
-        element(app, "search.tab.jd").tap()
+        SegmentedTab.searchPlatform(app, "jd").tap()
         search(app, "disabled")
         pause(1.5)
         save(app, "Search-search-disabled")
@@ -189,14 +191,14 @@ final class SearchSmokeTests: XCTestCase {
         app.swipeUp()
         pause()
         save(app, "Search-states-3")
-        element(app, "search.tab.pdd").tap()
+        SegmentedTab.searchPlatform(app, "pdd").tap()
         XCTAssertTrue(element(app, "search.card.0").waitForExistence(timeout: 10))
         reveal(app, "search.card.5")
         pause()
         save(app, "Search-pdd-amount-unknown")
         search(app, "slow", waitFor: "search.loading")
         save(app, "Search-loading")
-        element(app, "search.tab.taobao").tap()
+        SegmentedTab.searchPlatform(app, "taobao").tap()
         XCTAssertTrue(element(app, "search.card.0").waitForExistence(timeout: 10))
         pause()
         save(app, "Search-slow-tab-switched")

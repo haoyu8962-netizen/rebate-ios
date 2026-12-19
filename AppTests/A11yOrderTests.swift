@@ -103,6 +103,32 @@ final class A11yOrderTests: OrderVisualTestCase {
         XCTAssertEqual(copy.label, "复制订单号 \(number)", "详情【复制】同样读完整单号")
     }
 
+    // MARK: - V-3 订单进度节点读出状态
+
+    /// 等待联盟结算（WAITING，detail_estimated：付款、收货已发生 → 「预计 10 月结算」没有时间 → 已结算）：「预计 X 月结算」行虽没有时间，
+    /// 却是当前节点，读屏状态读「当前进度」而不是「未发生」；已发生节点读「已完成」，其后的「已结算」读「未发生」
+    /// （界面规则总则 §6 V-3：节点状态不只靠颜色与圆点区分）。
+    func testWaitingCreditMonthRowReadsCurrentNotNotHappened() async throws {
+        let detail = try OrderVisualData.detail("detail_estimated")
+        let id = try XCTUnwrap(detail["order_id"] as? String)
+        let page = try fresh(OrderVisualStub.Script(details: [id: .data(detail)]))
+        try await page.showDetail(id)
+        _ = await page.stable { host, _ in host.probes["orderDetail.timeline"] != nil }
+        let nodes = try A11yTree.elements(window(page))
+        func row(_ node: String) throws -> A11yNode {
+            try XCTUnwrap(nodes.first { $0.id == "orderDetail.timeline.\(node)" },
+                          "时间线没有 \(node) 行：\n\(A11yTree.dump(nodes))")
+        }
+        let month = try row("credit_expected")
+        XCTAssertTrue(month.label.contains("10 月"), "前提：WAITING 显示「预计 10 月结算」行：\(month)")
+        XCTAssertNotEqual(month.value, "未发生", "「预计 X 月结算」是当前节点，不读「未发生」：\(month)")
+        XCTAssertEqual(month.value, "当前进度", "「预计 X 月结算」读屏状态是当前进度：\(month)")
+        for done in ["paid", "received"] {
+            XCTAssertEqual(try row(done).value, "已完成", "\(done) 已发生，读「已完成」")
+        }
+        XCTAssertEqual(try row("credited").value, "未发生", "已结算还没发生，读「未发生」")
+    }
+
     // MARK: - A11Y-10 整卡是按钮
 
     func testCardSummaryIsButton() async throws {

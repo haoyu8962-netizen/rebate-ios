@@ -105,7 +105,7 @@ final class OrderListVisualLayoutTests: OrderVisualTestCase {
 
     // MARK: - 标题行按钮 / 子 Tab / 搜索 / 筛选（视觉与命中区分开，§9 风险 1）
 
-    /// 第 4 批新稿：标题行右上 搜索、眼睛、订单帮助三个图标按钮（各 ≥ 44、不重叠、在标题行内）；下划线子 Tab 框 = 命中区 44；
+    /// 第 4 批新稿：标题行右上 搜索、眼睛、订单帮助三个图标按钮（各 ≥ 44、不重叠、在标题行内）；子 Tab（系统分段）容器 = 命中区 44；
     /// 默认没有搜索框（点右上搜索才展开）；子 Tab 下隔 12（CouliSpacing.s3）是一行三个等宽下拉（状态、平台、月份）：
     /// 每个宽 = (内容列宽 − 2 × 16 − 2 × 8) / 3，视觉框即命中区（最小高 44），下箭头 16（icon.inline）在框内；所有命中区两两不重叠。
     func testHeaderControlsVisualHeightsAndHitTargetsDoNotOverlap() async throws {
@@ -120,12 +120,11 @@ final class OrderListVisualLayoutTests: OrderVisualTestCase {
             hits.append((id, hit))
         }
         assertHit(try rect("orders.findEntry"), covers: try rect("orders.findEntry.label"), "右上订单帮助")
-        assertNear(try rect("orders.tabs").height, 44, 1, "子 Tab 容器 = 命中区 44（下划线在框底，无额外内边距）")
-        for scope in ["self", "share"] {
-            let hit = try rect("orders.tab.\(scope)")
-            XCTAssertGreaterThanOrEqual(hit.height, 43.5, "子 Tab \(scope) 命中 ≥ 44")
-            hits.append((scope, hit))
-        }
+        // 子 Tab 已换系统分段（界面规则 ios.md §1「分段」）：每段不是独立视图、没有逐段探针，命中区按整组容器验（≥ 44、与其他命中区不重叠）。
+        let tabsHit = try rect("orders.tabs")
+        assertNear(tabsHit.height, 44, 1, "子 Tab（系统分段）容器 = 命中区 44")
+        XCTAssertNil(host?.probes["orders.tab.self"], "系统分段不再挂逐段测量探针")
+        hits.append(("tabs", tabsHit))
         XCTAssertNil(host?.probes["orders.searchBox"], "默认不显示搜索框（新稿：点右上搜索才展开）")
         let content = try rect("orders.content")
         let width = (content.width - 2 * 16 - 2 * 8) / 3

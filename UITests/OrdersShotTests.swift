@@ -77,7 +77,7 @@ final class OrdersShotTests: XCTestCase, TradeUITest {
             app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)).tap()
         }
         XCTAssertTrue(copy.waitForNonExistence(timeout: 5), "菜单关闭")
-        element(app, "orders.tab.share").tap()
+        SegmentedTab.orderScope(app, "share").tap() // 系统分段：先段标识、后分段控件 + 段名
         XCTAssertTrue(element(app, "order.card.ord-s1").waitForExistence(timeout: 10))
         XCTAssertFalse(element(app, "order.copy").exists, "分享单没有【复制】")
         XCTAssertTrue(element(app, "order.maskedNumber").exists)
@@ -127,7 +127,7 @@ final class OrdersShotTests: XCTestCase, TradeUITest {
         app.swipeUp()
         pause()
         save(app, "Orders-scrolled")
-        element(app, "orders.tab.share").tap()
+        SegmentedTab.orderScope(app, "share").tap() // 系统分段：先段标识、后分段控件 + 段名
         XCTAssertTrue(element(app, "order.card.ord-s1").waitForExistence(timeout: 10))
         pause()
         save(app, "OrdersShare")
@@ -163,7 +163,7 @@ final class OrdersShotTests: XCTestCase, TradeUITest {
         var app = openOrders(["-CouliFakeOrders", "empty"])
         pause()
         save(app, "OrdersEmpty")
-        element(app, "orders.tab.share").tap()
+        SegmentedTab.orderScope(app, "share").tap() // 系统分段：先段标识、后分段控件 + 段名
         pause(1.2)
         save(app, "OrdersShareEmpty")
         app.terminate()
@@ -220,7 +220,7 @@ final class OrdersShotTests: XCTestCase, TradeUITest {
             app.terminate()
         }
         let app = openOrders()
-        element(app, "orders.tab.share").tap()
+        SegmentedTab.orderScope(app, "share").tap() // 系统分段：先段标识、后分段控件 + 段名
         XCTAssertTrue(element(app, "order.card.ord-s2").waitForExistence(timeout: 10))
         element(app, "order.card.ord-s2").tapCardBody()
         XCTAssertTrue(element(app, "orderDetail.product").waitForExistence(timeout: 10))

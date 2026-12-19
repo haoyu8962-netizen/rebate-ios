@@ -92,7 +92,8 @@ final class OrderListVisualReviewR2UITests: XCTestCase, TradeUITest {
         // 停在中部：从底部小步往回拖，直到【月份】可点为止（控件区在惰性列表里，滚出视口就不存在），并且它上方的子 Tab 已滚出视口
         // （不在顶；第 4 批新稿搜索框默认收起，原「搜索框已滚出」改用紧挨筛选行上方的子 Tab 判）、列表尾不可见（不在底）。小步拖动、慢速，不甩动。
         let month = element(app, "orders.filter.month")
-        let tabs = element(app, "orders.tab.self")
+        // 子 Tab 已换系统分段：先按段标识找，没有就按分段控件 orders.tabs + 段名找（此刻可能已滚出、不等待；元素查询是惰性的）
+        let tabs = SegmentedTab.orderScope(app, "self", timeout: 0)
         for _ in 0..<40 where !(month.exists && month.isHittable) {
             drag(app, from: 0.45, to: 0.55)
         }
