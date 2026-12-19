@@ -21,6 +21,7 @@ struct HomePlatformRail: View {
     @ObservedObject var controller: HomeController
     @ObservedObject var config: AppConfig
     @ObservedObject var clipboard: AppClipboard
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var stores: [HomeItemUi] {
         var seen: Set<String> = []
@@ -59,9 +60,21 @@ struct HomePlatformRail: View {
                     .couliFlowPushTrailing()
                 }
                 if !items.isEmpty {
+                    // 一行放得下就等分；放不下时：辅助功能大字号整格换行（ui-rules §2 L1，不裁字），
+                    // 常规字号按稿横滑，显示滚动条并在末尾留白，让人看得出后面还有
                     ViewThatFits(in: .horizontal) {
-                        storeItems(items, fit: true)
-                        ScrollView(.horizontal, showsIndicators: false) { storeItems(items, fit: false) }
+                        HStack(spacing: CouliSpacing.s3) { storeItems(items, mode: .fit) }
+                        if typeSize.isAccessibilitySize {
+                            CouliFlowLayout(horizontalSpacing: CouliSpacing.s3, verticalSpacing: CouliSpacing.s2) {
+                                storeItems(items, mode: .wrap)
+                            }
+                        } else {
+                            ScrollView(.horizontal, showsIndicators: true) {
+                                HStack(spacing: CouliSpacing.s3) { storeItems(items, mode: .scroll) }
+                                    .padding(.trailing, CouliSpacing.s6)
+                                    .padding(.bottom, CouliSpacing.s2)
+                            }
+                        }
                     }
                 }
             }
@@ -69,41 +82,50 @@ struct HomePlatformRail: View {
         }
     }
 
-    private func storeItems(_ items: [HomeItemUi], fit: Bool) -> some View {
-        HStack(spacing: CouliSpacing.s3) {
-            ForEach(items, id: \.lessonPlatform) { item in
-                if let code = item.lessonPlatform, let tap = item.tap {
-                    Button {
-                        guard HomePlatformPolicy.active(code, config, clipboard) else { return }
-                        home.lesson = tap
-                    } label: {
-                        VStack(spacing: CouliSpacing.s1) {
-                            PlatformIcon(platformCode: code, size: .grid)
-                                .scaleEffect(54 / PlatformIconSize.grid.points)
-                                .frame(width: 54, height: 54)
-                                .clipShape(Circle())
-                            // 两行文字不单独进无障碍树，整格由按钮读一次（见下方 accessibilityLabel）
-                            Text(verbatim: controller.text("platform." + code))
-                                .couliFont(.body, weight: .couliSemibold)
-                                .foregroundColor(CouliColor.textPrimary)
-                                .accessibilityRepresentation { EmptyView() }
-                            Text(verbatim: controller.text("home.rail.lookup"))
-                                .couliFont(.footnote, weight: .couliMedium)
-                                .foregroundColor(CouliColor.brandEmphasis)
-                                .accessibilityRepresentation { EmptyView() }
-                        }
-                        .fixedSize()
-                        .frame(maxWidth: fit ? .infinity : nil)
-                        .contentShape(Rectangle())
+    private enum RailMode {
+        /// 一行等分
+        case fit
+        /// 大字号换行：单格仍放不下一行时格内文字折行，不裁切
+        case wrap
+        /// 常规字号横滑
+        case scroll
+    }
+
+    @ViewBuilder
+    private func storeItems(_ items: [HomeItemUi], mode: RailMode) -> some View {
+        ForEach(items, id: \.lessonPlatform) { item in
+            if let code = item.lessonPlatform, let tap = item.tap {
+                Button {
+                    guard HomePlatformPolicy.active(code, config, clipboard) else { return }
+                    home.lesson = tap
+                } label: {
+                    VStack(spacing: CouliSpacing.s1) {
+                        PlatformIcon(platformCode: code, size: .grid)
+                            .scaleEffect(54 / PlatformIconSize.grid.points)
+                            .frame(width: 54, height: 54)
+                            .clipShape(Circle())
+                        // 两行文字不单独进无障碍树，整格由按钮读一次（见下方 accessibilityLabel）
+                        Text(verbatim: controller.text("platform." + code))
+                            .couliFont(.body, weight: .couliSemibold)
+                            .foregroundColor(CouliColor.textPrimary)
+                            .accessibilityRepresentation { EmptyView() }
+                        Text(verbatim: controller.text("home.rail.lookup"))
+                            .couliFont(.footnote, weight: .couliMedium)
+                            .foregroundColor(CouliColor.brandEmphasis)
+                            .accessibilityRepresentation { EmptyView() }
                     }
-                    .buttonStyle(CouliPlainButtonStyle())
-                    // 整格读一次「平台名, 查返利」。用 accessibilityRepresentation 去掉内部文字，而不是
-                    // accessibilityElement(children:)：后者在 XCUI 无障碍树里仍把平台名挂成子节点（同 PlatformBadge）。
-                    .accessibilityLabel(Text(verbatim: [
-                        controller.text("platform." + code), controller.text("home.rail.lookup"),
-                    ].joined(separator: ", ")))
-                    .accessibilityIdentifier("home.platform." + code)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: mode != .wrap, vertical: true)
+                    .frame(maxWidth: mode == .fit ? .infinity : nil)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(CouliPlainButtonStyle())
+                // 整格读一次「平台名, 查返利」。用 accessibilityRepresentation 去掉内部文字，而不是
+                // accessibilityElement(children:)：后者在 XCUI 无障碍树里仍把平台名挂成子节点（同 PlatformBadge）。
+                .accessibilityLabel(Text(verbatim: [
+                    controller.text("platform." + code), controller.text("home.rail.lookup"),
+                ].joined(separator: ", ")))
+                .accessibilityIdentifier("home.platform." + code)
             }
         }
     }
@@ -126,7 +148,9 @@ struct HomeLessonSheet: ViewModifier {
 
     func body(content: Content) -> some View {
         let entry = selected
-        return content.couliSheet(isPresented: entry != nil, dismissOnScrim: { home.lesson = nil }, sheet: {
+        // 点遮罩、下滑都能关；读屏用面板的【关闭】键与「返回」手势（CouliSheet 内置）
+        return content.couliSheet(isPresented: entry != nil, dismissOnScrim: { home.lesson = nil },
+                                  dismissal: CouliSheetDismissal(dismissOnSwipe: true), sheet: {
             if let code = entry?.lessonPlatform, let tap = entry?.tap {
                 lesson(code, tap: tap)
             }

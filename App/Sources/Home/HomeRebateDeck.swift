@@ -133,7 +133,7 @@ struct HomeRebateDeck: View {
     private func cardActions(_ lookup: Bool) -> some View {
         CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: CouliSpacing.s1) {
             if lookup {
-                SystemPasteControl(style: .capsule, isEnabled: clipboard.pasteEnabled,
+                SystemPasteControl(style: .inverse, isEnabled: clipboard.pasteEnabled,
                                    identifier: "clipboard.homeCard.paste") {
                     clipboard.beginPaste(entry: ManualPasteAction.entryHome)
                 }
@@ -153,15 +153,13 @@ struct HomeRebateDeck: View {
                         .couliFont(.footnote, weight: .couliSemibold)
                     CouliIconView(.chevron, size: CouliComponentMetric.iconSmall)
                 }
-                .foregroundColor(teal)
                 .padding(.horizontal, CouliSpacing.s4)
                 .padding(.vertical, CouliSpacing.s1)
                 .frame(minHeight: CouliHitTarget.minimum)
-                .background(CouliColor.textInverse, in: Capsule())
             }
-            .buttonStyle(.plain)
+            // 绿卡沿用卡色字；橙卡（商品名搜索）按 button.inverse（ui-rules §6 V-10）
+            .buttonStyle(lookup ? HomeCapsuleButtonStyle.inverse(text: teal) : .inverse())
             .disabled(lookup && !clipboard.pasteEnabled)
-            .opacity(lookup && !clipboard.pasteEnabled ? 0.55 : 1)
             .accessibilityIdentifier(lookup ? "lookup.open" : "home.deck.search")
             .couliFlowPushTrailing()
         }
@@ -183,13 +181,11 @@ struct HomeRebateDeck: View {
                         .couliFont(.footnote, weight: .couliSemibold)
                     CouliIconView(.chevron, size: CouliComponentMetric.iconSmall)
                 }
-                .foregroundColor(CouliColor.brandEmphasis)
                 .padding(.horizontal, CouliSpacing.s4)
                 .padding(.vertical, CouliSpacing.s1)
                 .frame(minHeight: CouliHitTarget.minimum)
-                .background(CouliColor.textInverse, in: Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(HomeCapsuleButtonStyle.inverse())
             .accessibilityIdentifier("home.deck.guide")
             .couliFlowPushTrailing()
         }
@@ -232,6 +228,56 @@ struct HomeRebateDeck: View {
 
         static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
             value = max(value, nextValue())
+        }
+    }
+}
+
+/// 首页胶囊按钮（互动卡白底按钮、吸顶栏【查返利】）。按下换按下态令牌并轻微缩小、带过渡（ui-rules §3.1、ios.md §5）；
+/// 禁用取实色禁用令牌，不降透明度（ui-rules §4「颜色」、§6 V-11）。
+struct HomeCapsuleButtonStyle: ButtonStyle {
+    let text: Color
+    let background: Color
+    let pressedBackground: Color
+
+    /// 实底卡里的白底按钮：button.inverse（深浅色都是白底深橙字，V-10）。`text` 只给绿卡换卡色字。
+    /// 令牌里没有 inverse.pressed，按下保持白底、只靠缩小表达（brand.subtle 在深色下是深底，深橙字会看不清）。
+    static func inverse(text: Color = CouliColor.token("button.inverse.text")) -> Self {
+        let background = CouliColor.token("button.inverse.background")
+        return Self(text: text, background: background, pressedBackground: background)
+    }
+
+    /// 狸橙实底按钮：button.primary.*。
+    static var primary: Self {
+        Self(text: CouliColor.token("button.primary.default.text"),
+             background: CouliColor.token("button.primary.default.background"),
+             pressedBackground: CouliColor.token("button.primary.pressed.background"))
+    }
+
+    func makeBody(configuration: Configuration) -> some View {
+        StyledLabel(configuration: configuration, style: self)
+    }
+
+    /// 不叫 Body：那是 ButtonStyle 的关联类型名。
+    private struct StyledLabel: View {
+        let configuration: Configuration
+        let style: HomeCapsuleButtonStyle
+        @Environment(\.isEnabled) private var isEnabled
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+        var body: some View {
+            let pressed = configuration.isPressed && isEnabled
+            configuration.label
+                .foregroundColor(isEnabled ? style.text : CouliColor.token("button.primary.disabled.text"))
+                .background(
+                    Capsule().fill(
+                        !isEnabled ? CouliColor.token("button.primary.disabled.background")
+                            : pressed ? style.pressedBackground : style.background
+                    )
+                )
+                .contentShape(Capsule())
+                // 缩小幅度很小，减少动态效果时仍保留（只去掉过渡），否则白底按钮按下没有任何变化
+                .scaleEffect(pressed ? 0.96 : 1)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: pressed)
         }
     }
 }

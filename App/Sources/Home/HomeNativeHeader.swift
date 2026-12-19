@@ -94,14 +94,11 @@ struct HomeSearchRow: View {
                     Button(action: onLookup) {
                         Text(verbatim: ClipboardDraftTexts.text("lookup.title"))
                             .couliFont(.footnote, weight: .couliSemibold)
-                            .foregroundColor(CouliColor.textInverse)
                             .padding(.horizontal, CouliSpacing.s4)
                             .frame(minHeight: CouliHitTarget.minimum)
-                            .background(CouliColor.brandPrimary, in: Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(HomeCapsuleButtonStyle.primary)
                     .disabled(!lookupEnabled)
-                    .opacity(lookupEnabled ? 1 : 0.55)
                     .fixedSize().accessibilityIdentifier("home.lookup")
                 }
             }
