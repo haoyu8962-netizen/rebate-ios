@@ -38,6 +38,9 @@ public struct OrderDetailScreen: View {
     @ObservedObject var controller: OrderDetailController
     @ObservedObject var mask: AmountMaskStore
     @State var toast: CouliToastMessage?
+    /// 订单进度节点的圆点槽高：footnote 令牌行高，随系统字号缩放（与节点名的 `couliLineBox(.footnote)` 同一算法）。
+    @ScaledMetric(relativeTo: CouliTextStyle.footnote.relativeTo)
+    var timelineDotArea: CGFloat = CouliTextStyle.footnote.baseSize * CouliTextStyle.footnote.lineHeightMultiple
 
     public init(config: OrderDetailPageConfig) {
         self.config = config

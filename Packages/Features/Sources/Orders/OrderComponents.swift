@@ -58,6 +58,8 @@ enum OrderKeys {
     static let refresh = "order_detail.refresh"
     static let askAI = "order_detail.ask_ai"
     static let notHappened = "order_timeline.not_happened"
+    static let nodeDone = "order_timeline.done"
+    static let nodeCurrent = "order_timeline.current"
     static let creditExpectedMonth = "order_timeline.credit_expected_month"
     static let hiddenSpoken = "amount_mask.hidden_spoken"
     static let groupPrefix = "order_status_group."

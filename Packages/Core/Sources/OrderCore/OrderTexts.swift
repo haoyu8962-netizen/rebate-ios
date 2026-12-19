@@ -161,6 +161,9 @@ public struct OrderDraftTexts: OrderTexts {
         "order_timeline.clawed_back": "扣回",
         "order_timeline.part_clawed_back": "部分扣回",
         "order_timeline.not_happened": "未发生",
+        // 代拟：读屏区分已完成 / 当前 / 未发生节点（界面规则总则 §6 V-3）。TODO(N-31)
+        "order_timeline.done": "已完成",
+        "order_timeline.current": "当前进度",
         // ---- 待跟单卡（ProductPendingTrack）
         "pending_track_card.close": "关闭订单同步提示",
         "pending_track_card.claim": "未跟单？去找回",

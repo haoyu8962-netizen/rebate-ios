@@ -172,8 +172,10 @@ extension OrderDetailScreen {
         return HStack(alignment: .top, spacing: CouliSpacing.s3) {
             OrderImage(url: title.imageUrl, texts: texts, otherProduct: summary.isOtherProduct,
                        probe: "orderDetail.product")
+                .allowsHitTesting(false)
             VStack(alignment: .leading, spacing: CouliSpacing.s1) {
                 productTitle(summary, title: titleText)
+                    .allowsHitTesting(false)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(Text(verbatim: productSpeech(summary, title: titleText)))
                 OrderListNumber(summary: summary, texts: texts, probe: "orderDetail.product") {
@@ -197,16 +199,29 @@ extension OrderDetailScreen {
                 .accessibilityIdentifier("orderDetail.viewProduct")
             }
         }
-        .couliCard()
-        .contentShape(Rectangle())
-        .onTapGesture {
-            if let view {
-                config.onOpen(view)
-            }
-        }
+        .padding(CouliSpacing.s4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background { productCardTap(view) }
+        .couliCard(padding: 0)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("orderDetail.product")
         .couliProbe("orderDetail.product", role: "card")
+    }
+
+    /// 商品卡整卡点击（界面规则 ios.md §5）：卡底是一个 Button，按下时卡面变暗（CouliPlainButtonStyle 的按下浅底）；
+    /// 图与标题不接点击、点上去落到卡底；【复制】与行尾 › 是叠在上面的独立按钮。读屏仍由行尾 › 承担「查看商品」，卡底不重复进读屏。
+    @ViewBuilder func productCardTap(_ view: RouteTarget?) -> some View {
+        if let view {
+            Button {
+                config.onOpen(view)
+            } label: {
+                RoundedRectangle(cornerRadius: CouliRadius.card, style: .continuous)
+                    .fill(Color.clear)
+                    .contentShape(RoundedRectangle(cornerRadius: CouliRadius.card, style: .continuous))
+            }
+            .buttonStyle(CouliPlainButtonStyle(cornerRadius: CouliRadius.card))
+            .accessibilityHidden(true)
+        }
     }
 
     /// 平台实底标签 + 标题（14/600，不省略）→ 件数 12。

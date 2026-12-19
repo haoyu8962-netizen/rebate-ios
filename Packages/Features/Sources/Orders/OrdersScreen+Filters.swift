@@ -3,20 +3,24 @@ import Generated
 import OrderCore
 import SwiftUI
 
-/// 筛选行（第 4 批新稿）：一行三个等宽下拉——状态（系统菜单，取值同原状态分组胶囊 `OrderQuery.groups`）、平台、月份（沿用原半屏单选）。
-/// 视觉白底圆角 12、14 字 + 下箭头，已选非默认值时浅强调底 + 强调色 600；最小高 44（命中区即视觉框）；大字号下文字在框内换行、不截断。
+/// 筛选行（第 4 批新稿）：三个下拉（放得下时一行等宽，放不下时整项换行）——状态（系统菜单，取值同原状态分组胶囊 `OrderQuery.groups`）、平台、月份（沿用原半屏单选）。
+/// 视觉白底圆角 12、14 字 + 下箭头，已选非默认值时浅强调底 + 强调色 600；最小高 44（命中区即视觉框）；大字号下整项换行、不截断。
 extension OrdersScreen {
+    /// 放得下时照稿一行三等分；三等分会把某项挤得过窄（大字号、窄屏）时改用 `CouliFlowLayout` 整项换行，
+    /// 每项按自己的单行宽度排、取值和箭头完整（界面规则总则 §2 L1）；单项比整行还宽时才在框内换行。
     var filterRow: some View {
-        HStack(alignment: .top, spacing: CouliSpacing.s2) {
-            statusMenu
-            filterButton(
-                label: snapshot.query.platform.map { texts.text("platform." + $0) }
-                    ?? texts.text(OrderKeys.allPlatforms),
-                chosen: snapshot.query.platform != nil, sheet: .platform, focus: $platformFocused
-            )
-            filterButton(label: monthLabel, chosen: snapshot.query.month != nil, sheet: .month, focus: $monthFocused)
-        }
-        .fixedSize(horizontal: false, vertical: true)
+        OrderFilterRowLayout(spacing: CouliSpacing.s2) { filterItems }
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder var filterItems: some View {
+        statusMenu
+        filterButton(
+            label: snapshot.query.platform.map { texts.text("platform." + $0) }
+                ?? texts.text(OrderKeys.allPlatforms),
+            chosen: snapshot.query.platform != nil, sheet: .platform, focus: $platformFocused
+        )
+        filterButton(label: monthLabel, chosen: snapshot.query.month != nil, sheet: .month, focus: $monthFocused)
     }
 
     /// 状态下拉：选项与原分组胶囊同一组取值、同一标识（orders.group.<group>），选中项带对勾；42901 禁用期整个下拉置灰。
@@ -72,7 +76,65 @@ extension OrdersScreen {
     }
 }
 
-/// 下拉按钮的外观：等宽（占满分到的三分之一）、最小高 44、白底圆角 12；文字居中可换行，下箭头 16。
+/// 筛选行布局：默认等宽多列（每列宽 =（总宽 − 间距）÷ 列数，行高取各项在该列宽下的最高值，各项撑满本列）；
+/// 只要有一项在列宽下比它单行时高出一半以上（小字号时允许框内折成两行，大字号时一折行就超），整行改交 `CouliFlowLayout`
+/// 整项换行。理想宽度（没给宽度时）按「最宽那项的单行宽 × 列数」报。
+struct OrderFilterRowLayout: Layout {
+    var spacing: CGFloat
+    /// 列宽下的高度 ÷ 单行高度的上限（超过即视为挤压，改整项换行）。
+    private static let squeezeLimit: CGFloat = 1.5
+
+    private var flow: CouliFlowLayout {
+        CouliFlowLayout(horizontalSpacing: spacing, verticalSpacing: spacing)
+    }
+
+    private func columnWidth(_ width: CGFloat, _ count: Int) -> CGFloat {
+        max((width - spacing * CGFloat(max(count - 1, 0))) / CGFloat(max(count, 1)), 0)
+    }
+
+    private func fitsColumns(_ subviews: Subviews, column: CGFloat) -> Bool {
+        subviews.allSatisfy { subview in
+            let single = subview.sizeThatFits(.unspecified)
+            guard single.width > column else { return true }
+            let wrapped = subview.sizeThatFits(ProposedViewSize(width: column, height: nil))
+            return wrapped.height <= single.height * Self.squeezeLimit
+        }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard !subviews.isEmpty else { return .zero }
+        guard let width = proposal.width, width.isFinite else {
+            let singles = subviews.map { $0.sizeThatFits(.unspecified) }
+            let widest = singles.map(\.width).max() ?? 0
+            let count = CGFloat(subviews.count)
+            return CGSize(width: widest * count + spacing * (count - 1), height: singles.map(\.height).max() ?? 0)
+        }
+        let column = columnWidth(width, subviews.count)
+        guard fitsColumns(subviews, column: column) else {
+            return flow.sizeThatFits(proposal: proposal, subviews: subviews, cache: &cache)
+        }
+        let height = subviews.map { $0.sizeThatFits(ProposedViewSize(width: column, height: nil)).height }.max() ?? 0
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard !subviews.isEmpty else { return }
+        let column = columnWidth(bounds.width, subviews.count)
+        guard fitsColumns(subviews, column: column) else {
+            flow.placeSubviews(in: bounds, proposal: proposal, subviews: subviews, cache: &cache)
+            return
+        }
+        for (index, subview) in subviews.enumerated() {
+            subview.place(
+                at: CGPoint(x: bounds.minX + CGFloat(index) * (column + spacing), y: bounds.minY),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: column, height: bounds.height)
+            )
+        }
+    }
+}
+
+/// 下拉按钮的外观：一行等宽时占满分到的三分之一（换行时按自身宽度）、最小高 44、白底圆角 12；文字居中可换行，下箭头 16。
 struct OrderFilterLabel: View {
     let label: String
     let chosen: Bool

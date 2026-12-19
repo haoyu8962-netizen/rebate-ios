@@ -3,8 +3,8 @@ import Generated
 import OrderCore
 import SwiftUI
 
-/// 列表头部（第 4 批新稿「我的订单」）：标题行（大标题 + 右上 搜索、眼睛、订单帮助）→ 置顶帮助行（G-O04）→ 断网提示条 → 下划线子 Tab
-/// → 搜索框（新稿没有常驻搜索框：点右上搜索图标才展开，有搜索词时一直展开）→ 一行三个等宽下拉（状态、平台、月份）。
+/// 列表头部（第 4 批新稿「我的订单」）：标题行（大标题 + 右上 搜索、眼睛、订单帮助）→ 置顶帮助行（G-O04）→ 断网提示条 → 子 Tab（系统分段）
+/// → 搜索框（新稿没有常驻搜索框：点右上搜索图标才展开，有搜索词时一直展开）→ 三个下拉（状态、平台、月份；放不下时整项换行）。
 extension OrdersScreen {
     // MARK: - 标题行
 
@@ -138,43 +138,43 @@ extension OrdersScreen {
 
     // MARK: - 子 Tab / 搜索
 
-    /// 下划线子 Tab「自购订单 / 分享订单」：选中强调色 600 + 下方 2 粗强调色线，未选次文字色；命中区 ≥ 44。
+    /// 子 Tab「自购订单 / 分享订单」：系统分段控件（界面规则 ios.md §1「分段」），强调色只经 tint；容器命中区 ≥ 44。
+    /// 换段仍走原来的动作：收起搜索框与键盘，再 `controller.setScope`（换范围时的加载与筛选重置由控制器负责）；受限时整组禁用。
+    /// 系统分段的每一段不是独立视图，没法再挂每段的测量探针 `orders.tab.<scope>`；段上的读屏标识照旧挂在段文字上。
     var scopeTabs: some View {
-        HStack(alignment: .bottom, spacing: CouliSpacing.s5) {
+        Picker(selection: scopeSelection) {
             ForEach([OrderQuery.selfScope, OrderQuery.shareScope], id: \.self) { scope in
-                let selected = snapshot.query.scope == scope
-                let label = scope == OrderQuery.selfScope
-                    ? texts.pick(OrderKeys.tabSelfOrders, or: OrderKeys.tabSelf)
-                    : texts.pick(OrderKeys.tabShareOrders, or: OrderKeys.tabShare)
-                Button {
-                    if !selected {
-                        searchFocused = false
-                        searchOpen = false
-                        controller.setScope(scope)
-                    }
-                } label: {
-                    VStack(alignment: .leading, spacing: CouliSpacing.s1) {
-                        Text(verbatim: label)
-                            .couliFont(.body, weight: selected ? .couliSemibold : .regular)
-                            .foregroundColor(selected ? CouliColor.brandEmphasis : CouliColor.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Capsule()
-                            .fill(selected ? CouliColor.brandEmphasis : Color.clear)
-                            .frame(height: CouliComponentMetric.controlBorderWidth * 2)
-                    }
-                    .fixedSize(horizontal: true, vertical: false)
-                    .frame(minWidth: CouliHitTarget.minimum, minHeight: CouliHitTarget.minimum, alignment: .bottom)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(CouliPlainButtonStyle())
-                .disabled(snapshot.blocked)
-                .couliProbe("orders.tab.\(scope)", role: "hit")
-                .accessibilityAddTraits(selected ? [.isSelected] : [])
-                .accessibilityIdentifier("orders.tab.\(scope)")
+                Text(verbatim: scopeLabel(scope))
+                    .accessibilityIdentifier("orders.tab.\(scope)")
+                    .tag(scope)
             }
-            Spacer(minLength: 0)
+        } label: {
+            Text(verbatim: texts.pick(OrderKeys.pageTitle, or: OrderKeys.title))
         }
+        .pickerStyle(.segmented)
+        .tint(CouliColor.brandEmphasis)
+        .disabled(snapshot.blocked)
+        .frame(maxWidth: .infinity, minHeight: CouliHitTarget.minimum)
         .couliProbe("orders.tabs", role: "tabs")
+        .accessibilityIdentifier("orders.tabs")
+    }
+
+    func scopeLabel(_ scope: String) -> String {
+        scope == OrderQuery.selfScope
+            ? texts.pick(OrderKeys.tabSelfOrders, or: OrderKeys.tabSelf)
+            : texts.pick(OrderKeys.tabShareOrders, or: OrderKeys.tabShare)
+    }
+
+    var scopeSelection: Binding<String> {
+        Binding(
+            get: { controller.snapshot.query.scope },
+            set: { scope in
+                guard scope != controller.snapshot.query.scope else { return }
+                searchFocused = false
+                searchOpen = false
+                controller.setScope(scope)
+            }
+        )
     }
 
     var searchField: some View {

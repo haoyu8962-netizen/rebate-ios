@@ -74,7 +74,8 @@ extension OrderDetailScreen {
 
     func timelineRow(_ row: TimelineRow, index: Int, kind: OrderTimelineNodeKind, tone: Color,
                      line: Color?) -> some View {
-        let dotArea = (CouliTextStyle.footnote.baseSize * CouliTextStyle.footnote.lineHeightMultiple).rounded()
+        // 圆点槽高 = 节点名首行行高（随系统字号缩放），圆点居中即对齐首行文字中线
+        let dotArea = timelineDotArea.rounded()
         let labelColor: Color = switch kind {
         case .current: tone
         case .future: CouliColor.textSecondary
@@ -116,9 +117,18 @@ extension OrderDetailScreen {
             }
         }
         .accessibilityElement(children: .combine)
-        // 未发生的节点读出「未发生」状态
-        .accessibilityValue(Text(verbatim: row.grey ? texts.text(OrderKeys.notHappened) : ""))
+        // 读屏按节点画法读出「已完成 / 当前进度 / 未发生」（V-3：不只靠颜色与圆点区分；WAITING 的「预计 X 月结算」行
+        // 没有时间但是当前节点，按当前读）
+        .accessibilityValue(Text(verbatim: timelineStateText(kind)))
         .accessibilityIdentifier("orderDetail.timeline.\(row.node.rawValue)")
+    }
+
+    func timelineStateText(_ kind: OrderTimelineNodeKind) -> String {
+        switch kind {
+        case .done: texts.text(OrderKeys.nodeDone)
+        case .current: texts.text(OrderKeys.nodeCurrent)
+        case .future: texts.text(OrderKeys.notHappened)
+        }
     }
 
     @ViewBuilder func timelineTime(_ row: TimelineRow, current: Bool) -> some View {
