@@ -26,6 +26,18 @@ struct RebateLookupView: View {
         return ClipboardDraftTexts.text(draft.rows.isEmpty ? "lookup.title" : "lookup.again")
     }
 
+    /// 交付稿 rebateCheck：查出结果后【重新查询】降为次按钮（网络失败的【重试】仍是主按钮）。
+    private var resubmitIsSecondary: Bool {
+        !draft.retryable && !draft.rows.isEmpty
+    }
+
+    /// 只查出一件可买商品时，底栏主按钮是【查看商品与购买方式】（稿 checkQuote4）；多件时各卡自己进详情。
+    private var singleQuoteIndex: Int? {
+        guard draft.rows.count == 1, let card = draft.rows[0].card,
+              card["availability"] as? String != "off_shelf" else { return nil }
+        return 0
+    }
+
     var body: some View {
         if let share, draft.selectingShare {
             shareSelection(share)
@@ -75,7 +87,16 @@ struct RebateLookupView: View {
                         shortcuts
                     }
                 }, actions: {
-                    CouliButton(submitTitle, isLoading: clipboard.busy,
+                    if let index = singleQuoteIndex {
+                        let revision = draft.revision
+                        CouliButton(ClipboardDraftTexts.text("lookup.view"), isEnabled: clipboard.pasteEnabled,
+                                    fillsWidth: true) {
+                            clipboard.lookupDetail(draft, index: index, revision: revision)
+                        }
+                        .accessibilityIdentifier("lookup.view")
+                    }
+                    CouliButton(submitTitle, kind: resubmitIsSecondary ? .secondary : .primary,
+                                isLoading: clipboard.busy,
                                 isEnabled: clipboard.pasteEnabled && !draft.input
                                     .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                                 fillsWidth: true) {
@@ -222,11 +243,14 @@ struct RebateLookupView: View {
             let data = clipboard.cardMapping(card).data
             let style = SearchCardPresentation(data, item: card, grid: false, texts: AppSearchTexts().text)
             let open = { clipboard.lookupDetail(draft, index: index, revision: revision) }
-            ProductCard(data, onBuy: open, onOpen: open, search: style) {
-                ProductRemoteImage(url: ProductImageSource.url(card["image"]))
+            // 整卡点击用 Button + 按压态（ios.md §5，不用 .onTapGesture）；读屏仍由卡内整卡一项承担，children 保持 contain。
+            Button(action: open) {
+                ProductCard(data, onBuy: open, onOpen: open, search: style) {
+                    ProductRemoteImage(url: ProductImageSource.url(card["image"]))
+                }
+                .contentShape(Rectangle())
             }
-            .contentShape(Rectangle())
-            .onTapGesture(perform: open)
+            .buttonStyle(CardPressButtonStyle())
             .disabled(!clipboard.pasteEnabled)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("lookup.result.\(index)")

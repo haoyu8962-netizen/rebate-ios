@@ -10,18 +10,11 @@ struct DiscoveryCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: CouliSpacing.s1) {
+            // 热销榜名次角标（ui-rules README §2「各页面只许加自己的角标」）。销量行落位待定（README §5 N-2），交付稿热销榜卡也没画销量，
+            // 定稿前不显示销量（row.sales 照旧解析保留）。
             if let rank = row.rank {
-                CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: CouliSpacing.s1) {
-                    Text(verbatim: "#\(rank)").couliFont(.body, weight: .couliBold)
-                        .foregroundColor(CouliColor.brandEmphasis)
-                    if let sales = row.sales, !sales.isEmpty {
-                        Text(verbatim: texts.format(
-                            row.platform == "taobao" ? "rank.sales.tb" : "rank.sales.neutral",
-                            ["sales": sales]
-                        ))
-                        .couliFont(.footnote).foregroundColor(CouliColor.textSecondary)
-                    }
-                }
+                Text(verbatim: "#\(rank)").couliFont(.body, weight: .couliBold)
+                    .foregroundColor(CouliColor.brandEmphasis)
             }
             if row.invalid {
                 unavailable
@@ -29,10 +22,15 @@ struct DiscoveryCard: View {
                 let base = ProductCardMapper.map(row.card, texts: texts.text)
                 let data = ProductCardMapper.applyPurchaseStatus(base.data, statusRaw: status, texts: texts.text)
                 let read = SearchCardPresentation(data, item: row.card, grid: false, texts: texts.text, readOnly: true)
-                ProductCard(data, onBuy: {}, onOpen: open, spokenLabel: read.summary, search: read, image: {
-                    ProductRemoteImage(url: ProductImageSource.url(row.card["image"]))
-                })
-                .contentShape(Rectangle()).onTapGesture(perform: open)
+                // 整卡点击用 Button + 按压态（ios.md §5，不用 .onTapGesture）；读屏仍由卡内整卡一项承担，children 保持 contain。
+                Button(action: open) {
+                    ProductCard(data, onBuy: {}, onOpen: open, spokenLabel: read.summary, search: read, image: {
+                        ProductRemoteImage(url: ProductImageSource.url(row.card["image"]))
+                    })
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(CardPressButtonStyle())
+                .accessibilityElement(children: .contain)
             }
         }
     }

@@ -12,21 +12,6 @@ extension AppMe {
     }
 }
 
-enum DiscoveryTexts {
-    static let rank = "平台热销榜"
-    static let saved = "我的收藏"
-    static let all = "全部"
-    static let more = "加载更多"
-    static let retry = "重试"
-    static let empty = "暂无上榜商品"
-    static let error = "暂时加载失败"
-    static let absent = "当前平台暂无可用榜单"
-    static let similar = "找相似"
-    static let retryLater = "请求频繁，请稍后重试"
-    static let reload = "重新加载"
-    static let refreshed = "已加载全部"
-}
-
 struct HomeRankEntry: View {
     @ObservedObject var config: AppConfig
     @EnvironmentObject private var me: AppMe

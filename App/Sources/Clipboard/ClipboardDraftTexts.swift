@@ -25,6 +25,8 @@ enum ClipboardDraftTexts {
         "lookup.heading": "粘贴商品链接或口令",
         "lookup.by_name": "按商品名搜索",
         "lookup.help": "怎么看优惠券和预估返利？",
+        // 交付稿 rebateCheck 查出一件商品后的主按钮（UI-r3 batch4 rebate-entry）
+        "lookup.view": "查看商品与购买方式",
         // HomeClipboard / HomeClipboardInvite：提示条按钮的读屏名（商品条是系统粘贴控件，读屏名由系统给）与关闭
         "clipboard.prompt.action_label": "粘贴查返利",
         // APP-11v A6：按钮可见字【绑定】、读屏名「绑定邀请人」（HomeClipboardInvite-v3；主线裁定三端统一）

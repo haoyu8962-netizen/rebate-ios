@@ -79,54 +79,36 @@ extension SearchView {
         )
     }
 
-    /// 平台 Tab（稿 shops4）：浅底圆角容器内等宽分段，图标 + 平台名，选中项白底品牌色。平台多到放不下时横向滚动。
+    /// 平台切换：系统分段控件（界面规则 ios.md §1「分段」），强调色只经 tint。
+    /// 系统分段每段只能放文字或图片之一（UISegmentedControl 限制），平台图标是自定义视图放不进去，所以每段只放平台名。
+    /// 换段仍走 `controller.selectTab`（限流中整组禁用；已选中、不可用时控制器自己忽略）。
     private var tabsRow: some View {
-        ViewThatFits(in: .horizontal) {
-            tabItems(fill: true)
-            ScrollView(.horizontal, showsIndicators: false) { tabItems(fill: false) }
+        Picker(selection: tabSelection) {
+            ForEach(snapshot.tabs, id: \.self) { platform in
+                Text(verbatim: texts.text(SearchErrorText.platformKey(platform)))
+                    .accessibilityIdentifier("search.tab.\(platform)")
+                    .tag(String?.some(platform))
+            }
+        } label: {
+            Text(verbatim: texts.text(SearchKeys.tabsLabel))
         }
-        .padding(CouliSpacing.s1)
-        .background(
-            CouliColor.backgroundCanvas,
-            in: RoundedRectangle(cornerRadius: CouliRadius.card, style: .continuous)
-        )
+        .pickerStyle(.segmented)
+        .tint(CouliColor.brandEmphasis)
+        .disabled(snapshot.blocked)
+        .frame(minHeight: CouliHitTarget.minimum)
         .padding(.horizontal, CouliSpacing.s4)
         .padding(.bottom, CouliSpacing.s2)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text(verbatim: texts.text(SearchKeys.tabsLabel)))
+        .accessibilityIdentifier("search.tabs")
     }
 
-    private func tabItems(fill: Bool) -> some View {
-        HStack(spacing: CouliSpacing.s1) {
-            ForEach(snapshot.tabs, id: \.self) { platform in
-                tabButton(platform, fill: fill)
+    private var tabSelection: Binding<String?> {
+        Binding(
+            get: { snapshot.platform },
+            set: { platform in
+                guard let platform else { return }
+                controller.selectTab(platform)
             }
-        }
-    }
-
-    private func tabButton(_ platform: String, fill: Bool) -> some View {
-        let selected = platform == snapshot.platform
-        let shape = RoundedRectangle(cornerRadius: CouliRadius.button, style: .continuous)
-        return Button {
-            controller.selectTab(platform)
-        } label: {
-            HStack(spacing: CouliSpacing.s2) {
-                PlatformIcon(platformCode: platform, size: .select)
-                    .accessibilityHidden(true)
-                Text(verbatim: texts.text(SearchErrorText.platformKey(platform)))
-                    .couliFont(.footnote, weight: selected ? .couliSemibold : .regular)
-                    .foregroundColor(selected ? CouliColor.brandEmphasis : CouliColor.textPrimary)
-                    .fixedSize()
-            }
-            .padding(.horizontal, CouliSpacing.s3)
-            .frame(maxWidth: fill ? .infinity : nil, minHeight: CouliHitTarget.minimum)
-            .background(selected ? CouliColor.backgroundSurface : Color.clear, in: shape)
-            .contentShape(shape)
-        }
-        .buttonStyle(CouliPlainButtonStyle(cornerRadius: CouliRadius.button))
-        .disabled(snapshot.blocked)
-        .accessibilityAddTraits(selected ? [.isSelected] : [])
-        .accessibilityIdentifier("search.tab.\(platform)")
+        )
     }
 
     private var sortRow: some View {
