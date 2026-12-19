@@ -73,8 +73,9 @@ extension ClipboardWiringTests {
         ]
         var canvas = await lookupCanvas(fixture, draft)
         var nodes = A11yTree.elements(canvas.root)
-        XCTAssertTrue(nodes.contains { $0.id == "lookup.result.0" } && nodes.contains { $0.id == "lookup.result.1" },
-                      "前提：两张结果卡都在：\n\(A11yTree.dump(nodes))")
+        // 读屏树只列叶子元素，卡片外层容器标识 lookup.result.N 不出现；改数卡片摘要节点
+        XCTAssertEqual(nodes.filter { $0.id == "product.card.summary" }.count, 2,
+                       "前提：两张结果卡都在：\n\(A11yTree.dump(nodes))")
         XCTAssertFalse(nodes.contains { $0.id == "lookup.view" }, "查出多件：底栏没有【查看商品与购买方式】：\n\(A11yTree.dump(nodes))")
         XCTAssertTrue(nodes.contains { $0.id == "lookup.submit" }, "底栏只剩【重新查询】")
         canvas.close()
