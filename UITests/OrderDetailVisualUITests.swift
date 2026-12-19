@@ -91,22 +91,19 @@ final class OrderDetailVisualUITests: XCTestCase, OrderVisualUITest {
         XCTAssertEqual(added.filter { $0.hasPrefix("route:") }, ["route:Ledger"], "【查看流水】→ Ledger {}")
     }
 
-    /// reason.action 的 CLAIM / REAUTH（测试内派生：失效单下发两个动作）：旧响应的 CLAIM 显示为【订单帮助】→ Help {}（负责人 2026-12-18
-    /// 不再提供找回订单；UI-r3 statement.js orderPage 底部 row('issues', '订单帮助')，pages.csv issues 行宿主 Help）、【去授权】→ AuthManage。
-    func testClaimAndReauthRoutes() throws {
-        for (action, route) in [("claim", "route:Help"), ("reauth", "route:AuthManage")] {
-            let app = try launchDetail("detail_no_rebate", change: ["reason_action": ["CLAIM", "REAUTH"]])
-            if action == "claim" {
-                // 页尾另有同名「订单帮助」行（orderDetail.help）：这里只按标识符 orderDetail.action.claim 取卡内按钮，不按文字找
-                let claim = button(app, action)
-                XCTAssertTrue(claim.waitForExistence(timeout: 10), "【订单帮助】卡内按钮存在")
-                XCTAssertEqual(claim.label, "订单帮助", "CLAIM 显示为订单帮助，不是去找回")
-                XCTAssertTrue(node(app, "orderDetail.help").exists, "页尾订单帮助行同时存在，是另一个元素")
-            }
-            let added = press(app, button(app, action))
-            XCTAssertEqual(added.filter { $0.hasPrefix("route:") }, [route], "【\(action)】")
-            app.terminate()
-        }
+    /// reason.action 的 CLAIM / REAUTH（测试内派生：失效单下发两个动作）：负责人 2026-12-18 不做找回订单，CLAIM 和不认识的动作一样忽略——
+    /// 卡内没有 claim 按钮，【去授权】补位为唯一按钮 → AuthManage；页尾「订单帮助」行（orderDetail.help，UI-r3 statement.js orderPage
+    /// 底部 row('issues', '订单帮助')）照旧，是订单帮助的唯一入口。
+    func testClaimIgnoredAndReauthRoutes() throws {
+        let app = try launchDetail("detail_no_rebate", change: ["reason_action": ["CLAIM", "REAUTH"]])
+        let reauth = button(app, "reauth")
+        XCTAssertTrue(reauth.waitForExistence(timeout: 10), "【去授权】卡内按钮存在")
+        XCTAssertFalse(button(app, "claim").exists, "CLAIM 不出按钮")
+        XCTAssertTrue(node(app, "orderDetail.help").exists, "页尾订单帮助行仍在")
+        let added = press(app, reauth)
+        XCTAssertEqual(added.filter { $0.hasPrefix("route:") }, ["route:AuthManage"], "【去授权】")
+        XCTAssertFalse(added.contains("route:FindOrder"), "不打开 FindOrder")
+        app.terminate()
     }
 
     // MARK: - 未知状态（G-O08）

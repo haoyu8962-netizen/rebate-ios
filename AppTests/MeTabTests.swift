@@ -49,7 +49,7 @@ final class MeTabTests: MeTestCase {
             XCTAssertFalse(view.grid.contains { $0.item == item }, "\(item) since.ios 为 null（G31）")
         }
         // 负责人 2026-12-18：不再提供「找回订单」入口（UI-r3 personal.js rebateGroup 只有我的订单、提现记录、余额流水）；
-        // FindOrder 路由仍在路由表（历史链接兼容），但宫格不得出现这一格
+        // 契约仍登记 FindOrder，Router 一律改落 Help；宫格不得出现这一格
         XCTAssertFalse(view.grid.contains { $0.item == "找回订单" || $0.route == "FindOrder" }, "宫格没有找回订单")
         let actions = MeTabActions.make(controller, snapshot)
         actions.bell()

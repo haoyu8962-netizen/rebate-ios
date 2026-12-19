@@ -322,7 +322,7 @@ final class OrderDetailVisualLayoutTests: OrderVisualTestCase {
     /// UI-r3 statement.js orderPage 末尾 `panel(row('issues', '订单帮助') + …)`：每笔订单详情页尾一张整行可点的「订单帮助」卡。
     /// 普通状态与未知状态都有（未知状态只去掉写动作，帮助入口不是写动作）：在状态卡 / 商品卡 / 订单进度卡（有则）之下、是内容列里
     /// 最后一块（下缘 = 内容列下缘 − 内边距 16）、左右与其他卡同在内容列内（内容列 ± 16）；整行一个目标 ≥ 44 且包住文字；
-    /// 文字「订单帮助」17（body）；与其他卡不重叠；与旧响应 CLAIM 的卡内按钮不是同一个元素（编号不同）。
+    /// 文字「订单帮助」17（body）；与其他卡不重叠。旧响应的 CLAIM 已忽略、不出卡内按钮，页尾这一行是订单帮助的唯一入口。
     func testHelpCardIsLastBelowTimelineInContentColumn() async throws {
         for name in ["detail_estimated", "detail_settled", "detail_no_rebate", "detail_unknown"] {
             try await openDetail(name, canvas: .init(height: 1400))

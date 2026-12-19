@@ -23,7 +23,7 @@ final class MeVisualBehaviorTests: MeVisualTestCase {
     }
 
     /// 全部宫格：导航一次、空参数、路由表与改前一致；客服走统一出口（来源 Me）。负责人 2026-12-18 去掉「找回订单」格
-    /// （UI-r3 personal.js rebateGroup 无此格；routes_public 仍含 FindOrder，宫格也不得出现）。
+    /// （UI-r3 personal.js rebateGroup 无此格；routes_public 与契约仍登记 FindOrder，Router 一律改落 Help，宫格也不得出现）。
     func testGridCellsOneActionEach() async throws {
         let (host, env) = try await member()
         let expected: [(String, String?)] = [

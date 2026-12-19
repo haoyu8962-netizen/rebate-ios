@@ -101,6 +101,7 @@ final class OrderVectorTests: XCTestCase {
 
     func testOrderVectors() throws {
         let root = try vectors()
+        var claimButtonsRemoved = 0
         for group in groups {
             let rows: [JSONObject] = try field(root, group)
             for row in rows {
@@ -108,13 +109,45 @@ final class OrderVectorTests: XCTestCase {
                 let label = "\(group).\(name)"
                 do {
                     let actual = try run(group, row, label)
-                    let expected: JSONObject = try field(row, "expect")
+                    let raw: JSONObject = try field(row, "expect")
+                    let (expected, removed) = try withoutClaimButton(group, name, raw, label)
+                    claimButtonsRemoved += removed
                     try match(actual, expected, label)
                 } catch {
                     XCTFail("\(label): \(error)")
                 }
             }
         }
+        XCTAssertEqual(claimButtonsRemoved, 1, "整份向量只应剔除 claim_action_route 的那一个【去找回】按钮")
+    }
+
+    /// 负责人 2026-12-18 决定：三端不再提供「找回订单」（未转链等原因没跟踪到的订单无法找回，联盟订单跟踪已足够）。
+    /// 详情 reason_action 里的 CLAIM 和其他不认识的动作一样忽略，不再出 claim → FindOrder 按钮。共用向量 specs/order-vectors.json
+    /// 三端同一份、本端不改，向量文件随三端同步更新前，只在这里从 detailActions 的期望里剔除这一个按钮：
+    /// claim_action_route 必须恰好含一个 {claim, FindOrder, primary=true}，其他行一个也没有；剔除后其余按钮仍逐项全等
+    /// （buttons 是精确比较）。实际结果多出任何按钮（含 claim / FindOrder）都会失败。向量文件更新后这里会失败，届时删掉本函数。
+    private func withoutClaimButton(
+        _ group: String, _ name: String, _ expected: JSONObject, _ label: String
+    ) throws -> (JSONObject, Int) {
+        guard group == "detailActions", let buttons = expected["buttons"] as? [Any] else { return (expected, 0) }
+        let isClaim: (Any) -> Bool = { button in
+            guard let button = button as? JSONObject else { return false }
+            return (button["actionRaw"] as? String) == "claim" || (button["route"] as? String) == "FindOrder"
+        }
+        let removed = buttons.filter(isClaim)
+        if name == "claim_action_route" {
+            XCTAssertEqual(removed.count, 1, "\(label).claimButton.count")
+            if let button = removed.first as? JSONObject {
+                XCTAssertEqual(button["actionRaw"] as? String, "claim", "\(label).claimButton.actionRaw")
+                XCTAssertEqual(button["route"] as? String, "FindOrder", "\(label).claimButton.route")
+                XCTAssertEqual(button["primary"] as? Bool, true, "\(label).claimButton.primary")
+            }
+        } else {
+            XCTAssertTrue(removed.isEmpty, "\(label).claimButton.none")
+        }
+        var adjusted = expected
+        adjusted["buttons"] = buttons.filter { !isClaim($0) }
+        return (adjusted, removed.count)
     }
 
     private func run(
