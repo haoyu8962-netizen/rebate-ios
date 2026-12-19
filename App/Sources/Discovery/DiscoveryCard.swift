@@ -22,15 +22,11 @@ struct DiscoveryCard: View {
                 let base = ProductCardMapper.map(row.card, texts: texts.text)
                 let data = ProductCardMapper.applyPurchaseStatus(base.data, statusRaw: status, texts: texts.text)
                 let read = SearchCardPresentation(data, item: row.card, grid: false, texts: texts.text, readOnly: true)
-                // 整卡点击用 Button + 按压态（ios.md §5，不用 .onTapGesture）；读屏仍由卡内整卡一项承担，children 保持 contain。
-                Button(action: open) {
-                    ProductCard(data, onBuy: {}, onOpen: open, spokenLabel: read.summary, search: read, image: {
-                        ProductRemoteImage(url: ProductImageSource.url(row.card["image"]))
-                    })
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(CardPressButtonStyle())
-                .accessibilityElement(children: .contain)
+                // 点卡手势由调用方挂（ProductCard 的约定，见查返利结果卡的说明）；不在外面包 Button。
+                ProductCard(data, onBuy: {}, onOpen: open, spokenLabel: read.summary, search: read, image: {
+                    ProductRemoteImage(url: ProductImageSource.url(row.card["image"]))
+                })
+                .contentShape(Rectangle()).onTapGesture(perform: open)
             }
         }
     }

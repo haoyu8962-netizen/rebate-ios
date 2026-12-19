@@ -243,14 +243,13 @@ struct RebateLookupView: View {
             let data = clipboard.cardMapping(card).data
             let style = SearchCardPresentation(data, item: card, grid: false, texts: AppSearchTexts().text)
             let open = { clipboard.lookupDetail(draft, index: index, revision: revision) }
-            // 整卡点击用 Button + 按压态（ios.md §5，不用 .onTapGesture）；读屏仍由卡内整卡一项承担，children 保持 contain。
-            Button(action: open) {
-                ProductCard(data, onBuy: open, onOpen: open, search: style) {
-                    ProductRemoteImage(url: ProductImageSource.url(card["image"]))
-                }
-                .contentShape(Rectangle())
+            // ProductCard 约定点卡手势由调用方挂（读屏整卡一项在卡内）；外面再包 Button 会让卡内的购买 / 说明按钮嵌进按钮里，
+            // 读屏整卡项变成空名按钮。整卡按压态要在 DesignSystem 的 ProductCard 里统一加，不在这里单独改。
+            ProductCard(data, onBuy: open, onOpen: open, search: style) {
+                ProductRemoteImage(url: ProductImageSource.url(card["image"]))
             }
-            .buttonStyle(CardPressButtonStyle())
+            .contentShape(Rectangle())
+            .onTapGesture(perform: open)
             .disabled(!clipboard.pasteEnabled)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("lookup.result.\(index)")
