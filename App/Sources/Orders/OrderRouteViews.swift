@@ -105,7 +105,7 @@ enum H5RouteURL {
     }
 }
 
-/// H5 路由（FindOrder、Ledger、Help）：接可信容器（TrustedWebView），地址按配置基址与 h5_path 生成并带参数；首次与「首次未加载成」后的
+/// H5 路由（Ledger、Help）：接可信容器（TrustedWebView），地址按配置基址与 h5_path 生成并带参数；首次与「首次未加载成」后的
 /// 【重试】都重新读生效配置、重新生成地址（共性第 29 条）。https、可信源（bridge_origins）与桥权限校验照旧。
 struct H5RouteView: View {
     let destination: RouteDestination

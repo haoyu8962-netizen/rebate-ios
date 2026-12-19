@@ -105,6 +105,9 @@ public final class Router: ObservableObject {
 
     @discardableResult
     func open(_ request: RouteRequest, state: GuardState) -> GuardDecision {
+        // 已停用的路由（找回订单）先换成新落点，守卫、登记与执行都按新路由走。
+        let request = RoutePolicy.retiredRoutes[request.route]
+            .map { RouteRequest(route: $0, from: request.sourceKind) } ?? request
         // 推送兜底改落 Messages 时，登记与执行都针对实际目标 Messages（清空参数），不登记被拒绝的原始目标（R1-02）。
         // 原始目标是敏感动作（BR-ID-10「不适用的动作」）时同样如此（第 2 轮评审 R2-02）：敏感原目标本身从不登记，
         // 但兜底的 Messages 要登记，登录后落到 Messages（BR-ID-10 推送兜底与登录后落点）。

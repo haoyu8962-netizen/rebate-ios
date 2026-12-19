@@ -67,7 +67,7 @@ public struct OrdersScreen: View {
                                 })
                                 .padding(.bottom, CouliSpacing.s3)
                             if snapshot.query.scope == OrderQuery.selfScope, let pending = config.pendingTrack {
-                                OrderListPendingSlot(service: pending, texts: texts, onClaim: config.onFindOrder)
+                                OrderListPendingSlot(service: pending, texts: texts, onHelp: config.onOrderHelp)
                                     .background(GeometryReader { geometry in
                                         Color.clear
                                             .onAppear { pendingHeight = geometry.size.height }
@@ -156,10 +156,10 @@ public struct OrdersScreen: View {
 struct OrderListPendingSlot: View {
     @ObservedObject var service: PendingTrackService
     let texts: OrderTexts
-    let onClaim: () -> Void
+    let onHelp: () -> Void
 
     var body: some View {
-        PendingTrackCardsView(service: service, texts: texts, onClaim: onClaim)
+        PendingTrackCardsView(service: service, texts: texts, onHelp: onHelp)
             .padding(.bottom, service.state.cards.isEmpty ? 0 : CouliSpacing.s3)
     }
 }

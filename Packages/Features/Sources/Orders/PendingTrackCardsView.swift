@@ -9,16 +9,16 @@ import SwiftUI
 public struct PendingTrackCardsView: View {
     @ObservedObject private var service: PendingTrackService
     private let texts: OrderTexts
-    private let onClaim: () -> Void
+    private let onHelp: () -> Void
     private let padded: Bool
     @State private var toast: CouliToastMessage?
 
     /// - Parameter padded: 在商品详情 / 搜索页里自带左右与上下边距（订单列表由列表本身给边距）。
-    public init(service: PendingTrackService, texts: OrderTexts, padded: Bool = false, onClaim: @escaping () -> Void) {
+    public init(service: PendingTrackService, texts: OrderTexts, padded: Bool = false, onHelp: @escaping () -> Void) {
         self.service = service
         self.texts = texts
         self.padded = padded
-        self.onClaim = onClaim
+        self.onHelp = onHelp
     }
 
     public var body: some View {
@@ -31,7 +31,7 @@ public struct PendingTrackCardsView: View {
                     card: card, texts: texts,
                     closeEnabled: !state.blocked && !state.busy.contains(card.key),
                     onClose: { service.dismiss(ticket) },
-                    onClaim: onClaim,
+                    onHelp: onHelp,
                     onNotify: { service.requestNotification(ticket) }
                 )
             }
@@ -71,17 +71,17 @@ public struct PendingTrackSlotView: View {
     @ObservedObject private var host: PendingTrackSlotHost
     private let texts: OrderTexts
     private let padded: Bool
-    private let onClaim: () -> Void
+    private let onHelp: () -> Void
 
-    public init(host: PendingTrackSlotHost, texts: OrderTexts, padded: Bool = false, onClaim: @escaping () -> Void) {
+    public init(host: PendingTrackSlotHost, texts: OrderTexts, padded: Bool = false, onHelp: @escaping () -> Void) {
         self.host = host
         self.texts = texts
         self.padded = padded
-        self.onClaim = onClaim
+        self.onHelp = onHelp
     }
 
     public var body: some View {
-        PendingTrackCardsView(service: host.service, texts: texts, padded: padded, onClaim: onClaim)
+        PendingTrackCardsView(service: host.service, texts: texts, padded: padded, onHelp: onHelp)
             .id(ObjectIdentifier(host.service))
     }
 }
@@ -91,7 +91,7 @@ private struct PendingTrackCard: View {
     let texts: OrderTexts
     let closeEnabled: Bool
     let onClose: () -> Void
-    let onClaim: () -> Void
+    let onHelp: () -> Void
     let onNotify: () -> Void
 
     var body: some View {
@@ -125,7 +125,7 @@ private struct PendingTrackCard: View {
                 .accessibilityIdentifier("pendingTrack.close")
             }
             if card.claimEntry {
-                CouliButton(texts.text(OrderKeys.helpEntry), kind: .text, size: .compact, action: onClaim)
+                CouliButton(texts.text(OrderKeys.helpEntry), kind: .text, size: .compact, action: onHelp)
                     .accessibilityIdentifier("pendingTrack.claim")
             }
             if card.notificationRow {

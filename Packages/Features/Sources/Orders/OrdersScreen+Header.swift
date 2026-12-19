@@ -22,7 +22,7 @@ extension OrdersScreen {
                 .fixedSize()
             if !snapshot.claimPinned {
                 // 右上「订单帮助」（信息图标；置顶时不显示，G-O04）。标识 orders.findEntry 也是登录 / OAuth 冒烟「进了订单页」的标志，不改
-                Button(action: config.onFindOrder) {
+                Button(action: config.onOrderHelp) {
                     CouliIconView(.info, size: CouliComponentMetric.iconMedium)
                         .foregroundColor(CouliColor.textPrimary)
                         .couliProbe("orders.findEntry.label", role: "icon")
@@ -88,7 +88,7 @@ extension OrdersScreen {
 
     /// 置顶帮助行（OrdersClaimPinned）：`brand.subtle` 浅底圆角整行，提示图标 20 + 「订单帮助」17/600 + ›；整行打开 Help。
     var pinnedFindRow: some View {
-        Button(action: config.onFindOrder) {
+        Button(action: config.onOrderHelp) {
             HStack(alignment: .center, spacing: CouliSpacing.s2) {
                 CouliIconView(.info, size: CouliComponentMetric.iconMedium)
                     .couliProbe("orders.findPinned.icon", role: "icon")

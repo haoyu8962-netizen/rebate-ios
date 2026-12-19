@@ -14,7 +14,6 @@ import UserNotifications
 enum AppOrderRoutes {
     static let orderList = "OrderList"
     static let orderDetail = "OrderDetail"
-    static let findOrder = "FindOrder"
     static let productDetail = "ProductDetail"
     static let help = "Help"
     static let ledger = "Ledger"
@@ -25,7 +24,6 @@ enum AppOrderRoutes {
     static let all = [
         orderList,
         orderDetail,
-        findOrder,
         productDetail,
         help,
         ledger,
@@ -295,7 +293,7 @@ final class AppOrders: ObservableObject, OrderListEnv, PendingTrackEnv {
         page.onOpenDetail = { orderId in
             Self.exit(router, AppOrderRoutes.orderDetail, ["order_id": .string(orderId)])
         }
-        page.onFindOrder = { Self.exit(router, AppOrderRoutes.help) }
+        page.onOrderHelp = { Self.exit(router, AppOrderRoutes.help) }
         page.onHome = { Self.exit(router, AppOrderRoutes.home) }
         page.copy = { [weak self] text in self?.writeClipboard(text) ?? false }
         // 持久化与延迟回调只认当前这一份、且执行器的固定身份仍是当前会话（共性第 35 条；APP-06a 第 39 条；固定身份另由 page.live 核对）

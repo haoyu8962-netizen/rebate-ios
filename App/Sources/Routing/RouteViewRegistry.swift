@@ -48,10 +48,10 @@ enum RouteViewRegistry {
             "ProductShare": { AnyView(ProductShareRouteView(destination: $0)) },
             // APP-06b：授权管理（Features/Purchase）。
             "AuthManage": { AnyView(AuthManageRouteView(destination: $0)) },
-            // APP-08：订单列表（订单 Tab 根）与详情（Features/Orders）；订单页的 H5 入口（找回、流水、帮助）接可信容器。
+            // APP-08：订单列表（订单 Tab 根）与详情（Features/Orders）；订单页的 H5 入口（流水、帮助）接可信容器。
+            // 找回订单已停用（负责人 2026-12-18）：FindOrder 在 Router.open 里改落 Help，这里不再登记页面。
             "OrderList": { AnyView(OrderListRouteView(destination: $0)) },
             "OrderDetail": { AnyView(OrderDetailRouteView(destination: $0)) },
-            "FindOrder": { AnyView(H5RouteView(destination: $0)) },
             "Ledger": { AnyView(H5RouteView(destination: $0)) },
             "Help": { AnyView(H5RouteView(destination: $0)) },
             // APP-09：钱包、提现、提现记录、收款账号、实名、劳务协议（Features/Wallet）；收益看板是 H5（since 三端为 null，G20）。

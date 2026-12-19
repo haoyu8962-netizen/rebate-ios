@@ -11,6 +11,11 @@ public enum RoutePolicy {
     public static let externalPage = "ExternalPage"
     public static let webPage = "WebPage"
 
+    /// 已停用、改落到别处的路由（旧路由 → 新路由，参数不带过去）。负责人 2026-12-18 定不做找回订单（未转链等原因没跟踪到的订单
+    /// 找不回来，联盟订单跟踪已足够）：FindOrder 统一改落 Help。契约 routes.json 仍登记 FindOrder（待契约仓库删除），
+    /// 所以旧版首页配置、推送、深链、JSBridge nav.open 和登记过的 pending_action 都可能还带着它，Router.open 一律先换成新路由。
+    public static let retiredRoutes: [String: String] = ["FindOrder": "Help"]
+
     /// 一级 Tab 的根路由（首页 / AI 助手 / 订单 / 我的，APP-02b 外壳）。Router 打开它们时切 Tab、清空导航栈，不入栈（R1-05）。
     public static let tabRootRoutes: [String] = ["Home", "AgentChat", "OrderList", "Me"]
 
