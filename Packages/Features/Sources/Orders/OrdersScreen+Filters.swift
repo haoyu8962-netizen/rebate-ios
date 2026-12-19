@@ -3,91 +3,69 @@ import Generated
 import OrderCore
 import SwiftUI
 
-/// 分组胶囊与筛选行（brief §2.1 第 6、7 条）：同款胶囊视觉高 32、左右 12、14 字；未选白底 + 1 `border.subtle`、选中 `brand.subtle` 底
-/// （边同色）+ `brand.emphasis` 600；筛选胶囊另带 16 下箭头。命中区 = 视觉框上下各扩 6（≥ 44），只扩透明区、不撑高视觉。
+/// 筛选行（第 4 批新稿）：三个下拉（放得下时一行等宽，放不下时整项换行）——状态（系统菜单，取值同原状态分组胶囊 `OrderQuery.groups`）、平台、月份（沿用原半屏单选）。
+/// 视觉白底圆角 12、14 字 + 下箭头，已选非默认值时浅强调底 + 强调色 600；最小高 44（命中区即视觉框）；大字号下整项换行、不截断。
 extension OrdersScreen {
-    /// 命中区比视觉 32 多出的上下扩展（各 6，合计 44）。
-    static var chipHitInset: CGFloat {
-        (CouliHitTarget.minimum - OrderLayout.chipHeight) / 2
-    }
-
-    var groupChips: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: CouliSpacing.s2) {
-                    ForEach(OrderQuery.groups, id: \.self) { group in
-                        let selected = snapshot.query.group == group
-                        Button {
-                            controller.setGroup(group)
-                        } label: {
-                            OrderChipLabel(selected: selected, probe: "orders.group.\(group)") {
-                                Text(verbatim: texts.text(OrderKeys.groupPrefix + group))
-                                    .couliFont(.footnote, weight: selected ? .couliSemibold : .regular)
-                                    .foregroundColor(selected ? CouliColor.brandEmphasis : CouliColor.textPrimary)
-                                    .fixedSize()
-                            }
-                        }
-                        .buttonStyle(OrderChipButtonStyle())
-                        .disabled(snapshot.blocked)
-                        .couliProbe("orders.group.\(group).hit", role: "hit")
-                        .accessibilityAddTraits(selected ? [.isSelected] : [])
-                        .accessibilityIdentifier("orders.group.\(group)")
-                        .id(group)
-                    }
-                }
-            }
-            .onChange(of: snapshot.query.group) { group in
-                withAnimation { proxy.scrollTo(group, anchor: .center) }
-            }
-        }
-    }
-
+    /// 放得下时照稿一行三等分；三等分会把某项挤得过窄（大字号、窄屏）时改用 `CouliFlowLayout` 整项换行，
+    /// 每项按自己的单行宽度排、取值和箭头完整（界面规则总则 §2 L1）；单项比整行还宽时才在框内换行。
     var filterRow: some View {
-        // 已选长筛选（平台 + 「2026 年 10 月」）在窄屏大字号下换行：眼睛也在同一排法里、贴行尾（共性第 11 条），胶囊可用整行宽，
-        // 换行发生在胶囊之间、不在胶囊文字中间（「10」与「月」不拆开，评审 r1 S2-5）；眼睛放不下时整体换到下一行、仍贴右、命中区完整
-        CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: CouliSpacing.s1) {
-            filterButton(
-                label: snapshot.query.platform.map { texts.text("platform." + $0) } ?? texts
-                    .text(OrderKeys.filterPlatform),
-                sheet: .platform, focus: $platformFocused
-            )
-            filterButton(label: monthLabel, sheet: .month, focus: $monthFocused)
-            AmountMaskButton(mask: mask, texts: texts)
-                .couliProbe("orders.mask.hit", role: "hit")
-                .fixedSize()
-                .couliFlowPushTrailing(.always)
+        OrderFilterRowLayout(spacing: CouliSpacing.s2) { filterItems }
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder var filterItems: some View {
+        statusMenu
+        filterButton(
+            label: snapshot.query.platform.map { texts.text("platform." + $0) }
+                ?? texts.text(OrderKeys.allPlatforms),
+            chosen: snapshot.query.platform != nil, sheet: .platform, focus: $platformFocused
+        )
+        filterButton(label: monthLabel, chosen: snapshot.query.month != nil, sheet: .month, focus: $monthFocused)
+    }
+
+    /// 状态下拉：选项与原分组胶囊同一组取值、同一标识（orders.group.<group>），选中项带对勾；42901 禁用期整个下拉置灰。
+    var statusMenu: some View {
+        let current = snapshot.query.group
+        let label = current == OrderQuery.all
+            ? texts.pick(OrderKeys.allStatus, or: OrderKeys.groupPrefix + OrderQuery.all)
+            : texts.text(OrderKeys.groupPrefix + current)
+        return Menu {
+            // 选中勾与「已选中」读法由系统 Picker 给
+            Picker(selection: Binding(get: { current }, set: { controller.setGroup($0) })) {
+                ForEach(OrderQuery.groups, id: \.self) { group in
+                    Text(verbatim: texts.text(OrderKeys.groupPrefix + group))
+                        .accessibilityIdentifier("orders.group.\(group)")
+                        .tag(group)
+                }
+            } label: {
+                Text(verbatim: label)
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: {
+            OrderFilterLabel(label: label, chosen: current != OrderQuery.all, probe: "orders.filter.status")
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .disabled(snapshot.blocked)
+        .couliProbe("orders.filter.status.hit", role: "hit")
+        .accessibilityIdentifier("orders.filter.status")
     }
 
     var monthLabel: String {
         guard let month = snapshot.query.month, let parts = OrderFormat.monthParts(month) else {
-            return texts.text(OrderKeys.filterMonth)
+            return texts.text(OrderKeys.allMonths)
         }
         return texts.format(OrderKeys.monthItem, ["year": parts.year, "month": parts.month])
     }
 
     func filterButton(
-        label: String, sheet: OrderFilterSheet, focus: AccessibilityFocusState<Bool>.Binding
+        label: String, chosen: Bool, sheet: OrderFilterSheet, focus: AccessibilityFocusState<Bool>.Binding
     ) -> some View {
         let open = config.sheet == sheet
         let probe = "orders.filter.\(sheet.rawValue)"
         return Button {
             config.sheet = sheet
         } label: {
-            OrderChipLabel(selected: false, probe: probe) {
-                HStack(alignment: .center, spacing: CouliSpacing.s1) {
-                    Text(verbatim: label)
-                        .couliFont(.footnote)
-                        .foregroundColor(CouliColor.textPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .layoutPriority(1)
-                    CouliIconView(.chevronDown, size: CouliComponentMetric.iconInline, relativeTo: .footnote)
-                        .foregroundColor(CouliColor.textSecondary)
-                        .fixedSize()
-                        .couliProbe(probe + ".chevron", role: "icon")
-                }
-            }
+            OrderFilterLabel(label: label, chosen: chosen, probe: probe)
         }
         .buttonStyle(OrderChipButtonStyle())
         .disabled(snapshot.blocked)
@@ -98,22 +76,92 @@ extension OrdersScreen {
     }
 }
 
-/// 胶囊外观 + 透明命中扩展：视觉框（最小高 32、左右 12、白底描边 / 选中浅强调底）上下各扩 6、最小宽 44 作为按钮的可点区。
-struct OrderChipLabel<Content: View>: View {
-    let selected: Bool
+/// 筛选行布局：默认等宽多列（每列宽 =（总宽 − 间距）÷ 列数，行高取各项在该列宽下的最高值，各项撑满本列）；
+/// 只要有一项在列宽下比它单行时高出一半以上（小字号时允许框内折成两行，大字号时一折行就超），整行改交 `CouliFlowLayout`
+/// 整项换行。理想宽度（没给宽度时）按「最宽那项的单行宽 × 列数」报。
+struct OrderFilterRowLayout: Layout {
+    var spacing: CGFloat
+    /// 列宽下的高度 ÷ 单行高度的上限（超过即视为挤压，改整项换行）。
+    private static let squeezeLimit: CGFloat = 1.5
+
+    private var flow: CouliFlowLayout {
+        CouliFlowLayout(horizontalSpacing: spacing, verticalSpacing: spacing)
+    }
+
+    private func columnWidth(_ width: CGFloat, _ count: Int) -> CGFloat {
+        max((width - spacing * CGFloat(max(count - 1, 0))) / CGFloat(max(count, 1)), 0)
+    }
+
+    private func fitsColumns(_ subviews: Subviews, column: CGFloat) -> Bool {
+        subviews.allSatisfy { subview in
+            let single = subview.sizeThatFits(.unspecified)
+            guard single.width > column else { return true }
+            let wrapped = subview.sizeThatFits(ProposedViewSize(width: column, height: nil))
+            return wrapped.height <= single.height * Self.squeezeLimit
+        }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard !subviews.isEmpty else { return .zero }
+        guard let width = proposal.width, width.isFinite else {
+            let singles = subviews.map { $0.sizeThatFits(.unspecified) }
+            let widest = singles.map(\.width).max() ?? 0
+            let count = CGFloat(subviews.count)
+            return CGSize(width: widest * count + spacing * (count - 1), height: singles.map(\.height).max() ?? 0)
+        }
+        let column = columnWidth(width, subviews.count)
+        guard fitsColumns(subviews, column: column) else {
+            return flow.sizeThatFits(proposal: proposal, subviews: subviews, cache: &cache)
+        }
+        let height = subviews.map { $0.sizeThatFits(ProposedViewSize(width: column, height: nil)).height }.max() ?? 0
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard !subviews.isEmpty else { return }
+        let column = columnWidth(bounds.width, subviews.count)
+        guard fitsColumns(subviews, column: column) else {
+            flow.placeSubviews(in: bounds, proposal: proposal, subviews: subviews, cache: &cache)
+            return
+        }
+        for (index, subview) in subviews.enumerated() {
+            subview.place(
+                at: CGPoint(x: bounds.minX + CGFloat(index) * (column + spacing), y: bounds.minY),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: column, height: bounds.height)
+            )
+        }
+    }
+}
+
+/// 下拉按钮的外观：一行等宽时占满分到的三分之一（换行时按自身宽度）、最小高 44、白底圆角 12；文字居中可换行，下箭头 16。
+struct OrderFilterLabel: View {
+    let label: String
+    let chosen: Bool
     let probe: String
-    @ViewBuilder let content: Content
 
     var body: some View {
-        content
-            .padding(.horizontal, CouliSpacing.s3)
-            .frame(minHeight: OrderLayout.chipHeight)
-            .background(Capsule().fill(selected ? CouliColor.brandSubtle : CouliColor.backgroundSurface))
-            .overlay(Capsule().strokeBorder(selected ? CouliColor.brandSubtle : CouliColor.borderSubtle, lineWidth: 1))
-            .couliProbe(probe, role: "chip")
-            .padding(.vertical, OrdersScreen.chipHitInset)
-            .frame(minWidth: CouliHitTarget.minimum)
-            .contentShape(Rectangle())
+        HStack(alignment: .center, spacing: CouliSpacing.s1) {
+            Text(verbatim: label)
+                .couliFont(.footnote, weight: chosen ? .couliSemibold : .regular)
+                .foregroundColor(chosen ? CouliColor.brandEmphasis : CouliColor.textPrimary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(1)
+            CouliIconView(.chevronDown, size: CouliComponentMetric.iconInline, relativeTo: .footnote)
+                .foregroundColor(chosen ? CouliColor.brandEmphasis : CouliColor.textSecondary)
+                .fixedSize()
+                .couliProbe(probe + ".chevron", role: "icon")
+        }
+        .padding(.horizontal, CouliSpacing.s2)
+        .padding(.vertical, CouliSpacing.s1)
+        .frame(maxWidth: .infinity, minHeight: CouliHitTarget.minimum, maxHeight: .infinity)
+        .background(
+            RoundedRectangle(cornerRadius: CouliRadius.button, style: .continuous)
+                .fill(chosen ? CouliColor.brandSubtle : CouliColor.backgroundSurface)
+        )
+        .couliProbe(probe + ".label", role: "chip")
+        .contentShape(Rectangle())
     }
 }
 

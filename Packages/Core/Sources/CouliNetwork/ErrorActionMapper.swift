@@ -33,7 +33,7 @@ public enum ErrorActionMapper {
         30304: realNameRoute, 30305: payoutAccountRoute, 30307: payoutAccountRoute, 30308: payoutAccountRoute,
     ]
     private static let navigateCodes: [Int: String] = [
-        10006: "RiskNotice", 10007: "DeleteAccount", 30143: searchRoute, 30205: "FindOrder",
+        10006: "RiskNotice", 10007: "DeleteAccount", 30143: searchRoute,
         30502: searchRoute, 50302: searchRoute,
     ]
     /// 码 → 界面动作（error-codes.yaml action 列；对照见 `ErrorPageAction`）。

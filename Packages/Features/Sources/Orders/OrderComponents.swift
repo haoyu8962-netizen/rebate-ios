@@ -9,7 +9,7 @@ enum OrderKeys {
     static let title = "order_list.title"
     static let tabSelf = "order_list.tab.self"
     static let tabShare = "order_list.tab.share"
-    static let findEntry = "order_list.find_entry"
+    static let helpEntry = "order_list.help_entry"
     static let searchPlaceholder = "order_list.search.placeholder"
     static let searchPlaceholderShare = "order_list.search.placeholder_share"
     static let searchLabel = "order_list.search.label"
@@ -58,9 +58,67 @@ enum OrderKeys {
     static let refresh = "order_detail.refresh"
     static let askAI = "order_detail.ask_ai"
     static let notHappened = "order_timeline.not_happened"
+    static let nodeDone = "order_timeline.done"
+    static let nodeCurrent = "order_timeline.current"
     static let creditExpectedMonth = "order_timeline.credit_expected_month"
     static let hiddenSpoken = "amount_mask.hidden_spoken"
     static let groupPrefix = "order_status_group."
+    // 第 4 批新稿的文案（App 的 AppOrderTexts 草稿；取不到时退回后面注明的原键，见 `OrderTexts.pick(_:or:)`）
+    static let pageTitle = "order_list.page_title" // → title
+    static let tabSelfOrders = "order_list.tab.self_orders" // → tabSelf
+    static let tabShareOrders = "order_list.tab.share_orders" // → tabShare
+    static let allStatus = "order_list.filter.all_status" // → order_status_group.all
+    static let tail = "order_list.tail" // → ledger.line.order_tail
+    static let ledgerTail = "ledger.line.order_tail"
+    static let paidAt = "order_list.paid_at" // → 只有时间
+    static let statusCaption = "order_detail.status_caption" // → 不显示
+    static let progress = "order_detail.progress" // → timeline
+    static let askAIOrder = "order_detail.ask_ai_order" // → askAI
+    static let walletEntry = "order_detail.wallet_entry" // → 按钮原文案
+}
+
+extension OrderTexts {
+    /// 新稿的键取不到（空串）时退回原键。
+    func pick(_ key: String, or fallback: String) -> String {
+        let value = text(key)
+        return value.isEmpty ? text(fallback) : value
+    }
+}
+
+/// 订单状态的色调（第 4 批新稿：列表卡状态点与金额、详情大金额与进度点；纯视图映射，判定仍是 display_status）。
+/// 预估类强调色、已结算成功色、已扣回错误色、已失效 / 无返利 / 未知次文字色。
+enum OrderTone {
+    static func color(_ status: DisplayStatus) -> Color {
+        switch status {
+        case .credited, .creditedPartClawed: CouliColor.statusSuccessText
+        case .clawedBack: CouliColor.statusErrorText
+        case .invalid, .noRebate, .unknown: CouliColor.textSecondary
+        default: CouliColor.brandEmphasis
+        }
+    }
+}
+
+/// 卡上与详情大字只写一个金额（第 4 批新稿）：有返利类格写返利类格，已付定金写定金；本单无返利、未知状态不写（nil）。
+/// 取值、标签键、隐藏规则仍全部来自 `OrderAmountCells`。`rebate` = 写的是返利类格（隐藏开关管得着）。
+enum OrderPrimaryAmount {
+    static func cell(_ summary: OrderSummary) -> (cell: AmountCellView, rebate: Bool)? {
+        let view = OrderAmountCells.view(summary)
+        if let right = view.right {
+            return (right, true)
+        }
+        // 无返利与未知状态不在返利位置写金额（BR-TEXT-02）；已付定金照常显示
+        return summary.displayStatus == .depositPaid ? (view.left, false) : nil
+    }
+
+    /// 金额色：返利类格有金额（或已隐藏）时取状态色调；「返利 ¥0」、扣回、0 与实付格不上强调色（与原两列金额格同一判法）。
+    static func color(_ cell: AmountCellView, rebate: Bool, hidden: Bool, status: DisplayStatus) -> Color {
+        let text = OrderListAmountText.display(cell, hidden: hidden && rebate)
+        if rebate, status == .clawedBack, text != nil {
+            return CouliColor.statusErrorText
+        }
+        let accent = rebate && text != nil && !cell.fixedZero && !cell.minus && (hidden || (cell.fen ?? 0) > 0)
+        return accent ? OrderTone.color(status) : (rebate ? CouliColor.textSecondary : CouliColor.textPrimary)
+    }
 }
 
 /// 布局常量。
@@ -68,67 +126,8 @@ enum OrderLayout {
     /// 大屏（最小宽度 ≥ 600）内容限宽居中（APP-05a 第 17 条）。
     static let maxContentWidth: CGFloat = 600
     static let imageSize: CGFloat = 64
-    /// 分组 / 筛选胶囊视觉高（brief §2.1；命中区另由上下扩展补到 44）。
-    static let chipHeight = CouliSpacing.s8
     /// 半屏选项区高度上限：屏高的 45%（一次定下的常量）。
     @MainActor static let sheetOptionsMaxHeight = (UIScreen.main.bounds.height * 0.45).rounded()
-}
-
-/// 金额格（03 §10.2 AmountGrid）：左实付 / 已付定金，右返利类（只用服务端字段；金额为 null 的格整格不显示，不补 0，H07 同口径）。
-/// 隐藏开关只管返利类格（实付与已付定金不隐藏，G21），所以两格分开交给 AmountGrid。
-struct OrderAmountBlock: View {
-    let summary: OrderSummary
-    let texts: OrderTexts
-    let hidden: Bool
-    var valueStyle: CouliTextStyle = .title
-
-    var body: some View {
-        let view = OrderAmountCells.view(summary)
-        let left = view.left.fen.map { AmountGridItem(label: texts.text(view.left.labelKey), value: .amount($0)) }
-        let right = view.right.flatMap { cell in
-            cell.fen.map {
-                AmountGridItem(label: texts.text(cell.labelKey), value: .amount(cell.minus ? -$0 : $0), isRebate: true)
-            }
-        }
-        if left != nil || right != nil {
-            OrderSplitAmountGrid(left: left, right: right, hidden: hidden, valueStyle: valueStyle)
-                .accessibilityIdentifier("order.amounts")
-        }
-    }
-}
-
-/// 两格分开控制隐藏：返利格跟开关，实付格永远显示。并排时左实付右返利；放不下（任一格最宽金额段超过半宽）或辅助字号档纵排、返利在上。
-struct OrderSplitAmountGrid: View {
-    let left: AmountGridItem?
-    let right: AmountGridItem?
-    let hidden: Bool
-    let valueStyle: CouliTextStyle
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    var body: some View {
-        if let left, let right {
-            ViewThatFits(in: .horizontal) {
-                if dynamicTypeSize < .accessibility1 {
-                    HStack(alignment: .top, spacing: CouliSpacing.s4) {
-                        AmountGrid(items: [left], valueStyle: valueStyle, amountHidden: false)
-                            .fixedSize(horizontal: true, vertical: false)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        AmountGrid(items: [right], valueStyle: valueStyle, amountHidden: hidden)
-                            .fixedSize(horizontal: true, vertical: false)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                VStack(alignment: .leading, spacing: CouliSpacing.s3) {
-                    AmountGrid(items: [right], valueStyle: valueStyle, amountHidden: hidden)
-                    AmountGrid(items: [left], valueStyle: valueStyle, amountHidden: false)
-                }
-            }
-        } else if let left {
-            AmountGrid(items: [left], valueStyle: valueStyle, amountHidden: false)
-        } else if let right {
-            AmountGrid(items: [right], valueStyle: valueStyle, amountHidden: hidden)
-        }
-    }
 }
 
 /// 商品图：image_url 加载中、为 null 或失败时露出占位底（APP-06a 第 22 条）；装饰，读屏不读。无图时占位写「商品图」；

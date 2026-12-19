@@ -85,7 +85,7 @@ extension WalletDraftTexts {
         "realname.consent.cancel": "暂不认证",
         // 代拟：实名完成后的轻提示
         "realname.done": "实名认证已完成",
-        "labor.title": "劳务协议签署",
+        "labor.title": "劳务协议",
         "labor.intro": "首次提现前需要签署劳务协议。签一次，之后的提现都有效；协议更新需要重新签署时会再提示你",
         "labor.name": "劳务协议",
         "labor.version": "版本 {version}",

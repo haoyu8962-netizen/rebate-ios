@@ -7,10 +7,13 @@ import Trade
 /// 搜索页用到的文案键（三端同名）。契约 texts.default.json 已有的（error.*、external_page.retry）直接取；其余是 App 草稿表
 /// SearchDraftTexts 里「待定稿，不得提审」的键（TODO(N-27)）。本模块不出现中文，文案一律经 `SearchTexts` 取。
 public enum SearchKeys {
+    public static let toGrid = "search.layout.grid"
+    public static let toList = "search.layout.list"
     public static let back = "search.back"
     public static let placeholder = "search.placeholder"
     public static let clear = "search.clear"
     public static let submit = "search.submit"
+    public static let hotWordsTitle = "search.hot_words.title"
     public static let historyTitle = "search.history.title"
     public static let historyClear = "search.history.clear"
     public static let tabsLabel = "search.tabs"
@@ -113,6 +116,9 @@ public final class SearchPageConfig: ObservableObject {
     /// 输入框文字与价格区间面板未提交的草稿：放在随路由目的地存活的配置里，返回本页、界面重建后不丢（共性 17），
     /// 并随页面状态持久化（共性 20）。
     @Published public var input = ""
+    @Published var prefersGrid = false
+    var layoutAnchor: SearchResultAnchor?
+    var detailAnchor: SearchResultAnchor?
     @Published public var priceDraftMin: String?
     @Published public var priceDraftMax: String?
     @Published public var showsPriceSheet = false
@@ -128,6 +134,7 @@ public final class SearchPageConfig: ObservableObject {
     /// 页面已真正出栈（`leave()`）：之后不再记录视口顶部的卡。
     private var departed = false
     public var onBack: () -> Void = {}
+    public var loadHotWords: @MainActor () async -> SearchHotWords? = { nil }
     /// 打开商品详情（经 Router 打开 ProductDetail：platform、product_key、item_ref）。
     public var onOpenProduct: (_ platform: String, _ productKey: String, _ itemRef: String?) -> Void = { _, _, _ in }
     /// 列表卡的【购买】（APP-06b：App 交给本页的 OpenPurchaseController.buy；点击前已核对平台购买状态）。

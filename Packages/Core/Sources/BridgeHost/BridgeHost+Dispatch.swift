@@ -1,5 +1,11 @@
 import Foundation
 
+/// 可选能力。只交给拥有当前邀请页容器的实现，外部网页没有此能力。
+@MainActor
+public protocol InviteSharing: AnyObject {
+    func shareInvite(_ content: [String: Any], isCurrent: @escaping @MainActor () -> Bool) async -> BridgeOutcome
+}
+
 /// BridgeHost 的分派：协议准入、强更守卫、归属核对都已通过，把方法交给能力实现。
 extension BridgeHost {
     func dispatch(
@@ -42,6 +48,19 @@ extension BridgeHost {
         }
     }
 
+    private func dispatchShare(_ params: [String: Any], owner: BridgeCallOwner) async -> BridgeOutcome {
+        guard let sharing = services as? InviteSharing,
+              let content = params["content"] as? [String: Any],
+              params["channel"] == nil || params["channel"] as? String == "system" else {
+            return .fail(BridgeCode.notSupported)
+        }
+        return await sharing.shareInvite(content) { [weak self] in
+            guard let self, !Task.isCancelled, owner.validity.isValid, !disabledMethods().contains("share.open"),
+                  caller().update == BridgeUpdateState.supported else { return false }
+            return stillOwned(generation: owner.generation, state: owner.state)
+        }
+    }
+
     /// 剪贴板、权限、埋点。
     private func dispatchDevice(
         _ method: String,
@@ -49,6 +68,8 @@ extension BridgeHost {
         owner: BridgeCallOwner
     ) async -> BridgeOutcome {
         switch method {
+        case "share.open":
+            await dispatchShare(params, owner: owner)
         case "clipboard.write":
             services.clipboardWrite(text: JSONKind.string(params, "text") ?? "")
         case "clipboard.read":

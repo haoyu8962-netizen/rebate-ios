@@ -25,6 +25,9 @@ extension ApiClient {
             ready = sentReady
             outcome = sentOutcome
         }
+        if let streamed = agentResponse(outcome, ready: ready, options: options) {
+            return streamed
+        }
         guard case let .response(_, headers, body) = outcome, let envelope = Envelope.parse(body) else {
             return transportFailure(outcome, ready, options.held)
         }
@@ -62,11 +65,6 @@ extension ApiClient {
     }
 
     /// 本地拒绝：释放本次占用的未决键（出现过结果未知的恢复为 unknown，从未发出的新记录删除）。
-    func rejected(_ reason: String, _ options: RunOptions) -> ApiResult {
-        releaseHeld(options)
-        return .localReject(reason: reason)
-    }
-
     /// 释放这次调用持有的未决键占用（只对自己持有的生效）。
     func releaseHeld(_ options: RunOptions) {
         if let held = options.held {

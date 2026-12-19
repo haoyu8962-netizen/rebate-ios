@@ -4,7 +4,7 @@ import Foundation
 /// Router（当前路由）与浮层（当前浮层）都按它判断。三端同名。
 public enum ClipboardSensitive {
     public static let routes: Set<String> = [
-        "Login", "BindPhone", "RealName", "PayoutAccount", "Withdraw", "LaborAgreement", "DeleteAccount", "FindOrder",
+        "Login", "BindPhone", "RealName", "PayoutAccount", "Withdraw", "LaborAgreement", "DeleteAccount",
         "ForceUpdate",
     ]
 

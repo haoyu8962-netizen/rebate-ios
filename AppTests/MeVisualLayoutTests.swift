@@ -124,24 +124,27 @@ final class MeVisualLayoutTests: MeVisualTestCase {
 
     // MARK: - 身份卡（M5–M8）
 
-    /// 内边距 16、横向 12、头像 56 + 人形 32、昵称 17、纵向 4；卡高 88（56 + 上下 16）。
+    /// UI-r3 身份行（personal.css .idRow4）：不再是白卡，直接放在页面渐变底上；头像 56（s12 48 + s2 8）、品牌标 40（me-mark 图）；
+    /// 行无左内边距（与页面内容左缘 16 对齐）、上下各 s1 4 → 行高 56 + 4 × 2 = 64；横向 s3 12；昵称 title 22（tokens.font.size.title）；纵向 s1 4。
     func testIdentityCardGeometry() async throws {
         try await open(waitFor: "me.avatar")
         let card = try rect("me.identity")
         let avatar = try rect("me.avatar")
         assertNear(avatar.width, 56, 0.5, "头像宽")
         assertNear(avatar.height, 56, 0.5, "头像高")
-        assertNear(try rect("me.avatar.icon").width, 32, 1, "人形 32")
-        assertNear(avatar.minX - card.minX, 16, 1, "左内边距 16")
-        assertNear(card.height, 88, 3, "卡高 = 头像 + 上下 16")
+        assertNear(try rect("me.avatar.icon").width, 40, 1, "品牌标 40（MeAvatar 固定 40）")
+        assertNear(avatar.minX - card.minX, 0, 1, "身份行无左内边距：头像贴内容左缘")
+        assertNear(card.minX, 16, 1, "内容左缘 16")
+        assertNear(card.height, 56 + 4 * 2, 3, "行高 = 头像 56 + 上下 s1 4")
         let name = try rect("me.nickname")
         assertNear(name.minX - avatar.maxX, 12, 1, "横向 12")
-        try assertBase("me.nickname", 17, "昵称")
+        try assertBase("me.nickname", 22, "昵称（title 22）")
         XCTAssertEqual(try text("me.nickname"), "凑狸用户")
         assertNear(try rect("me.invite.row").minY - name.maxY, 4, 1.5, "右栏纵向 4")
     }
 
-    /// M8：一条流式行，12 号；码紧随标签；复制紧随码（视觉 16、命中 44 以图标为中心、不撑高本行：行高 18）；默认宽度下邀请人同行。
+    /// UI-r3 .idTitle4 / .idCopy4：邀请关系做成小标签跟在昵称同排（流式间距 s2 8 + 标签左右内边距 s2 8 → 字距昵称 16）；
+    /// 下一行是「我的邀请码」+ 码 + 复制（12 号，行高 18，复制命中 44 不撑高）。复制命中区不盖邀请人（旧断言「项间 12」的意图）。
     func testInviteRowFlow() async throws {
         let (_, image) = try await open(waitFor: "me.invite.row")
         let row = try rect("me.invite.row")
@@ -151,25 +154,55 @@ final class MeVisualLayoutTests: MeVisualTestCase {
         try assertBase("me.invite.inviter", 12, "邀请人")
         XCTAssertEqual(try text("me.invite.code"), "K7M3QX")
         XCTAssertEqual(try text("me.invite.inviter"), "邀请人：已绑定")
-        try assertSameLine("me.invite.code", "me.invite.inviter", "默认宽度同一行")
+        try assertSameLine("me.nickname", "me.invite.inviter", "邀请关系与昵称同排")
+        let inviter = try rect("me.invite.inviter")
+        try assertNear(inviter.minX - rect("me.nickname").maxX, 16, 1.5, "昵称 → 邀请人字 = 流式 8 + 标签内边距 8")
+        XCTAssertLessThanOrEqual(inviter.maxY, row.minY + 0.5, "邀请码行在昵称行之下")
         try assertSameLine("me.invite.code", "me.invite.copy", "复制同一行")
         let code = try rect("me.invite.code")
         let copy = try rect("me.invite.copy")
         XCTAssertGreaterThanOrEqual(copy.minX, code.maxX - 0.5, "复制在码之后")
         XCTAssertLessThanOrEqual(copy.minX - code.maxX, 10, "复制紧随码末字")
-        XCTAssertGreaterThanOrEqual(try rect("me.invite.inviter").minX - copy.maxX, 11, "项间 12")
         try assertHitCentered("me.invite.copy.hit", covers: "me.invite.copy", visual: 16, "复制")
+        // 旧断言「命中区与邀请人不相交」是邀请人与复制同一行时的写法。新稿邀请人是上一行昵称旁的不可点标签，邀请码行与它只隔 s1 4；
+        // 16 的图标配 44 命中区、以图标为中心，上沿必然伸进标签下沿（稿里复制按钮本身也用负外边距把命中区伸进上下行）。
+        // 换成三条：图标本身不碰标签、命中区压入不过文字中线、不盖别的可点控件——邀请码行上移贴到标签上、或命中区抢别的点击时仍会失败。
+        let hit = try rect("me.invite.copy.hit")
+        let tag = inviter.insetBy(dx: -CouliSpacing.s2, dy: -CouliSpacing.s1)
+        assertDisjoint(copy, tag, "复制图标不压邀请人标签（标签 = 文字外扩内边距 8 / 4）")
+        XCTAssertGreaterThanOrEqual(
+            hit.minY, inviter.midY,
+            "复制命中区最多压到邀请人文字下半（点标签上半不会误触复制）：命中区上沿 \(hit.minY)，文字中线 \(inviter.midY)"
+        )
+        let records = page.map { Array($0.probes.records.values) } ?? []
+        for other in records where other.role == "hit" && other.id != "me.invite.copy.hit" {
+            assertDisjoint(hit, other.rect, "复制命中区不盖 \(other.id)")
+        }
         XCTAssertGreaterThan(count(image, in: copy, near: pixel(CouliColor.textLink, dark: false)), 5, "复制图标链接色")
     }
 
-    /// G-M08 / G05：invite_code=null 整段邀请码不显示、不显示原因；邀请人仍在；「推广与邀请」组照常（不按 null 推断未成年）。
+    /// G-M08 / G05 + 契约 getMe.invite_blocked_reason（BR-INV-18 / 19）：invite_code=null 时整段邀请码不显示、不显示原因；邀请人仍在。
+    /// unavailable（其他暂不可邀请）→「推广与邀请」组照常、邀请页里说「暂不可邀请」；self_minor（已识别未满 18）→ 整组隐藏。
+    /// 共用向量 me_no_invite_code 没有这个字段（不改共用文件），这里在报文副本上补。
     func testNoInviteCodeHidesOnlyTheCode() async throws {
-        let (host, _) = try await open(Setup(profile: "me_no_invite_code"), waitFor: "me.invite.inviter")
-        for id in ["me.invite.label", "me.invite.code", "me.invite.copy", "me.invite.copy.hit"] {
-            XCTAssertFalse(has(id), "\(id) 不显示")
+        for reason in ["unavailable", "self_minor"] {
+            var me = try MeVisualData.profile("me_no_invite_code")
+            me["invite_blocked_reason"] = reason
+            let body = try WalletVisualData.json(me)
+            let setup = Setup(profile: "me_no_invite_code", reply: .envelope(code: 0, data: body, headers: [:]))
+            let (host, _) = try await open(setup, waitFor: "me.invite.inviter")
+            for id in ["me.invite.label", "me.invite.code", "me.invite.copy", "me.invite.copy.hit"] {
+                XCTAssertFalse(has(id), "\(reason)：\(id) 不显示")
+            }
+            let grid = host.controller.view(host.repo.state, masked: false).grid
+            if reason == "unavailable" {
+                XCTAssertTrue(grid.contains { $0.item == "邀请好友" }, "unavailable：邀请好友照常（BR-INV-18）")
+                XCTAssertTrue(has("me.grid.promo"), "unavailable：推广与邀请组照常（G-M08）")
+            } else {
+                XCTAssertFalse(grid.contains { $0.group == MeView.groupPromo }, "self_minor：整组隐藏（BR-INV-19）")
+                XCTAssertFalse(has("me.grid.promo"), "self_minor：推广与邀请组不显示")
+            }
         }
-        XCTAssertTrue(host.controller.view(host.repo.state, masked: false).grid.contains { $0.item == "邀请好友" })
-        XCTAssertTrue(has("me.grid.promo"), "推广与邀请组照常（G-M08）")
     }
 
     /// 可补填数据下身份卡「未绑定」、码 R8T4WN、¥0；补填条不显示（G-M06）。
@@ -182,12 +215,13 @@ final class MeVisualLayoutTests: MeVisualTestCase {
 
     // MARK: - 余额卡（M9–M11）
 
-    /// 内边距 20、首行紧凑（≤ 24，不被眼睛 44 命中撑高）、眼睛 20 间距 4、行距 12。
+    /// 内边距 20、首行紧凑（不被眼睛 44 命中撑高）、眼睛 20 间距 4、行距 12。UI-r3 首行右侧多了「钱包 ›」（D-21）：命中 44、上下各收 s2 8，
+    /// 首行视觉高上限 = 44 − 8 × 2 = 28。
     func testHeroHeaderCompact() async throws {
         try await open(waitFor: "me.hero.titleRow")
         let hero = try rect("me.hero")
         let row = try rect("me.hero.titleRow")
-        XCTAssertLessThanOrEqual(row.height, 24, "首行视觉高")
+        XCTAssertLessThanOrEqual(row.height, 28.5, "首行视觉高 ≤ 28（钱包入口 44 − 上下 8）")
         assertNear(row.minY - hero.minY, 20, 1.5, "上内边距 20")
         let title = try rect("me.hero.title")
         assertNear(title.minX - hero.minX, 20, 1, "左内边距 20")
@@ -213,14 +247,15 @@ final class MeVisualLayoutTests: MeVisualTestCase {
         assertNear(try rect("me.estimate").minY - rowBottom, 12, 3, "第二行 → 预估块 12")
     }
 
-    /// M11：钟表 14 + 标签 14、数值 22、纵向 2；到卡底 20；不出现无字段的两行（G-M02）。
+    /// M11：钟表 14 + 标签 14、数值 22；UI-r3 标签与数值同排（流式横距 s2 8），数值不再落到下一行；到卡底 20；不出现无字段的两行（G-M02）。
     func testEstimateBlock() async throws {
         try await open(waitFor: "me.estimate")
         assertNear(try rect("me.estimate.clock").width, 14, 1, "钟表 14（现状 16）")
         try assertBase("me.estimate.label", 14, "预估收益")
         try assertBase("me.estimate.value", 22, "数值")
         XCTAssertEqual(try text("me.estimate.label"), "预估收益")
-        try assertNear(try rect("me.estimate.value").minY - rect("me.estimate.label").maxY, 2, 1.5, "纵向 2")
+        try assertSameLine("me.estimate.label", "me.estimate.value", "标签与数值同排")
+        try assertNear(try rect("me.estimate.value").minX - rect("me.estimate.label").maxX, 8, 1.5, "横距 s2 8")
         try assertNear(try rect("me.hero").maxY - rect("me.estimate").maxY, 20, 1.5, "下内边距 20")
         XCTAssertFalse(allTexts.contains { $0.contains("其中已收货") || $0.contains("最早预计") }, "G-M02 不显示")
     }
@@ -244,13 +279,16 @@ final class MeVisualLayoutTests: MeVisualTestCase {
 extension MeVisualLayoutTests {
     // MARK: - 宫格（M14）
 
-    /// 每组一张白卡：左右下 8、上 16、标题缩进 8、标题 17、4 列、格高 ≥ 72、图标 24；顺序照 brief §2.8；无收藏夹 / 分享赚（G-M07）。
+    /// 每组一张白卡：左右下 8、上 16、标题缩进 8、标题 17、格高 ≥ 72、图标 24；列数 = 本组格数（最多 4，EntryGrid columns: min(4, n)），
+    /// 格宽 = (358 − 左右 8 × 2) / 列数。分组与顺序照 UI-r3 personal.js personPage4：「订单与钱包」= 我的订单、提现记录、余额流水，3 格 3 列
+    /// （rebateGroup，--slots:3；「钱包」改为余额卡「钱包 ›」）；「设置」改到标题栏齿轮（UI-r3 memberHeading4）。负责人 2026-12-18 定：不再提供
+    /// 「找回订单」入口（取代 12-04 D-21 的四格），订单帮助在「订单」页右上，不在宫格。
     func testGridGeometryAndOrder() async throws {
         try await open(waitFor: "me.grid.more")
         let groups: [(String, [String])] = [
-            ("orders_wallet", ["我的订单", "钱包", "余额流水", "找回订单"]),
+            ("orders_wallet", ["我的订单", "提现记录", "余额流水"]),
             ("promo", ["邀请好友"]),
-            ("more", ["帮助中心", "联系客服", "授权管理", "设置"]),
+            ("more", ["帮助中心", "联系客服", "授权管理"]),
         ]
         for (group, items) in groups {
             let card = try rect("me.grid.\(group)")
@@ -258,11 +296,12 @@ extension MeVisualLayoutTests {
             try assertBase("me.grid.\(group).title", 17, "\(group) 标题")
             assertNear(title.minY - card.minY, 16, 2, "\(group) 上 16")
             assertNear(title.minX - card.minX, 16, 1, "\(group) 标题 = 卡内 8 + 缩进 8")
+            let columns = CGFloat(min(4, items.count))
             var left = card.minX + 8
             for item in items {
                 let cell = try rect("me.cell.\(item)")
                 assertNear(cell.minX, left, 1, "\(item) 顺次排列、卡内左 8")
-                assertNear(cell.width, (358 - 16) / 4, 1, "\(item) 4 列")
+                assertNear(cell.width, (358 - 16) / columns, 1, "\(item) \(Int(columns)) 列")
                 XCTAssertGreaterThanOrEqual(cell.height, 71.5, "\(item) 格高 ≥ 72")
                 assertInside(try rect("me.cell.\(item).icon"), cell, "\(item) 图标在格内")
                 assertNear(try rect("me.cell.\(item).icon").width, 24, 1, "\(item) 图标 24")
@@ -270,12 +309,13 @@ extension MeVisualLayoutTests {
             }
             try assertNear(card.maxY - rect("me.cell.\(items[0])").maxY, 8, 1.5, "\(group) 下 8")
         }
-        for gone in ["收藏夹", "分享赚", "收益看板"] {
-            XCTAssertFalse(has("me.cell.\(gone)"), "\(gone) 不显示（G-M07，内测路由）")
+        for gone in ["我的收藏", "分享赚", "收益看板", "补填邀请码"] {
+            XCTAssertFalse(has("me.cell.\(gone)"), "\(gone) 不显示（since.ios 为 null / 本端无页面）")
         }
+        XCTAssertFalse(has("me.cell.找回订单"), "找回订单不显示（负责人 2026-12-18）")
     }
 
-    /// 公开版：收益看板紧跟邀请好友、图标是柱状图（G-M17，现状 trend）；开关或路由任一不满足都不显示。
+    /// 公开版：收益看板紧跟邀请好友、图标是 UI-r3 的 trend（personal.js promoters 'trend'；原 G-M17 柱状图已被新稿替换）；开关或路由任一不满足都不显示。
     func testEarningsCellBarChart() async throws {
         let routes = try MeVisualData.routes("routes_public")
         let (_, image) = try await open(Setup(custom: true, routes: routes, earnings: true),
@@ -284,7 +324,7 @@ extension MeVisualLayoutTests {
         let nearest = await nearestIcon(image, in: try rect("me.cell.收益看板.icon"),
                                         candidates: ["chart.bar", "chart.line.uptrend.xyaxis"],
                                         background: CouliColor.backgroundSurface, ink: CouliColor.textPrimary)
-        XCTAssertEqual(nearest, "chart.bar", "收益看板 = 柱状图")
+        XCTAssertEqual(nearest, "chart.line.uptrend.xyaxis", "收益看板 = 趋势图（UI-r3）")
         let beta = try MeVisualData.routes("routes_beta")
         for (name, available, flag) in [("开关关", routes, false), ("路由缺", beta, true)] {
             try await open(Setup(custom: true, routes: available, earnings: flag), waitFor: "me.cell.邀请好友")
@@ -294,7 +334,8 @@ extension MeVisualLayoutTests {
 
     // MARK: - 游客（M13）
 
-    /// 内边距 16、行与按钮 16、标题 17、说明 14、通栏【登录 / 注册】视觉 48；无铃铛、余额卡、引导条；只有「更多服务」两格。
+    /// 内边距 16、行与按钮 16、标题 17、说明 14、通栏【登录 / 注册】视觉 48；无铃铛、余额卡、引导条；「更多服务」只剩帮助中心一格，
+    /// 「设置」在标题栏齿轮（UI-r3），执行器的游客宫格仍给 Settings。
     func testGuestCard() async throws {
         let setup = Setup(profile: nil, canvas: .init(height: 844), guest: true, phase: nil)
         let (host, _) = try await open(setup, waitFor: "me.guest.login")
@@ -319,7 +360,9 @@ extension MeVisualLayoutTests {
         }
         assertNear(try rect("me.grid.more").minY - card.maxY, 12, 1, "更多服务在下方 12")
         XCTAssertTrue(has("me.cell.帮助中心"))
-        XCTAssertTrue(has("me.cell.设置"))
+        XCTAssertFalse(has("me.cell.设置"), "设置不在宫格（在标题栏）")
+        XCTAssertTrue(host.controller.view(host.repo.state, masked: false).grid.contains { $0.route == "Settings" },
+                      "标题栏齿轮的来源：游客宫格仍有 Settings")
         XCTAssertFalse(has("me.cell.联系客服"))
         XCTAssertEqual(host.repo.state.phase, .idle, "游客不读 getMe")
     }

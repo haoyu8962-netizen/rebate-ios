@@ -108,9 +108,10 @@ final class ErrorActionExplicitActionTests: XCTestCase {
 
     func testCodesWithExplicitActionsAreNotToasts() throws {
         // error-codes.yaml 里动作不是「仅提示 / 提示重新输入 / 按 reason 提示」的码。
+        // 30205（表里动作「跳找回记录」）不在此列：负责人 2026-12-18 不做找回订单，它不再跳页，只提示（见下一条用例）。
         let explicit = [
             10001, 10002, 10003, 10004, 10005, 10006, 10007, 10402, 10404, 10405, 20004, 20901, 20902,
-            30101, 30102, 30103, 30104, 30111, 30121, 30132, 30141, 30143, 30144, 30151, 30153, 30205, 30206,
+            30101, 30102, 30103, 30104, 30111, 30121, 30132, 30141, 30143, 30144, 30151, 30153, 30206,
             30302, 30304, 30305, 30306, 30307, 30308, 30309, 30408, 30413, 30416, 30501, 30502, 30504, 30505,
             30506, 30602, 30701, 30802, 30803, 30804, 40901, 42901, 44001, 44003, 50001, 50301, 50302, 50303,
             50304, 50305, 50401,
@@ -125,5 +126,20 @@ final class ErrorActionExplicitActionTests: XCTestCase {
         }
         XCTAssertEqual(try map(30411, data: ["reason": "mergeable"]).action, ErrorPageAction.mergeConfirm)
         XCTAssertEqual(try map(30411).kind, .toast, "30411 无 reason 仅提示")
+    }
+
+    /// 负责人 2026-12-18 不做找回订单：30205（已提交过该订单的找回）不再跳 FindOrder，也不给任何跳页或界面动作，按字典文案提示一次。
+    /// 契约 error-codes.yaml 的 action 列仍写「跳找回记录」（待契约仓库同步），这里按新决定断言。
+    func test30205NoLongerNavigates() throws {
+        for operation in ["createOrderClaim", "getMe"] {
+            let effect = try map(30205, operation: operation)
+            XCTAssertNotEqual(effect.kind, .navigate, operation)
+            XCTAssertNil(effect.route, "\(operation)：不跳页")
+            XCTAssertNil(effect.action, "\(operation)：没有界面动作")
+            XCTAssertEqual(effect.kind, .toast, "\(operation)：只提示")
+            XCTAssertEqual(effect.textKey, "error.30205", operation)
+            XCTAssertEqual(effect.replay, ReplayMode.none, operation)
+            XCTAssertFalse(effect.registerPending, operation)
+        }
     }
 }

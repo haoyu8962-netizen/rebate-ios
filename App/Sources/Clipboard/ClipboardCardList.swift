@@ -150,6 +150,7 @@ private struct ClipboardCardSheet: ViewModifier {
 
     func body(content: Content) -> some View {
         let list = list
+        let draft = clipboard.lookup.flatMap { !$0.selectingShare && $0.origin == clipboard.currentOrigin() ? $0 : nil }
         content.couliSheet(
             isPresented: list != nil,
             dismissOnScrim: { list.map { clipboard.dismissResult($0.id) } },
@@ -159,5 +160,10 @@ private struct ClipboardCardSheet: ViewModifier {
                 }
             }
         )
+        .couliSheet(isPresented: draft != nil, dismissOnScrim: { draft.map(clipboard.closeLookup) }, sheet: {
+            if let draft {
+                RebateLookupView(clipboard: clipboard, draft: draft)
+            }
+        })
     }
 }

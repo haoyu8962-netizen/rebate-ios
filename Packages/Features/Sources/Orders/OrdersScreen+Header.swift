@@ -3,32 +3,34 @@ import Generated
 import OrderCore
 import SwiftUI
 
-/// 列表头部（brief §2.1，Orders-v2 自上而下）：标题行（视觉 44）→ 置顶找回行（G-O04）→ 断网提示条 → 子 Tab → 搜索框 → 分组胶囊 → 筛选行。
-/// 胶囊与筛选视觉 32、命中区 44 由上下各 6 的透明扩展给出（不撑高视觉，两行扩展相接不重叠，§9 风险 1）。
+/// 列表头部（第 4 批新稿「我的订单」）：标题行（大标题 + 右上 搜索、眼睛、订单帮助）→ 置顶帮助行（G-O04）→ 断网提示条 → 子 Tab（系统分段）
+/// → 搜索框（新稿没有常驻搜索框：点右上搜索图标才展开，有搜索词时一直展开）→ 三个下拉（状态、平台、月份；放不下时整项换行）。
 extension OrdersScreen {
     // MARK: - 标题行
 
     var titleBar: some View {
-        HStack(alignment: .center, spacing: CouliSpacing.s2) {
-            OrderProbedText(texts.text(OrderKeys.title), style: .title, weight: .couliSemibold, probeID: "orders.title")
+        HStack(alignment: .center, spacing: CouliSpacing.s1) {
+            OrderProbedText(texts.pick(OrderKeys.pageTitle, or: OrderKeys.title), style: .title, weight: .couliBold,
+                            probeID: "orders.title")
                 .foregroundColor(CouliColor.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: CouliSpacing.s2)
+            searchToggle
+            AmountMaskButton(mask: mask, texts: texts)
+                .couliProbe("orders.mask.hit", role: "hit")
+                .fixedSize()
             if !snapshot.claimPinned {
-                // 右上入口（置顶时不显示，G-O04）。标识 orders.findEntry 也是登录 / OAuth 冒烟「进了订单页」的标志，不改
-                Button(action: config.onFindOrder) {
-                    OrderProbedText(texts.text(OrderKeys.findEntry), style: .footnote, weight: .couliSemibold,
-                                    probeID: "orders.findEntry.label")
-                        .foregroundColor(CouliColor.brandEmphasis)
-                        .fixedSize(horizontal: false, vertical: true)
-                        // 辅助字号下会折行、掉出标题行：带描边，明确是按钮（D10-1223 按钮口径）
-                        .couliTextButtonOutline(dynamicTypeSize.isAccessibilitySize)
-                        .frame(minWidth: CouliHitTarget.minimum, minHeight: CouliHitTarget.minimum)
-                        .contentShape(Rectangle())
+                // 右上「订单帮助」（信息图标；置顶时不显示，G-O04）。标识 orders.findEntry 也是登录 / OAuth 冒烟「进了订单页」的标志，不改
+                Button(action: config.onOrderHelp) {
+                    CouliIconView(.info, size: CouliComponentMetric.iconMedium)
+                        .foregroundColor(CouliColor.textPrimary)
+                        .couliProbe("orders.findEntry.label", role: "icon")
+                        .couliHitTarget()
                 }
                 .buttonStyle(CouliPlainButtonStyle())
                 .couliProbe("orders.findEntry", role: "hit")
+                .accessibilityLabel(Text(verbatim: texts.text(OrderKeys.helpEntry)))
                 .accessibilityIdentifier("orders.findEntry")
             }
         }
@@ -37,6 +39,34 @@ extension OrdersScreen {
         .couliProbe("orders.titleRow", role: "row")
         .frame(maxWidth: OrderLayout.maxContentWidth)
         .frame(maxWidth: .infinity)
+    }
+
+    /// 搜索框是否展开：点过右上搜索图标，或框里有字、或当前查询带搜索词（返回、恢复后照样看得到搜索条件）。
+    var searchShown: Bool {
+        searchOpen || !snapshot.searchText.isEmpty || snapshot.query.keyword != nil
+    }
+
+    /// 右上搜索图标：收起时展开搜索框并聚焦；已展开且没有搜索词时收起，有搜索词时只聚焦（清空仍用框内【清除】）。
+    var searchToggle: some View {
+        Button {
+            if searchShown, snapshot.searchText.isEmpty, snapshot.query.keyword == nil {
+                searchFocused = false
+                searchOpen = false
+            } else {
+                searchOpen = true
+                // 框要到下一轮才挂上；只在点击时聚焦，滑回顶部或从详情返回不弹键盘
+                Task { @MainActor in searchFocused = true }
+            }
+        } label: {
+            CouliIconView(.search, size: CouliComponentMetric.iconMedium)
+                .foregroundColor(searchShown ? CouliColor.brandEmphasis : CouliColor.textPrimary)
+                .couliHitTarget()
+        }
+        .buttonStyle(CouliPlainButtonStyle())
+        .couliProbe("orders.searchToggle", role: "hit")
+        .accessibilityLabel(Text(verbatim: texts.text(OrderKeys.searchLabel)))
+        .accessibilityValue(Text(verbatim: texts.text(searchShown ? OrderKeys.expanded : OrderKeys.collapsed)))
+        .accessibilityIdentifier("orders.searchToggle")
     }
 
     var controls: some View {
@@ -48,20 +78,21 @@ extension OrdersScreen {
                 staleBanner(at).padding(.bottom, CouliSpacing.s3)
             }
             scopeTabs.padding(.bottom, CouliSpacing.s3)
-            searchField.padding(.bottom, CouliSpacing.s3)
-            groupChips
+            if searchShown {
+                searchField.padding(.bottom, CouliSpacing.s3)
+            }
             filterRow
         }
-        .padding(.top, CouliSpacing.s2)
+        .padding(.top, CouliSpacing.s1)
     }
 
-    /// 置顶找回行（OrdersClaimPinned）：`brand.subtle` 浅底圆角整行，找回图标 20 + 「未跟单？去找回」17/600 + ›；整行一个目标 → FindOrder。
+    /// 置顶帮助行（OrdersClaimPinned）：`brand.subtle` 浅底圆角整行，提示图标 20 + 「订单帮助」17/600 + ›；整行打开 Help。
     var pinnedFindRow: some View {
-        Button(action: config.onFindOrder) {
+        Button(action: config.onOrderHelp) {
             HStack(alignment: .center, spacing: CouliSpacing.s2) {
-                CouliIconView(.claim, size: CouliComponentMetric.iconMedium)
+                CouliIconView(.info, size: CouliComponentMetric.iconMedium)
                     .couliProbe("orders.findPinned.icon", role: "icon")
-                OrderProbedText(texts.text(OrderKeys.findEntry), style: .body, weight: .couliSemibold,
+                OrderProbedText(texts.text(OrderKeys.helpEntry), style: .body, weight: .couliSemibold,
                                 probeID: "orders.findPinned.label")
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: CouliSpacing.s2)
@@ -107,39 +138,43 @@ extension OrdersScreen {
 
     // MARK: - 子 Tab / 搜索
 
+    /// 子 Tab「自购订单 / 分享订单」：系统分段控件（界面规则 ios.md §1「分段」），强调色只经 tint；容器命中区 ≥ 44。
+    /// 换段仍走原来的动作：收起搜索框与键盘，再 `controller.setScope`（换范围时的加载与筛选重置由控制器负责）；受限时整组禁用。
+    /// 系统分段的每一段不是独立视图，没法再挂每段的测量探针 `orders.tab.<scope>`；段上的读屏标识照旧挂在段文字上。
     var scopeTabs: some View {
-        HStack(spacing: CouliSpacing.s1) {
+        Picker(selection: scopeSelection) {
             ForEach([OrderQuery.selfScope, OrderQuery.shareScope], id: \.self) { scope in
-                let selected = snapshot.query.scope == scope
-                Button {
-                    if !selected {
-                        searchFocused = false
-                        controller.setScope(scope)
-                    }
-                } label: {
-                    Text(verbatim: texts.text(scope == OrderQuery.selfScope ? OrderKeys.tabSelf : OrderKeys.tabShare))
-                        .couliFont(.footnote, weight: selected ? .couliSemibold : .regular)
-                        .foregroundColor(selected ? CouliColor.textPrimary : CouliColor.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, minHeight: CouliHitTarget.minimum)
-                        .background(
-                            RoundedRectangle(cornerRadius: CouliRadius.small, style: .continuous)
-                                .fill(selected ? CouliColor.backgroundSurface : Color.clear)
-                        )
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(CouliPlainButtonStyle())
-                .disabled(snapshot.blocked)
-                .couliProbe("orders.tab.\(scope)", role: "hit")
-                .accessibilityAddTraits(selected ? [.isSelected] : [])
-                .accessibilityIdentifier("orders.tab.\(scope)")
+                Text(verbatim: scopeLabel(scope))
+                    .accessibilityIdentifier("orders.tab.\(scope)")
+                    .tag(scope)
             }
+        } label: {
+            Text(verbatim: texts.pick(OrderKeys.pageTitle, or: OrderKeys.title))
         }
-        .padding(CouliSpacing.s1)
-        .background(
-            RoundedRectangle(cornerRadius: CouliRadius.button, style: .continuous).fill(CouliColor.backgroundMuted)
-        )
+        .pickerStyle(.segmented)
+        .tint(CouliColor.brandEmphasis)
+        .disabled(snapshot.blocked)
+        .frame(maxWidth: .infinity, minHeight: CouliHitTarget.minimum)
         .couliProbe("orders.tabs", role: "tabs")
+        .accessibilityIdentifier("orders.tabs")
+    }
+
+    func scopeLabel(_ scope: String) -> String {
+        scope == OrderQuery.selfScope
+            ? texts.pick(OrderKeys.tabSelfOrders, or: OrderKeys.tabSelf)
+            : texts.pick(OrderKeys.tabShareOrders, or: OrderKeys.tabShare)
+    }
+
+    var scopeSelection: Binding<String> {
+        Binding(
+            get: { controller.snapshot.query.scope },
+            set: { scope in
+                guard scope != controller.snapshot.query.scope else { return }
+                searchFocused = false
+                searchOpen = false
+                controller.setScope(scope)
+            }
+        )
     }
 
     var searchField: some View {

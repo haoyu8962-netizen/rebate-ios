@@ -111,7 +111,12 @@ final class HomeVisualLayoutTests: HomeVisualUITestCase {
                 XCTAssertEqual(column.frame.midX, 420, accuracy: 1)
             }
             let cells = layout.filter { $0.role == "icon-cell" }.sorted { $0.frame.minY < $1.frame.minY }
-            XCTAssertEqual(cells.count, 10)
+            // 第 4 批新稿：正式首页（已同意）把 3 个平台格与「新人指南」提到原生平台栏，金刚区只画 6 个品类格；
+            // 基本模式首页不接平台栏，仍按下发的 10 格画
+            XCTAssertEqual(cells.count, level == "basic" ? 10 : 6)
+            if level != "basic" {
+                XCTAssertTrue(element("home.beginner").exists, "新人指南已在平台栏标题行（home.beginner）")
+            }
             let top = try XCTUnwrap(cells.first?.frame.minY)
             XCTAssertEqual(cells.filter { abs($0.frame.minY - top) < 1 }.count, 5)
         }
@@ -120,7 +125,8 @@ final class HomeVisualLayoutTests: HomeVisualUITestCase {
     func testLargeTextNativeButtonsFitAndRemainReachable() throws {
         for width in [320, 390] {
             try launch(.standard(width: width, category: "accessibilityExtraLarge"))
-            for id in ["home.guest.login", "clipboard.homeCard.paste", "home.askAI"] {
+            // 第 4 批新稿：粘贴控件在互动卡（平台栏下、游客价值卡上）里；reveal 只往下滚，按自上而下的顺序找
+            for id in ["clipboard.homeCard.paste", "home.guest.login", "home.askAI"] {
                 assertHit(try reveal(id))
             }
             let labels = try probes().filter { $0.role == "button-label" }
@@ -133,11 +139,13 @@ final class HomeVisualLayoutTests: HomeVisualUITestCase {
 
     /// S2-3；规划 origin/main:规划/03_前端架构.md §10.4。本测试走实际字号至少 200% 的口径。
     /// 字号来自正在显示的 Text，不能拿外围 dynamicTypeSize 或未套封顶修饰符的 UIFontMetrics 代替。
+    /// 第 4 批新稿：吸顶栏右侧【问 AI】改成纯图标按钮（没有文字，读屏名 + 系统大内容查看器），不再量它的字号，只验大字号下仍可点；
+    /// 有文字的搜索入口照旧量到 200%。
     func testSearchAndAskAIFontsScaleAtLeast200PercentAtMaximumAccessibilitySize() throws {
         for width in [320, 390] {
             for level in ["guest", "basic"] {
                 let search = level == "basic" ? "basic.search" : "home.search"
-                let identifiers = level == "basic" ? [search] : [search, "home.askAI"]
+                let identifiers = [search]
                 try launch(.standard(level: level, width: width))
                 let normal = try fontLabels(identifiers)
                 try launch(.standard(level: level, width: width, category: "accessibilityExtraExtraExtraLarge"))
@@ -155,6 +163,11 @@ final class HomeVisualLayoutTests: HomeVisualUITestCase {
                     assertHit(element(id))
                     XCTAssertTrue(element(id).frame.insetBy(dx: -1, dy: -1).contains(actual.frame))
                 }
+                if level != "basic" {
+                    let ask = element("home.askAI")
+                    assertHit(ask)
+                    XCTAssertFalse(ask.label.isEmpty, "图标按钮要有读屏名")
+                }
             }
         }
     }
@@ -169,7 +182,7 @@ final class HomeVisualLayoutTests: HomeVisualUITestCase {
         let layout = try probes()
         return try Dictionary(uniqueKeysWithValues: identifiers.map { id in
             let label = try XCTUnwrap(layout.first { $0.id == id + ".label" }, "缺真实文字字号探针：\(id).label")
-            XCTAssertEqual(label.role, id == "home.askAI" ? "button-label" : "search-label")
+            XCTAssertEqual(label.role, "search-label")
             XCTAssertFalse(label.text.isEmpty)
             XCTAssertTrue(label.fontSize.isFinite && label.baseFontSize.isFinite)
             return (id, label)

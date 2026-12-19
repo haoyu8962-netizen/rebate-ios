@@ -108,7 +108,8 @@ extension HomeController {
     }
 
     func tap(_ target: RouteTarget, section: String, slot: Int) -> HomeTap {
-        HomeTap(render: state.render, sectionId: section, slot: slot, target: target)
+        // 旧版包内及缓存活动可能还指向找回订单。只处理首页主动入口，不拦历史深链。
+        HomeTap(render: state.render, sectionId: section, slot: slot, target: target.homeDestination)
     }
 
     func itemUi(_ item: HomeItem, section: HomeSection, slot: Int, now: Int64) -> HomeItemUi {
@@ -117,6 +118,11 @@ extension HomeController {
         let failed = imageTicket.map { failedImages.contains($0) } ?? false
         var output = HomeItemUi(id: String(slot), title: item.title, subtitle: item.subtitle, image: item.image,
                                 spokenName: item.alt ?? item.title ?? deps.text("home.image.entry", [:]))
+        if item.action?.route == "FindOrder" {
+            output.title = text("home.order.help")
+            output.subtitle = nil
+            output.spokenName = text("home.order.help")
+        }
         output.adLabel = HomeAdLabel.of(sectionLabel: section.adLabel, itemLabel: item.adLabel)
         output.badge = item.badge?.shownText(at: now)
         output.product = item.product
@@ -130,10 +136,11 @@ extension HomeController {
     }
 
     func noticeUi(_ notice: HomeNotice, section: HomeSection, slot: Int) -> HomeItemUi {
+        let title = notice.target?.route == "FindOrder" ? text("home.order.help") : notice.text
         var output = HomeItemUi(
             id: HomeRowKey.make("item", [notice.id, String(slot)]),
-            title: notice.text,
-            spokenName: notice.text
+            title: title,
+            spokenName: title
         )
         output.adLabel = HomeAdLabel.of(sectionLabel: section.adLabel, itemLabel: notice.adLabel)
         output.tap = notice.target.map { tap($0, section: section.id, slot: slot) }

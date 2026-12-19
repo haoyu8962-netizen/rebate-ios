@@ -7,9 +7,9 @@ import UIKit
 import XCTest
 
 /// FU-IOS-A11Y（QA-12b iOS 报告 P5 订单）：订单视觉底座（真实 App 组装 + OrderVisualStub 假服务）挂生产订单列表 / 详情，打开 SwiftUI 无障碍树。
-/// - A11Y-05 / 共性 ①（D10-1248 ⑨）：【复制】读「复制订单号 {no}」，{no} 是本行完整单号；列表与详情都改。
+/// - A11Y-05 / 共性 ①（D10-1248 ⑨）：复制读「复制订单号 {no}」，{no} 是本行完整单号；列表（第 4 批新稿：整卡项的自定义动作）与详情（【复制】按钮）。
 /// - A11Y-10：订单卡整卡项的角色是按钮。
-/// - S2-1（NUM-WRAP 评审 r2）：320 宽 + AX3 下压力卡（19 位单号横滑）卡内读屏只有整卡、复制两项，横滑条不多出空停留点。
+/// - S2-1（NUM-WRAP 评审 r2）：320 宽 + AX3 下压力卡卡内读屏只停整卡一项（复制是它的动作），不多出空停留点。
 /// - A11Y-02：平台 / 月份半屏能用读屏「返回」手势关闭，订单页不出栈。
 /// - A11Y-08（订单部分）：翻页失败行出现时播报错误文案，播报结束后焦点移到【重试】（焦点经 `couliFocusProbe("orders.pageRetry")` 报）。
 @MainActor
@@ -53,20 +53,43 @@ final class A11yOrderTests: OrderVisualTestCase {
 
     // MARK: - A11Y-05 复制读出本行完整单号
 
-    func testListCopyReadsFullOrderNumberOfItsRow() async throws {
+    /// 第 4 批新稿：列表卡上没有【复制】按钮，复制收进长按菜单与整卡项的读屏自定义动作——动作名仍读「复制订单号 {本行完整单号}」
+    /// （卡上只写尾号，完整单号取报文 order_no）；同屏各行动作名不同；分享单没有复制动作。
+    func testListCopyActionReadsFullOrderNumberOfItsRow() async throws {
         let page = try await open(listScript())
+        let numbers = try Dictionary(uniqueKeysWithValues: OrderVisualData.items(OrderVisualData.page("list_self"))
+            .compactMap { item in (item["order_id"] as? String).map { ($0, item["order_no"] as? String ?? "") } })
         let nodes = try A11yTree.elements(window(page))
-        var checked = 0
+        var names: [String] = []
         for id in cardIDs(page) {
             let container = "order.card.\(id)"
-            guard let copy = nodes.first(where: { $0.id == "order.copy" && $0.inside(container) }) else { continue }
-            let number = try XCTUnwrap(shownNumber(page, prefix: container), "\(id)：可复制的卡要有单号测量")
-            XCTAssertEqual(copy.label, "复制订单号 \(number)", "\(id)：【复制】要读出本行完整单号（D10-1248 ⑨）")
-            checked += 1
+            let onCard = nodes.contains { $0.id == "order.copy" && $0.inside(container) }
+            XCTAssertFalse(onCard, "\(id)：卡上不再有【复制】停留点")
+            let summary = nodes.first { $0.id == "order.number" && $0.inside(container) }
+            guard let summary else { continue }
+            let full = try XCTUnwrap(numbers[id], "\(id)：前提：报文有完整单号")
+            let actions = (summary.object.accessibilityCustomActions ?? []).map(\.name)
+            let copy = actions.filter { $0.hasPrefix("复制订单号") }
+            XCTAssertEqual(copy, ["复制订单号 \(full)"], "\(id)：整卡项的复制动作读出本行完整单号（D10-1248 ⑨）：\(actions)")
+            names += copy
         }
-        XCTAssertGreaterThanOrEqual(checked, 2, "前提：自购列表至少两张可复制的卡（同屏多行要能区分）")
-        let labels = nodes.filter { $0.id == "order.copy" }.map(\.label)
-        XCTAssertEqual(Set(labels).count, labels.count, "同屏各行的【复制】名称不能相同：\(labels)")
+        XCTAssertGreaterThanOrEqual(names.count, 2, "前提：自购列表至少两张可复制的卡（同屏多行要能区分）")
+        XCTAssertEqual(Set(names).count, names.count, "同屏各行的复制动作名称不能相同：\(names)")
+
+        try await openShare(page)
+        let share = try A11yTree.elements(window(page)).filter { $0.id == "order.maskedNumber" }
+        XCTAssertFalse(share.isEmpty, "前提：分享单整卡项")
+        for node in share {
+            let actions = (node.object.accessibilityCustomActions ?? []).map(\.name)
+            XCTAssertFalse(actions.contains { $0.hasPrefix("复制订单号") }, "分享单没有复制动作：\(actions)")
+        }
+    }
+
+    /// 切到分享子 Tab（生产的子 Tab 入口），等分享卡出现。
+    private func openShare(_ page: OrderVisualHost) async throws {
+        let controller = try XCTUnwrap(page.orders.listConfig?.controller)
+        controller.setScope("share")
+        _ = await page.stable { host, _ in host.probes["order.card.E"] != nil }
     }
 
     func testDetailCopyReadsFullOrderNumber() async throws {
@@ -78,6 +101,32 @@ final class A11yOrderTests: OrderVisualTestCase {
         let copy = try XCTUnwrap(A11yTree.elements(window(page)).first { $0.id == "order.copy" }, "详情没有【复制】")
         let number = try XCTUnwrap(shownNumber(page, prefix: "orderDetail.product"))
         XCTAssertEqual(copy.label, "复制订单号 \(number)", "详情【复制】同样读完整单号")
+    }
+
+    // MARK: - V-3 订单进度节点读出状态
+
+    /// 等待联盟结算（WAITING，detail_estimated：付款、收货已发生 → 「预计 10 月结算」没有时间 → 已结算）：「预计 X 月结算」行虽没有时间，
+    /// 却是当前节点，读屏状态读「当前进度」而不是「未发生」；已发生节点读「已完成」，其后的「已结算」读「未发生」
+    /// （界面规则总则 §6 V-3：节点状态不只靠颜色与圆点区分）。
+    func testWaitingCreditMonthRowReadsCurrentNotNotHappened() async throws {
+        let detail = try OrderVisualData.detail("detail_estimated")
+        let id = try XCTUnwrap(detail["order_id"] as? String)
+        let page = try fresh(OrderVisualStub.Script(details: [id: .data(detail)]))
+        try await page.showDetail(id)
+        _ = await page.stable { host, _ in host.probes["orderDetail.timeline"] != nil }
+        let nodes = try A11yTree.elements(window(page))
+        func row(_ node: String) throws -> A11yNode {
+            try XCTUnwrap(nodes.first { $0.id == "orderDetail.timeline.\(node)" },
+                          "时间线没有 \(node) 行：\n\(A11yTree.dump(nodes))")
+        }
+        let month = try row("credit_expected")
+        XCTAssertTrue(month.label.contains("10 月"), "前提：WAITING 显示「预计 10 月结算」行：\(month)")
+        XCTAssertNotEqual(month.value, "未发生", "「预计 X 月结算」是当前节点，不读「未发生」：\(month)")
+        XCTAssertEqual(month.value, "当前进度", "「预计 X 月结算」读屏状态是当前进度：\(month)")
+        for done in ["paid", "received"] {
+            XCTAssertEqual(try row(done).value, "已完成", "\(done) 已发生，读「已完成」")
+        }
+        XCTAssertEqual(try row("credited").value, "未发生", "已结算还没发生，读「未发生」")
     }
 
     // MARK: - A11Y-10 整卡是按钮
@@ -100,16 +149,18 @@ final class A11yOrderTests: OrderVisualTestCase {
 
     // MARK: - S2-1 320 + AX3 卡内只有两项
 
-    func testStressCardHasOnlySummaryAndCopyAt320AX3() async throws {
+    /// 新稿：卡内读屏只停整卡一项（复制是这一项的自定义动作，不再是第二个停留点）；没有空名称停留点。
+    func testStressCardHasOnlySummaryWithCopyActionAt320AX3() async throws {
         var script = try listScript()
         script.pages["self"] = try .data(OrderVisualData.page("stress"))
         let page = try await open(script, canvas: .init(width: 320, height: 2400, size: .accessibility3),
                                   waitFor: "order.card.STRESS.number")
         let inside = try A11yTree.elements(window(page)).filter { $0.inside("order.card.STRESS") }
         let dump = A11yTree.dump(inside)
-        XCTAssertEqual(inside.count, 2, "压力卡读屏只停整卡与【复制】两项（横滑条不多出停留点）：\n\(dump)")
-        XCTAssertEqual(inside.filter { $0.id == "order.copy" }.count, 1, dump)
-        XCTAssertEqual(inside.filter { ["order.number", "order.maskedNumber"].contains($0.id) }.count, 1, dump)
+        XCTAssertEqual(inside.count, 1, "压力卡读屏只停整卡一项：\n\(dump)")
+        let summary = try XCTUnwrap(inside.first { $0.id == "order.number" }, dump)
+        let actions = (summary.object.accessibilityCustomActions ?? []).map(\.name)
+        XCTAssertTrue(actions.contains("复制订单号 3741234567890123456"), "整卡项带复制动作（完整单号）：\(actions)")
         XCTAssertFalse(inside.contains { $0.label.isEmpty }, "不能有空名称的停留点：\n\(dump)")
     }
 

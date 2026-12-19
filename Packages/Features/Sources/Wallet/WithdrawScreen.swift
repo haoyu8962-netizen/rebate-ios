@@ -49,6 +49,8 @@ public struct WithdrawScreen: View {
     @ObservedObject var context: WalletPageContext
     @State var toast: CouliToastMessage?
     @State var feeHelp = false
+    @State var rulesHelp = false
+    @AccessibilityFocusState var rulesHelpFocused: Bool
     /// 改金额后不再显示的金额类提交错误（事件编号），见 `amountError`。
     @State var staleAmountErrorId: Int?
     /// 金额框下的错误已经播报到哪个事件。
@@ -100,6 +102,13 @@ public struct WithdrawScreen: View {
         }
         .couliSheet(isPresented: feeHelp, dismissOnScrim: { feeHelp = false }, restoreFocusTo: $feeHelpFocused,
                     sheet: { feeSheet })
+        .couliSheet(isPresented: rulesHelp && snapshot.phase == .content, dismissOnScrim: { rulesHelp = false },
+                    restoreFocusTo: $rulesHelpFocused, sheet: {
+                        if let display = snapshot.display(slaDefault: texts) {
+                            rulesSheet(snapshot, display: display, actions: actions)
+                        }
+                    })
+        .onChange(of: snapshot.version) { _ in rulesHelp = false }
         .couliToast($toast)
         .onChange(of: flowState.toast) { value in
             guard let value else { return }
@@ -156,9 +165,10 @@ public struct WithdrawScreen: View {
                     }
                     notices(snapshot, flowState, actions, flowActions)
                     if let display = snapshot.display(slaDefault: texts) {
-                        header(display)
+                        balanceAndRules(display)
+                        payoutRow(snapshot, actions)
                         amountCard(snapshot, display, flowState, actions)
-                        infoCard(snapshot, display, actions)
+                        infoCard(snapshot, display)
                     }
                 }
                 .padding(.top, CouliSpacing.s2)

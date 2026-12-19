@@ -152,7 +152,9 @@ final class ClipboardWiringTests: XCTestCase {
     // MARK: - d：敏感页面
 
     func testSensitiveRoutesDoNotReadAndNoCatchUp() {
-        for route in ["Withdraw", "Login", "FindOrder"] {
+        // 负责人 2026-12-18 不做找回订单：FindOrder 在 Router 里一律改落 Help，不会再成为当前页面，已移出敏感页面名单
+        XCTAssertFalse(ClipboardSensitive.routes.contains("FindOrder"))
+        for route in ["Withdraw", "Login"] {
             let fixture = make()
             fixture.system.changeCount = 5
             fixture.system.detectHit = true

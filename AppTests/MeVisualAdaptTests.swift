@@ -26,8 +26,9 @@ final class MeVisualAdaptTests: MeVisualTestCase {
     }
 
     /// 昵称 16 字折行不省略；码 + 邀请人换行、复制紧随码；复制命中区不盖邀请人；金额 / 按钮完整；眼睛与【提现】不重叠；宫格 2 列不截断。
+    /// UI-r3：「设置」挪到标题栏，宫格最后一格是「授权管理」；「订单与钱包」按 D-21 为我的订单、提现记录、余额流水（「钱包」在余额卡上）。
     private func assertMember(width: CGFloat, file: StaticString = #filePath, line: UInt = #line) async throws {
-        let (_, image) = try await open(large(width), waitFor: "me.cell.设置.icon", file: file, line: line)
+        let (_, image) = try await open(large(width), waitFor: "me.cell.授权管理.icon", file: file, line: line)
         let identity = try rect("me.identity", file: file, line: line)
         let name = try record("me.nickname", file: file, line: line)
         XCTAssertGreaterThan(name.fontSize, name.baseFontSize * 1.3, "昵称真放大", file: file, line: line)
@@ -36,9 +37,9 @@ final class MeVisualAdaptTests: MeVisualTestCase {
         try assertInviteWrap(identity: identity, file: file, line: line)
         try await assertHero(image, file: file, line: line)
         let order = try rect("me.cell.我的订单", file: file, line: line)
-        let wallet = try rect("me.cell.钱包", file: file, line: line)
+        let records = try rect("me.cell.提现记录", file: file, line: line)
         let ledger = try rect("me.cell.余额流水", file: file, line: line)
-        XCTAssertTrue(sameRow(order, wallet), "第一行两格", file: file, line: line)
+        XCTAssertTrue(sameRow(order, records), "第一行两格", file: file, line: line)
         XCTAssertGreaterThanOrEqual(ledger.minY, order.maxY - 0.5, "降列：第三格另起一行", file: file, line: line)
     }
 

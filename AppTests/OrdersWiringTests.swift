@@ -55,9 +55,12 @@ final class OrdersWiringTests: XCTestCase {
         for route in AppOrderRoutes.all {
             XCTAssertNotNil(Routes.all[route], "\(route) 不在 routes.json")
         }
-        for route in ["OrderList", "OrderDetail", "FindOrder", "Ledger", "Help"] {
+        for route in ["OrderList", "OrderDetail", "Ledger", "Help"] {
             XCTAssertNotNil(RouteViewRegistry.builders[route], "\(route) 没有接页面")
         }
+        // 负责人 2026-12-18 不做找回订单：契约仍登记 FindOrder，但订单页不再打开它，也不登记页面（Router 一律改落 Help）
+        XCTAssertFalse(AppOrderRoutes.all.contains("FindOrder"), "订单页的路由清单不含 FindOrder")
+        XCTAssertNil(RouteViewRegistry.builders["FindOrder"], "FindOrder 不再登记页面")
     }
 
     func testListEntriesLandOnExactRoutes() {
@@ -68,8 +71,9 @@ final class OrdersWiringTests: XCTestCase {
         XCTAssertEqual(router.path.last?.route, "OrderDetail")
         XCTAssertEqual(router.path.last?.params, ["order_id": .string("o1")])
         router.path.removeAll()
-        page.onFindOrder()
-        XCTAssertEqual(router.path.last?.route, "FindOrder")
+        // 第 4 批新稿：右上 / 置顶「订单帮助」去无参 Help（负责人 2026-12-18 不做找回订单；契约仍登记 FindOrder，Router 一律改落 Help）
+        page.onOrderHelp()
+        XCTAssertEqual(router.path.last?.route, "Help")
         XCTAssertEqual(router.path.last?.params, [:])
         router.path.removeAll()
         page.onHome()
@@ -106,13 +110,20 @@ final class OrdersWiringTests: XCTestCase {
         }
         for (status, action, route) in [
             ("INVALID", "[\"APPEAL\"]", "Appeal"), ("PAID", "[\"REAUTH\"]", "AuthManage"),
-            ("PAID", "[\"CLAIM\"]", "FindOrder"),
         ] {
             let view = OrderDetailActions.view(try detail(Self.detailJSON(status: status, actions: action)))
             let button = try XCTUnwrap(view.buttons.first)
             page.onOpen(RouteTarget(route: button.route, params: [:]))
             XCTAssertEqual(router.path.last?.route, route)
         }
+        // 负责人 2026-12-18 不做找回订单：CLAIM 和不认识的动作一样忽略，PAID + CLAIM 没有任何按钮，更没有去 FindOrder 的
+        let claim = OrderDetailActions.view(try detail(Self.detailJSON(status: "PAID", actions: "[\"CLAIM\"]")))
+        XCTAssertEqual(claim.buttons, [], "CLAIM 不出按钮")
+        let claimFirst = OrderDetailActions.view(try detail(
+            Self.detailJSON(status: "PAID", actions: "[\"CLAIM\",\"REAUTH\"]")
+        ))
+        XCTAssertEqual(claimFirst.buttons.map(\.route), ["AuthManage"], "CLAIM 被跳过，REAUTH 补位成主按钮")
+        XCTAssertEqual(claimFirst.buttons.first?.primary, true)
         // 「查看说明」：Help 带配置的 article_id
         let help = try XCTUnwrap(PriceCompareEntry.target(
             ["price_compare": ["route": "Help", "params": ["article_id": "price-compare"]]], routes: Routes.all
@@ -133,10 +144,6 @@ final class OrdersWiringTests: XCTestCase {
             "https://h5.example.invalid/app/help?article_id=price%20compare"
         )
         XCTAssertEqual(
-            H5RouteURL.make(route: "FindOrder", params: [:], configJson: config)?.absoluteString,
-            "https://h5.example.invalid/app/find-order"
-        )
-        XCTAssertEqual(
             H5RouteURL.make(route: "Ledger", params: [:], configJson: config)?.absoluteString,
             "https://h5.example.invalid/app/ledger"
         )
@@ -148,6 +155,26 @@ final class OrdersWiringTests: XCTestCase {
             route: "Help", params: [:], configJson: "{\"h5_base_url\":\"https://h5.example.invalid/?a=1\"}"
         ), "带查询串不加载")
         XCTAssertNil(H5RouteURL.make(route: "OrderDetail", params: [:], configJson: config), "原生路由没有 H5 地址")
+    }
+
+    /// 旧链接打开 FindOrder（带参数）：经 Router 落到无参 Help，H5 容器加载的是帮助页地址，不是 /find-order。
+    func testFindOrderLinkLandsOnHelpPage() throws {
+        let fixture = make()
+        let router = fixture.routing.router
+        router.open(RouteRequest(
+            route: "FindOrder", values: ["order_no": .string("3712345678901234567")], from: .inApp
+        ))
+        let landed = try XCTUnwrap(router.path.last)
+        XCTAssertEqual(landed.route, "Help")
+        XCTAssertEqual(landed.params, [:], "参数丢弃")
+        XCTAssertFalse(router.path.contains { $0.route == "FindOrder" })
+        XCTAssertEqual(
+            H5RouteURL.make(
+                route: try XCTUnwrap(landed.route), params: landed.params,
+                configJson: "{\"h5_base_url\":\"https://h5.example.invalid/app/\"}"
+            )?.absoluteString,
+            "https://h5.example.invalid/app/help"
+        )
     }
 
     // MARK: - 会话换代与出栈

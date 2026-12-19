@@ -180,3 +180,42 @@ extension OrderVisualUITest {
         label.components(separatedBy: text).count - 1
     }
 }
+
+// MARK: - 第 4 批新稿的入口（状态系统下拉、长按复制、右上搜索）
+
+extension OrderVisualUITest {
+    /// 状态分组选项的显示名（契约 order_status_group.*）：系统菜单项按名称找（Picker 里的标识不一定透到菜单项）。
+    static var statusLabels: [String: String] {
+        ["all": "全部", "estimating": "预估中", "credited": "已结算", "no_rebate": "无返利"]
+    }
+
+    /// 打开状态下拉（系统菜单）里的一项：先找标识 orders.group.<group>，再按名称找菜单按钮。
+    func statusOption(_ app: XCUIApplication, _ group: String) -> XCUIElement {
+        let byID = node(app, "orders.group.\(group)")
+        if byID.exists {
+            return byID
+        }
+        return app.buttons[Self.statusLabels[group] ?? group].firstMatch
+    }
+
+    /// 真点状态下拉并选一项（系统菜单）；返回选项是否出现过。
+    @discardableResult
+    func pickStatus(_ app: XCUIApplication, _ group: String) -> Bool {
+        node(app, "orders.filter.status").tap()
+        let option = statusOption(app, group)
+        guard option.waitForExistence(timeout: 5) else { return false }
+        option.tap()
+        return true
+    }
+
+    /// 长按菜单里的「复制订单号 …」（菜单项标识可能不透出，按名称前缀兜底）。
+    func copyMenuItem(_ app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier == 'order.copy' OR label BEGINSWITH '复制订单号'")).firstMatch
+    }
+
+    /// 键盘是否弹出。
+    func keyboardShown(_ app: XCUIApplication) -> Bool {
+        app.keyboards.firstMatch.exists
+    }
+}

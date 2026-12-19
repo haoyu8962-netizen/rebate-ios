@@ -44,6 +44,20 @@ struct WalletHeroPanel: View {
         .background(
             RoundedRectangle(cornerRadius: CouliRadius.card, style: .continuous)
                 .fill(CouliColor.token("rebate.solid.background"))
+                // 与「我的」余额卡同一组装饰圆环（UI-r3 两页共用余额卡），不接点击、不进读屏
+                .overlay {
+                    GeometryReader { bounds in
+                        ForEach([0.6, 0.7, 0.8], id: \.self) { ratio in
+                            let diameter = bounds.size.width * ratio
+                            Circle().stroke(CouliColor.textInverse.opacity(0.1), lineWidth: 1)
+                                .frame(width: diameter, height: diameter)
+                                .position(x: bounds.size.width, y: bounds.size.height / 2)
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: CouliRadius.card, style: .continuous))
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
                 .couliShadow(.card)
         )
         .walletProbe("wallet.hero", role: "card")
@@ -115,11 +129,12 @@ struct WalletHeroPanel: View {
             labelProbeID: "wallet.hero.withdraw.label", minWidth: CouliSpacing.s12 * 2, action: actions.withdraw
         )
         .fixedSize()
+        .clipShape(Capsule())
         .walletProbe("wallet.hero.withdraw", role: "button")
         .accessibilityValue(Text(verbatim: opening ? texts.text("wallet.loading") : disabledReason ?? ""))
     }
 
-    /// 主卡底部两格：冻结中（带问号）/ 已提现；辅助字号档（≈ 200% 起）上下排。
+    /// 主卡底部两格：冻结中（带问号）/ 已提现，上方一条细分隔线、两格之间一条竖线（UI-r3）；辅助字号档（≈ 200% 起）上下排、不画竖线。
     private var footer: some View {
         let frozen = cell(
             "wallet.hero.frozen", label: texts.text("wallet.frozen"), amount: view.frozen,
@@ -135,9 +150,22 @@ struct WalletHeroPanel: View {
             } else {
                 HStack(alignment: .top, spacing: CouliSpacing.s3) {
                     frozen
+                    Rectangle()
+                        .fill(CouliColor.textInverse.opacity(0.2))
+                        .frame(width: 1)
+                        .accessibilityHidden(true)
                     withdrawn
                 }
+                // 竖线随两格中较高的一格
+                .fixedSize(horizontal: false, vertical: true)
             }
+        }
+        .padding(.top, CouliSpacing.s2)
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(CouliColor.textInverse.opacity(0.28))
+                .frame(height: 1)
+                .accessibilityHidden(true)
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }

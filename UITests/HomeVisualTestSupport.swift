@@ -129,10 +129,14 @@ class HomeVisualUITestCase: XCTestCase {
         app.descendants(matching: .any)[id].firstMatch
     }
 
-    func reveal(_ id: String) throws -> XCUIElement {
+    /// `forTap` 为 false 时用原判据（不看标签栏），给不点按、要目标停在原位置的用例（如锚点行偏移）。
+    func reveal(_ id: String, forTap: Bool = true) throws -> XCUIElement {
         let target = element(id)
         for _ in 0..<24 {
-            if target.exists, target.isHittable {
+            // 第 4 批新稿：isHittable 在目标压着标签栏时也为真（实测 i 中心落在标签栏上，点按被标签栏接走）；
+            // 有标签栏时要点按点（tap() 点元素中心）在标签栏容器上沿之上才算到位，没有标签栏时维持原判据（frame 放在 exists 之后取）
+            if target.exists, target.isHittable,
+               !forTap || (ShellTabBar.visibleBottom(app).map({ target.frame.midY < $0 }) ?? true) {
                 return target
             }
             element("home.list").swipeUp(velocity: .slow)
@@ -167,11 +171,14 @@ class HomeVisualUITestCase: XCTestCase {
         return try JSONDecoder().decode(type, from: Data(json.utf8))
     }
 
+    /// 命中区下限 44pt；减 0.01 只为吸收滚动后帧坐标的浮点误差（如 43.99999999999994），不是放宽 44pt 要求。
+    private static let minimumHitSide: CGFloat = 44 - 0.01
+
     func assertHit(_ target: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(target.exists, file: file, line: line)
         XCTAssertTrue(target.isHittable, file: file, line: line)
-        XCTAssertGreaterThanOrEqual(target.frame.width, 44, file: file, line: line)
-        XCTAssertGreaterThanOrEqual(target.frame.height, 44, file: file, line: line)
+        XCTAssertGreaterThanOrEqual(target.frame.width, Self.minimumHitSide, file: file, line: line)
+        XCTAssertGreaterThanOrEqual(target.frame.height, Self.minimumHitSide, file: file, line: line)
     }
 
     func keepTree(_ name: String) {

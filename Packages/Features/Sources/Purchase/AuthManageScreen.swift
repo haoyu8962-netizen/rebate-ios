@@ -115,13 +115,27 @@ public struct AuthManageScreen: View {
         let status = text.text(row.authorized ? PurchaseKeys.manageAuthorized : PurchaseKeys.manageUnauthorized)
         return VStack(alignment: .leading, spacing: CouliSpacing.s2) {
             CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: CouliSpacing.s2) {
+                // UI-r3 授权管理：平台图标 20 + 平台名 + 状态；「已授权」带对勾，不只靠颜色区分；【去授权】同行贴右
                 HStack(spacing: CouliSpacing.s2) {
+                    PlatformIcon(platformCode: row.platform, size: .select)
                     Text(verbatim: name)
                         .couliFont(.body, weight: .couliSemibold)
                         .foregroundColor(CouliColor.textPrimary)
-                    Text(verbatim: status)
-                        .couliFont(.footnote)
-                        .foregroundColor(row.authorized ? CouliColor.statusSuccessText : CouliColor.textSecondary)
+                    if row.authorized {
+                        HStack(spacing: CouliSpacing.s1) {
+                            CouliIconView(.check, size: CouliComponentMetric.iconInline, relativeTo: .footnote)
+                            Text(verbatim: status)
+                                .couliFont(.footnote)
+                        }
+                        .foregroundColor(CouliColor.statusSuccessText)
+                        .padding(.vertical, CouliSpacing.s1)
+                        .padding(.horizontal, CouliSpacing.s2)
+                        .background(Capsule().fill(CouliColor.statusSuccessBackground))
+                    } else {
+                        Text(verbatim: status)
+                            .couliFont(.footnote)
+                            .foregroundColor(CouliColor.textSecondary)
+                    }
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("authManage.status.\(row.platform)")
@@ -133,6 +147,7 @@ public struct AuthManageScreen: View {
                         controller.authorize(row.platform)
                     }
                     .accessibilityIdentifier("authManage.authorize.\(row.platform)")
+                    .couliFlowPushTrailing(.inlineOnly)
                 }
             }
             if row.blocked {

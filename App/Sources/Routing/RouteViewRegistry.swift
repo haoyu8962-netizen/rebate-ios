@@ -32,18 +32,26 @@ enum RouteViewRegistry {
             // APP-13a-1：注销页（Features/Me；入口仍被 EntryGuard 过渡守卫挡着，since.ios=null，D10-1562）。
             "DeleteAccount": { AnyView(DeleteAccountRouteView(destination: $0)) },
             "Messages": { AnyView(H5RouteView(destination: $0)) },
+            "InviteBackfill": { AnyView(InviteBackfillRouteView(destination: $0)) },
             "InviteShare": { AnyView(H5RouteView(destination: $0)) },
             // FU-IOS-AGREEMENT-ROUTE（D10-3555）：协议页是 H5（契约 h5_path /agreement）。
             "Agreement": { AnyView(H5RouteView(destination: $0)) },
             // APP-06a：搜索（Features/Search）与商品详情（Features/Product）。
             "Search": { AnyView(SearchRouteView(destination: $0)) },
+            "AgentChat": { AnyView(AgentRouteView(destination: $0)) },
             "ProductDetail": { AnyView(ProductDetailRouteView(destination: $0)) },
+            // APP-13s：分享商品页（Features/Product）。契约 since.ios 仍为 null：守卫照常给升级提示；Debug 的路由可用性覆盖
+            // （-CouliRouteAvailable ProductShare）打开后才放行。
+            "ShareHub": { AnyView(ShareHubRouteView(destination: $0)) },
+            DiscoveryFeed.ranking: { AnyView(DiscoveryRouteView(destination: $0)) },
+            DiscoveryFeed.favorites: { AnyView(DiscoveryRouteView(destination: $0)) },
+            "ProductShare": { AnyView(ProductShareRouteView(destination: $0)) },
             // APP-06b：授权管理（Features/Purchase）。
             "AuthManage": { AnyView(AuthManageRouteView(destination: $0)) },
-            // APP-08：订单列表（订单 Tab 根）与详情（Features/Orders）；订单页的 H5 入口（找回、流水、帮助）接可信容器。
+            // APP-08：订单列表（订单 Tab 根）与详情（Features/Orders）；订单页的 H5 入口（流水、帮助）接可信容器。
+            // 找回订单已停用（负责人 2026-12-18）：FindOrder 在 Router.open 里改落 Help，这里不再登记页面。
             "OrderList": { AnyView(OrderListRouteView(destination: $0)) },
             "OrderDetail": { AnyView(OrderDetailRouteView(destination: $0)) },
-            "FindOrder": { AnyView(H5RouteView(destination: $0)) },
             "Ledger": { AnyView(H5RouteView(destination: $0)) },
             "Help": { AnyView(H5RouteView(destination: $0)) },
             // APP-09：钱包、提现、提现记录、收款账号、实名、劳务协议（Features/Wallet）；收益看板是 H5（since 三端为 null，G20）。

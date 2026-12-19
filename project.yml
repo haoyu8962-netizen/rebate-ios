@@ -93,7 +93,7 @@ targets:
       - package: Generated
       - package: Core
         products: [Config, Router, Privacy, Update, CouliNetwork, Session, SecureStore, ClientCore, BridgeHost, ProductSearch,
-                   TradeJump, Trade, Clipboard, OrderCore, MeCore, Push, HomeCore]
+                   TradeJump, Trade, Clipboard, OrderCore, MeCore, Push, HomeCore, AgentCore]
       - package: DesignSystem
       - package: Features
         products: [Home, Search, Product, Agent, Orders, Wallet, Me, Auth, Web, Login, Purchase]
@@ -145,6 +145,8 @@ schemes:
       config: Debug
     test:
       config: Debug
+      # 中文快照按简体中文录制，跟随模拟器语言会改变文字排版（#9）。
+      language: zh-Hans
       gatherCoverageData: false
       # FU-IOS-TESTMANAGERD-LOST（D10-1447）：UI 测试自动抓屏改截图，不再录视频。
       # 默认 screenRecording 时模拟器里的 testmanagerd 在停止录屏处崩溃、xcodebuild 报 Lost connection to testmanagerd。
@@ -168,6 +170,7 @@ schemes:
         - package: Core/MeCoreTests
         # APP-11：首页 SDUI（向量、本机存储、执行器）与首页 golden 截图（测试作者先写；实现方在 Core / Features 的 Package.swift 加对应 target）
         - package: Core/HomeCoreTests
+        - package: Core/AgentCoreTests
         - package: Features/HomeTests
         - package: DesignSystem/DesignSystemTests
         - package: Features/LoginTests

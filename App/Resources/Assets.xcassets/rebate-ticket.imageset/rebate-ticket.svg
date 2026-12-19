@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 172" fill="none">
+<defs>
+ <linearGradient id="paper" x1="13%" y1="1%" x2="55%" y2="97%"><stop stop-color="#fff"/><stop offset="1" stop-color="#c3eee1"/></linearGradient>
+ <linearGradient id="coin" x1="14%" y1="18%" x2="84%" y2="86%"><stop stop-color="#fff2a7"/><stop offset=".42" stop-color="#ffcb54"/><stop offset="1" stop-color="#ff9628"/></linearGradient>
+ <linearGradient id="edge" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ffa631"/><stop offset=".5" stop-color="#ffe395"/><stop offset="1" stop-color="#df6911"/></linearGradient>
+ <linearGradient id="fold" x1=".25" y1="0" x2=".73" y2="1"><stop stop-color="#80d9bd"/><stop offset="1" stop-color="#20876c"/></linearGradient>
+</defs>
+<g transform="rotate(13 109 87)">
+ <path d="M56 31q-5-15 13-15h67q13 0 13 14v106l-9-6-9 6-9-6-9 6-9-6-9 6-9-6-9 6-9-6-9 6V31Z" fill="#064d45" opacity=".31" transform="translate(0 8)"/>
+ <path d="M55 30q0-14 15-14h65c-12 0-13 10-13 14v14H55Z" fill="url(#fold)"/>
+ <path d="M70 16h69q11 0 11 14v107l-9-6-9 6-9-6-9 6-9-6-9 6-9-6-9 6V30q0-12-8-14Z" fill="url(#paper)" stroke="white" stroke-width="1.6" stroke-linejoin="round"/>
+ <g stroke-linecap="round" stroke="#7fc3ad" stroke-width="5"><path d="M91 61h45m-45 13h29m-29 13h45"/></g>
+ <path d="M94 37l6 6 14-14" stroke="#127963" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="136" cy="37" r="6" fill="#fb8a3c"/>
+</g>
+<g transform="rotate(-16 80 105)">
+<ellipse cx="79" cy="110" rx="44" ry="45" fill="url(#edge)"/>
+<circle cx="77" cy="104" r="44" fill="url(#coin)" stroke="#ffeca0" stroke-width="2.5"/>
+<circle cx="77" cy="104" r="36" stroke="#d38324" stroke-width="2" opacity=".65"/><circle cx="78" cy="105" r="34" stroke="#ffeb98" stroke-width="1.2"/>
+<path id="y" d="M62 85l15 18 15-18M77 103v21m-14-21h28m-28 10h28" stroke="#d67815" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
+<use href="#y" transform="translate(0 -2)" stroke="#fff7c6"/>
+<path d="M61 84l16 17 15-17M77 101v21m-14-21h28m-28 10h28" stroke="#fff4bc" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<path fill="#ffec97" d="M41 19q2 15 15 16-13 2-15 17-2-15-15-17 13-1 15-16Z"/><path fill="#fffaec" d="M165 82q2 10 11 11-9 2-11 12-2-10-11-12 9-1 11-11Z"/><circle cx="21" cy="66" r="3" fill="#fff4c6"/>
+</svg>

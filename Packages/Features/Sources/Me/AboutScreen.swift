@@ -3,9 +3,10 @@ import MeCore
 import SwiftUI
 
 /// 关于（About 路由；设计稿 About-v2、AboutBeforeFiling、AboutDark；G22、G23）：「关于凑狸」、App 图标、名字、版本与构建号；生成式 AI 服务公示
-/// （agent.filing_text 原文，空串整节不显示）；【复制诊断信息】+ 说明句；备案号行不显示（TODO(N-33)）。
+/// （agent.filing_text 原文，空串整节不显示）；用户协议、隐私政策两行；【复制诊断信息】+ 说明句；备案号行不显示（TODO(N-33)）。
 public struct AboutScreen: View {
     @ObservedObject var controller: AboutController
+    @State private var opening = false
 
     public init(controller: AboutController) {
         self.controller = controller
@@ -22,6 +23,7 @@ public struct AboutScreen: View {
                 if let filing = controller.filing {
                     filingSection(filing)
                 }
+                agreements
                 copyBlock
             }
             .padding(.horizontal, CouliSpacing.s4)
@@ -33,6 +35,7 @@ public struct AboutScreen: View {
         .meNavigation(texts.text("about.title"))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("about.page")
+        .onAppear { opening = false }
         .meToast(controller.toast, texts: texts) { controller.consumeToast($0) }
     }
 
@@ -70,6 +73,26 @@ public struct AboutScreen: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("about.filingSection")
+    }
+
+    /// UI-r3 关于凑狸「协议入口」（规格 app-about §2 信息列表）：用户协议、隐私政策两行，进 `Agreement`（同设置页协议半屏的两项）。
+    /// 执行器文件被守卫钉住、没有打开协议的方法，这里直接经 Router 打开；关于页在栈顶时才点得到，不传发起页。
+    private var agreements: some View {
+        let rows = [("settings.agreement.user", "agreement"), ("settings.agreement.privacy", "privacy")]
+        return MeGroup(style: .settings, probe: "about.docs") {
+            ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                if index > 0 {
+                    SettingsDivider(probe: "about.docs.divider")
+                }
+                MeRow(title: texts.text(row.0), identifier: "about.agreement." + row.1, style: .settings,
+                      settingsMinHeight: CouliHitTarget.minimum, probe: "about.agreement." + row.1) {
+                    // 转场中的第二次点击不再压一层
+                    guard !opening else { return }
+                    opening = true
+                    controller.deps.env.open(SettingsItems.agreement, params: ["type": row.1], from: nil)
+                }
+            }
+        }
     }
 
     private var copyBlock: some View {

@@ -14,9 +14,9 @@ final class AppBridgeServices: BridgeServices {
     private static let loginCodes: Set<Int> = [10001, 10404]
     private static let h5TokenFields: Set<String> = ["token", "expire_at", "scope"]
 
-    private weak var web: AppWeb?
+    private(set) weak var web: AppWeb?
     /// 发起调用的网页容器（路由目的地 id）：clipboard.setAutoDetect 只对它生效（G06）。一致性页等没有路由目的地的为 nil。
-    private let container: UUID?
+    let container: UUID?
 
     init(web: AppWeb, container: UUID? = nil) {
         self.web = web

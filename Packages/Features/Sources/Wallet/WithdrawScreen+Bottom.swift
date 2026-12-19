@@ -4,18 +4,21 @@ import WalletCore
 
 /// 收款账号行、时效、规则链接与底部【提交】。
 extension WithdrawScreen {
-    /// 收款账号卡、时效条（INFO：浅底 + 信息图标）、「提交后不能自行撤销」（设计稿 Withdraw）。【提现规则】在底部【提交】下方。
-    /// 不能提现时这三块隐藏（W47 / G-W14）：只看 can_withdraw，不看 submitEnabled（空金额时照常显示）；待确认卡、引导框不受影响。
-    @ViewBuilder func infoCard(_ snapshot: WithdrawSnapshot, _ display: WithdrawRulesDisplay,
-                               _ actions: WithdrawActions) -> some View {
+    /// 收款账号行：UI-r3 排在余额卡与金额卡之间。显示条件同下面的时效块（W47 / G-W14：只看 can_withdraw）。
+    @ViewBuilder func payoutRow(_ snapshot: WithdrawSnapshot, _ actions: WithdrawActions) -> some View {
+        if snapshot.rules?.canWithdraw != false, let payout = snapshot.payout, let line = payout.line(texts) {
+            WithdrawPayoutRow(
+                label: texts.text("withdraw.payout_label"), value: line,
+                spoken: WalletAnnounce.masked(line, texts: texts), action: actions.payout
+            )
+        }
+    }
+
+    /// 时效条（INFO：浅底 + 信息图标）、「提交后不能自行撤销」（设计稿 Withdraw）。【提现规则】在底部【提交】下方。
+    /// 不能提现时隐藏（W47 / G-W14）：只看 can_withdraw，不看 submitEnabled（空金额时照常显示）；待确认卡、引导框不受影响。
+    @ViewBuilder func infoCard(_ snapshot: WithdrawSnapshot, _ display: WithdrawRulesDisplay) -> some View {
         if snapshot.rules?.canWithdraw != false {
             VStack(alignment: .leading, spacing: CouliSpacing.s3) {
-                if let payout = snapshot.payout, let line = payout.line(texts) {
-                    WithdrawPayoutRow(
-                        label: texts.text("withdraw.payout_label"), value: line,
-                        spoken: WalletAnnounce.masked(line, texts: texts), action: actions.payout
-                    )
-                }
                 HStack(alignment: .top, spacing: CouliSpacing.s2) {
                     CouliIconView(.info, size: CouliComponentMetric.iconMedium, relativeTo: .footnote)
                         .foregroundColor(CouliColor.textSecondary)

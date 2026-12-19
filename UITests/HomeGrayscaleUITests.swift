@@ -186,7 +186,8 @@ final class HomeGrayscaleUITests: XCTestCase {
         )
         XCTAssertTrue(app.descendants(matching: .any)["home.search"].firstMatch.exists, "\(step)：搜索入口不在了")
         XCTAssertTrue(notice(app).exists, "\(step)：首页公告不在了")
-        XCTAssertTrue(HomeUILaunch.labeled(app, "新人指南").firstMatch.exists, "\(step)：金刚区不在了")
+        // 第 4 批新稿：平台与新手入口提到原生平台栏（HomePlatformRail），金刚区只留品类格；以品类格认金刚区
+        XCTAssertTrue(HomeUILaunch.labeled(app, "食品生鲜").firstMatch.exists, "\(step)：金刚区不在了")
     }
 
     /// 置灰后内容仍在：内容占比、亮度标准差都不低于彩色时的 70%，且内容占比 ≥ 2%、标准差 ≥ 6（只剩底色时两者都接近 0）。

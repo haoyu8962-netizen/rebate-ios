@@ -22,11 +22,12 @@ final class MeVisualBehaviorTests: MeVisualTestCase {
         return try (host, XCTUnwrap(host.custom?.env))
     }
 
-    /// 全部宫格：导航一次、空参数、路由表与改前一致；客服走统一出口（来源 Me）。
+    /// 全部宫格：导航一次、空参数、路由表与改前一致；客服走统一出口（来源 Me）。负责人 2026-12-18 去掉「找回订单」格
+    /// （UI-r3 personal.js rebateGroup 无此格；routes_public 与契约仍登记 FindOrder，Router 一律改落 Help，宫格也不得出现）。
     func testGridCellsOneActionEach() async throws {
         let (host, env) = try await member()
         let expected: [(String, String?)] = [
-            ("我的订单", "OrderList"), ("钱包", "Wallet"), ("余额流水", "Ledger"), ("找回订单", "FindOrder"),
+            ("我的订单", "OrderList"), ("钱包", "Wallet"), ("余额流水", "Ledger"),
             ("邀请好友", "InviteShare"), ("收益看板", "Earnings"), ("帮助中心", "Help"), ("联系客服", nil),
             ("授权管理", "AuthManage"), ("设置", "Settings"),
         ]

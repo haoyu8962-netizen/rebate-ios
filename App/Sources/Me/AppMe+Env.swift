@@ -71,9 +71,19 @@ extension AppMe: MeEnv, CustomerServicePorts, PushReportState {
     /// since.ios 先过本地发布闸（AppRouting.gatedSinceIOS：DeleteAccount 关着时设置页没有【注销账号】，D10-2903 ②(b)）。
     func availableRoutes() -> Set<String> {
         let version = AppRouting.appVersion.split(separator: "-", maxSplits: 1).first.map(String.init) ?? ""
-        return Set(Routes.all.compactMap { name, spec in
+        let names = Set(router.routes.compactMap { name, spec in
             AppRouting.gatedSinceIOS(name, spec).map { Self.versionAtLeast(version, $0) } == true ? name : nil
         })
+        let profile = deps.repo.me(of: currentIdentity)
+        let inviteNotice = profile?.inviteBlock == .unavailable && profile?.riskState == "normal"
+            && currentIdentity.member && sessionScope() == "full"
+        let backfill = InviteBinding.eligible(profile?.raw, now: clock())
+        return PromotionEntry.filtered(names, hidden: hidesPromotion, active: canPromote,
+                                       inviteNotice: inviteNotice, backfill: backfill)
+    }
+
+    var hidesPromotion: Bool {
+        promotionBlocked || deps.repo.me(of: currentIdentity)?.inviteBlock == .selfMinor
     }
 
     static func versionAtLeast(_ version: String, _ minimum: String) -> Bool {

@@ -14,8 +14,8 @@ public final class OrderListPageConfig: ObservableObject {
     public let anchor: OrderAnchorKeeper
     /// 打开详情（经 Router：OrderDetail {order_id}）。
     public var onOpenDetail: (_ orderId: String) -> Void = { _ in }
-    /// 「未跟单？去找回」（经 Router：FindOrder）。
-    public var onFindOrder: () -> Void = {}
+    /// 订单帮助（右上信息图标、置顶帮助行、订单同步提示卡里的入口；打开无参 Help）。
+    public var onOrderHelp: () -> Void = {}
     /// 空态【去首页逛逛】（经 Router：Home）。
     public var onHome: () -> Void = {}
     /// 自购单【复制】：经统一写入口写入 order_no 原文；返回 false = 记 hash 失败没写（不提示成功）。

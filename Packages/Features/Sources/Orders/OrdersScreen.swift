@@ -3,10 +3,9 @@ import Generated
 import OrderCore
 import SwiftUI
 
-/// 订单列表（OrderList 路由，订单 Tab 根；设计稿 Orders、OrdersShare、OrdersEmpty、OrdersShareEmpty、OrdersSearch*、OrdersFilter*、
-/// OrdersStale、AdaptNarrowOrders、A11yHitOrders）：标题「订单」+ 右上常驻「未跟单？去找回」（G06）；子 Tab「自购 / 分享」；搜索框
-/// （提交才搜，G11）；状态分组胶囊（横滑、选中项滚入可见区）；【平台】【月份】半屏单选 + 眼睛（G21）；自购子 Tab 顶部待跟单卡（G07）；
-/// 列表卡整卡可点进详情，卡内【复制】是独立目标；末行出现时翻页；底部「上拉加载更多」/ 翻页错误 + trace6 +【重试】/ 搜索结果条数 /
+/// 订单列表（OrderList 路由，订单 Tab 根；第 4 批新稿「我的订单」）：大标题 + 右上 搜索、眼睛（G21）、订单帮助（G06）；下划线子 Tab
+/// 「自购订单 / 分享订单」；搜索框点右上搜索才展开（提交才搜，G11）；一行三个等宽下拉（状态、平台、月份）；自购子 Tab 顶部待跟单卡（G07）；
+/// 列表卡整卡可点进详情，自购单长按可复制完整单号；末行出现时翻页；底部「上拉加载更多」/ 翻页错误 + trace6 +【重试】/ 搜索结果条数 /
 /// earliest_visible_date 提示（AC-S1-73）。整页可下拉刷新；大屏内容限宽居中。
 public struct OrdersScreen: View {
     @ObservedObject var config: OrderListPageConfig
@@ -32,6 +31,8 @@ public struct OrdersScreen: View {
     @AccessibilityFocusState var platformFocused: Bool
     @AccessibilityFocusState var monthFocused: Bool
     @FocusState var searchFocused: Bool
+    /// 用户点开了搜索框（新稿没有常驻搜索框；有搜索词时另外一直展开，见 `searchShown`）。
+    @State var searchOpen = false
     /// 本视图实例的挂载记号：初始值只在实例第一次安装时求值（早于第一次排版），据此告诉配置「新视图挂上了」（共性第 37 条）。
     @StateObject private var mount: OrderListMount
 
@@ -66,7 +67,7 @@ public struct OrdersScreen: View {
                                 })
                                 .padding(.bottom, CouliSpacing.s3)
                             if snapshot.query.scope == OrderQuery.selfScope, let pending = config.pendingTrack {
-                                OrderListPendingSlot(service: pending, texts: texts, onClaim: config.onFindOrder)
+                                OrderListPendingSlot(service: pending, texts: texts, onHelp: config.onOrderHelp)
                                     .background(GeometryReader { geometry in
                                         Color.clear
                                             .onAppear { pendingHeight = geometry.size.height }
@@ -155,10 +156,10 @@ public struct OrdersScreen: View {
 struct OrderListPendingSlot: View {
     @ObservedObject var service: PendingTrackService
     let texts: OrderTexts
-    let onClaim: () -> Void
+    let onHelp: () -> Void
 
     var body: some View {
-        PendingTrackCardsView(service: service, texts: texts, onClaim: onClaim)
+        PendingTrackCardsView(service: service, texts: texts, onHelp: onHelp)
             .padding(.bottom, service.state.cards.isEmpty ? 0 : CouliSpacing.s3)
     }
 }
@@ -191,7 +192,7 @@ struct OrderCardFramesKey: PreferenceKey {
     }
 }
 
-/// 列表加载骨架（brief §2.3，按新卡结构）：头行（徽标块 + 右侧时间块）、64 图块 + 右列三行、分隔线、两列数字块、胶囊块。
+/// 列表加载骨架（按新卡结构）：首行（状态块 + 右侧尾号块）、64 图块 + 右列两行、末行金额块。
 /// `probe`：测量前缀（只给第一张，`orders.skeleton.0`）。
 struct OrderListSkeletonCard: View {
     var probe: String?
@@ -203,24 +204,18 @@ struct OrderListSkeletonCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: CouliSpacing.s3) {
             HStack {
-                block("badge", width: 56, height: 20)
+                block("badge", width: 96, height: 16)
                 Spacer(minLength: CouliSpacing.s2)
-                block("time", width: 48, height: 14)
+                block("time", width: 56, height: 14)
             }
             HStack(alignment: .top, spacing: CouliSpacing.s3) {
                 block("image", width: OrderLayout.imageSize, height: OrderLayout.imageSize)
                 VStack(alignment: .leading, spacing: CouliSpacing.s2) {
                     block("line1", height: 16)
-                    block("line2", width: 64, height: 12)
-                    block("line3", width: 160, height: 12)
+                    block("line2", width: 120, height: 12)
                 }
             }
-            Rectangle().fill(CouliColor.borderSubtle).frame(height: 1).orderProbe(probe.map { "\($0).divider" })
-            HStack(alignment: .top, spacing: CouliSpacing.s4) {
-                block("amount1", width: 72, height: 36).frame(maxWidth: .infinity, alignment: .leading)
-                block("amount2", width: 72, height: 36).frame(maxWidth: .infinity, alignment: .leading)
-            }
-            block("pill", width: 96, height: CouliComponentMetric.tagMinHeight)
+            block("amount1", width: 96, height: 20)
         }
         .couliCard()
         .orderProbe(probe.map { "\($0).card" })

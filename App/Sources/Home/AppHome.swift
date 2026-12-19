@@ -34,12 +34,21 @@ import UIKit
     private var confirmedMemberScope: HomeScopeKey?
     var track: (TrackEvent) -> Void = { _ in }
     var onOpenEnvironmentSwitch: () -> Void = {}
+    @Published var lesson: HomeTap? {
+        didSet { updateSignals() }
+    }
+
     weak var clipboard: AppClipboard? {
         didSet {
-            clipboardObservation = clipboard?.$prompt.sink { [weak self] value in
-                self?.clipboardPrompt = value != nil
-                self?.updateSignals()
+            guard let clipboard else {
+                clipboardObservation = nil
+                return
             }
+            clipboardObservation = clipboard.$prompt.combineLatest(clipboard.$lookup)
+                .sink { [weak self] prompt, draft in
+                    self?.clipboardPrompt = prompt != nil || draft != nil
+                    self?.updateSignals()
+                }
         }
     }
 
@@ -207,7 +216,9 @@ import UIKit
         }
         updateSignals()
     }
+}
 
+extension AppHome {
     func tabAppeared() {
         checkSession()
         appeared = true
@@ -250,7 +261,7 @@ import UIKit
         if forced {
             blockers.insert("force_update")
         }
-        if clipboardPrompt {
+        if clipboardPrompt || lesson != nil {
             blockers.insert("clipboard_prompt")
         }
         signals.set(

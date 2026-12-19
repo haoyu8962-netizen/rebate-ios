@@ -12,16 +12,20 @@ import XCTest
 /// 缺测量即红（§4 测量桥）；数值取自画板 HTML（Withdraw.dc.html）与 brief §2.3。
 @MainActor
 final class WithdrawVisualLayoutTests: WithdrawVisualTestCase {
-    /// W36：内容上 8、左右 16、块间 12。
+    /// W36：内容上 8、左右 16、块间 12。UI-r3：收款账号行从时效块上移到余额卡与金额卡之间，
+    /// 顺序 余额卡（含【提现须知】）→ 收款账号行 → 金额卡（WithdrawScreen.content 的 VStack spacing = s3 = 12）。
     func testW36ContentInsets() async throws {
         try await openWithdraw()
         let top = try pageViewport().minY
         let balance = try rect("withdraw.balance")
-        assertNear(balance.minY - top, 8, 1, "余额卡距导航栏")
+        let payout = try rect("withdraw.payout")
+        assertNear(balance.minY - top, 8, 1, "余额卡距导航栏（padding.top s2 = 8）")
         assertNear(balance.minX, 16, 0.5, "左 16")
         assertNear(390 - balance.maxX, 16, 0.5, "右 16")
-        try assertNear(rect("withdraw.amountCard").minY - balance.maxY, 12, 1, "块间 12")
-        try assertNear(rect("withdraw.payout").minY - rect("withdraw.amountCard").maxY, 12, 1, "块间 12")
+        assertNear(payout.minY - balance.maxY, 12, 1, "余额卡 → 收款账号行 块间 s3 = 12")
+        try assertNear(rect("withdraw.amountCard").minY - payout.maxY, 12, 1, "收款账号行 → 金额卡 块间 s3 = 12")
+        assertNear(payout.minX, balance.minX, 0.5, "收款账号行与余额卡左对齐")
+        assertNear(payout.width, balance.width, 0.5, "收款账号行与余额卡同宽")
     }
 
     /// W37：余额卡 标签 14 次文字 → 34/700 等宽大数 → 次数 12；卡内 8 / 4。
@@ -293,5 +297,19 @@ final class WithdrawVisualLayoutTests: WithdrawVisualTestCase {
             "全部提现次文字"
         )
         XCTAssertEqual(submits.count, 1, "恰一次")
+    }
+}
+
+extension WithdrawVisualLayoutTests {
+    /// UI-r3：余额卡内多一个【提现须知】（打开规则弹层），在额度次数之下，命中 ≥ 44（WithdrawLinkButton 的 hitMinimum）。
+    func testW36RulesNoticeInBalanceCard() async throws {
+        try await openWithdraw()
+        let balance = try rect("withdraw.balance")
+        XCTAssertEqual(try text("withdraw.notice.label"), "提现须知")
+        let notice = try rect("withdraw.notice.hit")
+        assertInside(notice, balance, "【提现须知】在余额卡内")
+        XCTAssertGreaterThanOrEqual(notice.height, 43.5, "【提现须知】命中高 ≥ 44")
+        XCTAssertGreaterThanOrEqual(notice.width, 43.5, "【提现须知】命中宽 ≥ 44")
+        try XCTAssertLessThanOrEqual(rect("withdraw.balance.counts").maxY, notice.minY + 0.5, "须知在额度次数之下")
     }
 }

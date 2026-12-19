@@ -89,11 +89,12 @@ public struct OrderDraftTexts: OrderTexts {
         "order_list.title": "订单",
         "order_list.tab.self": "自购",
         "order_list.tab.share": "分享",
+        "order_list.help_entry": "订单帮助",
         "order_list.find_entry": "未跟单？去找回",
         "order_list.search.label": "搜索订单",
         "order_list.search.clear": "清除",
         "order_list.empty.self.title": "还没有自购订单",
-        "order_list.empty.self.message": "通过凑狸领券下单后，订单会显示在这里；下单后没看到，可以点「去找回」提交",
+        "order_list.empty.self.message": "通过凑狸下单后，订单会显示在这里。看不到订单？点「订单帮助」查看原因。",
         "order_list.empty.share.title": "还没有分享订单",
         "order_list.empty.share.message": "好友通过你分享的商品下单后，订单会显示在这里",
         "order_list.empty.action": "去首页逛逛",
@@ -160,6 +161,9 @@ public struct OrderDraftTexts: OrderTexts {
         "order_timeline.clawed_back": "扣回",
         "order_timeline.part_clawed_back": "部分扣回",
         "order_timeline.not_happened": "未发生",
+        // 代拟：读屏区分已完成 / 当前 / 未发生节点（界面规则总则 §6 V-3）。TODO(N-31)
+        "order_timeline.done": "已完成",
+        "order_timeline.current": "当前进度",
         // ---- 待跟单卡（ProductPendingTrack）
         "pending_track_card.close": "关闭订单同步提示",
         "pending_track_card.claim": "未跟单？去找回",

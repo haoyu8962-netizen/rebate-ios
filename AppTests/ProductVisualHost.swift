@@ -57,6 +57,7 @@ final class ProductVisualHost {
     private(set) var window: UIWindow?
     private(set) var canvas = Canvas()
     private var hidden: [UIWindow] = []
+    private let statuses: [String: String]
 
     /// - Parameter statuses: 平台购买状态（`AppTrade.overrides`，等同点击结果确认的 50301；`on` / `maintenance` / `not_launched`）。
     init(suiteName: String, defaults: UserDefaults, platform: String, productKey: String, reply: Reply,
@@ -73,9 +74,7 @@ final class ProductVisualHost {
             network: fixture.network, config: fixture.config, privacy: fixture.privacy, routing: fixture.routing,
             login: fixture.login, credentialsReadable: { runner.credentialsReadable }, track: { _, _ in }
         )
-        for (code, status) in statuses {
-            trade.overrides.mark(code, status: status)
-        }
+        self.statuses = statuses
         search = AppSearch(network: fixture.network, config: fixture.config, privacy: fixture.privacy,
                            routing: fixture.routing, trade: trade, restorationDefaults: defaults,
                            credentialsReadable: { runner.credentialsReadable })
@@ -92,6 +91,10 @@ final class ProductVisualHost {
     private nonisolated static func answer(_ body: String?) -> @Sendable (AppStubProtocol.Recorded) -> AppStubProtocol
         .Reply {
         { request in
+            if request.path == "/v1/config" {
+                let envelope = "{\"code\":0,\"msg\":\"\",\"data\":\(MeSamples.config),\"trace_id\":\"t\"}"
+                return .json(status: 200, body: envelope)
+            }
             guard request.path.hasPrefix("/v1/products/"), !request.path.hasPrefix("/v1/products/search") else {
                 return .json(status: 200, body: "{\"code\":0,\"msg\":\"\",\"data\":{},\"trace_id\":\"t\"}")
             }
@@ -111,6 +114,11 @@ final class ProductVisualHost {
     func show(_ canvas: Canvas = Canvas()) async {
         close()
         self.canvas = canvas
+        await fixture.config.confirmAgentForVisualTest()
+        // 平台状态模拟后一次购买结果。新配置会清除旧标记，所以要在首次配置生效后设置。
+        for (code, status) in statuses {
+            trade.overrides.mark(code, status: status)
+        }
         ProductVisualImages.reset()
         let root = ProductDetailRouteView(destination: destination)
             .environmentObject(search)

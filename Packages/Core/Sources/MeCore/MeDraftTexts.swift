@@ -39,7 +39,8 @@ public struct MeDraftTexts: MeTexts {
     /// 宫格名（MeView 的 item，设计稿原文）→ 文案键。
     static let gridKeys: [String: String] = [
         "我的订单": "me.grid.orders", "钱包": "me.grid.wallet", "余额流水": "me.grid.ledger",
-        "找回订单": "me.grid.find_order", "邀请好友": "me.grid.invite", "收益看板": "me.grid.earnings",
+        "补填邀请码": "me.grid.backfill", "分享赚": "me.grid.share", "我的收藏": "me.grid.favorites",
+        "提现记录": "me.grid.withdraw_records", "邀请好友": "me.grid.invite", "收益看板": "me.grid.earnings",
         "帮助中心": "me.grid.help", "联系客服": "me.grid.cs", "授权管理": "me.grid.auth", "设置": "me.grid.settings",
     ]
 

@@ -69,13 +69,12 @@ public struct OrderActionsView: Equatable, Sendable {
 }
 
 /// 详情按钮（BR-TEXT-05：状态固有按钮 + reason.action，最多 2 个，有 reason.action 时它为主按钮）：reason_action 里本端认识的动作在前
-/// （CLAIM → FindOrder；REAUTH → AuthManage，G09；CONTACT_CS → Help，统一客服出口接入前，TODO(N-31) G09；APPEAL → Appeal，G08），
+/// （REAUTH → AuthManage，G09；CONTACT_CS → Help，统一客服出口接入前，TODO(N-31) G09；APPEAL → Appeal，G08），
 /// 状态固有按钮在后（CREDITED / CREDITED_PART_CLAWED【去提现】→ Withdraw；CLAWED_BACK【查看流水】→ Ledger），超过 2 个只留前 2 个，
 /// 第一个为主按钮；不认识的 action 忽略。分享单同样处理。appeal_pending=true 时原因区下加「申诉中」块（G08）。
 public enum OrderDetailActions {
     public static let max = 2
     static let reasonActions: [String: (String, String)] = [
-        "CLAIM": ("claim", "FindOrder"),
         "REAUTH": ("reauth", "AuthManage"),
         "CONTACT_CS": ("contact_cs", "Help"),
         "APPEAL": ("appeal", "Appeal"),
