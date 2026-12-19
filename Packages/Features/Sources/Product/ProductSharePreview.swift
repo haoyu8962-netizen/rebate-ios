@@ -32,7 +32,7 @@ struct ProductSharePreview: View {
             Color.black.ignoresSafeArea()
             TabView(selection: Binding(get: { controller.previewIndex ?? 0 }, set: { controller.showPreview($0) })) {
                 ForEach(materials) { material in
-                    SharePreviewPage(texts: texts, store: store, index: material.index) {
+                    SharePreviewPage(texts: texts, store: store, index: material.index, current: current) {
                         controller.closePreview()
                     }
                     .tag(material.index)
@@ -92,7 +92,8 @@ struct ProductSharePreview: View {
 }
 
 /// 预览里的一页：加载成功完整显示（fit），可双指缩放、双击放大 / 还原，放大后单指拖动查看；未放大时下滑关闭（界面规则 ios.md §1
-/// 「大图预览」）。加载中转圈；失败显示说明与【重试】（只重取这一张）。离开这一页时缩放复位。
+/// 「大图预览」）。加载中转圈；失败显示说明与【重试】（只重取这一张）。翻到别的页时缩放复位。
+/// 放大后的拖动限制在图片边缘以内（图不会被拖出屏幕），且优先于左右翻页；要翻页先双击或捏回原大小。
 private struct SharePreviewPage: View {
     /// 缩放范围与双击放大的倍数（行为常量，不是视觉令牌）。
     private static let minScale: CGFloat = 1
@@ -104,15 +105,22 @@ private struct SharePreviewPage: View {
     let texts: SearchTexts
     @ObservedObject var store: ShareImageStore
     let index: Int
+    /// 预览当前停在哪一页；不是本页时复位缩放（翻页后相邻页可能仍被缓存、不触发 onDisappear）。
+    let current: Int
     let onDismiss: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// 已落定的缩放与平移；手势进行中的增量另记，松手再并入。
     @State private var scale: CGFloat = 1
     @State private var offset: CGSize = .zero
     @GestureState private var pinch: CGFloat = 1
     @GestureState private var pan: CGSize = .zero
-    /// 未放大时的下滑位移（只取向下的竖向分量）。
-    @State private var pullDown: CGFloat = 0
+    /// 未放大时的下滑位移（只取向下的竖向分量）。用 GestureState：手势被翻页接管而取消时也会自动归零，不会卡在半路。
+    @GestureState(resetTransaction: Transaction(animation: .easeOut)) private var pullDown: CGFloat = 0
+    /// 本页可用区域与图片按 fit 摆放后的大小，用来把拖动限制在图片边缘以内。
+    @State private var container: CGSize = .zero
+    @State private var fitted: CGSize = .zero
 
     private var label: String {
         texts.format(ProductShareKeys.imageLabel, ["k": "\(index + 1)"])
@@ -146,26 +154,42 @@ private struct SharePreviewPage: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(GeometryReader { proxy in
+            Color.clear
+                .onAppear { container = proxy.size }
+                .onChange(of: proxy.size) { container = $0 }
+        })
         .offset(y: pullDown)
         .contentShape(Rectangle())
         // 下滑关闭与 TabView 左右翻页同时识别：只在未放大、竖向为主且向下时跟手，横滑仍交给翻页。
         .simultaneousGesture(zoomed ? nil : dismissDrag)
+        .onChange(of: current) { now in
+            if now != index {
+                reset()
+            }
+        }
         .onDisappear(perform: reset)
         .accessibilityIdentifier("share.preview.page.\(index)")
     }
 
     private func zoomableImage(_ image: UIImage) -> some View {
         let liveScale = min(max(scale * pinch, Self.minScale), Self.maxScale)
+        let live = clamped(offset.moved(by: pan), scale: liveScale)
         return Image(uiImage: image)
             .resizable()
             .scaledToFit()
+            .background(GeometryReader { proxy in
+                Color.clear
+                    .onAppear { fitted = proxy.size }
+                    .onChange(of: proxy.size) { fitted = $0 }
+            })
             .scaleEffect(liveScale)
-            .offset(x: offset.width + pan.width, y: offset.height + pan.height)
+            .offset(live)
             .gesture(magnify)
-            // 放大后单指拖动看细节；未放大时不挂，免得挡住左右翻页。
-            .gesture(zoomed ? panDrag : nil)
+            // 放大后单指拖动看细节，且优先于左右翻页；未放大时不挂，免得挡住翻页。
+            .highPriorityGesture(zoomed ? panDrag : nil)
             .onTapGesture(count: 2) {
-                withAnimation(.easeInOut) {
+                animate(.easeInOut) {
                     if zoomed {
                         reset()
                     } else {
@@ -184,11 +208,9 @@ private struct SharePreviewPage: View {
             }
             .onEnded { value in
                 let next = min(max(scale * value, Self.minScale), Self.maxScale)
-                withAnimation(.easeOut) {
+                animate(.easeOut) {
                     scale = next
-                    if next <= Self.minScale {
-                        offset = .zero
-                    }
+                    offset = next <= Self.minScale ? .zero : clamped(offset, scale: next)
                 }
             }
     }
@@ -199,35 +221,52 @@ private struct SharePreviewPage: View {
                 state = value.translation
             }
             .onEnded { value in
-                offset.width += value.translation.width
-                offset.height += value.translation.height
+                offset = clamped(offset.moved(by: value.translation), scale: scale)
             }
     }
 
     private var dismissDrag: some Gesture {
         DragGesture(minimumDistance: CouliSpacing.s4)
-            .onChanged { value in
+            .updating($pullDown) { value, state, _ in
                 let vertical = value.translation.height
-                guard vertical > 0, abs(vertical) > abs(value.translation.width) else {
-                    pullDown = 0
-                    return
-                }
-                pullDown = vertical
+                state = vertical > 0 && abs(vertical) > abs(value.translation.width) ? vertical : 0
             }
             .onEnded { value in
                 let vertical = value.translation.height
                 if vertical > Self.dismissDistance, abs(vertical) > abs(value.translation.width) {
                     onDismiss()
-                } else {
-                    withAnimation(.easeOut) { pullDown = 0 }
                 }
             }
+    }
+
+    /// 平移上限：放大后图片超出可用区域的那一半；图片没超出的方向不能移动。
+    private func clamped(_ proposed: CGSize, scale: CGFloat) -> CGSize {
+        let limitX = max(0, (fitted.width * scale - container.width) / 2)
+        let limitY = max(0, (fitted.height * scale - container.height) / 2)
+        return CGSize(
+            width: min(max(proposed.width, -limitX), limitX),
+            height: min(max(proposed.height, -limitY), limitY)
+        )
+    }
+
+    /// 系统「减弱动态效果」打开时不做缩放 / 复位动画。
+    private func animate(_ animation: Animation, _ body: () -> Void) {
+        if reduceMotion {
+            body()
+        } else {
+            withAnimation(animation, body)
+        }
     }
 
     private func reset() {
         scale = Self.minScale
         offset = .zero
-        pullDown = 0
+    }
+}
+
+private extension CGSize {
+    func moved(by delta: CGSize) -> CGSize {
+        CGSize(width: width + delta.width, height: height + delta.height)
     }
 }
 
