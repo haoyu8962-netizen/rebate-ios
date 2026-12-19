@@ -57,6 +57,7 @@ enum ShareDraftTexts {
         "share.images.title": "选择素材",
         "share.images.selected": "已选 {n} / {total}",
         "share.images.select_all": "全选",
+        "share.images.deselect_all": "取消全选",
         "share.images.note": "图片来自平台商品信息；点图片看大图",
         "share.images.poster": "含二维码",
         "share.image.a11y": "第 {k} 张商品图",
@@ -79,7 +80,6 @@ enum ShareDraftTexts {
         // 口令 / 链接卡
         "share.tpwd.caption": "淘口令 · 好友复制后打开淘宝下单",
         "share.link.caption": "下单链接 · 好友打开链接下单",
-        "share.copy_code": "复制",
         // 大图预览
         "share.preview.close": "关闭",
         "share.preview.position": "{k} / {n}",

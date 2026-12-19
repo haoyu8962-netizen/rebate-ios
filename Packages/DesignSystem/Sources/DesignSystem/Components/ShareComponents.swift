@@ -3,7 +3,7 @@ import UIKit
 
 // MARK: - 分享页业务组件（APP-13s；规格 app-product-share §2：ShareMaterialPicker、ShareCopyEditor 的组成件）
 
-/// 分享序号圈（素材格与大图预览右上角共用）：选中为品牌实底 + 分享序号（1、2…），未选为半透明白底 + 描边空圈。只画图、读屏隐藏，
+/// 分享序号圈（素材格与大图预览右上角共用）：选中为品牌实底 + 分享序号（1、2…），未选为实色底 + 描边空圈（不可选时换禁用底色）。只画图、读屏隐藏，
 /// 交互与读屏名由外层按钮给。
 public struct ShareOrderBadge: View {
     /// 基准直径（未缩放）。
@@ -29,7 +29,8 @@ public struct ShareOrderBadge: View {
                     .lineLimit(1)
                     .padding(2)
             } else {
-                Circle().fill(CouliColor.backgroundSurface.opacity(enabled ? 0.85 : 0.5))
+                // 禁用态用实色令牌，不降透明度（界面规则 §4「颜色」、V-11；与 AgreementCheck 未勾禁用同色）。
+                Circle().fill(enabled ? CouliColor.backgroundSurface : CouliColor.backgroundMuted)
                 Circle().strokeBorder(CouliColor.borderControl, lineWidth: CouliCheckGlyph.strokeWidth)
             }
         }

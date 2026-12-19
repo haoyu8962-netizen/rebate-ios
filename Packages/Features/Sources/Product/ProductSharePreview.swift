@@ -4,7 +4,8 @@ import SwiftUI
 import Trade
 import UIKit
 
-/// 大图预览（APP-13s F4，未定稿的推荐默认，集中在这一处便于改口）：全屏黑底，左上【关闭】，顶部居中「k / N」，左右滑切换；
+/// 大图预览（APP-13s F4，未定稿的推荐默认，集中在这一处便于改口）：全屏黑底，左上【关闭】，顶部居中「k / N」，左右滑切换，
+/// 双指缩放、双击放大、未放大时下滑关闭；
 /// 范围是全部素材、与网格同序；右上角序号圈可在预览里勾选 / 取消并显示该图的分享序号；单张加载失败显示可重试状态。
 /// 图片取自本页图片缓存（与网格、系统分享同一份字节）；只看大图不发任何请求、不新建分享、不交接。关闭回到原页面原滚动位置，
 /// 选择、序号、已编辑文案都在执行器里，不随预览变化。
@@ -31,8 +32,10 @@ struct ProductSharePreview: View {
             Color.black.ignoresSafeArea()
             TabView(selection: Binding(get: { controller.previewIndex ?? 0 }, set: { controller.showPreview($0) })) {
                 ForEach(materials) { material in
-                    SharePreviewPage(texts: texts, store: store, index: material.index)
-                        .tag(material.index)
+                    SharePreviewPage(texts: texts, store: store, index: material.index) {
+                        controller.closePreview()
+                    }
+                    .tag(material.index)
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
@@ -42,6 +45,10 @@ struct ProductSharePreview: View {
             topBar(current: current, total: materials.count)
         }
         .accessibilityElement(children: .contain)
+        // 读屏双指 Z 字（escape）同样关闭。
+        .accessibilityAction(.escape) {
+            controller.closePreview()
+        }
         .accessibilityIdentifier("share.preview")
     }
 
@@ -84,14 +91,35 @@ struct ProductSharePreview: View {
     }
 }
 
-/// 预览里的一页：加载成功完整显示（fit）；加载中转圈；失败显示说明与【重试】（只重取这一张）。
+/// 预览里的一页：加载成功完整显示（fit），可双指缩放、双击放大 / 还原，放大后单指拖动查看；未放大时下滑关闭（界面规则 ios.md §1
+/// 「大图预览」）。加载中转圈；失败显示说明与【重试】（只重取这一张）。离开这一页时缩放复位。
 private struct SharePreviewPage: View {
+    /// 缩放范围与双击放大的倍数（行为常量，不是视觉令牌）。
+    private static let minScale: CGFloat = 1
+    private static let maxScale: CGFloat = 4
+    private static let doubleTapScale: CGFloat = 2.5
+    /// 下滑超过这个距离（pt）松手即关闭；不到则弹回。
+    private static let dismissDistance: CGFloat = 120
+
     let texts: SearchTexts
     @ObservedObject var store: ShareImageStore
     let index: Int
+    let onDismiss: () -> Void
+
+    /// 已落定的缩放与平移；手势进行中的增量另记，松手再并入。
+    @State private var scale: CGFloat = 1
+    @State private var offset: CGSize = .zero
+    @GestureState private var pinch: CGFloat = 1
+    @GestureState private var pan: CGSize = .zero
+    /// 未放大时的下滑位移（只取向下的竖向分量）。
+    @State private var pullDown: CGFloat = 0
 
     private var label: String {
         texts.format(ProductShareKeys.imageLabel, ["k": "\(index + 1)"])
+    }
+
+    private var zoomed: Bool {
+        scale > Self.minScale
     }
 
     var body: some View {
@@ -99,11 +127,7 @@ private struct SharePreviewPage: View {
             switch store.state(index) {
             case .loaded:
                 if let image = store.image(index) as? UIImage {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFit()
-                        .accessibilityLabel(Text(verbatim: label))
-                        .accessibilityAddTraits(.isImage)
+                    zoomableImage(image)
                 }
             case .loading:
                 ProgressView()
@@ -122,7 +146,88 @@ private struct SharePreviewPage: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .offset(y: pullDown)
+        .contentShape(Rectangle())
+        // 下滑关闭与 TabView 左右翻页同时识别：只在未放大、竖向为主且向下时跟手，横滑仍交给翻页。
+        .simultaneousGesture(zoomed ? nil : dismissDrag)
+        .onDisappear(perform: reset)
         .accessibilityIdentifier("share.preview.page.\(index)")
+    }
+
+    private func zoomableImage(_ image: UIImage) -> some View {
+        let liveScale = min(max(scale * pinch, Self.minScale), Self.maxScale)
+        return Image(uiImage: image)
+            .resizable()
+            .scaledToFit()
+            .scaleEffect(liveScale)
+            .offset(x: offset.width + pan.width, y: offset.height + pan.height)
+            .gesture(magnify)
+            // 放大后单指拖动看细节；未放大时不挂，免得挡住左右翻页。
+            .gesture(zoomed ? panDrag : nil)
+            .onTapGesture(count: 2) {
+                withAnimation(.easeInOut) {
+                    if zoomed {
+                        reset()
+                    } else {
+                        scale = Self.doubleTapScale
+                    }
+                }
+            }
+            .accessibilityLabel(Text(verbatim: label))
+            .accessibilityAddTraits(.isImage)
+    }
+
+    private var magnify: some Gesture {
+        MagnificationGesture()
+            .updating($pinch) { value, state, _ in
+                state = value
+            }
+            .onEnded { value in
+                let next = min(max(scale * value, Self.minScale), Self.maxScale)
+                withAnimation(.easeOut) {
+                    scale = next
+                    if next <= Self.minScale {
+                        offset = .zero
+                    }
+                }
+            }
+    }
+
+    private var panDrag: some Gesture {
+        DragGesture()
+            .updating($pan) { value, state, _ in
+                state = value.translation
+            }
+            .onEnded { value in
+                offset.width += value.translation.width
+                offset.height += value.translation.height
+            }
+    }
+
+    private var dismissDrag: some Gesture {
+        DragGesture(minimumDistance: CouliSpacing.s4)
+            .onChanged { value in
+                let vertical = value.translation.height
+                guard vertical > 0, abs(vertical) > abs(value.translation.width) else {
+                    pullDown = 0
+                    return
+                }
+                pullDown = vertical
+            }
+            .onEnded { value in
+                let vertical = value.translation.height
+                if vertical > Self.dismissDistance, abs(vertical) > abs(value.translation.width) {
+                    onDismiss()
+                } else {
+                    withAnimation(.easeOut) { pullDown = 0 }
+                }
+            }
+    }
+
+    private func reset() {
+        scale = Self.minScale
+        offset = .zero
+        pullDown = 0
     }
 }
 

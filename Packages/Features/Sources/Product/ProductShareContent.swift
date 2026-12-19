@@ -86,29 +86,22 @@ struct ProductShareContent: View {
         }
     }
 
-    /// 口令 / 链接卡（淘宝口令；没有口令时是分享短链）与【复制】。
+    /// 口令 / 链接卡（淘宝口令；没有口令时是分享短链）：只展示。复制口令 / 链接只在底栏一处（界面规则 L2「每个动作只有一个入口」）。
     private var codeCard: some View {
-        HStack(alignment: .center, spacing: CouliSpacing.s3) {
-            VStack(alignment: .leading, spacing: CouliSpacing.s1) {
-                Text(verbatim: texts.text(materials.tpwd != nil ? ProductShareKeys.tpwdCaption
-                        : ProductShareKeys.linkCaption))
-                    .couliFont(.caption)
-                    .foregroundColor(CouliColor.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(verbatim: controller.code)
-                    .couliFont(.body, weight: .couliSemibold, monospacedDigits: true)
-                    .foregroundColor(CouliColor.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-                    .accessibilityIdentifier("share.code")
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            CouliButton(texts.text(ProductShareKeys.copyCode), kind: .secondary, size: .compact,
-                        isEnabled: controller.canAct) {
-                config.copy(controller.code)
-            }
-            .accessibilityIdentifier("share.code.copy")
+        VStack(alignment: .leading, spacing: CouliSpacing.s1) {
+            Text(verbatim: texts.text(materials.tpwd != nil ? ProductShareKeys.tpwdCaption
+                    : ProductShareKeys.linkCaption))
+                .couliFont(.caption)
+                .foregroundColor(CouliColor.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: controller.code)
+                .couliFont(.body, weight: .couliSemibold, monospacedDigits: true)
+                .foregroundColor(CouliColor.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+                .accessibilityIdentifier("share.code")
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .couliCard()
     }
 
@@ -194,7 +187,7 @@ private struct ShareEstPromoBanner: View {
     }
 }
 
-/// 商品图（ShareMaterialPicker）：标题行（「商品图」「已选 n / N」【全选】）→ 素材网格 → 说明。点格子开大图，点序号圈勾选。
+/// 商品图（ShareMaterialPicker）：标题行（「商品图」「已选 n / N」【全选】/【取消全选】）→ 素材网格 → 说明。点格子开大图，点序号圈勾选。
 private struct ShareImagesSection: View {
     let config: ProductSharePageConfig
     @ObservedObject var controller: ShareController
@@ -220,9 +213,15 @@ private struct ShareImagesSection: View {
                 .foregroundColor(CouliColor.textSecondary)
                 .accessibilityIdentifier("share.selected")
                 Spacer(minLength: CouliSpacing.s2)
-                CouliButton(texts.text(ProductShareKeys.selectAll), kind: .text, size: .compact,
-                            isEnabled: !controller.allSelected && !materials.isEmpty) {
-                    controller.selectAll()
+                let full = isFull(materials)
+                CouliButton(texts.text(full ? ProductShareKeys.deselectAll : ProductShareKeys.selectAll),
+                            kind: .text, size: .compact,
+                            isEnabled: full || materials.contains { store.isLoaded($0.index) }) {
+                    if full {
+                        deselectAll()
+                    } else {
+                        controller.selectAll()
+                    }
                 }
                 .accessibilityIdentifier("share.selectAll")
             }
@@ -245,6 +244,19 @@ private struct ShareImagesSection: View {
         .couliCard()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("share.images")
+    }
+
+    /// 选满：【全选】只管已加载好的图，已加载好的都已选（且至少选了一张）即算选满，按钮换成【取消全选】（界面规则 L2）。
+    private func isFull(_ materials: [ShareMaterial]) -> Bool {
+        !controller.selection.isEmpty
+            && materials.allSatisfy { !store.isLoaded($0.index) || controller.selection.contains($0.index) }
+    }
+
+    /// 【取消全选】：逐张取消已选（走与点序号圈相同的入口，不另开执行器接口）。
+    private func deselectAll() {
+        for index in controller.selection.order {
+            controller.toggleImage(index)
+        }
     }
 }
 
