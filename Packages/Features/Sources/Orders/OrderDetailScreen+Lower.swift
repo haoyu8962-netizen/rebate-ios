@@ -201,7 +201,7 @@ extension OrderDetailScreen {
         CouliFlowLayout(horizontalSpacing: CouliSpacing.s3, verticalSpacing: CouliSpacing.s2) {
             ForEach(Array(buttons.enumerated()), id: \.offset) { index, button in
                 OrderDetailCardButton(
-                    title: texts.text(button.displayLabelKey), filled: buttons.count > 1 && index == 0,
+                    title: texts.text(button.labelKey), filled: buttons.count > 1 && index == 0,
                     probe: "orderDetail.action.\(button.actionRaw)"
                 ) {
                     perform(button)

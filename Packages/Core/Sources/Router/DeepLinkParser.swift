@@ -70,6 +70,10 @@ public enum DeepLinkParser {
             params[item.name] = .string(value)
         }
 
+        // 已停用路由（找回订单）的旧链接：不按旧路由校验参数，直接换成新落点（参数丢弃）。
+        if RoutePolicy.retiredRoutes[name] != nil {
+            return RoutePolicy.retiring(RouteRequest(route: name, from: .deeplink))
+        }
         if let spec = routes[name], !valid(params: params, spec: spec) {
             return nil
         }

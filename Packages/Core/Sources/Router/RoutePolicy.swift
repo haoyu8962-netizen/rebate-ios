@@ -16,6 +16,12 @@ public enum RoutePolicy {
     /// 所以旧版首页配置、推送、深链、JSBridge nav.open 和登记过的 pending_action 都可能还带着它，Router.open 一律先换成新路由。
     public static let retiredRoutes: [String: String] = ["FindOrder": "Help"]
 
+    /// 路由名若已停用，换成新落点（参数丢弃、来源不变）；否则原样返回。凡是从外部数据构造请求的地方（Router.open、深链解析、
+    /// 推送回查结果、恢复 pending_action）都先过这里。
+    public static func retiring(_ request: RouteRequest) -> RouteRequest {
+        retiredRoutes[request.route].map { RouteRequest(route: $0, from: request.sourceKind) } ?? request
+    }
+
     /// 一级 Tab 的根路由（首页 / AI 助手 / 订单 / 我的，APP-02b 外壳）。Router 打开它们时切 Tab、清空导航栈，不入栈（R1-05）。
     public static let tabRootRoutes: [String] = ["Home", "AgentChat", "OrderList", "Me"]
 

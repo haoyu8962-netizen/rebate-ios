@@ -128,7 +128,7 @@ extension OrderDetailScreen {
         }
         for button in bar {
             let title = button.actionRaw == "withdraw"
-                ? texts.pick(OrderKeys.walletEntry, or: button.displayLabelKey) : texts.text(button.displayLabelKey)
+                ? texts.pick(OrderKeys.walletEntry, or: button.labelKey) : texts.text(button.labelKey)
             rows.append(OrderDetailEntry(title: title, id: "orderDetail.action.\(button.actionRaw)") {
                 perform(button)
             })

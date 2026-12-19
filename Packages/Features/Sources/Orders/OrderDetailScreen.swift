@@ -163,7 +163,7 @@ public struct OrderDetailScreen: View {
         if button.actionRaw == "contact_cs", config.onContactService() {
             return
         }
-        config.onOpen(RouteTarget(route: button.displayRoute, params: [:]))
+        config.onOpen(RouteTarget(route: button.route, params: [:]))
     }
 }
 
@@ -185,16 +185,5 @@ struct OrderDetailActionSplit {
             bar = actions.buttons.filter { $0.actionRaw == "withdraw" }
             unknownLedger = nil
         }
-    }
-}
-
-/// 旧响应仍识别 CLAIM，原生按钮只提供无参订单帮助，不提供主动找回。保留历史深链的解释方式。
-extension OrderActionButton {
-    var displayRoute: String {
-        actionRaw == "claim" ? "Help" : route
-    }
-
-    var displayLabelKey: String {
-        actionRaw == "claim" ? OrderKeys.helpEntry : labelKey
     }
 }

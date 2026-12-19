@@ -116,7 +116,8 @@ public struct PushLanding: Sendable {
 
     private func requestFor(_ result: PushLookupResult, fallback: RouteRequest) -> RouteRequest {
         if case let .found(route?, params) = result, !route.isEmpty {
-            return RouteRequest(route: route, values: params, from: .push)
+            // 回查结果可能仍指向已停用路由（找回订单），换成新落点。
+            return RoutePolicy.retiring(RouteRequest(route: route, values: params, from: .push))
         }
         return fallback
     }
