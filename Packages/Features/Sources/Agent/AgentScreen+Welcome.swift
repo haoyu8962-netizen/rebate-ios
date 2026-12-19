@@ -75,7 +75,7 @@ extension AgentScreen {
                     .frame(minHeight: CouliHitTarget.minimum)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CouliPlainButtonStyle(cornerRadius: CouliRadius.small))
             }
         }
         .couliCard()

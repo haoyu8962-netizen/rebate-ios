@@ -147,21 +147,30 @@ struct AgentPasteEntry: View {
 struct AgentPasteControl: View {
     let enabled: Bool
     let begin: @MainActor () -> PasteDelivery?
+    /// 快捷入口整行禁用（发送中、待同意）时也跟着禁用。
+    @Environment(\.isEnabled) private var rowEnabled
 
     var body: some View {
-        // 系统粘贴控件的文字由系统给（「粘贴」），说明文字跟在控件后，外面套一层和其他快捷入口一样的胶囊。
+        let active = enabled && rowEnabled
+        let hint = AppSearchTexts().text("clipboard.paste_hint.agent")
+        // 系统粘贴控件的文字与点按区由系统定（「粘贴」）：胶囊只框住系统控件，整颗胶囊都能点；
+        // 说明文字放在胶囊外当普通说明（次要色、不像按钮），读屏隐藏，含义由控件的读屏提示补全，只读一项。
         HStack(spacing: CouliSpacing.s1) {
-            SystemPasteControl(style: .capsule, isEnabled: enabled, identifier: "agent.paste") {
+            SystemPasteControl(style: .capsule, isEnabled: active, identifier: "agent.paste",
+                               accessibilityHint: hint) {
                 begin()
             }
             .fixedSize()
-            Text(verbatim: AppSearchTexts().text("clipboard.paste_hint.agent"))
-                .couliFont(.footnote).foregroundColor(CouliColor.brandEmphasis)
+            .padding(CouliComponentMetric.controlBorderWidth)
+            .background(Capsule().strokeBorder(CouliColor.borderSubtle,
+                                               lineWidth: CouliComponentMetric.controlBorderWidth))
+            Text(verbatim: hint)
+                .couliFont(.footnote)
+                .foregroundColor(active ? CouliColor.textSecondary : CouliColor.token("button.primary.disabled.text"))
                 .lineLimit(1)
-                .padding(.trailing, CouliSpacing.s3)
+                .padding(.trailing, CouliSpacing.s2)
+                .accessibilityHidden(true)
         }
-        .background(CouliColor.backgroundSurface, in: Capsule())
-        .overlay(Capsule().strokeBorder(CouliColor.borderSubtle, lineWidth: CouliComponentMetric.controlBorderWidth))
     }
 }
 

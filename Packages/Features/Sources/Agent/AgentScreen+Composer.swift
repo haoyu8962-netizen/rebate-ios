@@ -55,12 +55,8 @@ extension AgentScreen {
                             Text(verbatim: contextName(context)).couliFont(.footnote)
                             CouliIconView(.close, size: CouliComponentMetric.iconSmall)
                         }
-                        .foregroundColor(CouliColor.brandEmphasis)
-                        .padding(.horizontal, CouliSpacing.s3)
-                        .frame(minHeight: CouliHitTarget.minimum)
-                        .background(CouliColor.brandSubtle, in: Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(AgentChipStyle(tinted: true))
                     .disabled(chat.busy || chat.needsConsent)
                     .padding(.horizontal, CouliSpacing.s4)
                 } else {
@@ -110,12 +106,8 @@ extension AgentScreen {
         Button(action: action) {
             Image(systemName: symbol)
                 .couliFont(.body, weight: .couliSemibold)
-                .foregroundColor(enabled ? CouliColor.textInverse : CouliColor.textSecondary)
-                .frame(minWidth: CouliHitTarget.minimum, minHeight: CouliHitTarget.minimum)
-                .background(enabled ? CouliColor.brandPrimary : CouliColor.backgroundMuted,
-                            in: RoundedRectangle(cornerRadius: CouliRadius.button, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(AgentSquareButtonStyle())
         .disabled(!enabled)
         .accessibilityLabel(Text(verbatim: label))
     }
@@ -130,25 +122,64 @@ extension AgentScreen {
 
 /// 白底描边胶囊（快捷入口、追问建议）。
 struct AgentChipStyle: ButtonStyle {
+    /// 品牌浅底、强调色字（输入框上方的「正在问：订单 / 商品 ×」）；缺省 = 白底描边的快捷入口。
+    var tinted = false
+
     func makeBody(configuration: Configuration) -> some View {
-        Chip(configuration: configuration)
+        Chip(configuration: configuration, tinted: tinted)
     }
 
     private struct Chip: View {
         let configuration: ButtonStyleConfiguration
+        let tinted: Bool
         @Environment(\.isEnabled) private var enabled
 
         var body: some View {
             configuration.label
-                .foregroundColor(enabled ? CouliColor.textPrimary : CouliColor.textSecondary)
+                .foregroundColor(foreground)
                 .padding(.horizontal, CouliSpacing.s3)
                 .padding(.vertical, CouliSpacing.s1)
                 .frame(minHeight: CouliHitTarget.minimum)
-                .background(configuration.isPressed ? CouliColor.backgroundMuted : CouliColor.backgroundSurface,
-                            in: Capsule())
-                .overlay(Capsule().strokeBorder(CouliColor.borderSubtle,
+                .background(background, in: Capsule())
+                .overlay(Capsule().strokeBorder(tinted ? .clear : CouliColor.borderSubtle,
                                                 lineWidth: CouliComponentMetric.controlBorderWidth))
                 .contentShape(Capsule())
+        }
+
+        private var foreground: Color {
+            guard tinted else { return enabled ? CouliColor.textPrimary : CouliColor.textSecondary }
+            return enabled ? CouliColor.brandEmphasis : CouliColor.token("button.primary.disabled.text")
+        }
+
+        // 禁用用实色令牌（不降透明度）；按下换底色。
+        private var background: Color {
+            guard tinted else {
+                return configuration.isPressed ? CouliColor.backgroundMuted : CouliColor.backgroundSurface
+            }
+            if !enabled { return CouliColor.token("button.primary.disabled.background") }
+            return configuration.isPressed ? CouliColor.backgroundMuted : CouliColor.brandSubtle
+        }
+    }
+}
+
+/// 发送 / 停止方块按钮：取主按钮令牌的默认 / 按下 / 禁用三态（button.primary.*），点按区 44×44。
+struct AgentSquareButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Square(configuration: configuration)
+    }
+
+    private struct Square: View {
+        let configuration: ButtonStyleConfiguration
+        @Environment(\.isEnabled) private var enabled
+
+        var body: some View {
+            let state = !enabled ? "disabled" : (configuration.isPressed ? "pressed" : "default")
+            let shape = RoundedRectangle(cornerRadius: CouliRadius.button, style: .continuous)
+            configuration.label
+                .foregroundColor(CouliColor.token("button.primary.\(state).text"))
+                .frame(minWidth: CouliHitTarget.minimum, minHeight: CouliHitTarget.minimum)
+                .background(CouliColor.token("button.primary.\(state).background"), in: shape)
+                .contentShape(shape)
         }
     }
 }
