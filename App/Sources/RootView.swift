@@ -254,26 +254,8 @@ struct RootView: View {
                     onSettings: { router.open(RouteRequest(route: "Settings", from: .inApp)) }
                 )
             } else {
-                let owner = me.currentIdentity
-                let messages = owner.member && me.availableRoutes().contains(MeView.messages)
                 VStack(spacing: 0) {
-                    HomeSearchRow(
-                        onSearch: { router.open(RouteRequest(route: "Search", from: .inApp)) },
-                        messages: messages,
-                        onAccessory: {
-                            guard clipboard.homeRoot(), me.currentIdentity == owner else { return }
-                            if messages {
-                                guard me.isCurrent(owner),
-                                      me.availableRoutes().contains(MeView.messages) else { return }
-                                me.open(MeView.messages, params: [:], from: nil)
-                            } else {
-                                router.open(RouteRequest(route: AppSearchRoutes.agentChat, from: .inApp))
-                            }
-                        },
-                        showAgent: config.agentAccess.available,
-                        onLookup: clipboard.beginLookup, lookupEnabled: clipboard.pasteEnabled,
-                        popupShowing: home.popupShowing
-                    )
+                    homeSearchRow()
                     #if DEBUG
                     // 调试信息放在搜索行与列表之间（FU-IOS-NATIVE-TABBAR）：列表下沿照常贴着系统标签栏、铺到屏底从玻璃下透出，
                     // 不再把列表截在调试信息上沿
@@ -367,6 +349,29 @@ private extension RootView {
         agent.discardIfChanged(
             login.client.currentOwnership(credentialsReadable: true),
             availability: config.agentAccess
+        )
+    }
+
+    /// 首页吸顶搜索行：会员且能进消息页时右侧是消息入口，否则是问 AI。
+    func homeSearchRow() -> some View {
+        let owner = me.currentIdentity
+        let messages = owner.member && me.availableRoutes().contains(MeView.messages)
+        return HomeSearchRow(
+            onSearch: { router.open(RouteRequest(route: "Search", from: .inApp)) },
+            messages: messages,
+            onAccessory: {
+                guard clipboard.homeRoot(), me.currentIdentity == owner else { return }
+                if messages {
+                    guard me.isCurrent(owner),
+                          me.availableRoutes().contains(MeView.messages) else { return }
+                    me.open(MeView.messages, params: [:], from: nil)
+                } else {
+                    router.open(RouteRequest(route: AppSearchRoutes.agentChat, from: .inApp))
+                }
+            },
+            showAgent: config.agentAccess.available,
+            onLookup: clipboard.beginLookup, lookupEnabled: clipboard.pasteEnabled,
+            popupShowing: home.popupShowing
         )
     }
 }

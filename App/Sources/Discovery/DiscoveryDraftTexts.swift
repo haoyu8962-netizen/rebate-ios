@@ -27,16 +27,51 @@ enum DiscoveryTexts {
         DefaultTexts.text(key) ?? drafts[key] ?? ""
     }
 
-    static var rank: String { text("discovery.rank.title") }
-    static var saved: String { text("discovery.saved.title") }
-    static var all: String { text("discovery.filter.all") }
-    static var more: String { text("discovery.list.more") }
-    static var retry: String { text("state.retry") }
-    static var empty: String { text("discovery.rank.empty") }
-    static var error: String { text("discovery.load_failed") }
-    static var absent: String { text("discovery.rank.absent") }
-    static var similar: String { text("discovery.similar") }
-    static var retryLater: String { text("discovery.rate_limited") }
-    static var reload: String { text("discovery.reload") }
-    static var refreshed: String { text("discovery.list.no_more") }
+    static var rank: String {
+        text("discovery.rank.title")
+    }
+
+    static var saved: String {
+        text("discovery.saved.title")
+    }
+
+    static var all: String {
+        text("discovery.filter.all")
+    }
+
+    static var more: String {
+        text("discovery.list.more")
+    }
+
+    static var retry: String {
+        text("state.retry")
+    }
+
+    static var empty: String {
+        text("discovery.rank.empty")
+    }
+
+    static var error: String {
+        text("discovery.load_failed")
+    }
+
+    static var absent: String {
+        text("discovery.rank.absent")
+    }
+
+    static var similar: String {
+        text("discovery.similar")
+    }
+
+    static var retryLater: String {
+        text("discovery.rate_limited")
+    }
+
+    static var reload: String {
+        text("discovery.reload")
+    }
+
+    static var refreshed: String {
+        text("discovery.list.no_more")
+    }
 }

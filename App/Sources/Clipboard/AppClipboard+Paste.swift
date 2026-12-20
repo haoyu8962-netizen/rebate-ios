@@ -10,15 +10,6 @@ import Router
 
 /// 用户主动粘贴、parse 结果与限流（AppClipboard 的执行层）。
 extension AppClipboard {
-    // 助手胶囊只做商品查询，普通文本、空白和邀请码均不发给助手或解析接口。
-    static let agentOrigin = "tab:" + AppSearchRoutes.agentChat
-    static let agentLookup = "product_lookup"
-
-    func beginAgentLookup() -> PasteDelivery? {
-        guard currentOrigin() == Self.agentOrigin else { return nil }
-        return beginPaste(entry: Self.agentLookup)
-    }
-
     // MARK: - 用户主动粘贴
 
     /// 粘贴入口此刻可用（已同意、没有限流、没有在途、没有敏感浮层）。
@@ -402,14 +393,5 @@ extension AppClipboard {
             }
             self?.blocked = false
         }
-    }
-}
-
-extension AppClipboard {
-    /// 结果出现时的读屏播报（R3-02，共性第 33 条）：只播当前结果，每个结果编号一次（连续两次同类结果各播一次，重绘与重新出现不重复）。
-    func announceResult(_ id: Int64, text: String) {
-        guard result?.id == id, announcedResult != id, !text.isEmpty else { return }
-        announcedResult = id
-        announcer(text)
     }
 }

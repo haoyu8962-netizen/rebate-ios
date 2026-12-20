@@ -136,7 +136,7 @@ class HomeVisualUITestCase: XCTestCase {
             // 第 4 批新稿：isHittable 在目标压着标签栏时也为真（实测 i 中心落在标签栏上，点按被标签栏接走）；
             // 有标签栏时要点按点（tap() 点元素中心）在标签栏容器上沿之上才算到位，没有标签栏时维持原判据（frame 放在 exists 之后取）
             if target.exists, target.isHittable,
-               !forTap || (ShellTabBar.visibleBottom(app).map({ target.frame.midY < $0 }) ?? true) {
+               !forTap || (ShellTabBar.visibleBottom(app).map { target.frame.midY < $0 } ?? true) {
                 return target
             }
             element("home.list").swipeUp(velocity: .slow)

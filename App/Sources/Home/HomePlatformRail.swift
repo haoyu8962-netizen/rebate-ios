@@ -91,7 +91,6 @@ struct HomePlatformRail: View {
         case scroll
     }
 
-    @ViewBuilder
     private func storeItems(_ items: [HomeItemUi], mode: RailMode) -> some View {
         ForEach(items, id: \.lessonPlatform) { item in
             if let code = item.lessonPlatform, let tap = item.tap {
@@ -151,16 +150,16 @@ struct HomeLessonSheet: ViewModifier {
         // 点遮罩、下滑都能关；读屏用面板的【关闭】键与「返回」手势（CouliSheet 内置）
         return content.couliSheet(isPresented: entry != nil, dismissOnScrim: { home.lesson = nil },
                                   dismissal: CouliSheetDismissal(dismissOnSwipe: true), sheet: {
-            if let code = entry?.lessonPlatform, let tap = entry?.tap {
-                lesson(code, tap: tap)
-            }
-        })
-        .onChange(of: entry?.tap) {
-            if $0 == nil {
-                home.lesson = nil
-            }
-        }
-        .onDisappear { home.lesson = nil }
+                                      if let code = entry?.lessonPlatform, let tap = entry?.tap {
+                                          lesson(code, tap: tap)
+                                      }
+                                  })
+                                  .onChange(of: entry?.tap) {
+                                      if $0 == nil {
+                                          home.lesson = nil
+                                      }
+                                  }
+                                  .onDisappear { home.lesson = nil }
     }
 
     private func lesson(_ code: String, tap: HomeTap) -> some View {

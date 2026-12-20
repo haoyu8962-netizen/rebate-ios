@@ -156,7 +156,9 @@ struct AgentChipStyle: ButtonStyle {
             guard tinted else {
                 return configuration.isPressed ? CouliColor.backgroundMuted : CouliColor.backgroundSurface
             }
-            if !enabled { return CouliColor.token("button.primary.disabled.background") }
+            if !enabled {
+                return CouliColor.token("button.primary.disabled.background")
+            }
             return configuration.isPressed ? CouliColor.backgroundMuted : CouliColor.brandSubtle
         }
     }

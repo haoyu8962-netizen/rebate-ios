@@ -329,3 +329,12 @@ final class AppClipboard: ObservableObject {
         ))
     }
 }
+
+extension AppClipboard {
+    /// 结果出现时的读屏播报（R3-02，共性第 33 条）：只播当前结果，每个结果编号一次（连续两次同类结果各播一次，重绘与重新出现不重复）。
+    func announceResult(_ id: Int64, text: String) {
+        guard result?.id == id, announcedResult != id, !text.isEmpty else { return }
+        announcedResult = id
+        announcer(text)
+    }
+}

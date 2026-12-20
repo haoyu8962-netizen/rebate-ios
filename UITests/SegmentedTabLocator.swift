@@ -13,9 +13,13 @@ enum SegmentedTab {
         let byId = app.descendants(matching: .any)[id].firstMatch
         let deadline = Date().addingTimeInterval(timeout)
         repeat {
-            if byId.exists { return byId }
+            if byId.exists {
+                return byId
+            }
             let segmentButton = button(app, control: control, label: label)
-            if segmentButton.exists { return segmentButton }
+            if segmentButton.exists {
+                return segmentButton
+            }
             RunLoop.current.run(until: Date().addingTimeInterval(0.2))
         } while Date() < deadline
         return button(app, control: control, label: label)
@@ -24,14 +28,18 @@ enum SegmentedTab {
     /// 系统段按钮本身（带系统给的 isSelected）：整组标识找得到就在它里面找，否则在任一分段控件里按段名找。
     static func button(_ app: XCUIApplication, control: String, label: String) -> XCUIElement {
         let inControl = app.segmentedControls[control].buttons[label].firstMatch
-        if inControl.exists { return inControl }
+        if inControl.exists {
+            return inControl
+        }
         return app.segmentedControls.buttons[label].firstMatch
     }
 
     /// 某段当前是否选中：读系统段按钮的 isSelected；段按钮按名找不到时退回按段标识找到的元素。
     static func isSelected(_ app: XCUIApplication, control: String, id: String, label: String) -> Bool {
         let segment = button(app, control: control, label: label)
-        if segment.exists { return segment.isSelected }
+        if segment.exists {
+            return segment.isSelected
+        }
         let byId = app.descendants(matching: .any)[id].firstMatch
         return byId.exists && byId.isSelected
     }

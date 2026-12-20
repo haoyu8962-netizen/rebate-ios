@@ -210,6 +210,16 @@ final class AppSearch: ObservableObject {
                 router.open(RouteRequest(route: AppSearchRoutes.search, from: .inApp))
             }
         }
+        wireAgentAndShare(page, destination: destination)
+        // 购买（APP-06b）：open 流程、TradeJump、JumpTip、AuthSheet、link_jump 上报都在 OpenPurchaseController。
+        page.onBuyIntent = { [weak purchase] product in purchase?.buy(product, spm: AppSearchSpm.productBottom) }
+        page.onSimilar = { [weak purchase] product in purchase?.similar(product) }
+        return page
+    }
+
+    /// 详情页的问 AI（带商品上下文）与【分享赚】入口。
+    private func wireAgentAndShare(_ page: ProductPageConfig, destination: RouteDestination) {
+        let router = router
         page.showAgent = config.agentAccess.available
         page.onAskAI = {
             let values: [String: JSONValue] = destination.params["product_key"].map {
@@ -217,15 +227,12 @@ final class AppSearch: ObservableObject {
             } ?? [:]
             router.open(RouteRequest(route: AppSearchRoutes.agentChat, values: values, from: .inApp))
         }
-        // 购买（APP-06b）：open 流程、TradeJump、JumpTip、AuthSheet、link_jump 上报都在 OpenPurchaseController。
-        page.onBuyIntent = { [weak purchase] product in purchase?.buy(product, spm: AppSearchSpm.productBottom) }
-        page.onSimilar = { [weak purchase] product in purchase?.similar(product) }
         // 【分享赚】（APP-13s）：只在本构建的 Router 能打开 ProductShare 时给（内测 / Release 包 since 为 null，不画入口）
         if share.available {
             let share = share
+            let destinationId = destination.id
             page.canShare = share.shareable
             page.onShare = { product in share.open(from: product, origin: destinationId) }
         }
-        return page
     }
 }
