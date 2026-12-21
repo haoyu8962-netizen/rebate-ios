@@ -48,6 +48,7 @@ struct CouliApp: App {
         // 短信登录（APP-05a）：守卫的会话状态源、会话 Effect 与刷新通知的接收方、登录页配置、登出。在 attach 之前接上：
         // attach 之后 ApiClient 可能立即发起受限会话刷新，它的通知要有人接。
         let login = AppLogin(network: network, routing: routing, update: update)
+        login.agentConfig = config
         network.attach(environment: environment, privacy: privacy, update: update) {
             config.environmentChanged()
         }
@@ -155,6 +156,7 @@ struct CouliApp: App {
             notify: backends.notify
         )
         me.clipboard = shop.clipboard
+        shop.search.share.me = me
         let open: @MainActor (String) -> Void = { [weak me] route in me?.cs.open(from: route) }
         wallet.customerService = open
         wallet.meReadGate = me.gates.read

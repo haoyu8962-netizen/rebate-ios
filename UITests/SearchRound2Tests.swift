@@ -52,9 +52,16 @@ final class SearchRound2Tests: XCTestCase {
         line: UInt = #line
     ) {
         UIWait.until("\(id) 的结果就位", file: file, line: line) {
-            element(app, id).isSelected && !element(app, "search.loading").exists && element(app, "search.card.0")
+            isSelected(app, id) && !element(app, "search.loading").exists && element(app, "search.card.0")
                 .exists
         }
+    }
+
+    /// 选中态：平台 `search.tab.<平台>` 已换系统分段，读系统段按钮的 isSelected（SegmentedTab）；其余按标识读。
+    private func isSelected(_ app: XCUIApplication, _ id: String) -> Bool {
+        let prefix = "search.tab."
+        guard id.hasPrefix(prefix) else { return element(app, id).isSelected }
+        return SegmentedTab.searchPlatformSelected(app, String(id.dropFirst(prefix.count)))
     }
 
     private func pause(_ seconds: Double = 0.6) {
@@ -84,7 +91,7 @@ final class SearchRound2Tests: XCTestCase {
     func testProcessDeathInBackgroundRestoresSearchPage() {
         let app = launch()
         search(app, "milk")
-        element(app, "search.tab.jd").tap()
+        SegmentedTab.searchPlatform(app, "jd").tap()
         waitForResults(app, selected: "search.tab.jd")
         XCTAssertTrue(element(app, "search.card.0").exists)
         element(app, "search.sort.final_price_asc").tap()
@@ -116,7 +123,7 @@ final class SearchRound2Tests: XCTestCase {
         element(restored, "search.price.reset").tap()
         restored.buttons["关闭"].firstMatch.tap()
         XCTAssertEqual(restored.textFields["search.field"].value as? String, "milk")
-        XCTAssertTrue(element(restored, "search.tab.jd").isSelected, "平台恢复")
+        XCTAssertTrue(isSelected(restored, "search.tab.jd"), "平台恢复")
         XCTAssertTrue(element(restored, "search.sort.final_price_asc").isSelected, "排序恢复")
         XCTAssertTrue(element(restored, "search.card.3").waitForExistence(timeout: 30), "结果按条件重新加载到锚点")
         // 等锚点对齐完成（首卡移出可点区域）再断言，替代固定 1 秒

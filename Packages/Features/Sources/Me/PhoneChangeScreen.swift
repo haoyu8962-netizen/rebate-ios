@@ -67,13 +67,10 @@ struct PhoneChangeView: View {
 
     private func step1(_ state: PhoneChangeState, _ actions: PhoneChangeActions) -> some View {
         VStack(alignment: .leading, spacing: CouliSpacing.s3) {
+            stepBar(current: 1)
             MeText(texts.text("phone_change.intro"), style: .footnote, probe: "phoneChange.intro")
                 .foregroundColor(CouliColor.textSecondary)
             VStack(alignment: .leading, spacing: CouliSpacing.s2) {
-                MeText(texts.text("phone_change.step1"), style: .body, weight: .couliSemibold,
-                       probe: "phoneChange.step1")
-                    .foregroundColor(CouliColor.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
                 MeText(texts.text("phone_change.current_hint"), style: .footnote, probe: "phoneChange.currentHint")
                     .foregroundColor(CouliColor.textSecondary)
                 codeRow(code: state.oldCode, error: state.oldError, field: .oldCode, onChange: actions.oldCode,
@@ -98,11 +95,8 @@ struct PhoneChangeView: View {
 
     private func step2(_ state: PhoneChangeState, _ actions: PhoneChangeActions) -> some View {
         VStack(alignment: .leading, spacing: CouliSpacing.s3) {
+            stepBar(current: 2)
             VStack(alignment: .leading, spacing: CouliSpacing.s2) {
-                MeText(texts.text("phone_change.step2"), style: .body, weight: .couliSemibold,
-                       probe: "phoneChange.step2")
-                    .foregroundColor(CouliColor.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
                 phoneField(state, actions)
                 errorRow(state.phoneError, id: "phoneChange.phoneError")
                 MeText(texts.text("phone_change.new_hint"), style: .caption, probe: "phoneChange.newHint")

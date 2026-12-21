@@ -28,6 +28,15 @@ extension AppRouting {
         markLocalGates(&table)
     }
 
+    /// Debug / Staging：并入 debug_only 路由（Staging 下包里看不到 DEBUG），再按启动参数 `-CouliRouteAvailable <路由名,…>` 把本端已有页面、
+    /// since.ios 为 null 的路由当作本端可用（APP-13s F1 路由可用性覆盖，DebugRouteAvailability）。Release 什么都不做。
+    static func mergeDebugTables(_ table: inout [String: RouteSpec]) {
+        #if DEBUG
+        table.merge(DebugOnlyRoutes.all) { current, _ in current }
+        DebugRouteAvailability.apply(&table)
+        #endif
+    }
+
     static func markLocalGates(_ table: inout [String: RouteSpec]) {
         for (name, spec) in table {
             let since = gatedSinceIOS(name, spec)
@@ -38,7 +47,8 @@ extension AppRouting {
     }
 }
 
-private extension RouteSpec {
+extension RouteSpec {
+    /// 换掉 since.ios、其余不变的副本（本地发布闸、没有页面的路由；Debug 的路由可用性覆盖 DebugRouteAvailability 也用它）。
     func withSinceIOS(_ since: String?) -> RouteSpec {
         RouteSpec(
             name: name, kind: kind, auth: auth, sinceIOS: since, entries: entries,

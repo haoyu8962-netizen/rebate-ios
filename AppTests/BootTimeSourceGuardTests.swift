@@ -54,6 +54,10 @@ final class BootTimeSourceGuardTests: XCTestCase {
             "ClipboardWriteLedger 持有 ClipboardBootScopedRecord，传入 boot 默认值",
         "App/Sources/Clipboard/AppClipboard.swift":
             "AppClipboard 持有 ios_change_seen 的 ClipboardBootScopedRecord，传入 boot 默认值",
+        "App/Sources/Discovery/DiscoveryFeed.swift":
+            "Row.received 记当前页收到时刻，只供 isFreshFavorite 在本机算「收到后过了多久」，不进请求与埋点",
+        "App/Sources/Share/ShareFavorites.swift":
+            "isFreshFavorite 用 systemUptime − received + age_sec 判 5 分钟时效，只返回 Bool 决定能否选品 / 分享",
     ]
 
     private func repositoryRoot() throws -> URL {

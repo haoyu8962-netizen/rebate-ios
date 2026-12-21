@@ -12,6 +12,39 @@ extension PhoneChangeView {
             .accessibilityIdentifier("phoneChange.getCode")
     }
 
+    /// 步骤条（UI-r3 更换手机号、规格 §2「验证当前手机号 → 验证新手机号」）：当前步品牌强调色加粗、是本步标题；另一步只是视觉提示，读屏不读。
+    /// 一行放不下（窄屏、大字号）时两步上下排、去掉箭头。
+    func stepBar(current: Int) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: CouliSpacing.s2) {
+                stepItem(1, current: current)
+                CouliIconView(.chevron, size: CouliComponentMetric.iconInline, relativeTo: .footnote)
+                    .foregroundColor(CouliColor.textSecondary)
+                stepItem(2, current: current)
+            }
+            VStack(alignment: .leading, spacing: CouliSpacing.s1) {
+                stepItem(1, current: current)
+                stepItem(2, current: current)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, CouliSpacing.s1)
+    }
+
+    @ViewBuilder
+    private func stepItem(_ index: Int, current: Int) -> some View {
+        let title = "\(index)  " + texts.text("phone_change.step\(index)")
+        if index == current {
+            MeText(title, style: .footnote, weight: .couliSemibold, probe: "phoneChange.step\(index)")
+                .foregroundColor(CouliColor.brandEmphasis)
+                .accessibilityAddTraits(.isHeader)
+        } else {
+            MeText(title, style: .footnote, probe: "phoneChange.stepOther\(index)")
+                .foregroundColor(CouliColor.textSecondary)
+                .accessibilityHidden(true)
+        }
+    }
+
     /// 普通 `border.control` 1、错误 `status.error.text` 2（错误优先）；输入中 `border.active` 2（同昵称子页）。
     func fieldBorder(error: Bool, focused: Bool) -> some View {
         let color = error ? CouliColor.statusErrorText : (focused ? CouliColor.borderActive : CouliColor.borderControl)

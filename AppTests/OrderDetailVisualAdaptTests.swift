@@ -6,7 +6,7 @@ import UIKit
 import XCTest
 
 /// APP-08v-b 详情适配（brief §2.6、§4.5、§4.6；Android b 评审 r1 S2-2）：200%（AX3）压力值、两按钮换行、申诉进度与卡内按钮命中区、
-/// 840 底栏铺满。
+/// 840 内容列居中（新稿无底栏）。
 @MainActor
 final class OrderDetailVisualAdaptTests: OrderVisualTestCase {
     /// 200% × 390 / 320：¥99999.99 / ¥88888.88 不缩不裁、纵排返利在上；状态卡与内容列左右 16。
@@ -62,16 +62,19 @@ final class OrderDetailVisualAdaptTests: OrderVisualTestCase {
         }
     }
 
-    /// 840：内容 600 居中；底栏白底铺满 840、按钮 568 居中。
-    func testWideSettledBottomBarSpansWindowContentCentered() async throws {
+    /// 840：内容 600 居中；新稿没有底栏，提现入口行在状态卡内跟内容列一起居中：
+    /// 行宽 = 600 − 2 × 内容内边距 s4（16）− 2 × 卡内边距 s4（16）= 536。
+    func testWideSettledWalletRowStaysInCenteredColumn() async throws {
         try await openDetail("detail_settled", canvas: .init(width: 840, height: 900))
         let content = try rect("orderDetail.content")
         assertNear(content.width, 600, 1, "内容限宽 600")
         assertNear(content.midX, 420, 1, "内容居中")
-        let bar = try rect("orderDetail.bottomBar")
-        assertNear(bar.width, 840, 0.5, "底栏白底铺满 840")
+        XCTAssertNil(host?.probes["orderDetail.bottomBar"], "新稿没有底栏")
+        let card = try rect("orderDetail.statusCard")
+        assertNear(card.width, 568, 1, "状态卡 = 600 − 2 × 16")
         let withdraw = try rect("orderDetail.action.withdraw")
-        assertNear(withdraw.width, 568, 1, "按钮 = 600 − 2 × 16")
-        assertNear(withdraw.midX, 420, 1, "按钮居中")
+        assertInside(withdraw, card, "提现入口行在状态卡内")
+        assertNear(withdraw.width, 536, 1, "行宽 = 600 − 2 × 16 − 2 × 16")
+        assertNear(withdraw.midX, 420, 1, "行居中")
     }
 }

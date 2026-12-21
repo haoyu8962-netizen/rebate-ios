@@ -37,6 +37,8 @@ struct ComponentCatalogView: View {
                     Text(verbatim: "All components / states")
                 }
                 .accessibilityIdentifier("catalog.gallery")
+                NavigationLink("发现 · 分类、清单、足迹与收藏") { DiscoveryCatalogView() }
+                    .accessibilityIdentifier("catalog.discovery.entry")
             }
             Section {
                 ForEach(ComparePage.allCases) { page in
@@ -64,7 +66,9 @@ struct CatalogLaunchView: View {
 
     var body: some View {
         Group {
-            if let compare = ComparePage(rawValue: page) {
+            if page == "Discovery" {
+                NavigationStack { DiscoveryCatalogView(index: section) }
+            } else if let compare = ComparePage(rawValue: page) {
                 ComparePageView(page: compare, section: section)
             } else {
                 NavigationStack {
@@ -103,6 +107,7 @@ struct ComponentGallery: View {
                     wallet.id(6)
                     states.id(7)
                     navigation.id(8)
+                    CatalogShareSamples().id(9)
                 }
                 .padding(CouliSpacing.s4)
             }
@@ -333,7 +338,6 @@ struct ComponentGallery: View {
                 EntryGridItem(id: "orders", title: "我的订单", icon: .orders),
                 EntryGridItem(id: "wallet", title: "钱包", icon: .wallet),
                 EntryGridItem(id: "ledger", title: "余额流水", icon: .ledger),
-                EntryGridItem(id: "claim", title: "找回订单", icon: .claim),
             ]) { _ in }
         }
     }

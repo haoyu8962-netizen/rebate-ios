@@ -71,12 +71,13 @@ final class OrderListVisualReviewR2Tests: OrderVisualTestCase {
         let shot = await page.stable { host, _ in
             host.orders.listConfig?.controller.snapshot.phase == .empty
                 && host.orders.listConfig?.pendingTrack?.state.cards.count == 1
-                && host.probes["orders.filter.month"] != nil
+                && host.probes["orders.filter.month.hit"] != nil
         }
         try await refreshProbes(page)
         let settled = await page.stable()
         let image = try XCTUnwrap(settled ?? shot, "\(name)：页面没有稳定")
-        let header = try rect("orders.filter.month").maxY
+        // 第 4 批新稿：头部最后一行是三个下拉（状态 / 平台 / 月份），月份下拉的命中区即视觉框
+        let header = try rect("orders.filter.month.hit").maxY
         let content = try rect("orders.content")
         let visibleBottom = canvas.height - canvas.bottom
         let pixels = ProductVisualPixels(image)

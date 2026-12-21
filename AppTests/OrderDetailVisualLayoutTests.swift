@@ -34,62 +34,67 @@ extension OrderVisualTestCase {
 /// Android b 评审 r1 S2-1…S2-4）。资金页口径：金额 null 不补 0、不由别的字段推算、隐藏覆盖新位置、未知状态不显示金额与写动作。
 @MainActor
 final class OrderDetailVisualLayoutTests: OrderVisualTestCase {
-    private let iconCandidates = ["clock", "info.circle", "exclamationmark.triangle", "checkmark.circle"]
+    // MARK: - 状态卡首行（第 4 批新稿）
 
-    private func color(_ rgb: ProductVisualPixels.RGB) -> Color {
-        Color(uiColor: UIColor(red: CGFloat(rgb.red) / 255, green: CGFloat(rgb.green) / 255,
-                               blue: CGFloat(rgb.blue) / 255, alpha: 1))
-    }
-
-    // MARK: - 状态卡标题行
-
-    /// 标题行：状态图标 20 + 标题 17（heading）；图标按状态（预估类钟表、已结算对勾、失效 / 未知 i、扣回三角）；
-    /// 已结算标题与图标为成功色（像素）。
-    func testStatusTitleIconPerStatusAndSuccessTone() async throws {
-        let cases: [(String, String)] = [
-            ("detail_estimated", "clock"), ("detail_settled", "checkmark.circle"),
-            ("detail_part_clawed", "checkmark.circle"), ("detail_no_rebate", "info.circle"),
-            ("detail_unknown", "info.circle"), ("detail_clawed_back", "exclamationmark.triangle"),
-            ("detail_price_compare_no_rebate", "info.circle"), ("detail_presale", "clock"),
+    /// 首行：小字「订单状态」12（caption）→ 状态标题 17（body / 600）在其下；新稿不再画状态图标（原 `orderDetail.status.icon` 拿掉）。
+    /// 已结算的成功色从标题挪到大金额（`OrderPrimaryAmount.color`：返利类格有正数金额时取 `OrderTone`，CREDITED = 成功色）。
+    func testStatusCaptionAboveTitleAndSettledAmountInSuccessTone() async throws {
+        let cases = [
+            "detail_estimated", "detail_settled", "detail_part_clawed", "detail_no_rebate", "detail_unknown",
+            "detail_clawed_back", "detail_price_compare_no_rebate", "detail_presale",
         ]
-        for (name, expected) in cases {
+        for name in cases {
             let (_, image) = try await openDetail(name)
             try assertFont("orderDetail.status.title", base: 17, "\(name) 状态标题")
-            let icon = try rect("orderDetail.status.icon")
-            assertNear(icon.width, 20, 1, "\(name) 状态图标 20")
-            XCTAssertTrue(sameRow(icon, try rect("orderDetail.status.title")), "\(name) 图标与标题同一行")
-            let surface = ProductVisualPixels.RGB(CouliColor.backgroundSurface, dark: false)
-            let success = expected == "checkmark.circle"
-            let nearest = await nearestIcon(
-                image,
-                in: icon,
-                candidates: iconCandidates,
-                background: color(surface),
-                dark: false
-            )
-            XCTAssertEqual(nearest, expected, "\(name) 状态图标")
-            if success {
-                let title = try rect("orderDetail.status.title")
+            let caption = try record("orderDetail.status.caption")
+            XCTAssertEqual(caption.text, "订单状态", "\(name) 首行小字（草稿键 order_detail.status_caption）")
+            assertNear(caption.baseFontSize, 12, 0.5, "\(name) 首行小字 caption 12")
+            let title = try rect("orderDetail.status.title")
+            // 首行与标题在同一个 VStack(spacing: s1 = 4) 里：小字在上
+            XCTAssertLessThanOrEqual(caption.rect.maxY, title.minY + 0.5, "\(name) 小字在状态标题之上")
+            assertNear(caption.rect.minX, title.minX, 1, "\(name) 小字与标题左对齐")
+            XCTAssertNil(host?.probes["orderDetail.status.icon"], "\(name) 新稿没有状态图标")
+            if name == "detail_settled" {
+                let amount = try rect("orderDetail.amount.rebate")
                 let tone = ProductVisualPixels.RGB(CouliColor.statusSuccessText, dark: false)
-                XCTAssertGreaterThan(count(ProductVisualPixels(image), in: title, near: tone, tolerance: 30), 20,
-                                     "\(name) 已结算标题为成功色")
+                XCTAssertGreaterThan(count(ProductVisualPixels(image), in: amount, near: tone, tolerance: 30), 20,
+                                     "\(name) 已结算大金额为成功色")
             }
         }
     }
 
-    // MARK: - 金额（G-O07 + 资金红线）
+    // MARK: - 金额（第 4 批新稿：一个大金额 + 实付小字；资金红线）
 
-    /// 详情左返利（28）、右实付（22）；列表不变（另有列表用例）。
-    func testDetailAmountsRebateLeft28PaidRight22() async throws {
+    /// 有返利类格时：只写一个大金额（返利 28 / 700）在上，下一行实付小字（14，次文字）；两行标签左对齐、都在状态卡内。
+    func testDetailOneBigRebateThenPaidSmallLine() async throws {
         try await openDetail("detail_estimated")
         let rebate = try record("orderDetail.amount.rebate")
         let paid = try record("orderDetail.amount.paid")
         XCTAssertEqual(rebate.text, OrderVisualData.money(450), "WAITING 预估返")
         XCTAssertEqual(paid.text, OrderVisualData.money(3990), "实付")
-        XCTAssertLessThan(rebate.rect.minX, paid.rect.minX, "详情横排：左返利、右实付（G-O07）")
-        assertNear(rebate.baseFontSize, 28, 0.5, "返利 28")
-        assertNear(paid.baseFontSize, 22, 0.5, "实付 22")
-        assertInside(rebate.rect, try rect("orderDetail.statusCard"), "金额在状态卡内")
+        XCTAssertLessThanOrEqual(rebate.rect.maxY, paid.rect.minY + 0.5, "大金额在上、实付小字在下一行")
+        assertNear(try rect("orderDetail.amount.rebate.label").minX, try rect("orderDetail.amount.paid.label").minX, 1,
+                   "两行左对齐（同一 VStack leading）")
+        assertNear(rebate.baseFontSize, 28, 0.5, "返利大金额 28（heading）")
+        assertNear(paid.baseFontSize, 14, 0.5, "实付小字 14（footnote）")
+        let card = try rect("orderDetail.statusCard")
+        assertInside(rebate.rect, card, "大金额在状态卡内")
+        assertInside(paid.rect, card, "实付小字在状态卡内")
+    }
+
+    /// 大金额只来自返利类格或已付定金：NO_REBATE、未知状态不写大金额，但实付小字（14）仍在；已付定金照常写成大金额（28）。
+    func testNoRebateAndUnknownKeepOnlyPaidSmallLineDepositIsBig() async throws {
+        for name in ["detail_price_compare_no_rebate", "detail_unknown"] {
+            try await openDetail(name)
+            XCTAssertNil(host?.probes["orderDetail.amount.rebate"], "\(name) 不写返利大金额")
+            let paid = try record("orderDetail.amount.paid")
+            XCTAssertFalse(paid.text.isEmpty, "\(name) 实付小字仍在")
+            assertNear(paid.baseFontSize, 14, 0.5, "\(name) 实付是小字 14，不升成大金额")
+        }
+        try await openDetail("detail_presale")
+        let deposit = try record("orderDetail.amount.paid")
+        XCTAssertEqual(deposit.text, OrderVisualData.money(3000), "已付定金照常写")
+        assertNear(deposit.baseFontSize, 28, 0.5, "已付定金是大金额 28")
     }
 
     /// 已结算实返取 actual、扣回「-¥8」墨棕（不染返利色）、INVALID 返利 ¥0 墨棕；预售只一格「已付定金」；NO_REBATE 只实付；
@@ -164,16 +169,16 @@ final class OrderDetailVisualLayoutTests: OrderVisualTestCase {
 
     // MARK: - 原因区进状态卡（O24、G-O03）
 
-    /// INVALID：分隔线下「为什么没返利？」14（heading）→ 原因标题 → 说明，都在状态卡内（不再是独立卡），在金额之后。
-    func testReasonMovesIntoStatusCardAfterDivider() async throws {
+    /// INVALID：「为什么没返利？」14（heading）→ 原因标题 → 说明，都在状态卡内（不是独立卡），在金额之后。新稿状态卡内不再画分隔线
+    /// （原 `orderDetail.divider` 拿掉），原因区直接排在金额块（大金额 + 实付小字）之下。
+    func testReasonInsideStatusCardBelowAmounts() async throws {
         try await openDetail("detail_no_rebate")
         let card = try rect("orderDetail.statusCard")
         let reason = try rect("orderDetail.reason")
         assertInside(reason, card, "原因区在状态卡内")
-        let divider = try rect("orderDetail.divider")
-        assertInside(divider, card, "分隔线在状态卡内")
-        XCTAssertGreaterThanOrEqual(divider.minY, try rect("orderDetail.amount.rebate").maxY - 0.5, "分隔线在金额下")
-        XCTAssertGreaterThanOrEqual(reason.minY, divider.maxY - 0.5, "原因区在分隔线下")
+        XCTAssertNil(host?.probes["orderDetail.divider"], "新稿状态卡内没有分隔线")
+        let amountsBottom = max(try rect("orderDetail.amount.rebate").maxY, try rect("orderDetail.amount.paid").maxY)
+        XCTAssertGreaterThanOrEqual(reason.minY, amountsBottom - 0.5, "原因区在金额块之下")
         let heading = try record("orderDetail.reason.heading")
         XCTAssertEqual(heading.text, "为什么没返利？")
         assertNear(heading.baseFontSize, 14, 0.5, "heading 14")
@@ -249,15 +254,28 @@ final class OrderDetailVisualLayoutTests: OrderVisualTestCase {
 
     // MARK: - 商品卡 / 时间线 / 问问 AI
 
-    /// 商品卡：「查看商品 ›」命中 ≥ 44；标题 14 不省略；单号在右列、【复制】紧跟单号墨迹。分享其他商品：无查看商品、无复制。
+    /// 商品卡：行尾 › 是「查看商品」独立目标（命中 ≥ 44）；标题块在图右、不省略；单号在右列、【复制】紧跟单号墨迹。分享其他商品：无查看商品、无复制。
+    /// 测量说明：`orderDetail.viewProduct` 量在 `.padding(.trailing, -CouliSpacing.s3)` 之后，按钮自身（`couliHitTarget` 44 × 44）
+    /// 向卡片右内边距（s4 = 16）外伸 s3 = 12，所以测量框宽 = 命中宽 − 12；命中宽按「测量宽 + 12」还原，外伸部分仍在卡内（12 < 16）。
+    /// 标题现在由 `BadgedTitle` 画（平台实底标签 + 标题），`orderDetail.product.title` 量的是标题块容器、不带字号，字号不再在这里断言。
     func testProductCardViewProductAndCopy() async throws {
         let (_, image) = try await openDetail("detail_estimated")
-        assertHit(try rect("orderDetail.viewProduct"), covers: try rect("orderDetail.viewProduct.label"), "查看商品")
-        try assertFont("orderDetail.product.title", base: 14, "商品标题")
+        let card = try rect("orderDetail.product")
+        let view = try rect("orderDetail.viewProduct")
+        let chevron = try rect("orderDetail.viewProduct.label")
+        let hitWidth = view.width + 12
+        XCTAssertGreaterThanOrEqual(hitWidth, 43.5, "查看商品命中宽 = 测量宽 \(view.width) + 外伸 s3 12 ≥ 44")
+        XCTAssertGreaterThanOrEqual(view.height, 43.5, "查看商品命中高 ≥ 44")
+        XCTAssertLessThanOrEqual(view.maxX + 12, card.maxX + 0.5, "外伸 12 仍在商品卡内（卡右内边距 16）")
+        XCTAssertTrue(view.insetBy(dx: -12, dy: 0).contains(chevron), "› 在命中区内")
+        let titleBlock = try rect("orderDetail.product.title")
         let picture = try rect("orderDetail.product.image")
+        XCTAssertGreaterThanOrEqual(titleBlock.minX, picture.maxX + 8, "标题块在图右（间距 s3 = 12，容差 4）")
+        XCTAssertLessThanOrEqual(titleBlock.maxX, view.minX + 0.5, "标题块不压到行尾 ›")
         let number = try rect("orderDetail.product.number")
         let label = try rect("orderDetail.product.copy.label")
         XCTAssertGreaterThanOrEqual(number.minX, picture.maxX + 8, "单号在右列")
+        XCTAssertGreaterThanOrEqual(number.minY, titleBlock.maxY - 0.5, "单号在标题块之下")
         assertHit(try rect("orderDetail.product.copy"), covers: label, "复制")
         let band = CGRect(x: number.minX, y: number.minY, width: max(0, label.minX - number.minX - 0.5),
                           height: number.height)
@@ -270,8 +288,9 @@ final class OrderDetailVisualLayoutTests: OrderVisualTestCase {
         XCTAssertNil(host?.probes["orderDetail.product.copy"], "分享单没有复制")
     }
 
-    /// 时间线：每节点一个点（已发生 / 未发生）+ 节点间竖线；【问问 AI】整行卡在时间线之后、与内容同宽、≥ 44、文字 17。
-    func testTimelineThenAskAIRow() async throws {
+    /// 时间线：每节点一个点（已发生 / 未发生）+ 节点间竖线。新稿【问问 AI】改为状态卡底部的入口行「问 AI 这笔订单」：在状态卡内、
+    /// 商品卡之前；整行宽 = 状态卡宽 − 2 × 卡内边距 s4（16）；行高 ≥ 44；文字 17；行尾 ›，不再有 32 方块图标。
+    func testTimelineNodesAndAskAIEntryRowInStatusCard() async throws {
         try await openDetail("detail_estimated")
         let timeline = try rect("orderDetail.timeline")
         for index in 0..<4 {
@@ -284,12 +303,46 @@ final class OrderDetailVisualLayoutTests: OrderVisualTestCase {
             XCTAssertLessThanOrEqual(rail.width, 1.5, "节点间 1 竖线")
             XCTAssertGreaterThanOrEqual(rail.minY, try rect("orderDetail.timeline.dot.\(index)").midY - 1)
         }
+        let card = try rect("orderDetail.statusCard")
+        let product = try rect("orderDetail.product")
         let ask = try rect("orderDetail.askAI")
-        XCTAssertGreaterThanOrEqual(ask.minY, timeline.maxY - 0.5, "问问 AI 在时间线之后（不在商品卡下）")
-        assertNear(ask.width, timeline.width, 1, "整行卡与时间线卡同宽")
+        assertInside(ask, card, "问 AI 入口行在状态卡内")
+        XCTAssertLessThanOrEqual(ask.maxY, product.minY + 0.5, "问 AI 在商品卡之前")
+        XCTAssertLessThanOrEqual(product.maxY, timeline.minY + 0.5, "顺序：状态卡 → 商品卡 → 订单进度")
+        assertNear(ask.width, card.width - 32, 1, "整行宽 = 状态卡宽 − 2 × 16")
         XCTAssertGreaterThanOrEqual(ask.height, 43.5, "整行一个目标 ≥ 44")
-        try assertFont("orderDetail.askAI.label", base: 17, "问问 AI 文字")
-        let icon = try rect("orderDetail.askAI.icon")
-        assertNear(icon.width, 32, 1, "32 方块图标底")
+        let label = try record("orderDetail.askAI.label")
+        XCTAssertEqual(label.text, "问 AI 这笔订单", "草稿键 order_detail.ask_ai_order")
+        try assertFont("orderDetail.askAI.label", base: 17, "问 AI 文字")
+        XCTAssertNil(host?.probes["orderDetail.askAI.icon"], "新稿没有 32 方块图标")
+    }
+
+    // MARK: - 页尾「订单帮助」（第 4 批新稿；负责人 2026-12-18 不做找回订单）
+
+    /// UI-r3 statement.js orderPage 末尾 `panel(row('issues', '订单帮助') + …)`：每笔订单详情页尾一张整行可点的「订单帮助」卡。
+    /// 普通状态与未知状态都有（未知状态只去掉写动作，帮助入口不是写动作）：在状态卡 / 商品卡 / 订单进度卡（有则）之下、是内容列里
+    /// 最后一块（下缘 = 内容列下缘 − 内边距 16）、左右与其他卡同在内容列内（内容列 ± 16）；整行一个目标 ≥ 44 且包住文字；
+    /// 文字「订单帮助」17（body）；与其他卡不重叠。旧响应的 CLAIM 已忽略、不出卡内按钮，页尾这一行是订单帮助的唯一入口。
+    func testHelpCardIsLastBelowTimelineInContentColumn() async throws {
+        for name in ["detail_estimated", "detail_settled", "detail_no_rebate", "detail_unknown"] {
+            try await openDetail(name, canvas: .init(height: 1400))
+            if name == "detail_estimated" {
+                XCTAssertNotNil(host?.probes["orderDetail.timeline"], "前提：\(name) 有订单进度卡")
+            }
+            let content = try rect("orderDetail.content")
+            let help = try rect("orderDetail.help")
+            let label = try record("orderDetail.help.label")
+            XCTAssertEqual(label.text, "订单帮助", "\(name) 页尾文字（OrderKeys.helpEntry）")
+            try assertFont("orderDetail.help.label", base: 17, "\(name) 订单帮助文字")
+            assertHit(help, covers: label.rect, "\(name) 订单帮助整行")
+            assertNear(help.minX, content.minX + 16, 1, "\(name) 左边与内容列对齐（内边距 16）")
+            assertNear(help.maxX, content.maxX - 16, 1, "\(name) 右边与内容列对齐（内边距 16）")
+            assertNear(help.maxY, content.maxY - 16, 1, "\(name) 是内容列最后一块")
+            for other in ["orderDetail.statusCard", "orderDetail.product", "orderDetail.timeline"] {
+                guard let card = host?.probes[other]?.rect else { continue }
+                XCTAssertGreaterThanOrEqual(help.minY, card.maxY - 0.5, "\(name) 在 \(other) 之下")
+                assertDisjoint(help, card, "\(name) 与 \(other) 不重叠")
+            }
+        }
     }
 }

@@ -292,9 +292,9 @@ public final class ApiClient: @unchecked Sendable {
         var resigned = false
         /// 调用方给的有效性（桥调用：页面关闭、导航后为假）；nil = 只看作废世代。
         var callValid: (@Sendable () -> Bool)?
-        /// 发送前闸门（APP-08 共性第 13、27 条）：只在每次实际写出前核对（首发、读接口退避后的重试、10002 / 10402 / 10401 的
-        /// 重放），为假时本地结束（send_blocked），不写出。不参与归属：已写出的请求照常收结果（成功、错误、10405 都不丢）。
+        /// APP-08 ⑬㉗ 每次写出（含重试和重放）前核对，为假则 send_blocked。已写出请求照常接收结果，归属不变。
         var sendAllowed: (@Sendable () -> Bool)?
+        var receiveAgentBytes: (@Sendable (Data) -> Bool)?
         /// 调用方固定的请求归属（APP-08 iOS RC-01）：首次归属绑定前、组请求后与实际写出前只比较，不一致零发送；nil = 不比较。
         var expected: RequestOwnership?
         /// 登录响应的会话保存成功时，在保存所用的同一把锁里回调保存后的会话世代（APP-04 共性 68：桥 auth.login 绑定本次登录

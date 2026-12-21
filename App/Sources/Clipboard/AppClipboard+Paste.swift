@@ -46,13 +46,15 @@ extension AppClipboard {
         let round: Int64
         let session: UInt64
         let epoch: UInt64
+        let lookupRevision: Int?
     }
 
     func startRead(entry: String, autoTask: Bool = false) -> PasteDelivery {
         counter += 1
         let ticket = PasteTicket(
             id: counter, entry: entry, autoTask: autoTask, origin: currentOrigin(), screen: screenGen,
-            manual: manualGen, round: watcher.round, session: deps.sessionGeneration(), epoch: deps.networkEpoch()
+            manual: manualGen, round: watcher.round, session: deps.sessionGeneration(), epoch: deps.networkEpoch(),
+            lookupRevision: lookup?.revision
         )
         reading = ticket.id
         readCount += 1
@@ -81,9 +83,17 @@ extension AppClipboard {
         busy = !tasks.isEmpty
         guard ticket.round == watcher.round, ticket.screen == screenGen,
               ticket.manual == manualGen, currentOrigin() == ticket.origin, overlayClear(),
+              ticket.lookupRevision == lookup?.revision,
               deps.privacy() == .consented, deps.sessionGeneration() == ticket.session,
               deps.networkEpoch() == ticket.epoch, !blockActive
         else { return }
+        if let lookup, lookup.origin == ticket.origin, !ticket.autoTask {
+            if let text, !text.isEmpty {
+                history.record(ClipboardText.sha256(text))
+                lookup.edit(text)
+            }
+            return
+        }
         handlePaste(entry: ticket.entry, text: text, origin: ticket.origin, autoTask: ticket.autoTask)
     }
 
@@ -98,6 +108,12 @@ extension AppClipboard {
         let decision = ManualPasteAction.decide(
             entry: entry, text: text, rules: rules(), shareDomains: shareDomains(), selfWritten: selfWritten
         )
+        if entry == Self.agentLookup, decision.actionRaw != ManualPasteAction.parse,
+           decision.actionRaw != ManualPasteAction.invite {
+            let message = ClipboardDraftTexts.text(ParseResultAction.key(ParseResultAction.unrecognized))
+            show(origin, .unrecognized(message, prefill: nil))
+            return
+        }
         switch decision.actionRaw {
         case ManualPasteAction.openSearchTyping:
             if entry == ManualPasteAction.entryHome {
@@ -122,7 +138,8 @@ extension AppClipboard {
         }
     }
 
-    func manualParse(_ upload: String, title: String?, origin: String) {
+    func manualParse(_ upload: String, title: String?, origin: String,
+                     receive: (@MainActor (ParseAction) -> Void)? = nil) {
         let gen = manualGen
         let screen = screenGen
         let session = deps.sessionGeneration()
@@ -151,7 +168,11 @@ extension AppClipboard {
                 busy = false
             }
             guard !Task.isCancelled, !outcome.dropped, stillOwned(), let action = outcome.action else { return }
-            act(action, origin: origin, retry: ParseRetry(upload: upload, title: title))
+            if let receive {
+                receive(action)
+            } else {
+                act(action, origin: origin, retry: ParseRetry(upload: upload, title: title))
+            }
         }
     }
 
@@ -209,7 +230,7 @@ extension AppClipboard {
         switch action.actionRaw {
         case ParseResultAction.openDetail:
             guard let card = action.card else { return }
-            if !openDetail(card) {
+            if origin == Self.agentOrigin || !openDetail(card) {
                 show(origin, .cardList([ParseRow(card: card, errorCode: nil, hitRaw: nil)], traceId: action.traceId))
             }
         case ParseResultAction.cardList:
@@ -372,14 +393,5 @@ extension AppClipboard {
             }
             self?.blocked = false
         }
-    }
-}
-
-extension AppClipboard {
-    /// 结果出现时的读屏播报（R3-02，共性第 33 条）：只播当前结果，每个结果编号一次（连续两次同类结果各播一次，重绘与重新出现不重复）。
-    func announceResult(_ id: Int64, text: String) {
-        guard result?.id == id, announcedResult != id, !text.isEmpty else { return }
-        announcedResult = id
-        announcer(text)
     }
 }

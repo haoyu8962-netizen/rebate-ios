@@ -32,12 +32,14 @@ final class AppClipboard: ObservableObject {
     static let configFlag = "clipboard.enabled.ios"
     static let homeOriginPrefix = "home:"
     static let searchRoute = "Search"
+    static let helpRoute = "Help"
     static let productDetailRoute = "ProductDetail"
     static let loginRoute = "Login"
     /// routes.json Search.q 的 maxLength。
     static let searchQueryMax = 100
     static let lastChangeKey = "ios_change_seen"
 
+    @Published var lookup: RebateLookup?
     @Published var prompt: ClipboardPrompt?
     @Published var result: ClipboardResult?
     /// 42901 限流中：所有粘贴入口与提示条按钮置灰（执行层另拦），含登录页邀请码【粘贴】（共性第 6 条）。
@@ -267,6 +269,7 @@ final class AppClipboard: ObservableObject {
         } else {
             publishOwner()
         }
+        updateLookupOrigin()
         if let result, result.origin != origin {
             self.result = nil
         }
@@ -279,6 +282,7 @@ final class AppClipboard: ObservableObject {
         lastOrigin = currentOrigin()
         prompt = nil
         result = nil
+        lookup = nil
         publishOwner()
         cancelTasks()
     }
@@ -323,5 +327,14 @@ final class AppClipboard: ObservableObject {
             foreground: watcher.inForeground, overlayClear: overlayClear(),
             consented: deps.privacy() == .consented
         ))
+    }
+}
+
+extension AppClipboard {
+    /// 结果出现时的读屏播报（R3-02，共性第 33 条）：只播当前结果，每个结果编号一次（连续两次同类结果各播一次，重绘与重新出现不重复）。
+    func announceResult(_ id: Int64, text: String) {
+        guard result?.id == id, announcedResult != id, !text.isEmpty else { return }
+        announcedResult = id
+        announcer(text)
     }
 }

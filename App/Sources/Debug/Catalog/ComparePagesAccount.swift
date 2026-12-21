@@ -133,7 +133,6 @@ struct MeCompare: View {
                     EntryGridItem(id: "orders", title: "我的订单", icon: .orders),
                     EntryGridItem(id: "wallet", title: "钱包", icon: .wallet),
                     EntryGridItem(id: "ledger", title: "余额流水", icon: .ledger),
-                    EntryGridItem(id: "claim", title: "找回订单", icon: .claim),
                 ]) { _ in }
                 EntryGrid(title: "推广与邀请", items: [
                     EntryGridItem(id: "invite", title: "邀请好友", icon: .invite),

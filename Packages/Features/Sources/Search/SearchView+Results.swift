@@ -6,7 +6,10 @@ extension SearchView {
     @ViewBuilder var content: some View {
         switch snapshot.phase {
         case .idle:
-            SearchHistoryView(texts: texts, history: history) { keyword in
+            SearchHistoryView(
+                texts: texts, history: history, canSearch: !snapshot.tabs.isEmpty && !snapshot.blocked,
+                loadHotWords: page.loadHotWords
+            ) { keyword in
                 page.input = keyword
                 submit()
             }
@@ -48,6 +51,14 @@ extension SearchView {
     private var results: some View {
         GeometryReader { geometry in
             resultsList(footerHeight: footerHeight(width: geometry.size.width))
+                .onAppear {
+                    resultsWidth = geometry.size.width
+                    resultsHeight = geometry.size.height
+                }
+                .onChange(of: geometry.size) { size in
+                    resultsWidth = size.width
+                    resultsHeight = size.height
+                }
         }
     }
 
@@ -70,14 +81,7 @@ extension SearchView {
                     if snapshot.phase == .empty {
                         emptyBlock
                     }
-                    ForEach(Array(snapshot.items.enumerated()), id: \.offset) { index, item in
-                        card(item, index: index, prefix: "search.card")
-                            .onAppear {
-                                if index == snapshot.items.count - 1 {
-                                    controller.loadMore()
-                                }
-                            }
-                    }
+                    resultCards
                     if snapshot.phase == .content || !snapshot.endReached {
                         footer
                     }
@@ -90,6 +94,12 @@ extension SearchView {
             .coordinateSpace(name: SearchScrollSpace.name)
             .accessibilityIdentifier("search.results")
             .onPreferenceChange(SearchCardFramesKey.self, perform: cardFramesChanged)
+            .onAppear { restoreDetailAnchor(proxy) }
+            .onChange(of: page.prefersGrid) { _ in
+                if let index = page.layoutAnchor?.resolve(snapshot), page.restoreTarget == nil {
+                    proxy.scrollTo(index, anchor: .top)
+                }
+            }
             // 共性 17：只有开始一轮新查询才回到顶部；共性 20、33：滚动恢复任务的接线（可见性、执行器状态变化）。
             .modifier(SearchRestoreHooks(snapshot: snapshot, page: page, tracker: scrollTracker, proxy: proxy) {
                 listOnScreen = $0
@@ -124,7 +134,14 @@ extension SearchView {
 
     /// R3-01：卡片框交给跟踪器——有恢复任务时按它校正，否则按实际视口记录顶部结果卡及其偏移（被详情盖住时冻结）。
     private func cardFramesChanged(_ frames: [Int: CGRect]) {
-        scrollTracker.update(frames)
+        // LazyVGrid 会提前创建屏外行，两列均按实际视口取说明。推荐卡不参与搜索的持久化锚点。
+        scrollTracker.update(frames.filter { $0.key < Self.fallbackIndexBase })
+        let inset = hasDisclaimerFooter ? footerHeight(width: resultsWidth) : 0
+        let bottom = max(0, resultsHeight - inset)
+        let indices = Set(frames.compactMap { $0.value.maxY > 0 && $0.value.minY < bottom ? $0.key : nil })
+        if visible != indices {
+            visible = indices
+        }
     }
 
     /// 结果里有任何适用说明就常驻说明区（按全部结果判断，滚动时不出现、消失）。
@@ -154,8 +171,11 @@ extension SearchView {
                     .foregroundColor(CouliColor.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            ForEach(Array(snapshot.fallbackItems.enumerated()), id: \.offset) { index, item in
-                card(item, index: SearchView.fallbackIndexBase + index, prefix: "search.fallback")
+            LazyVGrid(columns: columns, spacing: CouliSpacing.s3) {
+                ForEach(Array(snapshot.fallbackItems.enumerated()), id: \.offset) { index, item in
+                    card(item, index: SearchView.fallbackIndexBase + index, prefix: "search.fallback")
+                        .id(SearchView.fallbackIndexBase + index)
+                }
             }
         }
     }
@@ -229,30 +249,19 @@ extension SearchView {
         return SearchDisclaimers.footerKeys(shown.isEmpty ? all : shown).map(texts.text).filter { !$0.isEmpty }
     }
 
-    private func card(_ item: [String: Any], index: Int, prefix: String) -> some View {
+    func card(_ item: [String: Any], index: Int, prefix: String) -> some View {
         let platform = item["platform"] as? String ?? ""
         // 下架（30141 / availability=off_shelf，只绑定这张卡）：购买按钮立即置灰（APP-06b 共性第 5、28 条）
         let offShelf = item["availability"] as? String == "off_shelf"
-        var mapping = ProductCardMapper.map(item, texts: texts.text, buyEnabled: !offShelf)
-        // 平台购买状态（features.platform_status，R2-01）：维护中置灰「稍后再试」，未开放置灰「{平台}返利即将开放」，
-        // 未开放还隐藏返利金额与预估返后（R3-02，设计稿 ProductCardDegrade ①）。
-        mapping.data = ProductCardMapper.applyPurchaseStatus(
-            mapping.data, statusRaw: page.purchaseStatusRaw(platform: platform), texts: texts.text
-        )
-        // 本页购买状态（APP-06b）：这张卡的 open 在途显示加载态；42901 限流期间置灰（共性第 11 条）
-        if mapping.data.buyState == .normal, let purchase = page.purchaseController?.state {
-            if purchase.phase == .loading, purchase.owns(item) {
-                mapping.data.buyState = .loading
-            } else if purchase.rateLimited {
-                mapping.data.buyState = .disabled
-            }
-        }
+        let mapping = cardMapping(item, platform: platform, offShelf: offShelf)
         let key = item["product_key"] as? String ?? ""
         let ref = item["item_ref"] as? String
         let open = {
             guard !key.isEmpty else { return }
+            page.detailAnchor = SearchResultAnchor(snapshot: snapshot, index: index)
             config.onOpenProduct(platform, key, ref)
         }
+        let style = SearchCardPresentation(mapping.data, item: item, grid: showsGrid, texts: texts.text)
         return ProductCard(
             mapping.data,
             onBuy: {
@@ -267,7 +276,9 @@ extension SearchView {
             },
             disclaimerFocus: disclaimerIndex == index ? $infoFocused : nil,
             // 整卡读屏一项、按钮角色、双击进详情（FU-IOS-A11Y-04）；卡上方的下架胶囊、卡下的比价原因句并进这一项
-            onOpen: open, spokenLabel: SearchCardSpeech.label(mapping.data, item, texts, offShelf: offShelf),
+            onOpen: open,
+            spokenLabel: SearchCardSpeech.label(mapping.data, item, texts, offShelf: offShelf, summary: style.summary),
+            search: style,
             // 契约 image（共性 22）：加载中、为空、失败时显示占位底。
             image: { ProductRemoteImage(url: ProductImageSource.url(item["image"])) }
         )
@@ -278,18 +289,15 @@ extension SearchView {
         .modifier(SearchCardRows(item: item, texts: texts, offShelf: offShelf, onOpen: open) { config.onSimilar(item) })
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("\(prefix).\(index)")
-        // 结果卡（推荐卡不算）在列表视口坐标系里的框：用来找视口顶部的卡（R3-01）。
+        // 两列及推荐卡都上报真实视口坐标。
         .background(
             GeometryReader { proxy in
                 Color.clear.preference(
                     key: SearchCardFramesKey.self,
-                    value: index < SearchView.fallbackIndexBase
-                        ? [index: proxy.frame(in: .named(SearchScrollSpace.name))] : [:]
+                    value: [index: proxy.frame(in: .named(SearchScrollSpace.name))]
                 )
             }
         )
-        .onAppear { visible.insert(index) }
-        .onDisappear { visible.remove(index) }
     }
 }
 
@@ -371,8 +379,9 @@ struct SearchOffShelfState: ViewModifier {
 /// 搜索结果卡的整卡读屏名（FU-IOS-A11Y-04）：下架胶囊（卡上方）→ 卡片本身（DS `ProductCardSpeech.list`）→ 比价原因句（卡下方），
 /// 与眼睛看到的顺序一致；【看看相似商品】仍是独立按钮。
 enum SearchCardSpeech {
-    static func label(_ data: ProductCardData, _ item: [String: Any], _ texts: SearchTexts, offShelf: Bool) -> String {
-        var parts = [ProductCardSpeech.list(data)]
+    static func label(_ data: ProductCardData, _ item: [String: Any], _ texts: SearchTexts, offShelf: Bool,
+                      summary: String? = nil) -> String {
+        var parts = [summary ?? ProductCardSpeech.list(data)]
         if offShelf {
             parts.insert(texts.text("error.30141"), at: 0)
         }

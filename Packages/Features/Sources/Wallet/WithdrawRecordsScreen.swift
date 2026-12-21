@@ -161,8 +161,8 @@ public struct WithdrawRecordsScreen: View {
                                 _ actions: RecordsActions) -> some View {
         switch block.kind {
         case let .title(text, probe):
-            // 月份标题（W19）：12 次文字、左缩进 4
-            RecordText(text, style: .caption, color: CouliColor.textSecondary, probe: probe)
+            // 月份标题（W19）：12 次文字、左缩进 4；UI-r3 加粗一档
+            RecordText(text, style: .caption, weight: .couliMedium, color: CouliColor.textSecondary, probe: probe)
                 .padding(.horizontal, CouliSpacing.s1)
                 .accessibilityAddTraits(.isHeader)
         case let .rows(faces, card):

@@ -5,7 +5,7 @@ import SwiftUI
 import UIKit
 
 /// 首页原生头部里的剪贴板部分（APP-11v G-V02：并入首页列表头部，与 SDUI 同一条纵向滚动，不再另建滚动容器、不再单独限宽）：
-/// 提示条（商品 / 邀请）→ 本页粘贴结果 →（调用方插入的游客价值卡）→ 常驻粘贴卡。只在首页 Tab 根页显示；内容列宽由首页列表给。
+/// 提示条（商品 / 邀请）→ 本页粘贴结果 →调用方插入的平台栏、互动卡与会员入口。只在首页 Tab 根页显示；内容列宽由首页列表给。
 struct HomeClipboardArea<Guest: View>: View {
     @ObservedObject var clipboard: AppClipboard
     @ViewBuilder let guest: Guest
@@ -19,7 +19,6 @@ struct HomeClipboardArea<Guest: View>: View {
                 ClipboardResultView(clipboard: clipboard, result: result, style: .home)
             }
             guest
-            HomePasteCard(clipboard: clipboard)
         }
     }
 }
@@ -61,97 +60,6 @@ private struct ProductPromptBar: View {
     }
 }
 
-/// 首页常驻粘贴卡（Main-v3 / HomeGuest-v3；BR-ID-16）：一张卡、一个按钮。brand.subtle 底、圆角 16、高约 132；左标题「粘贴查返利」
-/// 17/600（`clipboard.paste_hint`，即按钮的说明文字）+ 下方系统粘贴控件（UIPasteControl，文字与图标由系统给，只调主色底与胶囊圆角）；
-/// 右侧自绘示意插图（装饰，读屏跳过；大字号时让出宽度不画）。无副标题（负责人 10-21）。
-private struct HomePasteCard: View {
-    @ObservedObject var clipboard: AppClipboard
-    @Environment(\.dynamicTypeSize) private var size
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 0) {
-            VStack(alignment: .leading, spacing: CouliSpacing.s3 + 2) {
-                // 标题顶 24、按钮上 14（Main-v3：gap 2 + margin-top 12）
-                Text(verbatim: ClipboardDraftTexts.text("clipboard.paste_hint"))
-                    .couliFont(.body, weight: .couliSemibold)
-                    .foregroundColor(CouliColor.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .couliLineBox(.body)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("clipboard.homeCard.text")
-                SystemPasteControl(
-                    style: .primary,
-                    isEnabled: clipboard.pasteEnabled,
-                    identifier: "clipboard.homeCard.paste"
-                ) {
-                    clipboard.beginPaste(entry: ManualPasteAction.entryHome)
-                }
-                .fixedSize()
-                .couliProbe("clipboard.homeCard.paste", role: "independent-hit")
-            }
-            .padding(.leading, CouliSpacing.s4)
-            .padding(.top, CouliSpacing.s6)
-            .padding(.bottom, CouliSpacing.s4)
-            .padding(.trailing, CouliSpacing.s2)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if !size.isAccessibilitySize {
-                HomePasteIllustration()
-                    .padding(.top, 10)
-                    .padding(.trailing, 10)
-            }
-        }
-        .frame(maxWidth: .infinity, minHeight: 132, alignment: .topLeading)
-        .background(
-            RoundedRectangle(cornerRadius: CouliRadius.card, style: .continuous)
-                .fill(CouliColor.brandSubtle)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: CouliRadius.card, style: .continuous))
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("clipboard.homeCard")
-    }
-}
-
-/// 粘贴卡右侧示意插图（Main-v3 的 132×112 自绘 SVG：链接卡 → 箭头 → 带预估返标签的商品卡）。颜色取令牌（商品绿无令牌，取
-/// status.success.text）；标签上的字画成色块（页面不写死中文）。装饰：读屏隐藏、不可点。
-private struct HomePasteIllustration: View {
-    var body: some View {
-        ZStack(alignment: .topLeading) {
-            Circle().fill(CouliColor.backgroundSurface.opacity(0.55)).frame(width: 116, height: 116)
-                .offset(x: 18, y: -2)
-            card(width: 104, height: 36).offset(x: 10, y: 10)
-            CouliContentIconView(.link, size: 24).foregroundColor(CouliColor.brandEmphasis).offset(x: 18, y: 16)
-            bar(width: 56).offset(x: 46, y: 20)
-            bar(width: 36).offset(x: 46, y: 30)
-            CouliIconView(.chevronDown, size: 14).foregroundColor(CouliColor.borderControl).offset(x: 55, y: 48)
-            card(width: 116, height: 42).offset(x: 10, y: 64)
-            RoundedRectangle(cornerRadius: 6, style: .continuous).fill(CouliColor.backgroundPlaceholder)
-                .frame(width: 26, height: 26).offset(x: 18, y: 72)
-            RoundedRectangle(cornerRadius: 2, style: .continuous).fill(CouliColor.backgroundSurface)
-                .frame(width: 14, height: 16).offset(x: 24, y: 78)
-            Rectangle().fill(CouliColor.statusSuccessText).frame(width: 14, height: 6).offset(x: 24, y: 88)
-            bar(width: 54).offset(x: 50, y: 74)
-            Capsule().fill(CouliColor.rebateBackground).frame(width: 68, height: 15).offset(x: 50, y: 84)
-            CouliIconView(.clock, size: 9).foregroundColor(CouliColor.rebateText).offset(x: 53.5, y: 87)
-            Capsule().fill(CouliColor.rebateText.opacity(0.55)).frame(width: 30, height: 5).offset(x: 66, y: 89)
-        }
-        .frame(width: 132, height: 112, alignment: .topLeading)
-        .accessibilityHidden(true)
-        .allowsHitTesting(false)
-    }
-
-    private func card(width: CGFloat, height: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: 10, style: .continuous)
-            .fill(CouliColor.backgroundSurface)
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(CouliColor.borderSubtle, lineWidth: 1))
-            .frame(width: width, height: height)
-    }
-
-    private func bar(width: CGFloat) -> some View {
-        Capsule().fill(CouliColor.borderSubtle).frame(width: width, height: 5)
-    }
-}
-
 /// SearchTyping「粘贴查返利」：上方说明文字 12，下方整行系统粘贴控件（图标 + 系统文字，品牌浅底）。
 struct SearchPasteEntry: View {
     @ObservedObject var clipboard: AppClipboard
@@ -163,14 +71,18 @@ struct SearchPasteEntry: View {
                 .foregroundColor(CouliColor.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("clipboard.searchPaste.hint")
-            SystemPasteControl(
-                style: .tinted,
-                isEnabled: clipboard.pasteEnabled,
-                identifier: "clipboard.searchPaste"
-            ) {
-                clipboard.beginPaste(entry: ManualPasteAction.entrySearchTyping)
+            CouliFlowLayout(horizontalSpacing: CouliSpacing.s3, verticalSpacing: CouliSpacing.s1) {
+                SystemPasteControl(
+                    style: .tinted,
+                    isEnabled: clipboard.pasteEnabled,
+                    identifier: "clipboard.searchPaste"
+                ) {
+                    clipboard.beginPaste(entry: ManualPasteAction.entrySearchTyping)
+                }
+                RebateLookupEntry(clipboard: clipboard)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(CouliSpacing.s3)
         .background(
             RoundedRectangle(cornerRadius: CouliRadius.card, style: .continuous)

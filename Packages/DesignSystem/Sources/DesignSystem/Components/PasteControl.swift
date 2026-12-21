@@ -20,22 +20,28 @@ public struct SystemPasteControl: UIViewRepresentable {
         case plain
         /// 主按钮：品牌主色底、白字、图标 + 文字、胶囊（首页常驻粘贴卡，Main-v3 / HomeGuest-v3；APP-11v）。
         case primary
+        /// 实底卡里的白底胶囊：button.inverse，深浅色都是白底深橙字（首页互动卡，与旁边白底【查返利】一致；ui-rules V-10）。
+        case inverse
     }
 
     let style: Style
     let isEnabled: Bool
     let identifier: String
+    /// 读屏提示（系统给的读屏名只有「粘贴」，旁边说明文字隐藏读屏后由这里补全含义）；nil = 不加。
+    let accessibilityHint: String?
     let onBegin: @MainActor () -> PasteDelivery?
 
     public init(
         style: Style = .capsule,
         isEnabled: Bool = true,
         identifier: String,
+        accessibilityHint: String? = nil,
         onBegin: @escaping @MainActor () -> PasteDelivery?
     ) {
         self.style = style
         self.isEnabled = isEnabled
         self.identifier = identifier
+        self.accessibilityHint = accessibilityHint
         self.onBegin = onBegin
     }
 
@@ -47,6 +53,10 @@ public struct SystemPasteControl: UIViewRepresentable {
         view.onBegin = onBegin
         view.setEnabled(isEnabled)
         view.control.accessibilityIdentifier = identifier
+        // 只在调用方给了提示时才写，其他用处保留系统默认读屏
+        if let accessibilityHint {
+            view.control.accessibilityHint = accessibilityHint
+        }
     }
 
     public func sizeThatFits(_ proposal: ProposedViewSize, uiView: PasteReceiverView, context _: Context) -> CGSize? {
@@ -94,6 +104,11 @@ public struct SystemPasteControl: UIViewRepresentable {
             configuration.cornerStyle = .capsule
             configuration.baseBackgroundColor = UIColor(CouliColor.brandPrimary)
             configuration.baseForegroundColor = UIColor(CouliColor.textInverse)
+        case .inverse:
+            configuration.displayMode = .labelOnly
+            configuration.cornerStyle = .capsule
+            configuration.baseBackgroundColor = UIColor(CouliColor.token("button.inverse.background"))
+            configuration.baseForegroundColor = UIColor(CouliColor.token("button.inverse.text"))
         }
         return configuration
     }

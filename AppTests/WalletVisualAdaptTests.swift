@@ -92,11 +92,13 @@ final class WalletVisualAdaptTests: WalletVisualTestCase {
         let frozen = try rect("wallet.hero.frozen.value", file: file, line: line)
         let withdrawn = try rect("wallet.hero.withdrawn.value", file: file, line: line)
         XCTAssertGreaterThanOrEqual(withdrawn.minY, frozen.maxY - 0.5, "主卡底部两格纵排", file: file, line: line)
+        // UI-r3：结算时间改为预估行下面单独一行（wallet.estimate.right.value，不再有右列标签），任何字号都在预估金额之下
         if host?.probes["wallet.estimate.right.value"] != nil {
             let left = try rect("wallet.estimate.left.value", file: file, line: line)
-            let right = try rect("wallet.estimate.right.label", file: file, line: line)
-            XCTAssertGreaterThanOrEqual(right.minY, left.maxY - 0.5, "预估与「最早预计」纵排（预估在上）", file: file,
+            let timing = try record("wallet.estimate.right.value", file: file, line: line)
+            XCTAssertGreaterThanOrEqual(timing.rect.minY, left.maxY - 0.5, "结算时间行在预估金额之下", file: file,
                                         line: line)
+            assertInside(timing.rect, card, "\(width) × AX3 结算时间行整段在预估卡内（换行不出卡）", file: file, line: line)
         }
         let button = try rect("wallet.hero.withdraw", file: file, line: line)
         assertInside(button, hero, "【提现】在主卡内", file: file, line: line)

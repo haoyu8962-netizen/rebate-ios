@@ -116,6 +116,36 @@ struct ProductBarEntry: View {
     }
 }
 
+/// 底栏组合胶囊左段【分享赚】（商品详情 v3：品牌浅底、品牌深色字，左端圆角；右侧 `overlap` 宽被购买按钮压住，两段读成一个胶囊）。
+/// 命中区是露出的那一段（≥ 44 高）；读屏是独立按钮「分享赚」。
+struct ProductShareSegment: View {
+    /// 被购买按钮压住的宽度（= 购买按钮的半个高度，圆角处衔接）。
+    static let overlap = CouliSpacing.s6
+
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(verbatim: title)
+                .couliFont(.body, weight: .couliSemibold)
+                .foregroundColor(CouliColor.brandEmphasis)
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.leading, CouliSpacing.s4)
+                .padding(.trailing, CouliSpacing.s3 + Self.overlap)
+                .frame(minHeight: CouliComponentMetric.buttonMinHeight)
+                .background(Capsule(style: .continuous).fill(CouliColor.brandSubtle))
+                .contentShape(Capsule(style: .continuous))
+        }
+        .buttonStyle(CouliPlainButtonStyle(cornerRadius: CouliRadius.pill))
+        // 按自然宽排，不被右侧通栏购买按钮挤窄（否则字落到购买按钮下面看不见）
+        .fixedSize(horizontal: true, vertical: false)
+        .layoutPriority(1)
+        .accessibilityLabel(Text(verbatim: title))
+    }
+}
+
 // MARK: - 比价无返利原因行
 
 /// 比价无返利原因行（ProductPriceCompareCancelled-v2，§2.3）：在价格大卡内、返利标签的位置——灰胶囊（高 32）+ 强调色文字按钮

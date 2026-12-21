@@ -103,61 +103,90 @@ final class OrderListVisualLayoutTests: OrderVisualTestCase {
         }
     }
 
-    // MARK: - 子 Tab / 搜索 / 分组 / 筛选（视觉与命中区分开，§9 风险 1）
+    // MARK: - 标题行按钮 / 子 Tab / 搜索 / 筛选（视觉与命中区分开，§9 风险 1）
 
+    /// 第 4 批新稿：标题行右上 搜索、眼睛、订单帮助三个图标按钮（各 ≥ 44、不重叠、在标题行内）；子 Tab（系统分段）容器 = 命中区 44；
+    /// 默认没有搜索框（点右上搜索才展开）；子 Tab 下隔 12（CouliSpacing.s3）是一行三个等宽下拉（状态、平台、月份）：
+    /// 每个宽 = (内容列宽 − 2 × 16 − 2 × 8) / 3，视觉框即命中区（最小高 44），下箭头 16（icon.inline）在框内；所有命中区两两不重叠。
     func testHeaderControlsVisualHeightsAndHitTargetsDoNotOverlap() async throws {
         try await openList(listScript())
-        assertNear(try rect("orders.tabs").height, 44 + 8, 1, "子 Tab 容器 = 44 视觉 + 上下内边距 4")
-        for scope in ["self", "share"] {
-            let hit = try rect("orders.tab.\(scope)")
-            XCTAssertGreaterThanOrEqual(hit.height, 43.5, "子 Tab \(scope) 命中 ≥ 44")
-        }
-        assertNear(try rect("orders.searchBox").height, 44, 1, "搜索框视觉高 44")
+        let titleRow = try rect("orders.titleRow")
         var hits: [(String, CGRect)] = []
-        for group in OrderQuery.groups {
-            let visual = try rect("orders.group.\(group)")
-            assertNear(visual.height, 32, 1, "分组胶囊 \(group) 视觉高 32（命中区不撑高）")
-            let hit = try rect("orders.group.\(group).hit")
-            assertHit(hit, covers: visual, "分组胶囊 \(group)")
-            hits.append((group, hit))
+        for id in ["orders.searchToggle", "orders.mask.hit", "orders.findEntry"] {
+            let hit = try rect(id)
+            XCTAssertGreaterThanOrEqual(hit.width, 43.5, "\(id) 命中宽 ≥ 44")
+            XCTAssertGreaterThanOrEqual(hit.height, 43.5, "\(id) 命中高 ≥ 44")
+            assertInside(hit, titleRow, "\(id) 在标题行内（标题行视觉高 44，按钮不撑高）")
+            hits.append((id, hit))
         }
-        for filter in ["platform", "month"] {
-            let visual = try rect("orders.filter.\(filter)")
-            assertNear(visual.height, 32, 1, "筛选胶囊 \(filter) 视觉高 32")
+        assertHit(try rect("orders.findEntry"), covers: try rect("orders.findEntry.label"), "右上订单帮助")
+        // 子 Tab 已换系统分段（界面规则 ios.md §1「分段」）：每段不是独立视图、没有逐段探针，命中区按整组容器验（≥ 44、与其他命中区不重叠）。
+        let tabsHit = try rect("orders.tabs")
+        assertNear(tabsHit.height, 44, 1, "子 Tab（系统分段）容器 = 命中区 44")
+        XCTAssertNil(host?.probes["orders.tab.self"], "系统分段不再挂逐段测量探针")
+        hits.append(("tabs", tabsHit))
+        XCTAssertNil(host?.probes["orders.searchBox"], "默认不显示搜索框（新稿：点右上搜索才展开）")
+        let content = try rect("orders.content")
+        let width = (content.width - 2 * 16 - 2 * 8) / 3
+        let tabs = try rect("orders.tabs")
+        var visuals: [CGRect] = []
+        for filter in ["status", "platform", "month"] {
+            let visual = try rect("orders.filter.\(filter).label")
+            assertNear(visual.height, 44, 1, "筛选 \(filter) 视觉最小高 44（14 字 + 上下 4 不足 44 时取 44）")
+            assertNear(visual.width, width, 1, "筛选 \(filter) 三等分：(内容列 \(content.width) − 32 − 16) / 3")
             let hit = try rect("orders.filter.\(filter).hit")
-            assertHit(hit, covers: visual, "筛选胶囊 \(filter)")
+            assertHit(hit, covers: visual, "筛选 \(filter)")
+            XCTAssertGreaterThanOrEqual(visual.minY, tabs.maxY + 12 - 0.5, "筛选 \(filter) 在子 Tab 下 12")
             hits.append((filter, hit))
             let chevron = try rect("orders.filter.\(filter).chevron")
-            assertNear(chevron.width, 16, 1, "下箭头 16")
-            assertInside(chevron, visual, "下箭头在胶囊内")
+            assertNear(chevron.width, 16, 1, "下箭头 16（icon.inline）")
+            assertInside(chevron, visual, "下箭头在下拉框内")
+            visuals.append(visual)
         }
-        let eye = try rect("orders.mask.hit")
-        XCTAssertGreaterThanOrEqual(eye.height, 43.5, "眼睛命中 ≥ 44")
-        hits.append(("eye", eye))
+        XCTAssertTrue(sameRow(visuals[0], visuals[1]) && sameRow(visuals[1], visuals[2]), "状态、平台、月份同一行")
+        assertNear(visuals[0].minX, content.minX + 16, 1, "状态下拉左对齐内容左边距 16")
+        assertNear(visuals[2].maxX, content.maxX - 16, 1, "月份下拉右对齐内容右边距 16")
         for (index, lhs) in hits.enumerated() {
             for rhs in hits.dropFirst(index + 1) {
                 assertDisjoint(lhs.1, rhs.1, "命中区 \(lhs.0) 与 \(rhs.0) 不重叠")
             }
         }
-        XCTAssertLessThan(try rect("orders.group.all").maxY, try rect("orders.filter.platform").minY,
-                          "分组行在筛选行之上")
     }
 
-    /// 分组胶囊：未选白底 + 描边、选中浅强调底（GUIDE「状态切换（订单）」）。
-    func testGroupChipsSelectedSubtleUnselectedOutlined() async throws {
-        let (_, image) = try await openList(listScript())
-        let pixels = ProductVisualPixels(image)
-        let selected = try rect("orders.group.all")
-        let other = try rect("orders.group.estimating")
+    /// 搜索框展开（有搜索词时一直展开，见 OrdersScreen.searchShown；点右上图标展开与收起后不弹键盘由 UITests 真点核）：
+    /// 在子 Tab 下 12、筛选行上 12（CouliSpacing.s3），视觉高 44、与内容列同宽（内容列 − 2 × 16）；右上搜索图标转强调色不另测。
+    func testSearchBoxShowsBetweenTabsAndFiltersWhenItHasText() async throws {
+        let (page, _) = try await openList(listScript())
+        XCTAssertNil(host?.probes["orders.searchBox"], "前提：默认收起")
+        let controller = try XCTUnwrap(page.orders.listConfig?.controller)
+        controller.updateSearchText("纯牛奶")
+        _ = await page.stable { host, _ in host.probes["orders.searchBox"] != nil }
+        let box = try rect("orders.searchBox")
+        let content = try rect("orders.content")
+        assertNear(box.height, 44, 1, "搜索框视觉高 44")
+        assertNear(box.width, content.width - 32, 1, "搜索框与内容列同宽（左右各 16）")
+        XCTAssertGreaterThanOrEqual(box.minY, try rect("orders.tabs").maxY + 12 - 0.5, "搜索框在子 Tab 下 12")
+        XCTAssertGreaterThanOrEqual(try rect("orders.filter.status.label").minY, box.maxY + 12 - 0.5, "筛选行在搜索框下 12")
+    }
+
+    /// 下拉按钮：默认值（全部）白底 background.surface；选了非默认值浅强调底 brand.subtle（新稿筛选行）。状态下拉用生产的分组入口选「预估中」。
+    func testFilterChosenSubtleDefaultSurface() async throws {
+        let (page, image) = try await openList(listScript())
         let subtle = ProductVisualPixels.RGB(CouliColor.brandSubtle, dark: false)
         let surface = ProductVisualPixels.RGB(CouliColor.backgroundSurface, dark: false)
-        let border = ProductVisualPixels.RGB(CouliColor.borderSubtle, dark: false)
-        XCTAssertTrue(pixels.color(at: CGPoint(x: selected.minX + 8, y: selected.midY)).near(subtle, tolerance: 6),
-                      "选中胶囊 brand.subtle 底")
-        XCTAssertTrue(pixels.color(at: CGPoint(x: other.minX + 8, y: other.midY)).near(surface, tolerance: 6),
-                      "未选胶囊白底")
-        let edge = (0..<4).map { pixels.color(at: CGPoint(x: other.midX, y: other.minY + CGFloat($0) * 0.34)) }
-        XCTAssertTrue(edge.contains { $0.near(border, tolerance: 14) }, "未选胶囊 1 描边 border.subtle（\(edge)）")
+        var status = try rect("orders.filter.status.label")
+        XCTAssertTrue(ProductVisualPixels(image).color(at: CGPoint(x: status.minX + 6, y: status.midY))
+            .near(surface, tolerance: 6), "默认「全部状态」白底")
+        let controller = try XCTUnwrap(page.orders.listConfig?.controller)
+        _ = controller.setGroup("estimating")
+        let shot = await page.stable { _, _ in controller.snapshot.phase != .loading }
+        let pixels = try ProductVisualPixels(XCTUnwrap(shot))
+        status = try rect("orders.filter.status.label")
+        XCTAssertTrue(pixels.color(at: CGPoint(x: status.minX + 6, y: status.midY)).near(subtle, tolerance: 6),
+                      "选了「预估中」：brand.subtle 底")
+        let platform = try rect("orders.filter.platform.label")
+        XCTAssertTrue(pixels.color(at: CGPoint(x: platform.minX + 6, y: platform.midY)).near(surface, tolerance: 6),
+                      "未选的平台仍白底")
     }
 
     // MARK: - 半屏（O17、G-O13）
@@ -212,7 +241,8 @@ final class OrderListVisualLayoutTests: OrderVisualTestCase {
 
     // MARK: - 骨架（O18）
 
-    /// 加载骨架按新卡结构：头行两块（徽标、右侧时间）、64 图块 + 右列三行、分隔线、两列数字块、胶囊块。
+    /// 加载骨架按新卡结构：首行两块（状态、右侧尾号）、64 图块 + 右列两行（在图右 12 = CouliSpacing.s3）、末行一个金额块（商品块下 12）；
+    /// 旧结构的第三行、分隔线、第二个数字块、胶囊块不再有。
     func testSkeletonFollowsNewCardStructure() async throws {
         var script = try listScript()
         script.pages["self"] = .hold
@@ -223,18 +253,20 @@ final class OrderListVisualLayoutTests: OrderVisualTestCase {
         let card = try rect(prefix + "card")
         let badge = try rect(prefix + "badge")
         let time = try rect(prefix + "time")
-        XCTAssertTrue(sameRow(badge, time), "头行两块同一行")
-        assertNear(time.maxX, card.maxX - 16, 1, "时间块右对齐")
+        XCTAssertTrue(sameRow(badge, time), "首行两块同一行")
+        assertNear(badge.minX, card.minX + 16, 1, "状态块左对齐")
+        assertNear(time.maxX, card.maxX - 16, 1, "尾号块右对齐")
         let picture = try rect(prefix + "image")
         assertNear(picture.width, 64, 0.5, "图块 64")
-        let lines = try (1...3).map { try rect(prefix + "line\($0)") }
+        let lines = try (1...2).map { try rect(prefix + "line\($0)") }
         for line in lines {
-            XCTAssertGreaterThanOrEqual(line.minX, picture.maxX + 8, "右列三行在图右侧")
+            assertNear(line.minX, picture.maxX + 12, 1, "右列两行在图右 12")
         }
-        let divider = try rect(prefix + "divider")
-        XCTAssertGreaterThanOrEqual(divider.minY, picture.maxY - 0.5, "分隔线在商品块下")
-        let amounts = try [rect(prefix + "amount1"), rect(prefix + "amount2")]
-        XCTAssertTrue(sameRow(amounts[0], amounts[1]), "两列数字块并排")
-        XCTAssertGreaterThanOrEqual(try rect(prefix + "pill").minY, amounts[0].maxY - 0.5, "胶囊块在数字块下")
+        let amount = try rect(prefix + "amount1")
+        XCTAssertGreaterThanOrEqual(amount.minY, max(picture.maxY, lines[1].maxY) + 12 - 0.5, "金额块在商品块下 12")
+        assertNear(amount.minX, card.minX + 16, 1, "金额块左对齐")
+        for gone in ["line3", "divider", "amount2", "pill"] {
+            XCTAssertNil(host?.probes[prefix + gone], "新骨架没有 \(gone)")
+        }
     }
 }

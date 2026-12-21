@@ -37,6 +37,7 @@ enum DebugFakeSearch {
             status[platform] = value
         }
         features["search_status"] = status
+        DebugRouteAvailability.configureRankings(&features)
         DebugFakeFlags.apply(to: &features)
         // `-CouliFakePlatformStatus taobao=maintenance,jd=not_launched`：改平台购买状态（R2-01 截图用；其余平台按包内配置）。
         if let raw = UserDefaults.standard.string(forKey: "CouliFakePlatformStatus") {
@@ -54,6 +55,9 @@ enum DebugFakeSearch {
     }
 
     static func answer(path: String, query: [String: String]) -> Answer? {
+        if let response = discovery(path, query) {
+            return response
+        }
         if path == "/v1/products/search" {
             return search(query)
         }
@@ -119,10 +123,6 @@ enum DebugFakeSearch {
             result.sort { ($0["final_price_fen"] as? Int ?? .max) < ($1["final_price_fen"] as? Int ?? .max) }
         }
         return result
-    }
-
-    private static func prefix(_ platform: String) -> String {
-        ["taobao": "tb", "jd": "jd", "pdd": "pdd"][platform] ?? platform
     }
 
     private static func first(_ platform: String) -> [[String: Any]] {
@@ -339,6 +339,55 @@ final class DebugFakeSearchImages: URLProtocol {
             UIBezierPath(roundedRect: CGRect(x: 82, y: 100, width: 76, height: 50), cornerRadius: 8).fill()
         }
         return image.pngData() ?? Data()
+    }
+}
+
+private extension DebugFakeSearch {
+    private static func prefix(_ platform: String) -> String {
+        ["taobao": "tb", "jd": "jd", "pdd": "pdd"][platform] ?? platform
+    }
+
+    static func discovery(_ path: String, _ query: [String: String]) -> Answer? {
+        guard path == "/v1/rank/hot" || path == "/v1/me/favorites" else { return nil }
+        let rank = path == "/v1/rank/hot"
+        let mode = UserDefaults.standard.string(forKey: "CouliFakeDiscovery")
+        if mode == "unavailable" {
+            return Answer(code: 50304, data: json(["reason": "rank_unavailable"]))
+        }
+        if mode == "error" {
+            return Answer(code: 50401, data: "{}")
+        }
+        let platform = query["platform"] ?? "taobao"
+        let page2 = query["cursor"] != nil
+        let cards = page2 ? second(platform) : first(platform)
+        var data: [String: Any] = ["next_cursor": NSNull()]
+        if !page2, mode != "empty" {
+            data["next_cursor"] = "debug-page-two"
+        }
+        if rank {
+            data["channel"] = "debug_" + platform
+            data["notice_key"] = "rank.notice"
+            data["categories"] = [["category_id": "daily", "name": "日常好物"]]
+            let offset = page2 ? first(platform).count : 0
+            data["items"] = cards.enumerated().map { index, card -> [String: Any] in
+                var value = card
+                if index == 1 {
+                    value["availability"] = "off_shelf"
+                }
+                return ["rank": offset + index + 1, "sales_text": NSNull(), "product_card": value]
+            }
+        } else {
+            data["items"] = cards.enumerated().map { index, card -> [String: Any] in
+                let invalid = index == 1
+                let selected = invalid ? card.filter { ["title", "image"].contains($0.key) } : card
+                return ["platform": platform, "product_key": card["product_key"] ?? "", "invalid": invalid,
+                        "favorited_at": "2026-12-05T01:00:00Z", "product_card": selected]
+            }
+        }
+        if mode == "empty" {
+            data["items"] = []
+        }
+        return Answer(code: 0, data: json(data), delay: mode == "slow" ? 3 : 0.3)
     }
 }
 #endif

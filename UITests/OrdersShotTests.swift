@@ -26,8 +26,27 @@ final class OrdersShotTests: XCTestCase, TradeUITest {
         Thread.sleep(forTimeInterval: seconds)
     }
 
-    private func openDetail(_ app: XCUIApplication, number: String) {
+    /// 第 4 批新稿：搜索框收在右上搜索图标后面，点开才出现（已展开时直接用）。
+    private func searchField(_ app: XCUIApplication) -> XCUIElement {
         let field = app.textFields["orders.search"]
+        if !field.exists {
+            element(app, "orders.searchToggle").tap()
+            XCTAssertTrue(field.waitForExistence(timeout: 5), "点右上搜索展开搜索框")
+        }
+        return field
+    }
+
+    /// 第 4 批新稿：状态是系统下拉，打开后按名称点菜单项（Picker 里的标识不一定透到菜单项）。
+    private func pickStatus(_ app: XCUIApplication, _ group: String, label: String) {
+        element(app, "orders.filter.status").tap()
+        let byID = element(app, "orders.group.\(group)")
+        let option = byID.waitForExistence(timeout: 2) ? byID : app.buttons[label].firstMatch
+        XCTAssertTrue(option.waitForExistence(timeout: 5), "状态下拉里有「\(label)」")
+        option.tap()
+    }
+
+    private func openDetail(_ app: XCUIApplication, number: String) {
+        let field = searchField(app)
         field.tap()
         field.typeText(number + "\n")
         let card = element(app, "order.card.ord-\(number)")
@@ -39,14 +58,31 @@ final class OrdersShotTests: XCTestCase, TradeUITest {
 
     // MARK: - 冒烟（verify 每次都跑）
 
-    /// 订单 Tab：列表出现；分享单只有脱敏号、没有【复制】；进详情再返回，筛选与搜索词保留。
+    /// 订单 Tab：列表出现；自购单复制在长按菜单（卡上没有【复制】按钮）；分享单只有脱敏号、长按没有复制；进详情再返回，仍在分享子 Tab。
     func testOrdersSmoke() {
         let app = openOrders()
-        XCTAssertTrue(element(app, "order.copy").exists, "自购单有【复制】")
-        element(app, "orders.tab.share").tap()
+        XCTAssertTrue(element(app, "order.number").exists, "自购单整卡项")
+        XCTAssertFalse(element(app, "order.copy").exists, "卡上没有【复制】按钮（第 4 批新稿收进长按菜单）")
+        let selfCard = element(app, "order.card.ord-3741234567890123456")
+        selfCard.press(forDuration: 1.2)
+        let copy = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier == 'order.copy' OR label BEGINSWITH '复制订单号'")).firstMatch
+        XCTAssertTrue(copy.waitForExistence(timeout: 5), "自购单长按出「复制订单号」")
+        // 不复制：点菜单外关掉。不点状态栏一带（dy 0.03 落在系统状态栏，触摸到不了菜单的遮罩，菜单不关）：
+        // 有系统给的遮罩区就点它，否则点卡片与菜单下方、标签栏上方的空白遮罩
+        let dismiss = app.otherElements["PopoverDismissRegion"].firstMatch
+        if dismiss.exists {
+            dismiss.tap()
+        } else {
+            app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)).tap()
+        }
+        XCTAssertTrue(copy.waitForNonExistence(timeout: 5), "菜单关闭")
+        SegmentedTab.orderScope(app, "share").tap() // 系统分段：先段标识、后分段控件 + 段名
         XCTAssertTrue(element(app, "order.card.ord-s1").waitForExistence(timeout: 10))
         XCTAssertFalse(element(app, "order.copy").exists, "分享单没有【复制】")
         XCTAssertTrue(element(app, "order.maskedNumber").exists)
+        element(app, "order.card.ord-s1").press(forDuration: 1.2)
+        XCTAssertFalse(copy.waitForExistence(timeout: 2), "分享单长按没有复制菜单")
         element(app, "order.card.ord-s1").tapCardBody()
         XCTAssertTrue(element(app, "orderDetail.product").waitForExistence(timeout: 10))
         XCTAssertFalse(element(app, "order.copy").exists, "分享单详情没有【复制】")
@@ -91,7 +127,7 @@ final class OrdersShotTests: XCTestCase, TradeUITest {
         app.swipeUp()
         pause()
         save(app, "Orders-scrolled")
-        element(app, "orders.tab.share").tap()
+        SegmentedTab.orderScope(app, "share").tap() // 系统分段：先段标识、后分段控件 + 段名
         XCTAssertTrue(element(app, "order.card.ord-s1").waitForExistence(timeout: 10))
         pause()
         save(app, "OrdersShare")
@@ -105,7 +141,7 @@ final class OrdersShotTests: XCTestCase, TradeUITest {
         save(app, "OrdersFilterMonth")
         element(app, "orders.option.all").tap()
         pause()
-        let field = app.textFields["orders.search"]
+        let field = searchField(app)
         field.tap()
         field.typeText("xyz\n")
         XCTAssertTrue(element(app, "orders.searchEmpty").waitForExistence(timeout: 10))
@@ -114,7 +150,7 @@ final class OrdersShotTests: XCTestCase, TradeUITest {
         app.terminate()
 
         app = openOrders()
-        let search = app.textFields["orders.search"]
+        let search = searchField(app)
         search.tap()
         search.typeText("3741234567890123456\n")
         XCTAssertTrue(element(app, "orders.searchFound").waitForExistence(timeout: 10))
@@ -127,7 +163,7 @@ final class OrdersShotTests: XCTestCase, TradeUITest {
         var app = openOrders(["-CouliFakeOrders", "empty"])
         pause()
         save(app, "OrdersEmpty")
-        element(app, "orders.tab.share").tap()
+        SegmentedTab.orderScope(app, "share").tap() // 系统分段：先段标识、后分段控件 + 段名
         pause(1.2)
         save(app, "OrdersShareEmpty")
         app.terminate()
@@ -145,7 +181,7 @@ final class OrdersShotTests: XCTestCase, TradeUITest {
         XCTAssertTrue(element(app, "orders.stale").waitForExistence(timeout: 10), "断网冷启动应显示缓存")
         pause()
         save(app, "OrdersStale")
-        element(app, "orders.group.credited").tap()
+        pickStatus(app, "credited", label: "已结算")
         XCTAssertTrue(element(app, "orders.error").waitForExistence(timeout: 10), "带筛选断网不用缓存")
         pause()
         save(app, "OrdersStale-filteredNetworkError")
@@ -184,7 +220,7 @@ final class OrdersShotTests: XCTestCase, TradeUITest {
             app.terminate()
         }
         let app = openOrders()
-        element(app, "orders.tab.share").tap()
+        SegmentedTab.orderScope(app, "share").tap() // 系统分段：先段标识、后分段控件 + 段名
         XCTAssertTrue(element(app, "order.card.ord-s2").waitForExistence(timeout: 10))
         element(app, "order.card.ord-s2").tapCardBody()
         XCTAssertTrue(element(app, "orderDetail.product").waitForExistence(timeout: 10))

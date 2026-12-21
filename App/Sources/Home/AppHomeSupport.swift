@@ -133,8 +133,16 @@ extension AppHome {
 // 商品卡与页底口径说明（price_basis*、rebate_*）、平台名与搜索页同一张草稿表（SearchDraftTexts，BR-PRICE-17 默认文案，
 // 三端同一句；APP-11 P2），不在首页另抄一份。
 enum HomeDraftTexts {
+    /// 交付稿 UI-r3 batch4 learn 卡（deck.js）。TODO(N-35)：随首页草稿一起转契约键。
+    static let deck = [
+        "home.deck.guide": "第一单怎么省？",
+        "home.deck.guide.hint": "从找优惠到核对返利",
+        "home.deck.guide.action": "看教程",
+    ]
+
     static func text(_ key: String, _ vars: [String: String]) -> String {
-        var body = DefaultTexts.text(key) ?? HomeTextDrafts.values[key] ?? SearchDraftTexts.drafts[key] ?? key
+        var body = DefaultTexts.text(key) ?? HomeTextDrafts.values[key] ?? deck[key] ?? SearchDraftTexts.drafts[key]
+            ?? key
         for (name, value) in vars {
             body = body.replacingOccurrences(of: "{\(name)}", with: value)
         }

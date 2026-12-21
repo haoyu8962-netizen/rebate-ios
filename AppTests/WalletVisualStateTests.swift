@@ -12,7 +12,7 @@ import XCTest
 final class WalletVisualStateTests: WalletVisualTestCase {
     // MARK: - 深色、骨架、大屏
 
-    /// WalletDark：主卡狸橙不变、预估金额用深色返利令牌、卡片深色面。
+    /// WalletDark：主卡狸橙不变、预估金额用深色主文字令牌（UI-r3 预估金额不再用返利色，稿 .cashEstimateRow4 b 不设颜色）、卡片深色面。
     func testDarkTokens() async throws {
         let (_, image) = try await openWallet("normal", canvas: .init(height: 1181, dark: true),
                                               waitFor: "wallet.estimate")
@@ -20,7 +20,7 @@ final class WalletVisualStateTests: WalletVisualTestCase {
         XCTAssertGreaterThan(share(image, in: hero.insetBy(dx: 24, dy: 24),
                                    near: pixel(CouliColor.token("rebate.solid.background"), dark: true)), 0.5)
         let value = try rect("wallet.estimate.left.value")
-        XCTAssertGreaterThan(count(image, in: value, near: pixel(CouliColor.rebateText, dark: true)), 30, "深色返利色")
+        XCTAssertGreaterThan(count(image, in: value, near: pixel(CouliColor.textPrimary, dark: true)), 30, "深色主文字色")
         let card = try rect("wallet.estimate")
         let corner = CGRect(x: card.minX + 4, y: card.maxY - 10, width: 8, height: 6)
         XCTAssertGreaterThan(share(image, in: corner, near: pixel(CouliColor.backgroundSurface, dark: true)), 0.8,

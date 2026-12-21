@@ -60,6 +60,8 @@ public protocol MeEnv: AnyObject {
     func configObject(_ key: String) -> Any?
     /// 本端路由表里有、since 满足的路由（宫格裁剪，G31）。
     func availableRoutes() -> Set<String>
+    /// BR-INV-19：当前账号收到明确的未成年限制后，隐藏推广入口和邀请码。
+    var hidesPromotion: Bool { get }
     /// 收益看板开关（features.flags earnings.dashboard.visible；G31，没有为 nil）。
     func earningsFlag() -> Bool?
     /// 统一客服出口（brief §2.9）。
@@ -322,6 +324,10 @@ public enum MeResultInput {
 }
 
 public extension MeEnv {
+    var hidesPromotion: Bool {
+        false
+    }
+
     /// 缺省：没有接剪贴板的环境按默认开启显示、切换不做事（DetachedMeEnv 等）。
     func clipboardAutoOn() -> Bool {
         true

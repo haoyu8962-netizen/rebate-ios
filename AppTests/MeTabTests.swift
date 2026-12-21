@@ -26,9 +26,10 @@ final class MeTabTests: MeTestCase {
         for name in ["InviteBackfill", "Favorites", "ShareHub"] {
             XCTAssertNotNil(Routes.all[name], "\(name) 应已在新锁 routes.json")
         }
+        // 第 4 批（UI-r3）接了只读收藏与分享赚页面；契约 since.ios 仍为 null，守卫照常给升级提示，「我的」不显示这两格（见下一条用例的宫格）
         for name in ["Favorites", "ShareHub"] {
             XCTAssertNil(Routes.all[name]?.sinceIOS, "\(name) 本端未发布")
-            XCTAssertNil(RouteViewRegistry.builders[name], "\(name) 本端没有页面")
+            XCTAssertNotNil(RouteViewRegistry.builders[name], "\(name) 第 4 批已接页面")
         }
     }
 
@@ -44,13 +45,19 @@ final class MeTabTests: MeTestCase {
         XCTAssertEqual(view.estimatedFen, 5678)
         XCTAssertTrue(view.bell)
         XCTAssertFalse(view.grid.contains { $0.item == "收益看板" }, "Earnings since 为 null（G31）")
+        for item in ["我的收藏", "分享赚"] {
+            XCTAssertFalse(view.grid.contains { $0.item == item }, "\(item) since.ios 为 null（G31）")
+        }
+        // 负责人 2026-12-18：不再提供「找回订单」入口（UI-r3 personal.js rebateGroup 只有我的订单、提现记录、余额流水）；
+        // 契约仍登记 FindOrder，Router 一律改落 Help；宫格不得出现这一格
+        XCTAssertFalse(view.grid.contains { $0.item == "找回订单" || $0.route == "FindOrder" }, "宫格没有找回订单")
         let actions = MeTabActions.make(controller, snapshot)
         actions.bell()
         XCTAssertEqual(fixture.router.path.last?.route, "Messages")
         fixture.router.path = []
         await settle()
         for (item, route) in [("钱包", "Wallet"), ("授权管理", "AuthManage"), ("帮助中心", "Help"), ("设置", "Settings"),
-                              ("邀请好友", "InviteShare"), ("余额流水", "Ledger"), ("找回订单", "FindOrder")] {
+                              ("邀请好友", "InviteShare"), ("余额流水", "Ledger"), ("提现记录", "WithdrawRecords")] {
             let entered = await fixture.enterMeTab()
             let cell = try XCTUnwrap(view.grid.first { $0.item == item })
             MeTabActions.make(entered, fixture.me.deps.repo.state).tap(cell)

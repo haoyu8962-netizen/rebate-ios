@@ -11,6 +11,22 @@ import Generated
 enum ClipboardDraftTexts {
     /// TODO(N-30) 待定稿，不得提审。键 → 草稿文字。
     static let drafts: [String: String] = [
+        "lookup.title": "查返利",
+        "lookup.entry": "输入链接查返利",
+        "lookup.hint": "输入商品链接，多条链接可分行粘贴",
+        "lookup.length": "内容过长，请精简到 {count} 字以内",
+        "lookup.limit": "一次最多查询 {count} 条链接，请减少后重试",
+        "lookup.duplicates": "已合并 {count} 条重复链接",
+        "lookup.edited": "内容已修改，请重新查返利",
+        "lookup.clear": "清空",
+        "lookup.again": "重新查询",
+        "lookup.results": "查询结果 · {count} 条",
+        // 交付稿 rebateCheck（UI-r3 batch4）：输入框标题与下方两个次要入口
+        "lookup.heading": "粘贴商品链接或口令",
+        "lookup.by_name": "按商品名搜索",
+        "lookup.help": "怎么看优惠券和预估返利？",
+        // 交付稿 rebateCheck 查出一件商品后的主按钮（UI-r3 batch4 rebate-entry）
+        "lookup.view": "查看商品与购买方式",
         // HomeClipboard / HomeClipboardInvite：提示条按钮的读屏名（商品条是系统粘贴控件，读屏名由系统给）与关闭
         "clipboard.prompt.action_label": "粘贴查返利",
         // APP-11v A6：按钮可见字【绑定】、读屏名「绑定邀请人」（HomeClipboardInvite-v3；主线裁定三端统一）

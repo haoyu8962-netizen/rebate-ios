@@ -10,7 +10,8 @@ final class HomeVisualBehaviorTests: HomeVisualUITestCase {
         let icons = element("home.section.icons")
         assertHit(search)
         XCTAssertEqual(search.elementType, .button)
-        XCTAssertEqual(search.label, "搜商品名，或粘贴商品链接")
+        // 第 4 批新稿首页吸顶栏占位（home.search.placeholder）
+        XCTAssertEqual(search.label, "搜商品名或粘贴链接")
         XCTAssertFalse(app.textFields["home.search"].exists)
         XCTAssertTrue(element("home.list").descendants(matching: .any)["home.guest.value"].exists)
         XCTAssertTrue(element("home.list").descendants(matching: .any)["clipboard.homeCard.paste"].exists)
@@ -68,12 +69,40 @@ final class HomeVisualBehaviorTests: HomeVisualUITestCase {
         XCTAssertEqual(try diagnostics().pasteControlClass, "UIPasteControl")
         XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "clipboard.homeCard.paste").count, 1)
         assertHit(element("clipboard.homeCard.paste"))
-        XCTAssertFalse(element("home.paste.illustration").isHittable)
+        // 第 4 批新稿：粘贴控件在互动卡第一张（查返利卡）里，卡上插图是装饰，读屏跳过
+        // 第 4 批新稿：卡内还有系统粘贴控件（UIPasteControl 自带图标）与「查返利」按钮，只看不落在这两个控件里的图片（即装饰插图）
+        // XCUI 树会列出已隐藏的装饰图，这里验的是它「不带可读内容」（label / identifier / value 都空）；读屏是否跳过要真机旁白确认
+        let controls = ["clipboard.homeCard.paste", "lookup.open"].map { element($0).frame.insetBy(dx: -1, dy: -1) }
+        let readable = element("clipboard.homeCard").images.allElementsBoundByIndex.filter { image in
+            let value = image.value.map { "\($0)" } ?? ""
+            return !controls.contains { $0.contains(image.frame) } &&
+                !(image.label.isEmpty && image.identifier.isEmpty && value.isEmpty)
+        }
+        let report = readable.map {
+            "[id=\($0.identifier) label=\($0.label) value=\($0.value.map { "\($0)" } ?? "") frame=\($0.frame)]"
+        }
+        XCTAssertTrue(readable.isEmpty, "互动卡装饰插图不应带可读内容，违规图片：\(report)")
         XCTAssertFalse(app.staticTexts["支持淘宝、京东、拼多多"].exists)
-        for name in ["淘宝", "京东", "拼多多"] {
-            let cells = app.buttons.matching(NSPredicate(format: "label == %@", name))
-            XCTAssertEqual(cells.count, 1, "金刚区整格读一次平台名")
-            assertHit(cells.firstMatch)
+        // 第 4 批新稿：平台入口从金刚区提到原生平台栏（home.platform.<平台>，整格一个读屏元素）；只列购买已开的平台
+        let names = ["taobao": "淘宝", "jd": "京东", "pdd": "拼多多"]
+        let rail = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "home.platform.")).allElementsBoundByIndex
+        XCTAssertFalse(rail.isEmpty, "平台栏至少有一个平台入口")
+        for cell in rail {
+            let code = String(cell.identifier.dropFirst("home.platform.".count))
+            let name = try XCTUnwrap(names[code], "未知平台入口：\(cell.identifier)")
+            XCTAssertEqual(app.descendants(matching: .any).matching(identifier: cell.identifier).count, 1,
+                           "平台栏每个平台只有一个入口")
+            XCTAssertTrue(cell.label.hasPrefix(name), "平台入口整格读平台名：\(cell.label)")
+            // 第 4 批新稿：平台名挂在哪看不出来，失败时带上整格的元素树（只在失败时取，判据不变）
+            let separateName = cell.staticTexts[name].exists
+            XCTAssertFalse(separateName, "平台名不再单独停留，整格读一次：\(separateName ? cell.debugDescription : "")")
+            assertHit(cell)
+        }
+        for name in names.values {
+            let grid = NSPredicate(format: "label == %@ AND NOT (identifier BEGINSWITH %@)", name, "home.platform.")
+            XCTAssertEqual(app.buttons.matching(grid).count, 0,
+                           "平台已移出金刚区，不再有只读平台名的格子：\(name)")
         }
         let scroll = try reveal("home.product.scroll.0")
         XCTAssertEqual(scroll.elementType, .button)
@@ -93,12 +122,29 @@ final class HomeVisualBehaviorTests: HomeVisualUITestCase {
             try launch(.standard(scene: "no_rebate_" + kind))
             let info = try reveal("home.info.\(kind).0")
             assertHit(info)
+            // 诊断（整套跑 feed 偶发点进详情页）：点按前留整屏截图与 i / 父卡 / 窗口 / 底栏的位置，判断是点偏还是被父卡抢点
+            let frames = infoTapFrames(kind, info)
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "info-before-tap-\(kind)"
+            shot.lifetime = .keepAlways
+            add(shot)
+            XCTContext.runActivity(named: "info-before-tap-\(kind)：\(frames)") { _ in }
             info.tap()
             let content = element("home.info.content.\(kind).0")
-            XCTAssertTrue(content.waitForExistence(timeout: 5))
+            XCTAssertTrue(content.waitForExistence(timeout: 5),
+                          "i 点按后没有展开说明；点按前 \(frames)；product.header=\(element("product.header").exists)")
             XCTAssertTrue(content.label.contains("价格按单件计算"))
             XCTAssertFalse(element("product.header").exists, "i 的触摸不得被父卡抢走")
         }
+    }
+
+    /// 诊断用：点按前 i、父卡、窗口、底栏的 frame 与点按落点（tap() 点元素中心）。
+    private func infoTapFrames(_ kind: String, _ info: XCUIElement) -> String {
+        let card = element("home.product.\(kind).0")
+        let tabBar = app.tabBars.firstMatch
+        return "info=\(info.frame) tapAt=(\(info.frame.midX), \(info.frame.midY)) " +
+            "card=\(card.exists ? "\(card.frame)" : "无") window=\(app.windows.firstMatch.frame) " +
+            "tabBar=\(tabBar.exists ? "\(tabBar.frame)" : "无")"
     }
 
     func testMoreAndPromptCloseHitTargets() throws {
@@ -117,7 +163,8 @@ final class HomeVisualBehaviorTests: HomeVisualUITestCase {
 
     func testWidthChangePreservesTheVisibleProductAnchor() throws {
         try launch()
-        let anchor = try reveal("home.product.feed.0")
+        // 第 4 批新稿：该用例要 feed.0 作锚点行（顶边在视口内），不点按，用原判据不多滑
+        let anchor = try reveal("home.product.feed.0", forTap: false)
         let offset = anchor.frame.minY - element("home.list").frame.minY
         HomeUITestSignalNames.post("com.couli.app.debug.uitest.home-visual.width-840")
         UIWait.until("同一实例完成宽度变化", ceiling: 5) {

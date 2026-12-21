@@ -2,11 +2,7 @@ import DesignSystem
 import MeCore
 import SwiftUI
 
-/// 「我的」余额卡（设计稿 Me、MeHidden、MeStates、MeDark，brief §2-5）：狸橙实底、内边距 20、行距 12。
-/// 首行「可提现余额」14/500 + 眼睛 20（紧凑，命中 44 不撑高）→ 大数 34/700 +【提现】（白底、最小宽 96、视觉 48，放不下整块换行）→
-/// 预估块（钟表 14 + 标签 14、22/600 数值、纵向 2）。
-///
-/// 页面私有件（G-M17）：DS `WalletHeroCard` 的读屏顺序是「标题 → 眼睛 → 金额」，本页要「金额 → 眼睛 →【提现】」，且要逐块测量；不给共用组件加一串
+/// 余额与提现操作维持原来的读屏顺序，钱包使用同一份通过路由守卫的宫格动作。
 /// 只有本页用的参数，DS-02 与钱包基准不动。金额只取 `MeViewModel` 的两个服务端字段，不相加不推算；隐藏时文字与读屏都没有原金额。
 /// 回调一律是渲染时取出的 `MeTabActions`。【提现】任何数据下都可点（G-M03 / 04 / 05）。
 struct MeHeroCard: View {
@@ -35,6 +31,7 @@ struct MeHeroCard: View {
             estimate
             // 首行视觉框的测量占位
             Color.clear
+                .allowsHitTesting(false)
                 .meProbe("me.hero.titleRow", role: "row")
                 .accessibilityHidden(true)
         }
@@ -44,6 +41,19 @@ struct MeHeroCard: View {
         .background(
             RoundedRectangle(cornerRadius: CouliRadius.card, style: .continuous)
                 .fill(CouliColor.token("rebate.solid.background"))
+                .overlay {
+                    GeometryReader { bounds in
+                        ForEach([0.6, 0.7, 0.8], id: \.self) { ratio in
+                            let diameter = bounds.size.width * ratio
+                            Circle().stroke(CouliColor.textInverse.opacity(0.1), lineWidth: 1)
+                                .frame(width: diameter, height: diameter)
+                                .position(x: bounds.size.width, y: bounds.size.height / 2)
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: CouliRadius.card, style: .continuous))
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
                 .couliShadow(.card)
         )
         .meProbe("me.hero", role: "card")
@@ -70,12 +80,30 @@ struct MeHeroCard: View {
 
     /// 首行：标签 + 眼睛。标签不单读：大数一项读「可提现余额，金额」，否则读两遍、眼睛夹在中间。
     private var titleGroup: some View {
-        HStack(spacing: CouliSpacing.s1) {
-            MeText(titleText, style: .footnote, weight: .couliMedium, probe: "me.hero.title")
-                .accessibilityRepresentation { EmptyView() }
-            MeIconButton(hidden ? .eyeOff : .eye, base: CouliComponentMetric.iconMedium,
-                         label: texts.text(hidden ? "amount_mask.show" : "amount_mask.hide"), onBrand: true,
-                         probe: "me.hero.eye", action: actions.toggleMask)
+        CouliFlowLayout(horizontalSpacing: CouliSpacing.s4, verticalSpacing: CouliSpacing.s3) {
+            HStack(spacing: CouliSpacing.s1) {
+                MeText(titleText, style: .footnote, weight: .couliMedium, probe: "me.hero.title")
+                    .accessibilityRepresentation { EmptyView() }
+                MeIconButton(hidden ? .eyeOff : .eye, base: CouliComponentMetric.iconMedium,
+                             label: texts.text(hidden ? "amount_mask.show" : "amount_mask.hide"), onBrand: true,
+                             probe: "me.hero.eye", action: actions.toggleMask)
+            }
+            if let wallet = view.grid.first(where: { $0.route == MeView.wallet }) {
+                Button { actions.tap(wallet) } label: {
+                    HStack(spacing: CouliSpacing.s1) {
+                        Text(verbatim: texts.text("me.grid.wallet"))
+                            .couliFont(.footnote, weight: .couliSemibold)
+                        CouliIconView(.chevron, size: CouliComponentMetric.iconSmall)
+                    }
+                    .foregroundColor(CouliColor.textInverse)
+                    .frame(minHeight: CouliHitTarget.minimum)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.vertical, -CouliSpacing.s2)
+                .accessibilityIdentifier("me.wallet")
+                .couliFlowPushTrailing()
+            }
         }
     }
 
@@ -84,11 +112,12 @@ struct MeHeroCard: View {
         CouliButton(texts.text("me.withdraw"), kind: .inverse, labelProbeID: "me.hero.withdraw.label",
                     minWidth: CouliSpacing.s12 * 2, action: actions.withdraw)
             .fixedSize()
+            .clipShape(Capsule())
             .meProbe("me.hero.withdraw", role: "button")
     }
 
     private var estimate: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: CouliSpacing.s1) {
             HStack(spacing: CouliSpacing.s1) {
                 CouliIconView(.clock, size: CouliComponentMetric.iconSmall, relativeTo: .footnote)
                     .meProbe("me.estimate.clock", role: "icon")
@@ -97,6 +126,11 @@ struct MeHeroCard: View {
             }
             MeAmount(display(view.estimatedFen), style: .title, weight: .couliSemibold, probe: "me.estimate.value")
                 .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, CouliSpacing.s3)
+        .overlay(alignment: .top) {
+            Rectangle().fill(CouliColor.textInverse.opacity(0.28)).frame(height: 1)
         }
         .meProbe("me.estimate", role: "block")
         .accessibilityElement(children: .ignore)
@@ -134,7 +168,9 @@ struct MeHeroLayout: Layout {
         let amount = fit(subviews[0])
         let button = subviews[2].sizeThatFits(.unspecified)
         let inline = amount.width + rowSpacing + button.width <= width + 0.5
-        return Plan(title: fit(subviews[1]), amount: amount, button: button, estimate: fit(subviews[3]), inline: inline)
+        let title = width.isFinite ? subviews[1].sizeThatFits(wide) : fit(subviews[1])
+        let estimate = width.isFinite ? subviews[3].sizeThatFits(wide) : fit(subviews[3])
+        return Plan(title: title, amount: amount, button: button, estimate: estimate, inline: inline)
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {

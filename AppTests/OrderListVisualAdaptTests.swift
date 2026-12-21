@@ -16,80 +16,64 @@ final class OrderListVisualAdaptTests: OrderVisualTestCase {
         return script
     }
 
-    /// 200% × 390 / 320：长金额 ¥88888.88 / ¥99999.99 不缩不裁、纵排返利在上；19 位单号完整、在卡内；标题仍单行；胶囊随字号增高。
-    func testFont200StressAmountsNumberAndPill() async throws {
+    /// 200% × 390 / 320：卡上唯一的金额（预估返 ¥99999.99）不缩不裁、整段在卡内；实付不在卡上；尾号整段在卡内；
+    /// 标题最多两行（按同为 footnote 的状态字实际字号估：2 × 字号 × 1.6）；状态文字随字号放大、不出卡。
+    func testFont200StressAmountTailAndStatus() async throws {
         for width: CGFloat in [390, 320] {
             let canvas = OrderVisualHost.Canvas(width: width, height: 1200, size: .accessibility3)
             let (_, image) = try await openList(stressScript(), canvas: canvas,
-                                                waitFor: "order.card.STRESS.amount.left", images: [])
+                                                waitFor: "order.card.STRESS.amount.right", images: [])
             let surface = ProductVisualPixels.RGB(CouliColor.backgroundSurface, dark: false)
             let card = try rect("order.card.STRESS")
             let content = try rect("orders.content")
             assertNear(card.minX, content.minX + 16, 1, "\(width)：卡片左边距 16")
             assertNear(card.maxX, content.maxX - 16, 1, "\(width)：卡片右边距 16（没被金额撑宽）")
-            try assertWholeAmount("order.card.STRESS.amount.left", inside: card, "\(width)：实付 ¥88888.88")
             try assertWholeAmount("order.card.STRESS.amount.right", inside: card, "\(width)：预估返 ¥99999.99")
-            try assertAmountInkFillsFrame("order.card.STRESS.amount.left", image: image, background: surface,
-                                          "\(width)：实付字形没被父级裁切")
+            // 诊断（不放宽下面的墨迹判据）：金额段放不下时 OrderAmountLine 退到 CouliDigitsScroller，横滑条只在真的溢出时出现，
+            // 溢出时末端 16pt 渐隐会把尾数压淡到墨迹阈值以下——这时字形右端离测量框约「右侧留白 + 3pt」，正是墨迹判据要抓的情形。
+            XCTAssertNil(host?.probes["order.card.STRESS.amount.right.scroller.scrollHint"],
+                         "\(width)：金额段进了横滑并溢出（末端渐隐盖住尾数，不是整段可见）")
             try assertAmountInkFillsFrame("order.card.STRESS.amount.right", image: image, background: surface,
                                           "\(width)：预估返字形没被父级裁切")
-            let left = try record("order.card.STRESS.amount.left")
             let right = try record("order.card.STRESS.amount.right")
-            XCTAssertEqual(left.text, OrderVisualData.money(8_888_888))
             XCTAssertEqual(right.text, OrderVisualData.money(9_999_999))
-            XCTAssertGreaterThan(left.fontSize, left.baseFontSize, "\(width)：金额随字号放大（真 200%）")
-            XCTAssertLessThanOrEqual(right.rect.maxY, left.rect.minY + 0.5, "\(width)：纵排时返利在上")
-            // #24：放不下时卡内横滑（D10-1230 判据 1），不再要求文字框在卡内
-            try assertInsideOrScrolled("order.card.STRESS.number", card, width: width,
-                                       "\(width)：19 位单号整段在卡内或卡内横滑")
-            let title = try record("order.card.STRESS.title")
-            XCTAssertLessThanOrEqual(title.rect.height, title.fontSize * 1.6, "\(width)：商品标题单行省略（唯一允许省略）")
-            let pill = try record("order.card.STRESS.status.label")
-            let pillRect = try rect("order.card.STRESS.status")
-            XCTAssertGreaterThan(pill.fontSize, pill.baseFontSize, "\(width)：胶囊文字随字号放大")
-            XCTAssertGreaterThanOrEqual(pillRect.height + 0.5, pill.rect.height, "\(width)：胶囊增高不裁字")
-            assertInside(pill.rect, pillRect, "\(width)：胶囊文字在胶囊内")
+            XCTAssertGreaterThan(right.fontSize, right.baseFontSize, "\(width)：金额随字号放大（真 200%）")
+            XCTAssertNil(host?.probes["order.card.STRESS.amount.left"], "\(width)：实付不在卡上（只写一个金额）")
+            let label = try record("order.card.STRESS.amount.right.label")
+            // 标签与金额同一行，或标签整体在金额上一行（放不下时金额换到标签下，OrderAmountLine）；标签排到金额下面判失败。
+            // 同一行（第①档，首行基线对齐）不能比 minY：金额按令牌行高（1.5 倍）占位、字居中，标签框是字体自身行高，
+            // 两框顶边本来就差几 pt。所以比纵向中心：相差不到较矮一框的半高才算同一行。
+            let sameLine = abs(label.rect.midY - right.rect.midY) <= min(label.rect.height, right.rect.height) / 2
+            let labelAbove = label.rect.maxY <= right.rect.minY + 0.5
+            XCTAssertTrue(sameLine || labelAbove,
+                          "\(width)：标签 \(label.rect) 与金额 \(right.rect) 不在同一行、标签也不在金额上一行")
+            let tail = try record("order.card.STRESS.number")
+            assertInside(tail.rect, card, "\(width)：尾号整段在卡内")
+            let status = try record("order.card.STRESS.status.label")
+            XCTAssertGreaterThan(status.fontSize, status.baseFontSize, "\(width)：状态文字随字号放大")
+            assertInside(status.rect, card, "\(width)：状态文字在卡内（换行不截断）")
+            let title = try rect("order.card.STRESS.title")
+            XCTAssertLessThanOrEqual(title.height, 2 * status.fontSize * 1.6, "\(width)：商品标题最多两行（lineLimit 2，省略）")
+            assertInside(title, card, "\(width)：标题在卡内")
         }
     }
 
-    /// 长单号折行后【复制】不停在多行中部（Android a r1 S2-2）：要么跟在单号末行文字之后（同一末行，墨迹间距 0–16），
-    /// 要么整体换到下一行、回到单号列起点；且【复制】是单行整体、命中 ≥ 44。
-    func testFont200MultilineNumberCopyFollowsLastLineOrWrapsWhole() async throws {
+    /// 卡上的单号只剩「尾号 xxxx」（完整单号进详情，详情的换行 / 横滑 /【复制】排法见 OrderDetail 与 DigitsWrapOrderTests）：
+    /// 320 × 200% 下尾号整段一行、不在中间断（实际宽 ≥ 自然宽、高 ≤ 1.5 行），卡上没有【复制】。
+    func testFont200TailNumberStaysWholeOnOneLine() async throws {
         let canvas = OrderVisualHost.Canvas(width: 320, height: 1200, size: .accessibility3)
-        let (_, image) = try await openList(stressScript(), canvas: canvas, waitFor: "order.card.STRESS.copy",
-                                            images: [])
-        let number = try record("order.card.STRESS.number")
-        let label = try record("order.card.STRESS.copy.label")
-        let hit = try rect("order.card.STRESS.copy")
-        assertHit(hit, covers: label.rect, "复制")
-        let lineHeight = UIFont.systemFont(ofSize: number.fontSize).lineHeight
-        // FU-IOS-NUM-WRAP #24：旧前提「19 位单号折成多行」改为 D10-1230 判据 1——单号整段不在中间断
-        // （放不下时框内横滑，见 DigitsWrapOrderTests）
-        XCTAssertTrue(number.text.contains("3741234567890123456"), "前提：压力卡单号（\(number.text)）")
-        let whole = DigitsRunJudge.width("3741234567890123456", size: number.fontSize, weight: .regular)
-        XCTAssertGreaterThanOrEqual(number.rect.width + 1, whole, "320 × 200% 下 19 位单号整段（不拆行）")
-        XCTAssertLessThanOrEqual(label.rect.height, UIFont.systemFont(ofSize: label.fontSize).lineHeight * 1.5,
-                                 "复制是单行整体")
-        let wrapped = label.rect.minY >= number.rect.maxY - 0.5
-        if wrapped {
-            // #24：换行后的【复制】是描边按钮（D10-1223），按钮框（= 命中区）回到单号列起点，字在框内
-            assertNear(hit.minX, number.rect.minX, 1, "整体换行时回到单号列起点")
-            // tests v2（#24 复核建议）：字紧贴按钮框左侧内边距（0–12），不准在整行宽命中区里跑到行尾
-            XCTAssertTrue((0...12).contains(label.rect.minX - hit.minX),
-                          "复制字在按钮框左侧内边距内（字 \(label.rect.minX)，框 \(hit.minX)）")
-        } else {
-            let lastLine = CGRect(x: number.rect.minX, y: number.rect.maxY - lineHeight,
-                                  width: max(0, label.rect.minX - number.rect.minX - 0.5), height: lineHeight)
-            XCTAssertTrue(sameRow(label.rect, lastLine), "复制与单号末行同一行（不在多行中部）")
-            XCTAssertGreaterThanOrEqual(label.rect.midY, number.rect.maxY - lineHeight, "复制不在多行中部")
-            let surface = ProductVisualPixels.RGB(CouliColor.backgroundSurface, dark: false)
-            let ink = try XCTUnwrap(inkRight(ProductVisualPixels(image), in: lastLine, background: surface),
-                                    "单号末行没有墨迹")
-            XCTAssertLessThanOrEqual(label.rect.minX - ink, 16, "复制紧随末行文字末端")
-        }
+        try await openList(stressScript(), canvas: canvas, waitFor: "order.card.STRESS.number", images: [])
+        let tail = try record("order.card.STRESS.number")
+        XCTAssertTrue(tail.text.hasSuffix("3456"), "前提：压力卡尾号 3456（\(tail.text)）")
+        XCTAssertGreaterThan(tail.fontSize, tail.baseFontSize, "前提：真 200%")
+        let whole = DigitsRunJudge.width(tail.text, size: tail.fontSize, weight: .regular)
+        XCTAssertGreaterThanOrEqual(tail.rect.width + 1, whole, "尾号整段（不拆行、不缩字）")
+        XCTAssertLessThanOrEqual(tail.rect.height, DigitsRunJudge.lineHeight(tail.fontSize) * 1.5, "尾号单行")
+        XCTAssertNil(host?.probes["order.card.STRESS.copy"], "卡上没有【复制】（在长按菜单）")
     }
 
-    /// 320 × 200% 已选长筛选值（「拼多多」「2026 年 10 月」）：两个筛选与眼睛命中区不重叠、眼睛完整在内容列内（共性第 11 条）。
+    /// 320 × 200% 已选长筛选值（「拼多多」「2026 年 10 月」）：三个下拉整项换行（不挤一行）；三个下拉与标题行三个按钮命中区 ≥ 44、
+    /// 两两不重叠，眼睛完整在内容列内（共性第 11 条）。
     func testFont200NarrowFiltersAndEyeKeepFullTargets() async throws {
         var script = try listScript()
         script.pages["self"] = try .data(OrderVisualData.page("month_options"))
@@ -100,15 +84,28 @@ final class OrderListVisualAdaptTests: OrderVisualTestCase {
         _ = await page.stable { _, _ in controller.snapshot.phase != .loading }
         _ = controller.setMonth("2026-10")
         _ = await page
-            .stable { host, _ in host.probes["orders.filter.month"] != nil && controller.snapshot.phase != .loading }
+            .stable { host, _ in
+                host.probes["orders.filter.month.hit"] != nil && controller.snapshot.phase != .loading
+            }
         let content = try rect("orders.content")
         let eye = try rect("orders.mask.hit")
         assertInside(eye, content, "眼睛命中区完整在内容列内")
-        let targets = try [rect("orders.filter.platform.hit"), rect("orders.filter.month.hit"), eye]
+        // 新稿：右上 搜索 / 眼睛 / 订单帮助 + 三个下拉（状态、平台、月份；放得下一行三等分，大字号窄屏放不下时整项换行）
+        let targets = try [
+            rect("orders.filter.status.hit"), rect("orders.filter.platform.hit"), rect("orders.filter.month.hit"),
+            eye, rect("orders.searchToggle"), rect("orders.findEntry"),
+        ]
+        for id in ["status", "platform", "month"] {
+            assertInside(try rect("orders.filter.\(id).label"), content, "\(id) 下拉完整在内容列内")
+        }
+        let filters = try ["status", "platform", "month"].map { try rect("orders.filter.\($0).label") }
+        XCTAssertFalse(sameRow(filters[0], filters[1]) && sameRow(filters[1], filters[2]),
+                       "320 × 200%：三等分放不下时整项换行，不再三个挤在一行（OrderFilterRowLayout）")
         for (index, lhs) in targets.enumerated() {
             XCTAssertGreaterThanOrEqual(lhs.height, 43.5, "目标 \(index) 命中 ≥ 44")
+            XCTAssertGreaterThanOrEqual(lhs.width, 43.5, "目标 \(index) 命中宽 ≥ 44")
             for rhs in targets.dropFirst(index + 1) {
-                assertDisjoint(lhs, rhs, "筛选 / 眼睛命中区不重叠")
+                assertDisjoint(lhs, rhs, "筛选 / 标题行按钮命中区不重叠")
             }
         }
     }
@@ -120,12 +117,13 @@ final class OrderListVisualAdaptTests: OrderVisualTestCase {
         let content = try rect("orders.content")
         assertNear(content.width, 600, 1, "内容限宽 600")
         assertNear(content.midX, 420, 1, "内容居中")
-        for id in ["orders.titleRow", "orders.findPinned", "orders.tabs", "orders.searchBox", "order.card.A",
-                   "order.card.J"] {
+        for id in ["orders.titleRow", "orders.searchToggle", "orders.findPinned", "orders.tabs",
+                   "orders.filter.status.label", "orders.filter.month.label", "order.card.A", "order.card.J"] {
             assertInside(try rect(id), content, "\(id) 在 600 列内")
         }
         assertNear(try rect("orders.findPinned").width, 568, 1, "置顶行与卡片同宽（600 − 2 × 16）")
         assertNear(try rect("order.card.A").width, 568, 1, "卡片宽 568")
+        assertNear(try rect("orders.filter.month.label").maxX, content.maxX - 16, 1, "筛选行右缘 = 600 列右边距 16")
 
         let page = try fresh(listScript())
         try await page.prepareStale(canvas)

@@ -7,7 +7,8 @@ import MeCore
 /// `-CouliFakeLoginServer`）接管时回答；Release 制品扫描查 `marker` 与类型名。全部在本机回答，不连任何地址，不做真实账号操作。
 /// 数据照设计稿 sample-data（凑狸用户、K7M3QX、可提现 ¥12.34、预估 ¥56.78、冻结至 2026-10-15 00:00）；客服链接与 AI 公示是明显的测试值。
 ///
-/// 开关（启动参数 `-CouliFakeMe me=frozen,appeals=upheld,…`）：me=normal|frozen|frozen_appealing|banned|appealing|minor|unbound；
+/// 开关（启动参数 `-CouliFakeMe
+/// me=frozen,appeals=upheld,…`）：me=normal|frozen|frozen_appealing|banned|appealing|minor|unavailable|unbound|backfill；
 /// appeals=none|processing|upheld|revoked；reason=<类别>|none；until=none；wechat=no|yes；cs_open=fail；kf=none；filing=none；
 /// guide=1（强制显示通知引导条，只给 MeHidden 截图）。banned / appealing 场景下白名单外接口回 10006（BR-ID-31）。
 /// 改昵称、通知设置的待定 operation（G01、G02）只在进程内实现（`FakeNickname`、`FakeNotify`）：第 4 次改昵称回 30415，含 mingan 回
@@ -24,6 +25,7 @@ final class DebugFakeMe: @unchecked Sendable {
     var renames = 0
     var appeals: [[String: Any]]?
     var service = true
+    private var backfilled = false
     var serial = 0
 
     var options: [String: String] {
@@ -54,6 +56,8 @@ final class DebugFakeMe: @unchecked Sendable {
                 return (50001, "null")
             }
             return (0, Self.json(lock.withLock { me(state) }))
+        case ("POST", "/v1/me/inviter") where state["me"] == "backfill":
+            return bindInviter(body)
         case ("GET", "/v1/me/appeals"):
             return (0, Self.json(["items": lock.withLock { appealList(state) }, "next_cursor": NSNull()]))
         case ("POST", "/v1/me/appeals"):
@@ -64,6 +68,15 @@ final class DebugFakeMe: @unchecked Sendable {
             return (0, config(state))
         default:
             return nil
+        }
+    }
+
+    private func bindInviter(_ body: [String: Any]) -> (Int, String) {
+        lock.withLock {
+            guard !backfilled else { return (30402, "null") }
+            guard body["invite_code"] as? String == "K7M2QX" else { return (30401, "null") }
+            backfilled = true
+            return (0, "{}")
         }
     }
 
@@ -78,16 +91,24 @@ final class DebugFakeMe: @unchecked Sendable {
         let reason: Any = riskState == "normal" || state["reason"] == "none" ? NSNull()
             : (state["reason"] ?? (scenario.hasPrefix("frozen") ? "abnormal_trade" : "malicious_rights"))
         let until: Any = riskState == "frozen" && state["until"] != "none" ? "2026-10-15T00:00:00+08:00" : NSNull()
+        let canFill = scenario == "backfill" && !backfilled
+        let deadline: Any = canFill ? ISO8601DateFormatter().string(from: Date().addingTimeInterval(3600)) : NSNull()
         let realname = DebugFakeWallet.shared.realname(DebugFakeWallet.shared.options)
-        return [
+        var profile: [String: Any] = [
             "user_id": "debug-user", "nickname": nickname, "avatar_url": "https://example.invalid/default.png",
-            "invite_code": scenario == "minor" ? NSNull() : "K7M3QX", "inviter_bound": scenario != "unbound",
-            "invite_backfill": ["eligible": false, "deadline_at": NSNull()], "identity_level": "phone",
+            "invite_code": "K7M3QX",
+            "inviter_bound": scenario != "unbound" && !canFill,
+            "invite_backfill": ["eligible": canFill, "deadline_at": deadline], "identity_level": "phone",
             "phone_bound": DebugFakeOAuth.shared.phoneBound, "masked_phone": DebugFakeWallet.maskedPhoneNow,
             "balance": ["available_fen": 1234, "withdrawable_fen": 1234, "estimated_total_fen": 5678],
             "union_bindings": [], "realname_status": realname ? "verified" : "none", "need_reconsent": false,
             "risk": ["state": riskState, "reason_category": reason, "frozen_until": until],
         ]
+        if scenario == "minor" || scenario == "unavailable" {
+            profile["invite_code"] = NSNull()
+            profile["invite_blocked_reason"] = scenario == "minor" ? "self_minor" : "unavailable"
+        }
+        return profile
     }
 
     private func appealList(_ state: [String: String]) -> [[String: Any]] {

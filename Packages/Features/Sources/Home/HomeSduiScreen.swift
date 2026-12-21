@@ -325,13 +325,17 @@ private struct HomeListChrome: ViewModifier {
                             viewport = proxy.size.height
                         }
                         .onChange(of: proxy.size.width) { value in
-                            rows.keepAnchor()
+                            // 首次量宽、列表仍在顶部时没有要恢复的滚动距离。
+                            // 此时锁住下方卡片会在会员入口异步出现时把头部推到屏幕外。
+                            if width > 0, let scroll = rows.scrollView, scroll.contentOffset.y > 0.5 {
+                                rows.keepAnchor()
+                            }
                             width = value
                         }
                         .onChange(of: proxy.size.height) { viewport = $0 }
                 }
             )
-            .background(CouliColor.backgroundCanvas)
+            .background(CouliColor.backgroundSurface)
             // 系统控件（重试按钮、加载圈）的强调色取令牌，不落到系统蓝
             .tint(CouliColor.textLink)
             .grayscale(grayscale ? 1 : 0)

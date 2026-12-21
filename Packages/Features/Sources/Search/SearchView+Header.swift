@@ -8,7 +8,6 @@ extension SearchView {
             searchBar
             if !snapshot.tabs.isEmpty, snapshot.phase != .idle {
                 tabsRow
-                Rectangle().fill(CouliColor.borderSubtle).frame(height: 1).accessibilityHidden(true)
             }
             if snapshot.phase != .idle, snapshot.phase != .unavailable {
                 sortRow
@@ -80,40 +79,36 @@ extension SearchView {
         )
     }
 
+    /// 平台切换：系统分段控件（界面规则 ios.md §1「分段」），强调色只经 tint。
+    /// 系统分段每段只能放文字或图片之一（UISegmentedControl 限制），平台图标是自定义视图放不进去，所以每段只放平台名。
+    /// 换段仍走 `controller.selectTab`（限流中整组禁用；已选中、不可用时控制器自己忽略）。
     private var tabsRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: CouliSpacing.s2) {
-                ForEach(snapshot.tabs, id: \.self) { platform in
-                    tabButton(platform)
-                }
+        Picker(selection: tabSelection) {
+            ForEach(snapshot.tabs, id: \.self) { platform in
+                Text(verbatim: texts.text(SearchErrorText.platformKey(platform)))
+                    .accessibilityIdentifier("search.tab.\(platform)")
+                    .tag(String?.some(platform))
             }
-            .padding(.horizontal, CouliSpacing.s2)
+        } label: {
+            Text(verbatim: texts.text(SearchKeys.tabsLabel))
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text(verbatim: texts.text(SearchKeys.tabsLabel)))
+        .pickerStyle(.segmented)
+        .tint(CouliColor.brandEmphasis)
+        .disabled(snapshot.blocked)
+        .frame(minHeight: CouliHitTarget.minimum)
+        .padding(.horizontal, CouliSpacing.s4)
+        .padding(.bottom, CouliSpacing.s2)
+        .accessibilityIdentifier("search.tabs")
     }
 
-    private func tabButton(_ platform: String) -> some View {
-        let selected = platform == snapshot.platform
-        return Button {
-            controller.selectTab(platform)
-        } label: {
-            VStack(spacing: CouliSpacing.s1) {
-                Text(verbatim: texts.text(SearchErrorText.platformKey(platform)))
-                    .couliFont(.body, weight: selected ? .couliSemibold : .regular)
-                    .foregroundColor(selected ? CouliColor.brandEmphasis : CouliColor.textSecondary)
-                    .fixedSize()
-                Capsule()
-                    .fill(selected ? CouliColor.brandPrimary : Color.clear)
-                    .frame(height: 3)
+    private var tabSelection: Binding<String?> {
+        Binding(
+            get: { snapshot.platform },
+            set: { platform in
+                guard let platform else { return }
+                controller.selectTab(platform)
             }
-            .padding(.horizontal, CouliSpacing.s3)
-            .frame(minWidth: CouliHitTarget.minimum, minHeight: CouliHitTarget.minimum)
-        }
-        .buttonStyle(CouliPlainButtonStyle(cornerRadius: CouliRadius.small))
-        .disabled(snapshot.blocked)
-        .accessibilityAddTraits(selected ? [.isSelected] : [])
-        .accessibilityIdentifier("search.tab.\(platform)")
+        )
     }
 
     private var sortRow: some View {
@@ -159,6 +154,9 @@ extension SearchView {
             .disabled(snapshot.blocked)
             .accessibilityFocused($priceChipFocused)
             .accessibilityIdentifier("search.filter.price")
+            if supportsGrid, !snapshot.items.isEmpty || !snapshot.fallbackItems.isEmpty {
+                layoutToggle
+            }
         }
         .padding(.horizontal, CouliSpacing.s4)
         .padding(.bottom, CouliSpacing.s1)

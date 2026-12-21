@@ -2,6 +2,7 @@ import Config
 import DesignSystem
 import Generated
 import Home
+import MeCore
 import Privacy
 import Router
 import SwiftUI
@@ -23,6 +24,9 @@ struct RootView: View {
     @EnvironmentObject private var clipboard: AppClipboard
     @EnvironmentObject private var me: AppMe
     @EnvironmentObject private var home: AppHome
+    @EnvironmentObject private var config: AppConfig
+    @StateObject private var agent = AppAgentSession()
+
     #if DEBUG
     @State private var showsDebugPanel = false
     #endif
@@ -148,6 +152,11 @@ struct RootView: View {
                     RouteViewRegistry.view(for: destination)
                 }
         }
+        .environmentObject(agent)
+        .onChange(of: login.sessionVersion) { _ in checkAgent() }
+        .onChange(of: environment.switchAttempts) { _ in checkAgent() }
+        .onChange(of: privacy.state.decision) { _ in checkAgent() }
+        .onChange(of: config.agentAccess) { _ in checkAgent() }
         #if DEBUG
         .sheet(isPresented: $showsDebugPanel) {
             DebugPanelView(store: environment, update: update)
@@ -187,7 +196,14 @@ struct RootView: View {
         } else {
             TabShellView(
                 root: router.tabRoot,
-                onSelect: { _ = routing.selectTab($0) },
+                onSelect: { tab in
+                    if tab == .agent, !config.agentAccess.available {
+                        router.open(RouteRequest(route: AppSearchRoutes.search, from: .inApp))
+                    } else {
+                        _ = routing.selectTab(tab)
+                    }
+                },
+                showAgent: config.agentAccess.available,
                 home: { root in homeTab(root) }
             )
             .onAppear {
@@ -239,11 +255,7 @@ struct RootView: View {
                 )
             } else {
                 VStack(spacing: 0) {
-                    HomeSearchRow(
-                        onSearch: { router.open(RouteRequest(route: "Search", from: .inApp)) },
-                        onAskAI: { router.open(RouteRequest(route: AppSearchRoutes.agentChat, from: .inApp)) },
-                        popupShowing: home.popupShowing
-                    )
+                    homeSearchRow()
                     #if DEBUG
                     // 调试信息放在搜索行与列表之间（FU-IOS-NATIVE-TABBAR）：列表下沿照常贴着系统标签栏、铺到屏底从玻璃下透出，
                     // 不再把列表截在调试信息上沿
@@ -255,10 +267,13 @@ struct RootView: View {
                     RouteViewRegistry.view(for: root)
                 }
                 // 搜索行与状态栏区域也是页面底色（Main-v3），不露出 Tab 容器的系统白底
-                .background(CouliColor.backgroundCanvas.ignoresSafeArea())
+                .background(CouliColor.backgroundSurface.ignoresSafeArea())
                 // 正式首页根（深链被拦后的验收接口）；.contain 保留子元素各自的标识，不覆盖
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("home.root")
+                .environment(\.homeUsesPlatformRail, true)
+                .modifier(HomeLessonSheet(home: home, controller: home.controller, config: home.config,
+                                          clipboard: clipboard))
             }
         }
         .environment(\.homeNativeHeader, AnyView(header))
@@ -323,3 +338,40 @@ enum DebugStartTab {
     static var applied = false
 }
 #endif
+
+private extension RootView {
+    func checkAgent() {
+        guard agent.isActive else { return }
+        guard privacy.state.decision == .consented, PrivacyWithdrawalCleanup.runner.credentialsReadable else {
+            agent.invalidate()
+            return
+        }
+        agent.discardIfChanged(
+            login.client.currentOwnership(credentialsReadable: true),
+            availability: config.agentAccess
+        )
+    }
+
+    /// 首页吸顶搜索行：会员且能进消息页时右侧是消息入口，否则是问 AI。
+    func homeSearchRow() -> some View {
+        let owner = me.currentIdentity
+        let messages = owner.member && me.availableRoutes().contains(MeView.messages)
+        return HomeSearchRow(
+            onSearch: { router.open(RouteRequest(route: "Search", from: .inApp)) },
+            messages: messages,
+            onAccessory: {
+                guard clipboard.homeRoot(), me.currentIdentity == owner else { return }
+                if messages {
+                    guard me.isCurrent(owner),
+                          me.availableRoutes().contains(MeView.messages) else { return }
+                    me.open(MeView.messages, params: [:], from: nil)
+                } else {
+                    router.open(RouteRequest(route: AppSearchRoutes.agentChat, from: .inApp))
+                }
+            },
+            showAgent: config.agentAccess.available,
+            onLookup: clipboard.beginLookup, lookupEnabled: clipboard.pasteEnabled,
+            popupShowing: home.popupShowing
+        )
+    }
+}

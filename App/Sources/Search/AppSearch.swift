@@ -42,7 +42,7 @@ final class AppSearch: ObservableObject {
     /// 购买（APP-06b）：每个详情页、搜索页一份 OpenPurchaseController；点击结果确认的平台状态并入卡片映射。
     /// nil = 不接购买（单测组合）：页面按 APP-06a 只到购买意图。
     let trade: AppTrade?
-    private let purchaseStatus: PurchaseStatusSource
+    let purchaseStatus: PurchaseStatusSource
     /// 路由真正出栈（返回、清栈、整栈替换）时执行 leave；只是被盖住不算（与 WebView 容器同一判定）。
     let lifetimes: WebRouteLifetimes
     /// 进程回收恢复（共性 20）：按路由身份保存页面状态并持久化，冷启动外壳出现后重开。
@@ -52,8 +52,14 @@ final class AppSearch: ObservableObject {
     /// 订单（APP-08）：发起购买的页面上的待跟单卡（G07 ②）。nil = 不接（单测组合）。
     weak var orders: AppOrders?
     weak var clipboard: AppClipboard? {
-        didSet { clipboard?.purchaseSource = purchaseStatus }
+        didSet {
+            clipboard?.purchaseSource = purchaseStatus
+            share.clipboard = clipboard
+        }
     }
+
+    /// 分享商品页（APP-13s）：详情【分享赚】的入口判定与打开、ProductShare 页面配置。
+    let share: AppShare
 
     init(
         network: AppNetwork, config: AppConfig, privacy: PrivacyController, routing: AppRouting, trade: AppTrade? = nil,
@@ -68,6 +74,7 @@ final class AppSearch: ObservableObject {
         purchaseStatus = trade.map { TradePurchaseStatusSource(config: config, overrides: $0.overrides) } ?? config
         router = routing.router
         lifetimes = WebRouteLifetimes(router: router)
+        share = AppShare(network: network, router: router, lifetimes: lifetimes)
         restoration = SearchRouteRestoration(router: router, defaults: restorationDefaults)
         // 页面恢复接在启动协调上（R2-03）：等本轮强更检查有结果或等满 5 秒、外壳就绪后才执行。
         restoration.attach(to: routing)
@@ -83,9 +90,12 @@ final class AppSearch: ObservableObject {
             purchase: purchaseStatus
         )
         let router = router
-        let restoration = restoration
         let id = destination.id
-        page.onStateChange = { restoration.save($0.encoded(), for: id) }
+        page.loadHotWords = { [weak self, weak controller] in
+            guard let controller else { return nil }
+            return await self?.loadHotWords(id: id, controller: controller)
+        }
+        page.onStateChange = { [restoration] state in restoration.save(state.encoded(), for: id) }
         // 出栈：作废请求、恢复目标与延迟保存（购买执行器一并 leave）。进后台：先同步保存本页最新状态（R3F-03）。
         let trade = trade
         lifetimes.register(destination) { [weak controller, weak page] in
@@ -124,6 +134,18 @@ final class AppSearch: ObservableObject {
             page.onSimilar = { [weak purchase] item in purchase?.similar(item) }
         }
         return page
+    }
+
+    /// 当前匿名白名单不含此操作。仅在完整隐私模式读取，归属比较不额外读取令牌。
+    private func loadHotWords(id: UUID, controller: SearchController) async -> SearchHotWords? {
+        let owner = client.currentOwnership(credentialsReadable: false).sessionOnly
+        return await SearchHotWords.load(api: client, expected: owner) { [weak self, weak controller] in
+            guard let self, let controller, router.path.last?.id == id,
+                  controller.snapshot.phase == .idle, !controller.snapshot.blocked,
+                  !controller.snapshot.tabs.isEmpty, privacy.state.decision == .consented,
+                  readable() else { return false }
+            return client.currentOwnership(credentialsReadable: false).sessionOnly == owner
+        }
     }
 
     /// 列表卡的补齐（r3f NEW-03）：只换那一张；购买尝试的固定归属原样交给 SearchController → 网络层只比较。
@@ -188,10 +210,29 @@ final class AppSearch: ObservableObject {
                 router.open(RouteRequest(route: AppSearchRoutes.search, from: .inApp))
             }
         }
-        page.onAskAI = { router.open(RouteRequest(route: AppSearchRoutes.agentChat, from: .inApp)) }
+        wireAgentAndShare(page, destination: destination)
         // 购买（APP-06b）：open 流程、TradeJump、JumpTip、AuthSheet、link_jump 上报都在 OpenPurchaseController。
         page.onBuyIntent = { [weak purchase] product in purchase?.buy(product, spm: AppSearchSpm.productBottom) }
         page.onSimilar = { [weak purchase] product in purchase?.similar(product) }
         return page
+    }
+
+    /// 详情页的问 AI（带商品上下文）与【分享赚】入口。
+    private func wireAgentAndShare(_ page: ProductPageConfig, destination: RouteDestination) {
+        let router = router
+        page.showAgent = config.agentAccess.available
+        page.onAskAI = {
+            let values: [String: JSONValue] = destination.params["product_key"].map {
+                ["context": .object(["product_key": $0])]
+            } ?? [:]
+            router.open(RouteRequest(route: AppSearchRoutes.agentChat, values: values, from: .inApp))
+        }
+        // 【分享赚】（APP-13s）：只在本构建的 Router 能打开 ProductShare 时给（内测 / Release 包 since 为 null，不画入口）
+        if share.available {
+            let share = share
+            let destinationId = destination.id
+            page.canShare = share.shareable
+            page.onShare = { product in share.open(from: product, origin: destinationId) }
+        }
     }
 }

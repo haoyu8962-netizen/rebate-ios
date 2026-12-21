@@ -21,15 +21,16 @@ final class WithdrawVisualLookUITests: XCTestCase, WithdrawVisualUITest {
         app.terminate()
     }
 
-    /// 读屏顺序（brief §4.2）：余额卡 → 金额框 → 全部提现 → 上限 → 档位 → 估算 → 账号行 → 时效 → 提交。
+    /// 读屏顺序（brief §4.2，第 4 批新稿改排）：余额卡 → 收款账号行 → 金额框 → 全部提现 → 上限 → 档位 → 估算 → 时效 → 提交。
+    /// 新稿提现页（cashForm.entry）把收款账号行放到余额卡之后、提现金额之前。
     func testReadingOrder() throws {
         let app = try launchWithdraw()
         type(app, "10")
         let order = try spoken(app)
         keep(order, "withdraw-order")
         let ids = order.map(\.id)
-        let wanted = ["withdraw.balance", "withdraw.input", "withdraw.all", "withdraw.max", "withdraw.quick.500",
-                      "withdraw.estimate", "withdraw.payout", "withdraw.sla", "withdraw.submit"]
+        let wanted = ["withdraw.balance", "withdraw.payout", "withdraw.input", "withdraw.all", "withdraw.max",
+                      "withdraw.quick.500", "withdraw.estimate", "withdraw.sla", "withdraw.submit"]
         let positions = wanted.map { ids.firstIndex(of: $0) ?? -1 }
         XCTAssertFalse(positions.contains(-1), "读屏树缺元素：\(zip(wanted, positions).filter { $0.1 < 0 })")
         XCTAssertEqual(positions, positions.sorted(), "顺序：\(zip(wanted, positions).map { "\($0.0)=\($0.1)" })")

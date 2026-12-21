@@ -21,6 +21,9 @@ public struct SearchView: View {
     @State var listOnScreen = false
     /// 滚动位置的记录与恢复（R3-01）：最近的卡片框、底层 UIScrollView、待校正的恢复目标。
     @State var scrollTracker = SearchScrollTracker()
+    @State var resultsWidth: CGFloat = 0
+    @State var resultsHeight: CGFloat = 0
+    @ScaledMetric(relativeTo: .footnote) var minimumColumnWidth: CGFloat = 156
     /// 每屏底部口径说明区的一行高度（随字号缩放；区高只由屏宽与字号决定，不随内容变，共性 21）。
     @ScaledMetric(relativeTo: .caption) var footerLineHeight: CGFloat = 18
     @AccessibilityFocusState var infoFocused: Bool

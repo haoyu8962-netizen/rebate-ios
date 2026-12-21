@@ -5,17 +5,36 @@ import SwiftUI
 /// 「我的」页的宫格（设计稿 Me、MeEarningsEntry、MeGuest）：每组一张白卡，上 16 / 左右下 8、标题 17/600 左缩进 8、标题到格子 4。
 extension MeTabBody {
     func grid(_ view: MeViewModel, _ actions: MeTabActions) -> some View {
-        let groups = [MeView.groupOrders, MeView.groupPromo, MeView.groupMore]
+        let groups = [MeView.groupOrders, "favorites", MeView.groupPromo, MeView.groupMore]
         return ForEach(groups, id: \.self) { group in
-            let cells = view.grid.filter { $0.group == group }
+            let cells = MeSections.cells(view, group: group)
             let items = cells.compactMap { cell -> EntryGridItem? in
                 guard let key = MeDraftTexts.gridKey(cell.item) else { return nil }
                 return EntryGridItem(id: cell.item, title: texts.text(key), icon: Self.icon(key),
                                      accessibilityIdentifier: MeDraftTexts.gridIdentifier(cell.item))
             }
-            if !items.isEmpty {
+            if group == "favorites", let cell = cells.first, let item = items.first {
+                Button { actions.tap(cell) } label: {
+                    HStack(spacing: CouliSpacing.s3) {
+                        CouliIconView(.heart, size: CouliComponentMetric.iconMedium)
+                            .foregroundColor(CouliColor.brandEmphasis)
+                            .frame(width: 36, height: 36)
+                            .background(CouliColor.brandSubtle, in: Circle())
+                        Text(verbatim: item.title).couliFont(.body, weight: .couliSemibold)
+                        Spacer(minLength: 0)
+                        CouliIconView(.chevron, size: CouliComponentMetric.iconSmall)
+                    }
+                    .foregroundColor(CouliColor.textPrimary)
+                    .couliCard(padding: CouliSpacing.s3)
+                }
+                .buttonStyle(CouliPlainButtonStyle())
+                .accessibilityIdentifier(item.accessibilityIdentifier ?? "me.favorites")
+                .id("me.section.favorites")
+                .background(MeSectionTops.reader("me.section.favorites"))
+            } else if !items.isEmpty {
                 EntryGrid(
-                    title: texts.text("me.group.\(group)"), items: items, eager: true,
+                    title: texts.text("me.group.\(group)"), items: items,
+                    columns: min(4, items.count), eager: true,
                     contentInsets: EdgeInsets(top: CouliSpacing.s4, leading: CouliSpacing.s2,
                                               bottom: CouliSpacing.s2, trailing: CouliSpacing.s2),
                     titleInset: CouliSpacing.s2, titleSpacing: CouliSpacing.s1,
@@ -34,17 +53,36 @@ extension MeTabBody {
     }
 
     static func icon(_ key: String) -> CouliIcon {
-        switch key {
-        case "me.grid.orders": .orders
-        case "me.grid.wallet": .wallet
-        case "me.grid.ledger": .ledger
-        case "me.grid.find_order": .claim
-        case "me.grid.invite": .invite
-        case "me.grid.earnings": .barChart
-        case "me.grid.help": .help
-        case "me.grid.cs": .headset
-        case "me.grid.auth": .link
-        default: .settings
+        let icons: [String: CouliIcon] = [
+            "me.grid.orders": .orders, "me.grid.wallet": .wallet, "me.grid.ledger": .ledger,
+            "me.grid.withdraw_records": .wallet, "me.grid.share": .share, "me.grid.auth": .link,
+            "me.grid.invite": .gift, "me.grid.backfill": .invite, "me.grid.favorites": .heart,
+            "me.grid.earnings": .trend, "me.grid.help": .help, "me.grid.cs": .headset,
+        ]
+        return icons[key] ?? .settings
+    }
+}
+
+/// 仅重排已通过权限过滤的条目。没有余额卡时，钱包留在订单组，避免资料错误时丢失可用入口。
+enum MeSections {
+    static func cells(_ view: MeViewModel, group: String) -> [GridCell] {
+        var cells = view.grid.filter { cell in
+            if cell.route == "Settings" {
+                return false
+            }
+            if cell.route == MeView.wallet, view.withdrawableFen != nil {
+                return false
+            }
+            if cell.route == "Favorites" {
+                return group == "favorites"
+            }
+            return cell.group == group
         }
+        if group == MeView.groupOrders,
+           let withdrawal = cells.firstIndex(where: { $0.route == "WithdrawRecords" }),
+           let ledger = cells.firstIndex(where: { $0.route == "Ledger" }), withdrawal > ledger {
+            cells.swapAt(withdrawal, ledger)
+        }
+        return cells
     }
 }

@@ -177,6 +177,12 @@ final class OrderVisualStub: URLProtocol, @unchecked Sendable {
 
     private static func answer(_ entry: Recorded, _ script: Script) -> Reply {
         let path = entry.path
+        if entry.method == "GET", path == "/v1/config" {
+            guard let data = try? JSONSerialization.jsonObject(with: Data(MeSamples.config.utf8)) else {
+                return .malformed
+            }
+            return .data(data)
+        }
         if path == "/v1/orders/pending-tracks" {
             return .data(["items": script.pendingTracks])
         }

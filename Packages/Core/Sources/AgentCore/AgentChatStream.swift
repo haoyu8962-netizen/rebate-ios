@@ -1,0 +1,212 @@
+import CouliNetwork
+import Foundation
+
+private struct ReplyProgress {
+    var sequence = 0
+    var messageID: String?
+    var entry: AgentContext?
+    var duplicate = false
+    var scalars = 0
+    var contentFrames = 0
+    var raw = ""
+
+    mutating func withinLimits(_ frame: AgentFrame, _ data: [String: Any]) -> Bool {
+        if ["text.delta", "card", "suggestions"].contains(frame.event) {
+            contentFrames += 1
+        }
+        if frame.event == "text.delta", let delta = data["delta"] as? String {
+            scalars += delta.unicodeScalars.count
+        }
+        return scalars <= 20_000 && contentFrames <= 400
+    }
+}
+
+extension AgentChatController {
+    private enum FrameAction {
+        case next, finished, refresh, inProgress
+    }
+
+    func receive(_ request: Outgoing, session: String, epoch: Int, afterConsent: Bool) async {
+        var reply = ReplyProgress()
+        for await delivery in remote.replies(session: session, body: request.body) {
+            guard current(epoch) else { return }
+            switch delivery {
+            case let .frame(frame):
+                switch consume(frame, request: request, session: session, reply: &reply) {
+                case .next: continue
+                case .finished: return
+                case .refresh: break
+                case .inProgress:
+                    await recover(session, epoch: epoch, messageID: reply.messageID, inProgress: true)
+                    return
+                }
+            case let .end(result):
+                if reply.sequence == 0, case .failure = result {
+                    rejected(result, interactive: true, afterConsent: afterConsent)
+                    return
+                }
+            case .malformed: break
+            }
+            break
+        }
+        await recover(session, epoch: epoch, messageID: reply.messageID)
+    }
+
+    private func consume(
+        _ frame: AgentFrame, request: Outgoing, session: String, reply: inout ReplyProgress
+    ) -> FrameAction {
+        if frame.id <= reply.sequence {
+            return .next
+        }
+        guard frame.id == reply.sequence + 1 else { return .refresh }
+        reply.sequence = frame.id
+        if frame.id == 1 {
+            guard frame.event == "meta", let value = Self.dictionary(frame.data),
+                  accept(value, request: request, session: session, reply: &reply) else { return .refresh }
+            return .next
+        }
+        if reply.duplicate {
+            guard frame.event == "done" || frame.event == "error" else { return .next }
+            return Self.dictionary(frame.data)?["code"] as? Int == 30506 ? .inProgress : .refresh
+        }
+        guard ["card", "text.delta", "tool.status", "suggestions", "done", "error", "meta"]
+            .contains(frame.event) else { return .next }
+        guard let value = Self.dictionary(frame.data) else { return .refresh }
+        return applyFrame(frame, value, reply: &reply)
+    }
+
+    private func applyFrame(_ frame: AgentFrame, _ value: [String: Any], reply: inout ReplyProgress) -> FrameAction {
+        if frame.event == "done" {
+            guard let reason = value["finish_reason"] as? String,
+                  let remaining = AgentCardValidation.integer(value["quota_left"]),
+                  remaining >= 0 else { return .refresh }
+            finish(reason)
+            return .finished
+        }
+        if frame.event == "error" {
+            guard let code = value["code"] as? Int, value["msg"] is String,
+                  value["retryable"] is Bool, value["fallback"] != nil else { return .refresh }
+            // 03 §7.5：以 error 帧结束的情境请求，用户下次手动发送时仍带原入口。
+            context = reply.entry
+            handleError(code, value)
+            return .finished
+        }
+        if frame.event != "suggestions" {
+            guard let seq = AgentCardValidation.integer(value["seq"]), seq > 0 else { return .refresh }
+            if seq < frame.id {
+                return .next
+            }
+            guard seq == frame.id else { return .refresh }
+        }
+        return applyContent(frame, value, reply: &reply)
+    }
+
+    private func applyContent(_ frame: AgentFrame, _ value: [String: Any], reply: inout ReplyProgress) -> FrameAction {
+        guard reply.withinLimits(frame, value) else {
+            problem = "agent.limited"
+            return .finished
+        }
+        if append(frame.event, value, reply: &reply) {
+            return .next
+        }
+        return problem == "agent.limited" ? .finished : .refresh
+    }
+
+    private func accept(
+        _ value: [String: Any], request: Outgoing, session: String, reply: inout ReplyProgress
+    ) -> Bool {
+        guard value["session_id"] as? String == session,
+              let run = value["run_id"] as? String, !run.isEmpty,
+              let messageID = value["message_id"] as? String, !messageID.isEmpty,
+              let label = value["ai_label"] as? String, !label.isEmpty,
+              let model = value["model_label"] as? String, !model.isEmpty,
+              let version = value["prompt_version"] as? String, !version.isEmpty,
+              value["duplicate"] == nil || value["duplicate"] is Bool else { return false }
+        reply.messageID = messageID
+        reply.duplicate = value["duplicate"] as? Bool == true
+        pending = nil
+        draft = ""
+        reply.entry = context
+        context = nil
+        guard !reply.duplicate else { return true }
+        runID = run
+        messages.append(ChatMessage(id: request.id, fromUser: true, text: request.text))
+        var answer = ChatMessage(id: messageID, fromUser: false, text: "")
+        answer.aiLabel = label
+        messages.append(answer)
+        return true
+    }
+
+    private func append(_ event: String, _ value: [String: Any], reply: inout ReplyProgress) -> Bool {
+        guard let index = messages.indices.last, !messages[index].fromUser else { return false }
+        switch event {
+        case "suggestions":
+            guard value["items"] is [[String: Any]] else { return false }
+            suggestions = ChatSuggestion.list(value["items"])
+        case "text.delta":
+            guard let delta = value["delta"] as? String, !delta.isEmpty else { return false }
+            // 整段匹配，防止网址或口令在两个网络块或两个 delta 之间断开。
+            reply.raw += delta
+            messages[index].text = AgentPlainText.clean(reply.raw)
+            toolStatus = nil
+        case "card": return appendCard(value, index: index)
+        case "tool.status":
+            guard let phase = value["phase"] as? String, ["start", "end", "failed"].contains(phase),
+                  let tool = value["tool"] as? String, !tool.isEmpty,
+                  let display = value["display_text"] as? String, !display.isEmpty else { return false }
+            toolStatus = phase == "start" ? AgentPlainText.clean(display) : nil
+        default: return false
+        }
+        return true
+    }
+
+    private func appendCard(_ value: [String: Any], index: Int) -> Bool {
+        guard let id = value["card_id"] as? String else { return false }
+        if messages[index].cards.contains(where: { $0.id == id }) {
+            return true
+        }
+        guard messages[index].cards.count < 12 else {
+            problem = "agent.limited"
+            return false
+        }
+        guard let card = ChatCard(value) else { return false }
+        messages[index].cards.append(card)
+        toolStatus = nil
+        return true
+    }
+
+    private func finish(_ reason: String) {
+        switch reason {
+        case "cancelled": messages[messages.count - 1].stopped = true
+        case "timeout": problem = "agent.timeout"
+        case "limit": problem = "agent.limited"
+        case "error": problem = "agent.action_failed"
+        default: break
+        }
+    }
+
+    private func handleError(_ code: Int, _ value: [String: Any]) {
+        if value["fallback"] as? String == "search_page" {
+            offerSearch = true
+            if let term = value["fallback_q"] as? String, !term.isEmpty, term.unicodeScalars.count <= 100,
+               AgentPlainText.clean(term) == term {
+                searchTerm = term
+            }
+        }
+        switch code {
+        case 50302, 30503, 30506: problem = "error.\(code)"
+        case 30502: exhausted(value)
+        default: problem = "agent.action_failed"
+        }
+    }
+
+    private func recover(_ session: String, epoch: Int, messageID: String?, inProgress: Bool = false) async {
+        guard current(epoch) else { return }
+        remote.cancelReply()
+        recoveryID = messageID
+        problem = inProgress ? "error.30506" : "agent.disconnected"
+        toolStatus = nil
+        runID = nil
+        await loadPage(session: session, epoch: epoch)
+    }
+}

@@ -40,6 +40,8 @@ final class SettingsVisualGuardTests: XCTestCase {
     }
 
     /// 执行器与纯规则逐字节不变（MeRepository、MePresentation、MeView 等已由 `MeVisualFundsGuardTests` 钉）。
+    /// test-change（第 4 批界面，负责人 2026-12-18 同意更新基线）：MeDeps（MeEnv 加 hidesPromotion，BR-INV-19）与 AppMe
+    /// （收藏 / 分享 / 补填邀请码要登录、推广状态读取与节流门）换成第 4 批合入后的哈希；其余六个文件哈希不变。
     func testLogicFilesByteIdentical() throws {
         let pinned: [String: String] = [
             "Packages/Core/Sources/MeCore/SettingsController.swift":
@@ -49,12 +51,12 @@ final class SettingsVisualGuardTests: XCTestCase {
             "Packages/Core/Sources/MeCore/NicknameRules.swift":
                 "3978bb5552a6447a2141242688085b92f971d03df8ed761c69b9ac1f9c7cac8c",
             "Packages/Core/Sources/MeCore/MeDeps.swift":
-                "6cb48047c5df1d1f7bb309ee52bd4850999aaece01d1354f8d60644cd88af763",
+                "904c77c8221b5185a0d3d3f537aa33eee1683c8c47a89eded3fea8b5b1fb9b47",
             "Packages/Core/Sources/MeCore/MeSupport.swift":
                 "5ac5f71f68c7450b7e3c0aca9d129186334a0ff47e0b6f7de9d6ab6b266773d1",
             "Packages/Core/Sources/MeCore/MePageHost.swift":
                 "6fde193124dc276c23ebb436a26eae5fc2e90e7f0b8b5639361b51632351f843",
-            "App/Sources/Me/AppMe.swift": "13ebd8e21571a7d0c8d1d2a5c13bc2d5e5ab33a86f96c3d0115928cb73c6a47a",
+            "App/Sources/Me/AppMe.swift": "ca09020eb95950844e51775ff2ee1fc9cc9c9dc34dc69d2ebb83a7851dbd7787",
             "App/Sources/Me/AppMe+Pages.swift": "258a377fc15a7c401034b51d31d58439af45b2a018d3b092d6b22905dbc6abe9",
         ]
         for (path, expected) in pinned.sorted(by: { $0.key < $1.key }) {

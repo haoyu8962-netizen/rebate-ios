@@ -81,7 +81,7 @@ struct FilterChip: View {
             .overlay(
                 Capsule().strokeBorder(selected ? CouliColor.brandPrimary : CouliColor.borderSubtle, lineWidth: 1)
             )
-            .frame(minHeight: CouliHitTarget.minimum)
+            .frame(minWidth: CouliHitTarget.minimum, minHeight: CouliHitTarget.minimum)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -89,11 +89,14 @@ struct FilterChip: View {
     }
 }
 
-/// 搜索历史（SearchTyping 画板：搜索历史 +【清空】）。「粘贴查返利」在 APP-07；「搜索发现」「试试这样搜」没有接口来源，不做。
+/// 搜索历史与热词共用关键词提交入口。热词只在输入态存活，不写入页面恢复数据。
 struct SearchHistoryView: View {
     let texts: SearchTexts
     @ObservedObject var history: SearchHistory
+    let canSearch: Bool
+    let loadHotWords: @MainActor () async -> SearchHotWords?
     let onPick: (String) -> Void
+    @State private var hotWords: SearchHotWords?
 
     var body: some View {
         ScrollView {
@@ -121,6 +124,33 @@ struct SearchHistoryView: View {
                 .padding(CouliSpacing.s4)
                 .accessibilityIdentifier("search.history")
             }
+            if canSearch, let words = hotWords, words.isCurrent() {
+                VStack(alignment: .leading, spacing: CouliSpacing.s2) {
+                    Text(verbatim: texts.text(SearchKeys.hotWordsTitle))
+                        .couliFont(.body, weight: .couliSemibold)
+                        .foregroundColor(CouliColor.textPrimary)
+                        .accessibilityAddTraits(.isHeader)
+                    CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: CouliSpacing.s1) {
+                        ForEach(words.keywords.indices, id: \.self) { index in
+                            let word = words.keywords[index]
+                            FilterChip(title: word, selected: false, showsChevron: false) {
+                                guard hotWords === words, words.isCurrent() else { return }
+                                onPick(word)
+                            }
+                            .accessibilityIdentifier("search.hotWord.\(index)")
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(CouliSpacing.s4)
+                .accessibilityIdentifier("search.hotWords")
+            }
         }
+        .task(id: canSearch) {
+            hotWords = nil
+            guard canSearch, let result = await loadHotWords(), !Task.isCancelled, result.isCurrent() else { return }
+            hotWords = result
+        }
+        .onDisappear { hotWords = nil }
     }
 }
