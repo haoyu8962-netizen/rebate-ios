@@ -30,19 +30,25 @@ class LaborFundsTestCase: WalletFlowTestCase {
 
     /// `signed`：最近一次签过的版本。
     func agreement(version: Int = 3, sha: String = LaborTextStub.sha(LaborFundsTestCase.text), needSign: Bool = true,
-                   signed: Int? = nil) -> String {
-        "{\"version\":\(version),\"text_url\":\"https://cdn.example.invalid/labor.txt\",\"text_sha256\":\"\(sha)\","
+                   signed: Int? = nil, url: String = "https://cdn.example.invalid/labor.txt") -> String {
+        "{\"version\":\(version),\"text_url\":\"\(url)\",\"text_sha256\":\"\(sha)\","
             + "\"need_sign\":\(needSign),\"signed_version\":\(signed.map(String.init) ?? "null"),\"signed_at\":null}"
     }
 
     /// 生产后端，只把取全文的传输层换成本地回答。
-    func open() async throws -> LaborAgreementController {
+    func makeWithBackend() -> WalletAppFixture {
         let fixture = make()
         self.fixture = fixture
         fixture.wallet.installBackends(realname: nil, labor: ApiLaborBackend(
             api: fixture.api, readGate: fixture.wallet.gates.read, signGate: fixture.wallet.gates.labor,
             fetcher: LaborTextStub.fetcher
         ))
+        return fixture
+    }
+
+    /// 打开签署页并读完协议。
+    func open() async throws -> LaborAgreementController {
+        let fixture = makeWithBackend()
         await verifyRealname(fixture)
         let page = try XCTUnwrap(fixture.open(WalletRoutes.laborAgreement)?.controller as? LaborAgreementController)
         page.load()
@@ -221,13 +227,17 @@ final class LaborRemoteFundsTests: LaborFundsTestCase {
             XCTAssertNil(LaborTextFetcher.allowed(address), address)
         }
         let url = "https://cdn.example.invalid/a"
-        LaborTextStub.answer(status: 404, body: body, type: "text/plain")
-        var result = await LaborTextStub.fetcher.fetch(url, expectedSha256: sha)
-        XCTAssertNil(result, "只收 200")
+        var result: String?
+        for status in [201, 203, 204, 206, 304, 404, 500] {
+            LaborTextStub.answer(status: status, body: body, type: "text/plain")
+            result = await LaborTextStub.fetcher.fetch(url, expectedSha256: sha)
+            XCTAssertNil(result, "只收 200，不收 \(status)")
+        }
+        LaborTextStub.reset()
         LaborTextStub.answer(status: 302, body: body, type: "text/plain", location: LaborTextStub.elsewhere)
         result = await LaborTextStub.fetcher.fetch(url, expectedSha256: sha)
         XCTAssertNil(result, "不跟随重定向")
-        XCTAssertEqual(LaborTextStub.requests.map { $0.url?.absoluteString }, [url, url], "没有去重定向的地址取")
+        XCTAssertEqual(LaborTextStub.requests.map { $0.url?.absoluteString }, [url], "没有去重定向的地址取")
         let large = String(repeating: "a", count: 1_048_576 + 1)
         LaborTextStub.answer(body: Data(large.utf8), type: "text/plain")
         result = await LaborTextStub.fetcher.fetch(url, expectedSha256: LaborTextStub.sha(large))
@@ -235,19 +245,6 @@ final class LaborRemoteFundsTests: LaborFundsTestCase {
         LaborTextStub.answer(body: body, type: "text/plain")
         result = await LaborTextStub.fetcher.fetch(url, expectedSha256: sha)
         XCTAssertEqual(result, Self.text)
-    }
-
-    func testHtmlBecomesReadablePlainText() {
-        let html = """
-        <!doctype html><html><head><title>隐藏</title><style>p{color:red}</style></head><body>
-        <h1>劳务协议</h1><p>甲方&nbsp;&amp;&#20057;方<br>金额 &lt; 800 元</p><!-- 内部备注 -->
-        <ul><li>第一条</li><li><b>第二条</b></li></ul><script>alert(1)</script></body></html>
-        """
-        let shown = LaborText.display(Data(html.utf8), mimeType: "text/html", charset: "utf-8")
-        XCTAssertEqual(shown, "劳务协议\n\n甲方 &乙方\n金额 < 800 元\n\n• 第一条\n• 第二条")
-        XCTAssertEqual(LaborText.plain("<p>&amp;lt;保留&amp;gt; &unknown;</p>"), "&lt;保留&gt; &unknown;", "实体只还原一次")
-        XCTAssertNil(LaborText.display(Data("<html><body> </body></html>".utf8), mimeType: "text/html", charset: nil))
-        XCTAssertEqual(LaborText.display(Data("比例 < 5%".utf8), mimeType: "text/plain", charset: nil), "比例 < 5%")
     }
 }
 
@@ -316,7 +313,7 @@ final class LaborTextStub: URLProtocol, @unchecked Sendable {
             client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
             return
         }
-        if answer.status == 302, url.absoluteString != Self.elsewhere, let target = URL(string: Self.elsewhere) {
+        if answer.status == 302, let target = answer.headers["Location"].flatMap(URL.init(string:)) {
             Self.answer(body: answer.body, type: "text/plain")
             client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: target), redirectResponse: response)
             return

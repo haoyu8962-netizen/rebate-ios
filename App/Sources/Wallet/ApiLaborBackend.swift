@@ -64,14 +64,21 @@ final class ApiLaborBackend: LaborBackend, @unchecked Sendable {
               agreement.valid else {
             return unreadable
         }
+        // 不用再签：不取全文（全文服务出故障也不挡用户回提现页）
+        guard agreement.needSign else {
+            return .success(data: Data("{\"need_sign\":false}".utf8), traceId: traceId, idempotencyKey: key)
+        }
         guard let text = await fetcher.fetch(agreement.textUrl, expectedSha256: agreement.textSha256) else {
             return .localReject(reason: Self.textUnavailable)
         }
         var adapted: [String: Any] = [
             "version": String(agreement.version), "text": text, "text_sha256": agreement.textSha256,
-            "need_sign": agreement.needSign,
+            "need_sign": true,
         ]
-        adapted["signed_version"] = agreement.signedVersion.map(String.init)
+        // 只有签过更低的版本才算「协议已更新」
+        if let signed = agreement.signedVersion, signed < agreement.version {
+            adapted["signed_version"] = String(signed)
+        }
         guard let data = try? JSONSerialization.data(withJSONObject: adapted) else { return unreadable }
         return .success(data: data, traceId: traceId, idempotencyKey: key)
     }

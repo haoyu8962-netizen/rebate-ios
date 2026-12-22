@@ -242,6 +242,21 @@ final class LaborVisualLayoutTests: PayoutVisualTestCase {
         XCTAssertTrue(inkMostly(image, in: note, CouliColor.textSecondary, not: CouliColor.textPrimary), "次文字")
     }
 
+    /// 读取时身份暂时未知（没有具体错误）：给「加载失败」与【重试】，不留空白页；身份恢复后点【重试】读到协议。
+    func testLoadStoppedByUnknownIdentityOffersRetry() async throws {
+        let (host, _) = try await openLabor(phase: .loading, motion: true) { $0.holdRead() }
+        host.fixture.store.failReads(fromNth: 1)
+        laborBackend?.release()
+        let shot = await host.stable { $0.probes["labor.error.text"] != nil }
+        XCTAssertNotNil(shot, "没有出现加载失败提示")
+        XCTAssertEqual(host.laborPage?.state.phase, .error)
+        XCTAssertNil(host.laborPage?.state.error, "前提：没有具体错误")
+        try XCTAssertEqual(text("labor.error.text"), texts.text("wallet.load_failed"))
+        host.fixture.store.stopFailing()
+        host.laborActions?.retry()
+        await waitUntil("重试没有读到协议") { host.laborPage?.state.phase == .content }
+    }
+
     /// 签署失败：错误条 ERROR 语气（W92 同件）。
     func testSignFailureErrorTone() async throws {
         let (host, _) = try await openLabor { $0.failSign(50301) }

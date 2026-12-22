@@ -34,18 +34,49 @@ final class LaborGuardFundsTests: LaborFundsTestCase {
         XCTAssertEqual(page.state.text, Self.text)
     }
 
-    /// 当前版本不用再签（别的设备已签，或上次结果未知其实已签成）：不给再签一次的机会，直接回上一页。
-    func testSignedVersionIsNotSignedAgain() async throws {
-        script.ok(Self.read, agreement(needSign: false, signed: 3))
+    /// 不用再签（别的设备已签，或上次结果未知其实已签成；签过的旧版仍有效也算）：不给再签一次的机会，直接回提现页重查 rules。
+    /// 不取全文：全文服务出故障也照样能回去。
+    func testNothingToSignReturnsToWithdrawWithoutTheText() async throws {
+        for signed in [3, 2] {
+            WalletStubProtocol.reset()
+            script.install()
+            script.ok("GET /v1/withdrawals/rules", WalletSamples.rules(can: false, block: 10004))
+            script.ok(Self.read, agreement(needSign: false, signed: signed))
+            let fixture = makeWithBackend()
+            let form = try await withdraw(fixture)
+            let stack = fixture.router.path
+            await typeAmount(form, "5")
+            actions(form).guide()
+            await waitUntil("协议页没有打开") { fixture.router.path.last?.route == WalletRoutes.laborAgreement }
+            let page = try XCTUnwrap(fixture.page(WalletRoutes.laborAgreement)?.controller as? LaborAgreementController)
+            script.ok("GET /v1/withdrawals/rules", WalletSamples.rules(net: 500))
+            page.load()
+            await waitUntil("没有回到提现页") { fixture.router.path.last?.route == WalletRoutes.withdraw }
+            XCTAssertEqual(fixture.router.path, stack, "只关协议页，回到同一个提现页")
+            await waitUntil("回来没有重查 rules") { form.state.rules?.canWithdraw == true }
+            XCTAssertEqual(form.state.amountText, "5", "金额保留")
+            LaborActions.make(page, page.state).toggle()
+            LaborActions.make(page, page.state).sign()
+            await settle(40)
+            XCTAssertFalse(page.signEnabled)
+            XCTAssertTrue(signs.isEmpty, "签过 \(signed)")
+            XCTAssertTrue(posts.isEmpty, "不自动提交提现")
+            XCTAssertTrue(LaborTextStub.requests.isEmpty, "不用取全文")
+        }
+    }
+
+    /// 签署被拒后重读，后台说不用再签、全文又取不到：照样离开，不留在错误页、不重签。
+    func testRejectedThenNothingToSignLeavesThePage() async throws {
+        script.ok(Self.read, agreement())
+        script.fail("POST \(Self.signPath)", 10004, data: "{\"consent_type\":\"labor_agreement\"}")
         LaborTextStub.answer(body: Data(Self.text.utf8), type: "text/plain; charset=utf-8")
         let page = try await open()
-        XCTAssertNotEqual(fixture?.router.path.last?.route, WalletRoutes.laborAgreement, "应离开签署页")
         LaborActions.make(page, page.state).toggle()
-        XCTAssertFalse(page.signEnabled)
-        LaborActions.make(page, page.state).sign()
-        await settle()
-        XCTAssertTrue(signs.isEmpty)
-        XCTAssertTrue(posts.isEmpty, "不带出提现")
+        script.ok(Self.read, agreement(version: 4, needSign: false, signed: 4))
+        LaborTextStub.answer(status: 500, body: Data(), type: "text/plain")
+        await sign(page)
+        await waitUntil("没有离开签署页") { self.fixture?.router.path.last?.route != WalletRoutes.laborAgreement }
+        XCTAssertEqual(signs.count, 1)
     }
 
     /// 签过旧版、因新版要重签而进来：一进来就提示已更新、不沿用旧勾选；从没签过的人不提示。
@@ -59,10 +90,24 @@ final class LaborGuardFundsTests: LaborFundsTestCase {
         await sign(resigning)
         XCTAssertEqual(signs.last?.json["version"] as? Int, 4)
 
-        script.ok(Self.read, agreement(version: 4, sha: LaborTextStub.sha(Self.newText)))
-        let first = try await open()
-        XCTAssertEqual(first.state.phase, .content)
-        XCTAssertNil(first.state.updateNotice, "首次签署不提示已更新")
+        // 从没签过；或记录里的版本并不更低（后台数据矛盾）：都不能说「已更新」
+        for signed in [nil, 4, 5] {
+            script.ok(Self.read, agreement(version: 4, sha: LaborTextStub.sha(Self.newText), signed: signed))
+            let page = try await open()
+            XCTAssertEqual(page.state.phase, .content)
+            XCTAssertNil(page.state.updateNotice, "\(String(describing: signed))")
+        }
+    }
+
+    /// 全文按后台给的地址取，不是写死的地址。
+    func testTextComesFromTheDeliveredAddress() async throws {
+        for url in ["https://cdn.example.invalid/one.txt", "https://api.example.invalid/legal/two.txt"] {
+            script.ok(Self.read, agreement(url: url))
+            LaborTextStub.answer(body: Data(Self.text.utf8), type: "text/plain; charset=utf-8")
+            let page = try await open()
+            XCTAssertEqual(page.state.phase, .content)
+            XCTAssertEqual(LaborTextStub.requests.last?.url?.absoluteString, url)
+        }
     }
 
     /// 旧版画面上取出的按钮回调，换成新版之后才到达：不能勾选、更不能签新版。
@@ -91,6 +136,29 @@ final class LaborGuardFundsTests: LaborFundsTestCase {
         XCTAssertEqual(signs.last?.json["version"] as? Int, 4, "用户在新版上点的照常签")
     }
 
+    /// 版本、摘要任何一项和屏幕上的不同，都不是同一份协议。
+    func testBothVersionAndDigestMustMatchTheScreen() async throws {
+        script.ok(Self.read, agreement())
+        LaborTextStub.answer(body: Data(Self.text.utf8), type: "text/plain; charset=utf-8")
+        let page = try await open()
+        var otherVersion = page.state
+        otherVersion.version = "2"
+        var otherDigest = page.state
+        otherDigest.sha256 = LaborTextStub.sha(Self.newText)
+        for shown in [otherVersion, otherDigest] {
+            LaborActions.make(page, shown).toggle()
+            XCTAssertFalse(page.state.checked)
+        }
+        LaborActions.make(page, page.state).toggle()
+        for shown in [otherVersion, otherDigest] {
+            LaborActions.make(page, shown).sign()
+        }
+        await settle()
+        XCTAssertTrue(signs.isEmpty)
+        await sign(page)
+        XCTAssertEqual(signs.count, 1)
+    }
+
     /// 没有协议后端：从打开、读取、勾选到签署，一个劳务或提现请求都不发。
     func testWithoutBackendNothingIsSentFromOpeningToSigning() async throws {
         let fixture = make()
@@ -109,19 +177,22 @@ final class LaborGuardFundsTests: LaborFundsTestCase {
 
     // MARK: - 正文
 
-    /// 后台下发的是纯文本：开头长得像 HTML 也原样显示，尖括号里的金额、条款一个字不少。
-    func testPlainTextIsNeverTreatedAsHtml() async {
-        let samples = ["<HTML>服务协议\n每笔扣除<CNY 500>元，余款结算。", "<body>劳务协议\n甲方支付<USD 500>，乙方确认。",
+    /// 同一份字节、同一个摘要，不管响应头写什么都显示成同样的文字：尖括号里的金额、条款一个字不少。
+    func testShownTextNeverDependsOnTheHeaders() async {
+        let samples = ["<HTML>服务协议\n每笔扣除<CNY 500>元，余款结算。", "劳务协议\n甲方支付<USD 500>，乙方确认。",
                        "<!doctype html>\n&lt;保留&gt; 金额 < 800 元"]
         for sample in samples {
-            LaborTextStub.answer(body: Data(sample.utf8), type: "Text/Plain; charset=utf-8")
-            let shown = await LaborTextStub.fetcher.fetch(
-                "https://cdn.example.invalid/a", expectedSha256: LaborTextStub.sha(sample)
-            )
-            XCTAssertEqual(shown, sample)
-            XCTAssertEqual(LaborText.display(Data(sample.utf8), mimeType: nil, charset: nil), sample, "没写类型也不猜")
+            for type in ["text/plain; charset=utf-8", "text/html; charset=utf-8", "text/plain; charset=iso-8859-1",
+                         "application/octet-stream"] {
+                LaborTextStub.answer(body: Data(sample.utf8), type: type)
+                let shown = await LaborTextStub.fetcher.fetch(
+                    "https://cdn.example.invalid/a", expectedSha256: LaborTextStub.sha(sample)
+                )
+                XCTAssertEqual(shown, sample, type)
+            }
         }
-        XCTAssertEqual(LaborText.mimeType("Text/HTML ; charset=utf-8"), "text/html")
+        XCTAssertNil(LaborText.display(Data([0xC4, 0xE3, 0xBA, 0xC3])), "不是 UTF-8 就不显示，不猜字符集")
+        XCTAssertNil(LaborText.display(Data(" \n ".utf8)), "没有可读文字")
     }
 
     /// 取文的上限写死在用例里：改大、去掉都会红。
@@ -136,13 +207,14 @@ final class LaborGuardFundsTests: LaborFundsTestCase {
         XCTAssertEqual(used.timeoutIntervalForRequest, 10)
         XCTAssertEqual(used.timeoutIntervalForResource, 10)
         XCTAssertNil(used.httpCookieStorage)
+        XCTAssertFalse(used.httpShouldSetCookies)
         XCTAssertNil(used.urlCache)
         XCTAssertNil(used.urlCredentialStorage)
         // 生产后端用的就是这个取文实现，且没有换传输层
         let labor = try XCTUnwrap(make().wallet.deps.labor as? ApiLaborBackend)
         let production = labor.fetcher.configuration()
-        XCTAssertFalse(production.protocolClasses?.contains { $0 == LaborTextStub.self } ?? false)
-        XCTAssertNil(production.identifier)
+        let system = URLSessionConfiguration.ephemeral.protocolClasses ?? []
+        XCTAssertEqual((production.protocolClasses ?? []).map(NSStringFromClass), system.map(NSStringFromClass))
     }
 
     // MARK: - 幂等键

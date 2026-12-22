@@ -31,8 +31,8 @@ public struct LaborSnapshot: Equatable, Sendable {
 }
 
 /// 劳务协议签署执行器（LaborAgreement 路由，只有 in_app；BR-WDR-31，FUND-05，G02）：全文可滚动、可被读屏完整读到；勾选默认不勾，勾选后
-/// 【同意并签署】可用；签署成功后出栈回 Withdraw（不重放、由用户再点【提交】）。接口契约没有（G02）：只由 Debug 假服务实现（`LaborBackend`）；
-/// Release 全文区显示「协议正文暂未提供」，【同意并签署】置灰，不发请求。sha256 取服务端返回的值原样回传。只在主线程使用。
+/// 【同意并签署】可用；签署成功后出栈回 Withdraw（不重放、由用户再点【提交】）。协议由 `LaborBackend` 提供（生产为 App 的 ApiLaborBackend）；
+/// 没有后端时全文区显示「协议正文暂未提供」，【同意并签署】置灰，不发请求。sha256 取服务端返回的值原样回传。只在主线程使用。
 @MainActor
 public final class LaborAgreementController: ObservableObject, IdentityResumable {
     @Published public private(set) var state: LaborSnapshot
@@ -132,15 +132,15 @@ public final class LaborAgreementController: ObservableObject, IdentityResumable
         } else {
             nil
         }
+        // 不用再签（别的设备已签，或上次结果未知其实已签成）：每个版本只签一次（BR-WDR-31），回 Withdraw 由 rules 重查
+        if data?["need_sign"] as? Bool == false {
+            completed = true
+            back()
+            return
+        }
         if let version = data?["version"] as? String, let text = data?["text"] as? String,
            let sha = data?["text_sha256"] as? String {
             state = LaborSnapshot(phase: .content, version: version, text: text, sha256: sha, owner: state.owner)
-            // 不用再签（别的设备已签，或上次结果未知其实已签成）：每个版本只签一次（BR-WDR-31），回 Withdraw 由 rules 重查
-            if data?["need_sign"] as? Bool == false {
-                completed = true
-                back()
-                return
-            }
             if replaced || data?["signed_version"] is String {
                 serial += 1
                 state.updateNotice = Notice("labor_agreement.resign_hint", id: serial)

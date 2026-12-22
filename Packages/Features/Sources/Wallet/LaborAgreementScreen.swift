@@ -120,10 +120,10 @@ public struct LaborAgreementScreen: View {
                 ProgressView()
                     .accessibilityLabel(Text(verbatim: texts.text("wallet.loading")))
             case .error:
-                if let error = snapshot.error {
-                    NoticeBar(text: error.message(texts), noticeId: error.id, retryTitle: texts.text("wallet.retry"),
-                              retry: actions.retry, identifier: "labor.error", tone: .error)
-                }
+                // 身份暂时未知时没有具体错误（IdentityDeferral）：照样给「加载失败」与【重试】，不留空白页
+                NoticeBar(text: snapshot.error?.message(texts) ?? texts.text("wallet.load_failed"),
+                          noticeId: snapshot.error?.id ?? 0, retryTitle: texts.text("wallet.retry"),
+                          retry: actions.retry, identifier: "labor.error", tone: .error)
             case .content:
                 fullText(snapshot.text ?? "")
             }
