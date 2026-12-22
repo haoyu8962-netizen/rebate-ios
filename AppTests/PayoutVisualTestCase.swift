@@ -129,7 +129,7 @@ class PayoutVisualTestCase: WithdrawVisualTestCase {
         await waitUntil("提交没有结束", file: file, line: line) { host.realName?.state.submitting == false }
     }
 
-    /// 打开劳务协议页。`backend` = false：Release 形态。
+    /// 打开劳务协议页。`backend` = false：没有协议后端（显式 `installBackends(labor: nil)`，「暂未提供」）。
     @discardableResult
     func openLabor(backend: Bool = true, canvas: WithdrawVisualHost.Canvas = .init(), waitFor: String? = "labor.intro",
                    needProbes: Bool = true, phase: LaborSnapshot.Phase? = .content, motion: Bool = false,
@@ -141,6 +141,8 @@ class PayoutVisualTestCase: WithdrawVisualTestCase {
             laborBackend = fake
             prepare(fake)
             host.wallet.installBackends(realname: nil, labor: fake)
+        } else {
+            host.wallet.installBackends(realname: nil, labor: nil)
         }
         try await host.show(WalletRoutes.laborAgreement, canvas)
         await waitUntil("劳务页没有打开", file: file, line: line) { host.laborPage != nil }

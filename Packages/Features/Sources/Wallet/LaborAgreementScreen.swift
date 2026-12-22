@@ -23,7 +23,7 @@ public struct LaborActions {
 }
 
 /// 劳务协议签署（LaborAgreement 路由，只有 in_app；设计稿 LaborAgreement）：全文可滚动、可被读屏完整读到；勾选默认不勾；签署成功后出栈回
-/// Withdraw（不重放）。Release 全文区「协议正文暂未提供」、按钮置灰（G02）。
+/// Withdraw（不重放）。正文由服务端下发；没有后端时全文区「协议正文暂未提供」、按钮置灰。
 public struct LaborAgreementScreen: View {
     @ObservedObject var controller: LaborAgreementController
     @ObservedObject var gate: RetryAfterGate

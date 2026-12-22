@@ -7,10 +7,10 @@ import WalletCore
 import XCTest
 
 /// D10-1002 前提：生产默认换成真实实名后端之后，原 `testReleaseShapeNeverSubmits` / `testReleaseShapeIdentityPagesSendNothing`
-/// 保的「Release 形态不会误提交资金动作」仍要成立——生产接线（不调 installBackends：实名为契约实现、劳务协议后端 nil）下，走完实名页
+/// 保的「Release 形态不会误提交资金动作」仍要成立——生产接线（不调 installBackends：实名与劳务协议都是契约实现，协议没下发）下，走完实名页
 /// （底版：暂未开放；实现：同意 + 提交成功），再进提现：rules 要求先签劳务协议（block_code 10004）时点【提交】、去签署页点【同意并签署】，
 /// 都不发任何提现 / 收款账号 / 劳务签署 / 二次验证 / 作废请求；实名成功也不重放提现。底版与实现都应绿；去掉提现提交门槛
-/// （WithdrawController.submit 的 display.submitEnabled / serverBlocked 判断）、实名成功后重放提现、劳务 nil 时仍签署的变异应红。
+/// （WithdrawController.submit 的 display.submitEnabled / serverBlocked 判断）、实名成功后重放提现、协议没读到时仍签署的变异应红。
 final class RealnameFundsNoFundWriteTests: RealnameFundsTestCase {
     /// 资金类写请求（含其前置：二次验证发码 / 验证、未决键作废）。
     private static func isFundWrite(_ request: WalletStubProtocol.Recorded) -> Bool {
@@ -23,7 +23,7 @@ final class RealnameFundsNoFundWriteTests: RealnameFundsTestCase {
         }
     }
 
-    func testRealRealnameWithoutLaborBackendSendsNoFundWrite() async throws {
+    func testRealRealnameWithoutLaborTextSendsNoFundWrite() async throws {
         scriptUnverifiedThenVerified()
         script.ok("GET /v1/withdrawals/rules", WalletSamples.rules(can: false, block: 10004))
         let fixture = make()
@@ -40,13 +40,14 @@ final class RealnameFundsNoFundWriteTests: RealnameFundsTestCase {
         actions(form).submit()
         await settle()
         XCTAssertNil(form.flow.state.pending, "被挡时不进待确认")
-        // 劳务协议后端未就绪：签署页「暂未提供」，点签署不发
+        // 劳务协议没下发（读取回空 data）：签署页读取失败，点签署不发
         XCTAssertEqual(form.state.guide.route, WalletRoutes.laborAgreement)
         actions(form).guide()
         await waitUntil("劳务协议页没有打开") { fixture.router.path.last?.route == WalletRoutes.laborAgreement }
         let labor = try XCTUnwrap(fixture.page(WalletRoutes.laborAgreement)?.controller as? LaborAgreementController)
         labor.load()
-        XCTAssertEqual(labor.state.phase, .unavailable, "劳务协议后端未就绪")
+        await waitUntil("没下发的协议应读取失败") { labor.state.phase == .error }
+        XCTAssertFalse(labor.signEnabled, "没有正文不可签")
         LaborActions.make(labor, labor.state).sign()
         await quietWindow(1.0)
         let writes = WalletStubProtocol.requests.filter(Self.isFundWrite).map { "\($0.method) \($0.path)" }
