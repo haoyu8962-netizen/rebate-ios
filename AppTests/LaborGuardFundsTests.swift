@@ -213,6 +213,7 @@ final class LaborGuardFundsTests: LaborFundsTestCase {
         // 生产后端用的就是这个取文实现，且没有换传输层
         let labor = try XCTUnwrap(make().wallet.deps.labor as? ApiLaborBackend)
         let production = labor.fetcher.configuration()
+        XCTAssertNil(production.identifier)
         let system = URLSessionConfiguration.ephemeral.protocolClasses ?? []
         XCTAssertEqual((production.protocolClasses ?? []).map(NSStringFromClass), system.map(NSStringFromClass))
     }
