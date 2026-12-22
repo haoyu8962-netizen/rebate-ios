@@ -90,6 +90,8 @@ enum SearchDraftTexts {
         "product.ask_ai": "问问 AI",
         "product.image": "商品图片，{title}",
         "product.research": "重新搜索",
+        // 底栏组合胶囊左段【分享赚】（商品详情 v3，APP-13s；只在本构建能打开 ProductShare 时出现）
+        "product.share": "分享赚",
         // 购买意图（只在 Debug / Staging 冒烟时提示；TODO(APP-06b) 换成 open 流程）
         "product.buy_intent.debug": "已发出购买意图（APP-06b 接 open 流程）",
     ]

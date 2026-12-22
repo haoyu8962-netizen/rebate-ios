@@ -103,6 +103,7 @@ struct ComponentGallery: View {
                     wallet.id(6)
                     states.id(7)
                     navigation.id(8)
+                    CatalogShareSamples().id(9)
                 }
                 .padding(CouliSpacing.s4)
             }

@@ -38,6 +38,9 @@ enum RouteViewRegistry {
             // APP-06a：搜索（Features/Search）与商品详情（Features/Product）。
             "Search": { AnyView(SearchRouteView(destination: $0)) },
             "ProductDetail": { AnyView(ProductDetailRouteView(destination: $0)) },
+            // APP-13s：分享商品页（Features/Product）。契约 since.ios 仍为 null：守卫照常给升级提示；Debug 的路由可用性覆盖
+            // （-CouliRouteAvailable ProductShare）打开后才放行。
+            "ProductShare": { AnyView(ProductShareRouteView(destination: $0)) },
             // APP-06b：授权管理（Features/Purchase）。
             "AuthManage": { AnyView(AuthManageRouteView(destination: $0)) },
             // APP-08：订单列表（订单 Tab 根）与详情（Features/Orders）；订单页的 H5 入口（找回、流水、帮助）接可信容器。

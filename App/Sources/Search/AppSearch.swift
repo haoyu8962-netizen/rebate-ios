@@ -52,8 +52,14 @@ final class AppSearch: ObservableObject {
     /// 订单（APP-08）：发起购买的页面上的待跟单卡（G07 ②）。nil = 不接（单测组合）。
     weak var orders: AppOrders?
     weak var clipboard: AppClipboard? {
-        didSet { clipboard?.purchaseSource = purchaseStatus }
+        didSet {
+            clipboard?.purchaseSource = purchaseStatus
+            share.clipboard = clipboard
+        }
     }
+
+    /// 分享商品页（APP-13s）：详情【分享赚】的入口判定与打开、ProductShare 页面配置。
+    let share: AppShare
 
     init(
         network: AppNetwork, config: AppConfig, privacy: PrivacyController, routing: AppRouting, trade: AppTrade? = nil,
@@ -68,6 +74,7 @@ final class AppSearch: ObservableObject {
         purchaseStatus = trade.map { TradePurchaseStatusSource(config: config, overrides: $0.overrides) } ?? config
         router = routing.router
         lifetimes = WebRouteLifetimes(router: router)
+        share = AppShare(network: network, router: router, lifetimes: lifetimes)
         restoration = SearchRouteRestoration(router: router, defaults: restorationDefaults)
         // 页面恢复接在启动协调上（R2-03）：等本轮强更检查有结果或等满 5 秒、外壳就绪后才执行。
         restoration.attach(to: routing)
@@ -192,6 +199,11 @@ final class AppSearch: ObservableObject {
         // 购买（APP-06b）：open 流程、TradeJump、JumpTip、AuthSheet、link_jump 上报都在 OpenPurchaseController。
         page.onBuyIntent = { [weak purchase] product in purchase?.buy(product, spm: AppSearchSpm.productBottom) }
         page.onSimilar = { [weak purchase] product in purchase?.similar(product) }
+        // 【分享赚】（APP-13s）：只在本构建的 Router 能打开 ProductShare 时给（内测 / Release 包 since 为 null，不画入口）
+        if share.available {
+            let share = share
+            page.onShare = { product in share.open(from: product) }
+        }
         return page
     }
 }

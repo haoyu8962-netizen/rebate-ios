@@ -70,6 +70,8 @@ final class DebugFakeLoginServer: URLProtocol {
         }
         // 商品图走系统 AsyncImage（URLSession.shared）：只接管假图片主机（APP-06a 共性 22）。
         URLProtocol.registerClass(DebugFakeSearchImages.self)
+        // APP-13s：分享页的两张测试图（URLSession.shared 取字节）只接管测试图主机。
+        URLProtocol.registerClass(DebugFakeShareImages.self)
         // APP-06v：注入卡的测试位图（img.example.test/product-v/…），只在注入了卡时接管。
         if DebugFakeProductCards.isActive {
             URLProtocol.registerClass(DebugFakeProductImages.self)
@@ -127,7 +129,9 @@ final class DebugFakeLoginServer: URLProtocol {
         }
         // APP-08：订单场景（DebugFakeOrders）先于其他场景；offline 开关时按传输失败结束（断网演示）。
         // APP-11v-b：首页视觉「网络失败」场景的剪贴板 parse 按断网结束（传输失败），与订单断网同一出口
-        if let orders = DebugHomeVisual.parseReply(method: request.httpMethod ?? "GET", path: path, query: query) {
+        // APP-13s：分享（DebugFakeShare）同一出口；「回包丢失」按断网结束（服务端已建好记录，同键重试重放）
+        if let orders = DebugFakeShare.reply(for: request)
+            ?? DebugHomeVisual.parseReply(method: request.httpMethod ?? "GET", path: path, query: query) {
             answerOrders(orders)
             return
         }
