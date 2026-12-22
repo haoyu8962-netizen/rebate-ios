@@ -75,7 +75,7 @@ extension ClipboardWiringTests {
         fixture.clipboard.sceneActive()
         fixture.api.reply = .multi(errorCode: 30131)
         fixture.clipboard.pasted(entry: ManualPasteAction.entryHome, text: link)
-        await settle()
+        await fixture.clipboard.waitForParse()
         guard case let .cardList(rows, _) = try XCTUnwrap(fixture.clipboard.result).kind else {
             return XCTFail("多卡弹层")
         }
@@ -137,7 +137,7 @@ extension ClipboardWiringTests {
         func paste(_ reply: FakeParseApi.Reply) async {
             fixture.api.reply = reply
             fixture.clipboard.pasted(entry: ManualPasteAction.entryHome, text: link)
-            await settle()
+            await fixture.clipboard.waitForParse()
         }
 
         await paste(.failure(code: 50001))

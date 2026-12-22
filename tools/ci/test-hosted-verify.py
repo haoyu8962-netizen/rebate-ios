@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """托管分组的保护用例。仅需 Python 和 bash，运行时不改工程、不调用 Xcode。"""
 import collections
+import contextlib
+import io
 import json
 import os
 import plistlib
@@ -23,6 +25,115 @@ CASES = ["PkgTests/A/testA()", "NewTests/B/testB()"] + [
 def enumeration(ids=CASES):
     return {"errors": [], "values": [{"disabledTests": [],
             "enabledTests": [{"identifier": s} for s in ids]}]}
+
+
+RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-26-5"
+
+
+class FakeRuntimeHost:
+    """按调用次数推进的假托管机：xcodebuild 导出、simctl 登记、映像文件、sudo 和 10 秒一次的等待。"""
+
+    def __init__(self, *, auto=None, change=None, unmounted=False, late=0, delete_code=0, delete_after=1, image_after=0,
+                 revive=False, images=1, added="Disk Image", ready_after=0, relapse=False, list_errors=0, mounted=True,
+                 environment="github-hosted", sudo=True, export_error=None):
+        self.__dict__.update(locals())
+        self.table, self.calls, self.image, self.output = {}, [], False, ""
+        self.clock = self.lists = self.deletes = self.restarted = 0
+        self.exported = False
+
+    def register(self, kind, **change):
+        uid = f"{len(self.table) + self.deletes:08X}-2222-3333-4444-555555555555"
+        entry = dict(identifier=uid, runtimeIdentifier=RUNTIME, build="23F73", deletable=True, kind=kind, state="Ready",
+                     path=f"/assets/{kind}.dmg")
+        entry.update(change)
+        self.table[uid] = {k: v for k, v in entry.items() if v is not None}
+
+    def auto_register(self):
+        change = dict(self.change or {})
+        if self.unmounted:
+            change["runtimeIdentifier"] = None
+        self.register(self.auto, **change)
+        self.image = self.auto != "Disk Image"
+
+    def names(self):
+        words = ("add", "delete", "kickstart")
+        return [w for c in self.calls for w in words if w in c]
+
+    def query(self, args, timeout):
+        assert args[:2] == ["xcrun", "simctl"] and args[-1] == "-j" and timeout == 30, args
+        if args[2:4] == ["list", "runtimes"]:
+            return json.dumps({"runtimes": [{"identifier": RUNTIME}] if self.mounted else []})
+        assert args[2:4] == ["runtime", "list"], args
+        if self.restarted:
+            self.restarted += 1
+            if self.restarted - 2 < self.list_errors:
+                raise subprocess.CalledProcessError(1, args)
+            for entry in self.table.values():
+                entry["state"] = "Ready" if self.restarted - 2 >= self.ready_after else "Mounting"
+        elif self.exported:
+            self.lists += 1
+            if self.auto and self.late and self.lists == self.late + 1:
+                self.auto_register()
+            elif self.revive and self.image and not self.table and self.lists % 2:
+                self.auto_register()
+            if self.deletes and self.lists > self.image_after:
+                self.image = False
+        return json.dumps(self.table)
+
+    def run(self, args, check=False, **_):
+        code = 0
+        if args == ["sudo", "-n", "true"]:
+            code = 0 if self.sudo else 1
+        elif args[:4] == ["sudo", "-n", "test", "-e"]:
+            code = 0 if self.image else 1
+        else:
+            self.calls.append(args)
+            if args[0] == "xcodebuild":
+                if self.export_error:
+                    raise self.export_error
+                folder = Path(args[-1]) / "iphonesimulator_26.5_23F73.exportedBundle/Restore"
+                folder.mkdir(parents=True)
+                for n in range(self.images):
+                    with (folder / f"runtime {n}.dmg").open("wb") as image:
+                        image.truncate(120 * 1024 * 1024)
+                self.exported = True
+                if self.auto and not self.late:
+                    self.auto_register()
+                return subprocess.CompletedProcess(args, 0, "Downloading iOS 26.5 Simulator (23F73) (arm64): Done.\n".encode())
+            if args[1:4] == ["simctl", "runtime", "delete"]:
+                self.deletes += 1
+                assert self.table[args[4]]["kind"] != "Disk Image"
+                if self.deletes >= self.delete_after:
+                    del self.table[args[4]]
+                    self.image = self.image and self.image_after > 0
+                code = self.delete_code
+            elif args[1:4] == ["simctl", "runtime", "add"]:
+                assert not self.table and not self.image and Path(args[4]).is_file()
+                self.register(self.added)
+            elif "kickstart" in args:
+                assert args == ["sudo", "-n", "launchctl", "kickstart", "-k", "system/com.apple.CoreSimulator.simdiskimaged"]
+                self.restarted = 1
+                if self.relapse:
+                    self.register("Patchable Cryptex Disk Image")
+            else:
+                assert args == ["xcrun", "simctl", "runtime", "scan-and-mount"], args
+        if check and code:
+            raise subprocess.CalledProcessError(code, args)
+        return subprocess.CompletedProcess(args, code)
+
+    def sleep(self, seconds):
+        self.clock += seconds
+
+    def prepare(self):
+        prepare, output = ci["prepare_runtime"], io.StringIO()
+        try:
+            with patch.object(subprocess, "run", side_effect=self.run), patch("time.sleep", side_effect=self.sleep), \
+                    patch.object(subprocess, "check_output", side_effect=self.query), \
+                    patch.dict(os.environ, RUNNER_ENVIRONMENT=self.environment), contextlib.redirect_stdout(output), \
+                    patch.dict(prepare.__globals__, mounted_bundle=lambda info, _: bool(info["runtimes"])):
+                prepare(RUNTIME)
+        finally:
+            self.output = output.getvalue()
 
 
 class HostedVerify(unittest.TestCase):
@@ -142,6 +253,111 @@ step "Generated Release" generated_release_conformance
                     self.assertIn(f"Xcode | Generated Release {expected}", result.stdout)
                 else:
                     self.assertNotIn("Xcode |", result.stdout)
+
+    def test_install_registers_only_the_exported_image(self):
+        host = FakeRuntimeHost()
+        host.prepare()
+        exports = [c for c in host.calls if c[0] == "xcodebuild"]
+        self.assertEqual([c[:-1] for c in exports], [["xcodebuild", "-downloadPlatform", "iOS", "-buildVersion", "26.5",
+                                                     "-architectureVariant", "arm64", "-exportPath"]])
+        self.assertFalse(Path(exports[0][-1]).exists())
+        self.assertEqual(host.names(), ["add", "kickstart"])
+        self.assertEqual([e["kind"] for e in host.table.values()], ["Disk Image"])
+        for images in (0, 2):
+            host = FakeRuntimeHost(images=images)
+            with self.assertRaisesRegex(ValueError, "应有一个运行时映像"):
+                host.prepare()
+            self.assertEqual(host.names(), [])
+
+    def test_existing_runtime_is_only_checked(self):
+        host = FakeRuntimeHost()
+        host.register("Patchable Cryptex Disk Image")
+        host.prepare()
+        self.assertEqual(host.calls, [])
+        for change in (dict(state="Unusable"), dict(runtimeIdentifier=RUNTIME + "0")):
+            host = FakeRuntimeHost(environment="self-hosted")
+            host.register("Disk Image", **change)
+            with self.assertRaises(ValueError):
+                host.prepare()
+            self.assertEqual(host.calls, [])
+
+    def test_export_registration_is_cleared_before_adding(self):
+        cases = {
+            "一次删净": {},
+            "删净了但退出 30": dict(delete_code=30),
+            "删除推迟": dict(delete_after=3, delete_code=1),
+            "登记先消失，映像晚些才清理": dict(image_after=4),
+            "映像还在时又被登记": dict(image_after=4, revive=True),
+            "还没挂载，没有 runtimeIdentifier": dict(unmounted=True),
+            "登记比导出命令晚到": dict(late=1),
+        }
+        for name, options in cases.items():
+            with self.subTest(name):
+                host = FakeRuntimeHost(auto="Patchable Cryptex Disk Image", **options)
+                host.prepare()
+                names = host.names()
+                self.assertIn("delete", names)
+                self.assertEqual(names[-2:], ["add", "kickstart"])
+                self.assertEqual([e["kind"] for e in host.table.values()], ["Disk Image"])
+                self.assertFalse(host.image)
+
+    def test_unclear_or_leftover_registration_stops_before_adding(self):
+        cases = {
+            "一直删不掉": dict(delete_after=99),
+            "映像一直在": dict(image_after=99),
+            "受保护": dict(change=dict(deletable=False)),
+            "自动登记成普通磁盘映像": dict(auto="Disk Image"),
+            "版本对不上": dict(change=dict(build="23F99")),
+        }
+        for name, options in cases.items():
+            with self.subTest(name):
+                host = FakeRuntimeHost(**{"auto": "Patchable Cryptex Disk Image", **options})
+                with self.assertRaises(ValueError):
+                    host.prepare()
+                self.assertNotIn("add", host.names())
+                self.assertLessEqual(host.clock, 300)
+                if name in ("受保护", "自动登记成普通磁盘映像", "版本对不上"):
+                    self.assertNotIn("delete", host.names())
+
+    def test_registration_that_existed_before_the_export_is_never_deleted(self):
+        host = FakeRuntimeHost(auto="Patchable Cryptex Disk Image")
+        host.register("Patchable Cryptex Disk Image", runtimeIdentifier=None)
+        with self.assertRaisesRegex(ValueError, "保持原状"):
+            host.prepare()
+        self.assertEqual(host.names(), [])
+
+    def test_runtime_is_rechecked_after_restarting_the_image_service(self):
+        host = FakeRuntimeHost(ready_after=5, list_errors=2)
+        host.prepare()
+        self.assertEqual(host.names(), ["add", "kickstart"])
+        for name, options in {
+            "重启后又多出一条登记": dict(relapse=True),
+            "一直没就绪": dict(ready_after=99),
+            "按 Cryptex 挂载": dict(added="Patchable Cryptex Disk Image"),
+            "查不到可用的运行时": dict(mounted=False),
+        }.items():
+            with self.subTest(name):
+                host = FakeRuntimeHost(**options)
+                with self.assertRaisesRegex(ValueError, "120 秒"):
+                    host.prepare()
+
+    def test_install_needs_a_hosted_runner_with_sudo_and_keeps_export_output(self):
+        host = FakeRuntimeHost(environment="self-hosted")
+        with self.assertRaises(ValueError):
+            host.prepare()
+        self.assertEqual(host.calls, [])
+        host = FakeRuntimeHost(sudo=False)
+        with self.assertRaises(subprocess.CalledProcessError):
+            host.prepare()
+        self.assertEqual(host.calls, [])
+        for error in (subprocess.CalledProcessError(70, "xcodebuild", output=b"0.1%\r0.2%\nNo space left"),
+                      subprocess.TimeoutExpired("xcodebuild", 1200, output=b"0.1%\r0.2%\nNo space left"),
+                      subprocess.TimeoutExpired("xcodebuild", 1200)):
+            host = FakeRuntimeHost(export_error=error)
+            with self.assertRaises(type(error)):
+                host.prepare()
+            self.assertEqual(host.names(), [])
+            self.assertEqual("No space left" in host.output, error.output is not None)
 
     def test_boot_retries_once_only_if_this_device_shut_down(self):
         # 执行真实的状态栏函数，模拟首次 bootstatus 正常返回后设备却已关机。

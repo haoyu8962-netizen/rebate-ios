@@ -101,7 +101,7 @@ final class ClipboardWiringTests: XCTestCase {
         XCTAssertEqual(fixture.system.detectCalls, 1)
         XCTAssertEqual(fixture.api.bodies.count, 0, "点击前不发请求")
         fixture.clipboard.promptPasted(prompt.id, text: link)
-        await settle()
+        await fixture.clipboard.waitForParse()
         XCTAssertEqual(fixture.api.bodies.count, 1, "点击后恰好 1 次")
         let body = try XCTUnwrap(fixture.api.bodies.first)
         XCTAssertTrue(body.contains("e.tb.cn"))
@@ -194,7 +194,7 @@ final class ClipboardWiringTests: XCTestCase {
         XCTAssertEqual(fixture.system.detectCalls, 0, "G05：明确 false 关自动识别")
         fixture.api.reply = .success(card: true)
         fixture.clipboard.pasted(entry: ManualPasteAction.entryHome, text: link)
-        await settle()
+        await fixture.clipboard.waitForParse()
         XCTAssertEqual(fixture.api.bodies.count, 1, "手动粘贴保留")
     }
 
@@ -210,7 +210,7 @@ final class ClipboardWiringTests: XCTestCase {
         XCTAssertNil(fixture.clipboard.prompt)
         // 手动粘贴不读自写账本、照常识别（08 第 882 行；modify_existing ruling D10-1753 + D10-1754，rule_change）
         fixture.clipboard.pasted(entry: ManualPasteAction.entryHome, text: link)
-        await settle()
+        await fixture.clipboard.waitForParse()
         XCTAssertEqual(fixture.api.bodies.count, 1)
     }
 
@@ -263,7 +263,7 @@ final class ClipboardWiringTests: XCTestCase {
         fixture.api.reply = .success(card: true)
         let mixed = "https://e.tb.cn/h.Demo01?tk=Sample https://share.example.test/i/K7M2QX 邀请码 K7M2QX"
         fixture.clipboard.pasted(entry: ManualPasteAction.entryHome, text: mixed)
-        await settle()
+        await fixture.clipboard.waitForParse()
         XCTAssertEqual(fixture.api.bodies.count, 1, "d：商品优先")
         XCTAssertFalse(fixture.api.bodies[0].contains("share.example.test"), "邀请落地页不上传（共性第 13 条）")
         let member = make()

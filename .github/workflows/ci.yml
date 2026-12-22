@@ -102,18 +102,17 @@ jobs:
           ./xcodegen/bin/xcodegen --version
           printf '%s\n' "$PWD" "$PWD/xcodegen/bin" >> "$GITHUB_PATH"
 
-      # 镜像默认只带 iOS 27。arm64 只限定运行时下载，通用模拟器构建仍编译两种架构。
+      # 镜像只带 iOS 27。直接登记导出的 26.5 磁盘映像，避免运行时重新挂载导致设备关机。
+      # arm64 只限定运行时下载，通用模拟器构建仍编译两种架构。
       - &simulator
         name: Prepare iOS 26.5 simulator
-        timeout-minutes: 30
+        timeout-minutes: 45
+        working-directory: ios
         shell: bash
         run: |
           set -euo pipefail
           runtime=com.apple.CoreSimulator.SimRuntime.iOS-26-5
-          runtimes="$(xcrun simctl list runtimes available)"
-          if [[ "$runtimes" != *"$runtime"* ]]; then
-              xcodebuild -downloadPlatform iOS -buildVersion 26.5 -architectureVariant arm64
-          fi
+          python3 -I -B tools/ci/hosted-verify.py prepare-runtime "$runtime"
           device="$(xcrun simctl create 'iPhone 17' com.apple.CoreSimulator.SimDeviceType.iPhone-17 "$runtime")"
           if [[ ! "$device" =~ ^[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$ ]]; then
               echo "simctl 未返回有效的模拟器编号" >&2

@@ -8,6 +8,7 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from collections import defaultdict
 from pathlib import Path
@@ -58,6 +59,108 @@ def mounted_bundle(info, runtime):
         except (OSError, plistlib.InvalidFileException, ExpatError):
             pass
     return None
+
+
+CRYPTEX = ("Patchable Cryptex Disk Image", "Cryptex Disk Image")
+
+
+def registrations(runtime, build=None):
+    # 刚登记、还没挂载的运行时可能没有 runtimeIdentifier，给出 build 时一并算上。
+    data = subprocess.check_output(["xcrun", "simctl", "runtime", "list", "-j"], timeout=30)
+    return [r for r in json.loads(data).values()
+            if r.get("runtimeIdentifier") == runtime or (build is not None and r.get("build") == build)]
+
+
+def export_runtime(directory):
+    """导出 iOS 26.5 映像，返回映像路径和 build。失败时留下输出末尾，不然托管机上看不到原因。"""
+    try:
+        export = subprocess.run(["xcodebuild", "-downloadPlatform", "iOS", "-buildVersion", "26.5",
+                                 "-architectureVariant", "arm64", "-exportPath", directory],
+                                check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=20 * 60)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+        lines = (exc.stdout or b"").decode(errors="replace").replace("\r", "\n").splitlines()
+        print("\n".join(lines[-40:]), flush=True)
+        raise
+    images = [p for p in Path(directory).rglob("*.dmg")
+              if p.is_file() and not p.is_symlink() and p.stat().st_size > 100 * 1024 * 1024]
+    require(len(images) == 1, f"iOS 26.5 导出目录应有一个运行时映像，实际 {len(images)} 个")
+    builds = set(re.findall(r"iOS 26\.5 (?:Simulator )?\(([0-9A-Za-z]+)\)", export.stdout.decode(errors="replace")))
+    require(len(builds) == 1, f"无法从导出输出唯一确认 iOS 26.5 的 build：{sorted(builds)}")
+    return images[0], builds.pop()
+
+
+def clear_export_registration(runtime, build, before):
+    # 即使用 -exportPath，Xcode 也可能同时登记 MobileAsset。它的映像文件还在时，simdiskimaged 会再次登记，
+    # 随后的 add 会因重复而失败。删除可能推迟，也可能只删登记、留下映像（退出 30），所以不看 delete 的退出码，
+    # 反复核对到登记和映像都消失。做法同 actions/runner-images#15416。
+    images, quiet = set(), 0
+    for attempt in range(31):
+        if attempt:
+            time.sleep(10)
+        entries = registrations(runtime, build)
+        require(all(e.get("build") == build and e["identifier"] not in before for e in entries),
+                "未确认运行时登记来自本次导出，保持原状")
+        images.update(e[key] for e in entries if e.get("kind") in CRYPTEX
+                      for key in ("path", "parentImagePath") if e.get(key))
+        left = [p for p in sorted(images) if subprocess.run(["sudo", "-n", "test", "-e", p]).returncode == 0]
+        # 登记可能比导出命令晚到，连续两次都查不到才算清空。
+        quiet = 0 if entries or left else quiet + 1
+        if quiet == 2:
+            return
+        for entry in entries:
+            if entry.get("deletable") is True and entry.get("kind") in CRYPTEX:
+                print(f"撤回导出时自动登记的 iOS 26.5 ({build}) - {entry['identifier']}", flush=True)
+                subprocess.run(["xcrun", "simctl", "runtime", "delete", entry["identifier"]])
+        if left and not entries and attempt % 3 == 2:
+            subprocess.run(["xcrun", "simctl", "runtime", "scan-and-mount"])
+    raise ValueError(f"导出时自动登记的 iOS 26.5 仍然存在：登记 {entries}，映像 {left}")
+
+
+def settle_runtime(runtime, build):
+    # 像重启机器一样让 simdiskimaged 重读登记并重新挂载。晚到的重复登记在这里就会暴露，不留到测试中途才关掉模拟器。
+    subprocess.run(["sudo", "-n", "launchctl", "kickstart", "-k",
+                    "system/com.apple.CoreSimulator.simdiskimaged"], check=True)
+    entries = []
+    for _ in range(12):
+        time.sleep(10)
+        try:
+            entries = registrations(runtime, build)
+            if (len(entries) == 1 and entries[0].get("runtimeIdentifier") == runtime and entries[0]["build"] == build
+                    and entries[0]["kind"] == "Disk Image" and entries[0]["state"] == "Ready"
+                    and runtime_mounted(runtime)):
+                return entries
+        except (subprocess.SubprocessError, json.JSONDecodeError) as exc:
+            print(f"重启运行时服务后暂时查不到登记：{exc}", flush=True)
+    raise ValueError(f"iOS 26.5 没有在 120 秒内只剩一条就绪的普通磁盘映像：{entries}")
+
+
+def runtime_mounted(runtime):
+    info = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "runtimes", "-j"], timeout=30))
+    return mounted_bundle(info, runtime)
+
+
+def install_runtime(runtime):
+    # Apple 191574717，actions/runner-images#15416。仅在临时托管机缺少目标运行时时安装。
+    require(os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+            and runtime == "com.apple.CoreSimulator.SimRuntime.iOS-26-5", "仅支持在 GitHub 托管机安装 iOS 26.5")
+    # 后面要用管理员权限核对映像、重启服务。先确认能用，别等下载完 8.5 GB 才失败。
+    subprocess.run(["sudo", "-n", "true"], check=True)
+    before = set(json.loads(subprocess.check_output(["xcrun", "simctl", "runtime", "list", "-j"], timeout=30)))
+    with tempfile.TemporaryDirectory() as directory:
+        image, build = export_runtime(directory)
+        clear_export_registration(runtime, build, before)
+        # 使用默认的签名验证和同步挂载。
+        subprocess.run(["xcrun", "simctl", "runtime", "add", str(image)], check=True)
+    return settle_runtime(runtime, build)
+
+
+def prepare_runtime(runtime):
+    entries = registrations(runtime) or install_runtime(runtime)
+    require(len(entries) == 1, f"iOS 26.5 运行时登记应有一条，实际 {len(entries)} 条")
+    entry = entries[0]
+    print(f"iOS 26.5 {entry['build']} · {entry['kind']} · {entry['state']}", flush=True)
+    require(entry["state"] == "Ready", "iOS 26.5 运行时尚未就绪")
+    require(runtime_mounted(runtime), "无法确认 iOS 26.5 运行时的可用性和标识")
 
 
 def wait_for_runtime(udid):
@@ -334,6 +437,9 @@ def output(key, value):
 
 def main(command):
     env = os.environ
+    if command == "prepare-runtime":
+        prepare_runtime(sys.argv[2])
+        return
     if command == "failures":
         try:
             report_failures(Path(sys.argv[2]))
@@ -365,7 +471,7 @@ def main(command):
         run(program(entry), logs)
         output(entry["part"], coverage(entry, logs) if entry["part"] in DEBUG else 0)
     else:
-        raise SystemExit("用法：hosted-verify.py build | test | check | wait-runtime <UDID> | failures <log>")
+        raise SystemExit("用法：hosted-verify.py build | test | check | prepare-runtime <runtime> | wait-runtime <UDID> | failures <log>")
 
 
 if __name__ == "__main__":

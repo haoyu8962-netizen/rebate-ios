@@ -61,8 +61,13 @@ final class FuIosPayout50301Tests: PayoutVisualTestCase {
 
         host.actions?.submit()
         await waitUntil("再提交没有发出") { self.submits.count == 2 }
-        await waitUntil("再提交没有落定") { host.flow?.state.error?.id != error.id }
+        await waitUntil("再提交没有落定") {
+            guard let next = host.flow?.state.error else { return false }
+            return next.id != error.id
+        }
         XCTAssertEqual(host.flow?.state.error?.key, "error.50001", "50001 文案键不变")
+        XCTAssertEqual(host.flow?.state.phase, .editing, "回编辑态")
+        XCTAssertEqual(submits.count, 2, "失败后没有自动重发")
         XCTAssertNotNil(firstKey, "前提：首次提交带幂等键")
         XCTAssertNotEqual(submits.last?.header("Idempotency-Key"), firstKey, "5xxxx 键结束，下次用新键（改前规则）")
     }

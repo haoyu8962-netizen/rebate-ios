@@ -27,11 +27,12 @@ extension ClipboardWiringTests {
             fixture.api.hold = true
             fixture.api.reply = .success(card: true)
             fixture.clipboard.pasted(entry: ManualPasteAction.entryHome, text: link)
-            await settle()
+            await fixture.api.waitForHeldRequest()
             XCTAssertEqual(fixture.api.bodies.count, 1, name)
             let before = fixture.routing.router.path
             exit(fixture)
             fixture.api.release()
+            await fixture.api.waitForAnswer()
             await settle()
             XCTAssertFalse(fixture.routing.router.path.contains { $0.route == "ProductDetail" }, name)
             XCTAssertNil(fixture.clipboard.result, name)
@@ -47,10 +48,11 @@ extension ClipboardWiringTests {
         fixture.api.hold = true
         fixture.api.reply = .failure(code: 30132)
         fixture.clipboard.pasted(entry: ManualPasteAction.entrySearchTyping, text: link)
-        await settle()
+        await fixture.api.waitForHeldRequest()
         fixture.routing.router.path = [search, RouteDestination(route: "Help")]
         fixture.routing.router.path = [search]
         fixture.api.release()
+        await fixture.api.waitForAnswer()
         await settle()
         XCTAssertNil(fixture.clipboard.result, "回到同一页面实例也不恢复离开前发起的请求（共性第 2 条）")
     }
@@ -62,7 +64,7 @@ extension ClipboardWiringTests {
         fixture.clipboard.sceneActive()
         fixture.api.reply = .rateLimited(millis: 60000)
         fixture.clipboard.pasted(entry: ManualPasteAction.entryHome, text: link)
-        await settle()
+        await fixture.clipboard.waitForParse()
         XCTAssertTrue(fixture.clipboard.blocked)
         XCTAssertFalse(fixture.clipboard.pasteEnabled)
         guard case .notice = fixture.clipboard.result?.kind else { return XCTFail("42901 轻提示") }
@@ -90,7 +92,7 @@ extension ClipboardWiringTests {
         XCTAssertEqual(prefill, "全脂纯牛奶 250ml")
         fixture.api.reply = .failure(code: 59999)
         fixture.clipboard.pasted(entry: ManualPasteAction.entryHome, text: link)
-        await settle()
+        await fixture.clipboard.waitForParse()
         guard case let .notice(error) = fixture.clipboard.result?.kind else { return XCTFail("5xxxx 轻提示") }
         XCTAssertTrue(error.hasPrefix("出了点问题"), "未收录的 5xxxx 回落通用正文（共性第 9 条）：\(error)")
         XCTAssertTrue(error.contains("1a2b3c"), "带 trace_id 末 6 位：\(error)")

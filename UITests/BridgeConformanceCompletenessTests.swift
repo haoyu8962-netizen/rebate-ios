@@ -50,6 +50,17 @@ final class BridgeConformanceCompletenessTests: XCTestCase {
 
     /// 对照：逐项断言本身仍生效（安全用例失败、harness 用例被跑了都判失败）。
     func testWrongOutcomesFail() {
+        // 当前契约支持申诉代发。无后端时只能传输超时，不能沿用旧版的“不支持”或伪报成功。
+        let request = "net.signedRequest/normal"
+        XCTAssertNil(BridgeConformanceExpectations.failure(coded(request, 90003)))
+        XCTAssertNotNil(BridgeConformanceExpectations.failure(coded(request, 90001)))
+        XCTAssertNotNil(BridgeConformanceExpectations.failure(passed(request)))
+        let inconsistent = ConformanceCase(
+            id: request, method: "net.signedRequest", category: "normal", trigger: "tap",
+            pass: true, outcome: ["ok": true, "code": 90003]
+        )
+        XCTAssertNotNil(BridgeConformanceExpectations.failure(inconsistent))
+
         var cases = conformingCases()
         if let index = cases.firstIndex(where: { $0.id == "clipboard.write/no_gesture" }) {
             cases[index] = ConformanceCase(

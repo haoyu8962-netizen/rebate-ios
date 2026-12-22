@@ -56,8 +56,30 @@ struct OrderListRouteView: View {
     var body: some View {
         OrdersScreen(config: orders.listPage(destination))
             .id(orders.sessionEpoch)
+            #if DEBUG
+            .modifier(DebugOrderTopSignal())
+            #endif
     }
 }
+
+#if DEBUG
+/// 仅冷启动的回顶用例订阅。读取系统滚动位置，不改变列表的恢复、手势或布局。
+private struct DebugOrderTopSignal: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *), ProcessInfo.processInfo.arguments.contains("-CouliUITestOrdersTop") {
+            content.onScrollGeometryChange(for: Bool.self) { geometry in
+                abs(geometry.contentOffset.y + geometry.contentInsets.top) < 0.5
+            } action: { wasAtTop, atTop in
+                if !wasAtTop, atTop {
+                    DebugUITestSignals.poster("com.couli.app.debug.uitest.orders-at-top")
+                }
+            }
+        } else {
+            content
+        }
+    }
+}
+#endif
 
 /// 路由 OrderDetail（params order_id 必填）。
 struct OrderDetailRouteView: View {

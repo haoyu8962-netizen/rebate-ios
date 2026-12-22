@@ -94,6 +94,21 @@ final class SearchRound3Tests: XCTestCase {
         return top
     }
 
+    /// 大字号滚到首屏之外时，第二页仍要能加载并响应触摸。常规 CI 不会开启截图用例。
+    func testLargeTextSearchReachesSecondPage() {
+        let app = launch(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
+        search(app, "milk")
+        let last = element(app, "search.card.4")
+        for _ in 0..<4 {
+            app.swipeUp()
+            if last.exists, last.isHittable {
+                break
+            }
+        }
+        XCTAssertTrue(last.waitForExistence(timeout: 10) && last.isHittable, "第二页末张商品卡应可触达")
+        XCTAssertTrue(element(app, "search.end").waitForExistence(timeout: 10))
+    }
+
     // MARK: - R2-02：搜索滚动 → 详情 → 后台回收 → 重启返回搜索
 
     func testSearchScrolledThenDetailThenProcessDeathRestoresScrollPosition() {

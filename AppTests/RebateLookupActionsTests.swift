@@ -28,7 +28,7 @@ extension ClipboardWiringTests {
         fixture.api.reply = .success(card: true)
         draft.edit(link)
         fixture.clipboard.queryLookup(draft)
-        await settle()
+        await fixture.clipboard.waitForParse()
         XCTAssertEqual(fixture.api.bodies.count, 1, "前提：点查询后发出 1 次 parse")
         return (fixture, draft)
     }
