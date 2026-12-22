@@ -23,7 +23,8 @@ public struct LaborSnapshot: Equatable, Sendable {
     }
 
     public var error: Notice?
-    /// 签署时后台已发新版、本页换成新版正文后的提示（labor_agreement.resign_hint）：显示在顶部，代替首次签署的说明句。
+    /// 协议已更新的提示（labor_agreement.resign_hint）：签过旧版、因新版要重签而进来，或签署时后台已发新版、本页换成新版正文。显示在顶部，
+    /// 代替首次签署的说明句。
     public var updateNotice: Notice?
     /// 这份协议内容所属的身份（共性第 52 条）：读取时绑定，【同意并签署】回调带上它。
     public var owner: WalletOwner
@@ -134,7 +135,13 @@ public final class LaborAgreementController: ObservableObject, IdentityResumable
         if let version = data?["version"] as? String, let text = data?["text"] as? String,
            let sha = data?["text_sha256"] as? String {
             state = LaborSnapshot(phase: .content, version: version, text: text, sha256: sha, owner: state.owner)
-            if replaced {
+            // 不用再签（别的设备已签，或上次结果未知其实已签成）：每个版本只签一次（BR-WDR-31），回 Withdraw 由 rules 重查
+            if data?["need_sign"] as? Bool == false {
+                completed = true
+                back()
+                return
+            }
+            if replaced || data?["signed_version"] is String {
                 serial += 1
                 state.updateNotice = Notice("labor_agreement.resign_hint", id: serial)
             }
@@ -147,6 +154,23 @@ public final class LaborAgreementController: ObservableObject, IdentityResumable
         }
         serial += 1
         state = LaborSnapshot(phase: .error, error: error.notice(id: serial), owner: state.owner)
+    }
+
+    /// 页面的勾选：只作用于屏幕上那一版（BR-WDR-31：不得沿用旧版本的勾选）。
+    public func toggle(on shown: LaborSnapshot) {
+        guard shows(shown) else { return }
+        toggle(owner: shown.owner)
+    }
+
+    /// 页面的【同意并签署】：只签屏幕上那一版。
+    public func sign(_ shown: LaborSnapshot) {
+        guard shows(shown) else { return }
+        sign(owner: shown.owner)
+    }
+
+    /// 渲染时的协议是否仍是当前这份（版本与摘要都相同）。
+    private func shows(_ shown: LaborSnapshot) -> Bool {
+        shown.version == state.version && shown.sha256 == state.sha256
     }
 
     /// 勾选回调带渲染这份协议时的身份（共性第 59 条）：换代后到达的旧勾选不作用于新会话读到的协议。

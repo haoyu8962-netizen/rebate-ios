@@ -3,7 +3,7 @@ import DesignSystem
 import SwiftUI
 import WalletCore
 
-/// 劳务协议页的回调（渲染时取出这份协议的身份，共性第 59、63 条）。
+/// 劳务协议页的回调（渲染时取出这份协议的身份、版本与摘要，共性第 59、63 条）。
 @MainActor
 public struct LaborActions {
     public let toggle: () -> Void
@@ -12,10 +12,9 @@ public struct LaborActions {
     public let recheck: () -> Void
 
     public static func make(_ controller: LaborAgreementController, _ snapshot: LaborSnapshot) -> LaborActions {
-        let owner = snapshot.owner
-        return LaborActions(
-            toggle: { [weak controller] in controller?.toggle(owner: owner) },
-            sign: { [weak controller] in controller?.sign(owner: owner) },
+        LaborActions(
+            toggle: { [weak controller] in controller?.toggle(on: snapshot) },
+            sign: { [weak controller] in controller?.sign(snapshot) },
             retry: { [weak controller] in controller?.retry() },
             recheck: { [weak controller] in controller?.recheckIdentity() }
         )

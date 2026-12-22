@@ -5,7 +5,7 @@ import Foundation
 /// - 只取 https、地址里不带用户名 / 密码，主机不限（全文在 CDN 上），完整性靠摘要核对；
 /// - 10 秒超时、不跟随重定向、只收 200、上限 1 MiB；不带登录令牌、签名头与设备标识，不用 Cookie 与缓存；
 /// - 按取回的**原始字节**算 sha256（小写 hex），与服务端给的 text_sha256 相等才交出；
-/// - HTML 转成纯文字再显示（不经 WebView，不执行脚本、不加载外部资源）。
+/// - 后台下发的是纯文本，原样显示；只有响应头写明 text/html 才转成纯文字（不经 WebView，不执行脚本、不加载外部资源）。
 /// 取不到一律返回 nil（不可签）。本文件不打印任何内容。
 struct LaborTextFetcher {
     static let maxBytes = 1024 * 1024
@@ -51,7 +51,8 @@ struct LaborTextFetcher {
                 guard data.count < Self.maxBytes else { return nil }
                 data.append(byte)
             }
-            return Raw(data: data, mimeType: http.mimeType, charset: http.textEncodingName)
+            return Raw(data: data, mimeType: LaborText.mimeType(http.value(forHTTPHeaderField: "Content-Type")),
+                       charset: http.textEncodingName)
         } catch {
             return nil
         }
@@ -67,13 +68,16 @@ struct LaborTextFetcher {
 
 /// 协议正文的解码与 HTML → 纯文字。
 enum LaborText {
-    /// 解不出或没有可读文字：nil。
+    /// 响应头 Content-Type 里的类型（去掉参数、转小写）。只认响应头，不用系统按内容猜的类型。
+    static func mimeType(_ header: String?) -> String? {
+        header?.split(separator: ";").first?.trimmingCharacters(in: .whitespaces).lowercased()
+    }
+
+    /// 解不出或没有可读文字：nil。不按内容猜 HTML：用户签的摘要按原文算，猜错会把正文里尖括号中的金额、条款删掉。
     static func display(_ data: Data, mimeType: String?, charset: String?) -> String? {
         guard let decoded = String(data: data, encoding: encoding(charset)) else { return nil }
         let text = decoded.hasPrefix("\u{FEFF}") ? String(decoded.dropFirst()) : decoded
-        let html = mimeType?.lowercased() == "text/html"
-            || matches(#"(?i)^\s*(<!doctype\s+html|<html[\s>]|<head[\s>]|<body[\s>])"#, text)
-        let shown = html ? plain(text) : text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let shown = mimeType == "text/html" ? plain(text) : text.trimmingCharacters(in: .whitespacesAndNewlines)
         return shown.isEmpty ? nil : shown
     }
 
@@ -136,9 +140,5 @@ enum LaborText {
         let hex = digits.first == "x" || digits.first == "X"
         let value = hex ? UInt32(digits.dropFirst(), radix: 16) : UInt32(digits)
         return value.flatMap(Unicode.Scalar.init).map { String(Character($0)) }
-    }
-
-    private static func matches(_ pattern: String, _ text: String) -> Bool {
-        text.prefix(512).range(of: pattern, options: .regularExpression) != nil
     }
 }

@@ -8,14 +8,11 @@ import WalletCore
 /// - 签署：POST /v1/me/labor-agreement/sign（signLaborAgreement）{version: 整数, text_sha256, agreed: true}，带幂等键。
 ///
 /// 契约与 `LaborAgreementController` 的差异在这里转换（控制器不改）：契约 version 是整数 → 交给控制器的是版本文字；契约只给全文地址
-/// text_url → 经 `fetchText` 取一次全文、核对摘要后放进 data.text。签署时版本还原成整数，text_sha256 原样回传。
-/// 取不到全文或摘要不符：按加载失败，不进可签状态。错误码（30304、10403、10004、20001、10405 等）原样交回。本文件不打印任何内容。
+/// text_url → 经 `fetcher` 取一次全文、核对摘要后放进 data.text。签署时版本还原成整数，text_sha256 原样回传。
+/// 取不到全文、摘要不符或 data 不合契约：按加载失败，不进可签状态（没核对过的内容一律不交给控制器）。错误码（30304、10403、10004、20001、10405 等）原样交回。本文件不打印任何内容。
 ///
 /// 幂等键只在内存保留一把：同一身份、同版本、同摘要的签署在结果未知（断连）后重试沿用原键；成功、内容变化、换身份用新键。
 final class ApiLaborBackend: LaborBackend, @unchecked Sendable {
-    /// 参数：全文地址、服务端给的摘要。摘要相符才返回正文，否则 nil。
-    typealias TextFetcher = @Sendable (_ url: String, _ expectedSha256: String) async -> String?
-
     static let currentOperation = "getLaborAgreement"
     static let signOperation = "signLaborAgreement"
     static let textUnavailable = "labor_text_unavailable"
@@ -36,20 +33,21 @@ final class ApiLaborBackend: LaborBackend, @unchecked Sendable {
     private let api: WalletApi
     private let readGate: RetryAfterGate
     private let signGate: RetryAfterGate
-    private let fetchText: TextFetcher
+    /// 取全文并核对摘要（测试换传输层；生产用缺省配置）。
+    let fetcher: LaborTextFetcher
     private let newKey: @Sendable () -> String
     private let lock = NSLock()
     private var held: HeldKey?
 
     init(
         api: WalletApi, readGate: RetryAfterGate, signGate: RetryAfterGate,
-        fetchText: @escaping TextFetcher = { await LaborTextFetcher().fetch($0, expectedSha256: $1) },
+        fetcher: LaborTextFetcher = LaborTextFetcher(),
         newKey: @escaping @Sendable () -> String = { UUID().uuidString.lowercased() }
     ) {
         self.api = api
         self.readGate = readGate
         self.signGate = signGate
-        self.fetchText = fetchText
+        self.fetcher = fetcher
         self.newKey = newKey
     }
 
@@ -59,19 +57,22 @@ final class ApiLaborBackend: LaborBackend, @unchecked Sendable {
             expected: owner
         )
         guard case let .success(raw, traceId, key) = result else { return result }
-        // 坏数据（缺字段、类型不对）：原样交回，控制器按「code=0 却解析不了」显示加载失败
+        // 坏数据（缺字段、类型不对）：去掉 data 再交回，控制器按「code=0 却解析不了」显示加载失败。原始 data 不能交回：
+        // 里面若碰巧带着文字版本与正文，会被当成已核对的协议
+        let unreadable = ApiResult.success(data: nil, traceId: traceId, idempotencyKey: key)
         guard let raw, let agreement = try? JSONDecoder().decode(LaborAgreementData.self, from: raw),
               agreement.valid else {
-            return result
+            return unreadable
         }
-        guard let text = await fetchText(agreement.textUrl, agreement.textSha256) else {
+        guard let text = await fetcher.fetch(agreement.textUrl, expectedSha256: agreement.textSha256) else {
             return .localReject(reason: Self.textUnavailable)
         }
-        let adapted: [String: Any] = [
+        var adapted: [String: Any] = [
             "version": String(agreement.version), "text": text, "text_sha256": agreement.textSha256,
             "need_sign": agreement.needSign,
         ]
-        guard let data = try? JSONSerialization.data(withJSONObject: adapted) else { return result }
+        adapted["signed_version"] = agreement.signedVersion.map(String.init)
+        guard let data = try? JSONSerialization.data(withJSONObject: adapted) else { return unreadable }
         return .success(data: data, traceId: traceId, idempotencyKey: key)
     }
 
@@ -131,12 +132,15 @@ private struct LaborAgreementData: Decodable {
     let textUrl: String
     let textSha256: String
     let needSign: Bool
+    /// 最近一次签署的版本；从没签过为 nil。
+    let signedVersion: Int?
 
     enum CodingKeys: String, CodingKey {
         case version
         case textUrl = "text_url"
         case textSha256 = "text_sha256"
         case needSign = "need_sign"
+        case signedVersion = "signed_version"
     }
 
     var valid: Bool {

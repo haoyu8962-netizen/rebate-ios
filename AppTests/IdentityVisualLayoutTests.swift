@@ -169,7 +169,7 @@ final class IdentityVisualLayoutTests: PayoutVisualTestCase {
     }
 }
 
-/// W96–W101（画板 LaborAgreement-v2 / LaborAgreementDark；Resign 待 FU）。
+/// W96–W101（画板 LaborAgreement-v2 / LaborAgreementDark / LaborAgreementResign）。
 @MainActor
 final class LaborVisualLayoutTests: PayoutVisualTestCase {
     /// W96：说明句 14 次文字缩进 4；首块上 8。
@@ -180,6 +180,19 @@ final class LaborVisualLayoutTests: PayoutVisualTestCase {
         assertNear(intro.minX, 20, 0.5, "缩进 4")
         try assertNear(intro.minY - pageViewport().minY, 8, 1, "上 8")
         XCTAssertTrue(inkMostly(image, in: intro, CouliColor.textSecondary, not: CouliColor.textPrimary), "次文字")
+    }
+
+    /// W97（Resign）：签过旧版的人进来，顶部是警告语气的「已更新」提示，代替首次签署的说明句；不沿用旧勾选。
+    func testW97ResignNotice() async throws {
+        let (host, image) = try await openLabor(waitFor: "labor.updated.text") { try $0.resign() }
+        try XCTAssertEqual(text("labor.updated.text"), texts.text("labor_agreement.resign_hint"))
+        XCTAssertNil(host.probes["labor.intro"], "不再显示首次签署的说明句")
+        try XCTAssertEqual(text("labor.version"), "版本 v2")
+        let notice = try rect("labor.updated")
+        try assertNear(notice.minY - pageViewport().minY, 8, 1, "上 8")
+        try XCTAssertLessThanOrEqual(notice.maxY, rect("labor.card").minY, "在协议卡上方")
+        try background(image, "labor.updated", CouliColor.token("status.warning.background"), minimum: 0.4, "警告底")
+        XCTAssertEqual(host.laborPage?.state.checked, false)
     }
 
     /// W98：文档图标 + 协议名 17 + 版本 12。画板源码图标 24（brief 写 20，Android 按画板 24，两者都接受）。

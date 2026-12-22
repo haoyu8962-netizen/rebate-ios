@@ -133,13 +133,13 @@ class PayoutVisualTestCase: WithdrawVisualTestCase {
     @discardableResult
     func openLabor(backend: Bool = true, canvas: WithdrawVisualHost.Canvas = .init(), waitFor: String? = "labor.intro",
                    needProbes: Bool = true, phase: LaborSnapshot.Phase? = .content, motion: Bool = false,
-                   prepare: (VisualLaborBackend) -> Void = { _ in }, file: StaticString = #filePath,
+                   prepare: (VisualLaborBackend) throws -> Void = { _ in }, file: StaticString = #filePath,
                    line: UInt = #line) async throws -> (WithdrawVisualHost, UIImage) {
         let host = try await freshPage(payout: "empty")
         if backend {
             let fake = try VisualLaborBackend()
             laborBackend = fake
-            prepare(fake)
+            try prepare(fake)
             host.wallet.installBackends(realname: nil, labor: fake)
         } else {
             host.wallet.installBackends(realname: nil, labor: nil)

@@ -7,19 +7,18 @@ import Wallet
 import WalletCore
 import XCTest
 
-/// 劳务协议接真实接口（BR-WDR-31）：正文按服务端下发的地址取回并核对摘要，签署原样回传版本与摘要。
-/// 真实 ApiClient + 本地假服务；全文由 `LaborTextStub` 回答，不连任何地址。
+/// 劳务协议接真实接口的公共部分：真实 ApiClient + 本地假服务；全文由 `LaborTextStub` 回答，不连任何地址。
 @MainActor
-final class LaborRemoteFundsTests: WalletFlowTestCase {
-    private static let text = "推广服务劳务协议 第三版"
-    private static let newText = "推广服务劳务协议 第四版"
-    private static let read = "GET /v1/me/labor-agreement"
-    private static let signPath = "/v1/me/labor-agreement/sign"
+class LaborFundsTestCase: WalletFlowTestCase {
+    static let text = "推广服务劳务协议 第三版"
+    static let newText = "推广服务劳务协议 第四版"
+    static let read = "GET /v1/me/labor-agreement"
+    static let signPath = "/v1/me/labor-agreement/sign"
 
     /// 页面只弱持有钱包（`WalletDeps.env` 是 unowned）：整条用例期间留住组合，同 App 里 AppWallet 的生命周期。
-    private var fixture: WalletAppFixture?
+    private(set) var fixture: WalletAppFixture?
 
-    private var signs: [WalletStubProtocol.Recorded] {
+    var signs: [WalletStubProtocol.Recorded] {
         WalletStubProtocol.requests("POST", Self.signPath)
     }
 
@@ -29,18 +28,20 @@ final class LaborRemoteFundsTests: WalletFlowTestCase {
         super.tearDown()
     }
 
-    private func agreement(version: Int = 3, sha: String = LaborTextStub.sha(LaborRemoteFundsTests.text)) -> String {
+    /// `signed`：最近一次签过的版本。
+    func agreement(version: Int = 3, sha: String = LaborTextStub.sha(LaborFundsTestCase.text), needSign: Bool = true,
+                   signed: Int? = nil) -> String {
         "{\"version\":\(version),\"text_url\":\"https://cdn.example.invalid/labor.txt\",\"text_sha256\":\"\(sha)\","
-            + "\"need_sign\":true,\"signed_version\":null,\"signed_at\":null}"
+            + "\"need_sign\":\(needSign),\"signed_version\":\(signed.map(String.init) ?? "null"),\"signed_at\":null}"
     }
 
     /// 生产后端，只把取全文的传输层换成本地回答。
-    private func open() async throws -> LaborAgreementController {
+    func open() async throws -> LaborAgreementController {
         let fixture = make()
         self.fixture = fixture
         fixture.wallet.installBackends(realname: nil, labor: ApiLaborBackend(
             api: fixture.api, readGate: fixture.wallet.gates.read, signGate: fixture.wallet.gates.labor,
-            fetchText: { await LaborTextStub.fetcher.fetch($0, expectedSha256: $1) }
+            fetcher: LaborTextStub.fetcher
         ))
         await verifyRealname(fixture)
         let page = try XCTUnwrap(fixture.open(WalletRoutes.laborAgreement)?.controller as? LaborAgreementController)
@@ -49,13 +50,17 @@ final class LaborRemoteFundsTests: WalletFlowTestCase {
         return page
     }
 
-    private func sign(_ page: LaborAgreementController) async {
+    func sign(_ page: LaborAgreementController) async {
         let count = signs.count
         LaborActions.make(page, page.state).sign()
         await waitUntil("签署没有发出") { self.signs.count > count }
         await waitUntil("签署没有结束") { !page.state.signing }
     }
+}
 
+/// 劳务协议接真实接口（BR-WDR-31）：正文按服务端下发的地址取回并核对摘要，签署原样回传版本与摘要。
+@MainActor
+final class LaborRemoteFundsTests: LaborFundsTestCase {
     func testProductionWiringUsesTheContractBackend() {
         XCTAssertTrue(make().wallet.deps.labor is ApiLaborBackend)
     }
@@ -219,11 +224,11 @@ final class LaborRemoteFundsTests: WalletFlowTestCase {
         LaborTextStub.answer(status: 404, body: body, type: "text/plain")
         var result = await LaborTextStub.fetcher.fetch(url, expectedSha256: sha)
         XCTAssertNil(result, "只收 200")
-        LaborTextStub.answer(status: 302, body: body, type: "text/plain", location: "https://other.example.invalid/")
+        LaborTextStub.answer(status: 302, body: body, type: "text/plain", location: LaborTextStub.elsewhere)
         result = await LaborTextStub.fetcher.fetch(url, expectedSha256: sha)
         XCTAssertNil(result, "不跟随重定向")
-        XCTAssertFalse(LaborTextStub.requests.contains { $0.url?.host == "other.example.invalid" })
-        let large = String(repeating: "a", count: LaborTextFetcher.maxBytes + 1)
+        XCTAssertEqual(LaborTextStub.requests.map { $0.url?.absoluteString }, [url, url], "没有去重定向的地址取")
+        let large = String(repeating: "a", count: 1_048_576 + 1)
         LaborTextStub.answer(body: Data(large.utf8), type: "text/plain")
         result = await LaborTextStub.fetcher.fetch(url, expectedSha256: LaborTextStub.sha(large))
         XCTAssertNil(result, "超过 1 MiB 不收")
@@ -241,7 +246,7 @@ final class LaborRemoteFundsTests: WalletFlowTestCase {
         let shown = LaborText.display(Data(html.utf8), mimeType: "text/html", charset: "utf-8")
         XCTAssertEqual(shown, "劳务协议\n\n甲方 &乙方\n金额 < 800 元\n\n• 第一条\n• 第二条")
         XCTAssertEqual(LaborText.plain("<p>&amp;lt;保留&amp;gt; &unknown;</p>"), "&lt;保留&gt; &unknown;", "实体只还原一次")
-        XCTAssertNil(LaborText.display(Data("<html><body> </body></html>".utf8), mimeType: nil, charset: nil))
+        XCTAssertNil(LaborText.display(Data("<html><body> </body></html>".utf8), mimeType: "text/html", charset: nil))
         XCTAssertEqual(LaborText.display(Data("比例 < 5%".utf8), mimeType: "text/plain", charset: nil), "比例 < 5%")
     }
 }
@@ -262,9 +267,15 @@ final class LaborTextStub: URLProtocol, @unchecked Sendable {
         lock.withLock { seen }
     }
 
+    /// 重定向的目标：跟过去就会取到摘要相符的正文，所以跟了一定会被用例发现。
+    static let elsewhere = "https://other.example.invalid/labor.txt"
+    /// 最近一次取文用的会话配置。
+    private(set) nonisolated(unsafe) static var configuration: URLSessionConfiguration?
+
     static let fetcher = LaborTextFetcher(configuration: {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [LaborTextStub.self]
+        lock.withLock { configuration = config }
         return config
     })
 
@@ -278,6 +289,7 @@ final class LaborTextStub: URLProtocol, @unchecked Sendable {
         lock.withLock {
             next = nil
             seen = []
+            configuration = nil
         }
     }
 
@@ -302,6 +314,11 @@ final class LaborTextStub: URLProtocol, @unchecked Sendable {
             url: url, statusCode: answer.status, httpVersion: "HTTP/1.1", headerFields: answer.headers
         ) else {
             client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
+            return
+        }
+        if answer.status == 302, url.absoluteString != Self.elsewhere, let target = URL(string: Self.elsewhere) {
+            Self.answer(body: answer.body, type: "text/plain")
+            client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: target), redirectResponse: response)
             return
         }
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
