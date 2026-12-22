@@ -48,9 +48,14 @@ public struct LaborAgreementScreen: View {
         ) {
             ScrollView {
                 VStack(alignment: .leading, spacing: CouliSpacing.s3) {
-                    RecordText(texts.text("labor.intro"), style: .footnote, color: CouliColor.textSecondary,
-                               probe: "labor.intro")
-                        .padding(.horizontal, CouliSpacing.s1)
+                    if let notice = snapshot.updateNotice {
+                        NoticeBar(text: notice.message(texts), noticeId: notice.id, identifier: "labor.updated",
+                                  tone: .warning)
+                    } else {
+                        RecordText(texts.text("labor.intro"), style: .footnote, color: CouliColor.textSecondary,
+                                   probe: "labor.intro")
+                            .padding(.horizontal, CouliSpacing.s1)
+                    }
                     agreement(snapshot, actions)
                     RecordText(texts.text("labor.signed_note"), style: .caption, color: CouliColor.textSecondary,
                                probe: "labor.signedNote")

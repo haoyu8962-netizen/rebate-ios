@@ -12,6 +12,7 @@ import XCTest
 @MainActor
 final class LaborRemoteFundsTests: WalletFlowTestCase {
     private static let text = "推广服务劳务协议 第三版"
+    private static let newText = "推广服务劳务协议 第四版"
     private static let read = "GET /v1/me/labor-agreement"
     private static let signPath = "/v1/me/labor-agreement/sign"
 
@@ -28,8 +29,8 @@ final class LaborRemoteFundsTests: WalletFlowTestCase {
         super.tearDown()
     }
 
-    private func agreement(sha: String = LaborTextStub.sha(LaborRemoteFundsTests.text)) -> String {
-        "{\"version\":3,\"text_url\":\"https://cdn.example.invalid/labor.txt\",\"text_sha256\":\"\(sha)\","
+    private func agreement(version: Int = 3, sha: String = LaborTextStub.sha(LaborRemoteFundsTests.text)) -> String {
+        "{\"version\":\(version),\"text_url\":\"https://cdn.example.invalid/labor.txt\",\"text_sha256\":\"\(sha)\","
             + "\"need_sign\":true,\"signed_version\":null,\"signed_at\":null}"
     }
 
@@ -112,12 +113,99 @@ final class LaborRemoteFundsTests: WalletFlowTestCase {
                   .envelope(code: 0, data: "{}", headers: [:]))
         let page = try await open()
         LaborActions.make(page, page.state).toggle()
-        for _ in 0..<4 {
+        for _ in 0..<3 {
             await sign(page)
         }
+        await waitUntil("10004 之后没有重新读到协议") { page.state.phase == .content }
+        LaborActions.make(page, page.state).toggle()
+        await sign(page)
         let keys = signs.map { $0.header("Idempotency-Key") }
         XCTAssertEqual(Set(keys.dropLast()).count, 1, "断连后重试与随后的 50001 沿用原键")
         XCTAssertNotEqual(keys.last, keys.first, "10004 之后用新键")
+    }
+
+    /// 停在签署页时后台发了新版：两种答复都换成新版正文、清空勾选、提示已更新，不代用户签署；用户再勾选后签的是新版。
+    func testReplacedAgreementIsReloadedAndNeverSignedForTheUser() async throws {
+        let rejections = [(10004, "{\"consent_type\":\"labor_agreement\"}"),
+                          (20001, "{\"fields\":[\"text_sha256\",\"agreed\"]}")]
+        for (code, data) in rejections {
+            WalletStubProtocol.reset()
+            script.install()
+            script.ok(Self.read, agreement())
+            script.on("POST \(Self.signPath)", .envelope(code: code, data: data, headers: [:]),
+                      .envelope(code: 0, data: "{}", headers: [:]))
+            LaborTextStub.answer(body: Data(Self.text.utf8), type: "text/plain; charset=utf-8")
+            let page = try await open()
+            XCTAssertNil(page.state.updateNotice, "首次进入不提示已更新")
+            LaborActions.make(page, page.state).toggle()
+            // 用户读着第三版时，后台发布第四版
+            script.ok(Self.read, agreement(version: 4, sha: LaborTextStub.sha(Self.newText)))
+            LaborTextStub.answer(body: Data(Self.newText.utf8), type: "text/plain; charset=utf-8")
+            await sign(page)
+            await waitUntil("\(code) 没有换成新版") { page.state.phase == .content }
+            await settle()
+            XCTAssertEqual(page.state.version, "4", "\(code)")
+            XCTAssertEqual(page.state.text, Self.newText, "\(code)")
+            XCTAssertEqual(page.state.sha256, LaborTextStub.sha(Self.newText), "\(code)")
+            XCTAssertFalse(page.state.checked, "\(code) 勾选要清空")
+            XCTAssertFalse(page.signEnabled, "\(code)")
+            XCTAssertEqual(page.state.updateNotice?.message(WalletDraftTexts()), "劳务协议已更新，需要重新阅读并签署后才能提现")
+            XCTAssertNil(page.state.error, "\(code) 不再叠一条看不懂的错误")
+            LaborActions.make(page, page.state).sign()
+            await settle()
+            XCTAssertEqual(signs.count, 1, "\(code) 没重新勾选不能签，也不自动重签")
+            LaborActions.make(page, page.state).toggle()
+            await sign(page)
+            XCTAssertEqual(signs.count, 2)
+            XCTAssertEqual(signs.last?.json["version"] as? Int, 4)
+            XCTAssertEqual(signs.last?.json["text_sha256"] as? String, LaborTextStub.sha(Self.newText))
+            XCTAssertNotEqual(signs.last?.header("Idempotency-Key"), signs.first?.header("Idempotency-Key"))
+        }
+    }
+
+    /// 新版正文取不到或摘要不符：旧正文不留在页面上、不能签；重试读到后仍提示已更新、仍未勾选。
+    func testReplacedAgreementThatFailsTheDigestCannotBeSigned() async throws {
+        script.ok(Self.read, agreement())
+        script.fail("POST \(Self.signPath)", 10004, data: "{\"consent_type\":\"labor_agreement\"}")
+        LaborTextStub.answer(body: Data(Self.text.utf8), type: "text/plain; charset=utf-8")
+        let page = try await open()
+        LaborActions.make(page, page.state).toggle()
+        script.ok(Self.read, agreement(version: 4, sha: LaborTextStub.sha(Self.newText)))
+        await sign(page)
+        await waitUntil("没有结算为加载失败") { page.state.phase == .error }
+        XCTAssertNil(page.state.text, "旧正文不能留着")
+        XCTAssertNotNil(page.state.error)
+        LaborActions.make(page, page.state).toggle()
+        LaborActions.make(page, page.state).sign()
+        await settle()
+        XCTAssertEqual(signs.count, 1)
+        LaborTextStub.answer(body: Data(Self.newText.utf8), type: "text/plain; charset=utf-8")
+        LaborActions.make(page, page.state).retry()
+        await waitUntil("重试没有读到新版") { page.state.phase == .content }
+        XCTAssertEqual(page.state.version, "4")
+        XCTAssertFalse(page.state.checked)
+        XCTAssertNotNil(page.state.updateNotice)
+        XCTAssertEqual(signs.count, 1)
+    }
+
+    /// 与协议换版无关的拒绝：留在原正文、保留勾选、照旧显示错误，不重新读取。
+    func testOtherRejectionsKeepTheTextAndTheCheck() async throws {
+        script.ok(Self.read, agreement())
+        script.on("POST \(Self.signPath)", .envelope(code: 20001, data: "{\"fields\":[\"agreed\"]}", headers: [:]),
+                  .envelope(code: 10004, data: "{\"consent_type\":\"privacy\"}", headers: [:]))
+        LaborTextStub.answer(body: Data(Self.text.utf8), type: "text/plain; charset=utf-8")
+        let page = try await open()
+        LaborActions.make(page, page.state).toggle()
+        let reads = LaborTextStub.requests.count
+        for _ in 0..<2 {
+            await sign(page)
+            await settle()
+            XCTAssertEqual(page.state.phase, .content)
+            XCTAssertTrue(page.state.checked)
+            XCTAssertNotNil(page.state.error)
+            XCTAssertNil(page.state.updateNotice)
+        }
+        XCTAssertEqual(LaborTextStub.requests.count, reads)
     }
 
     func testFetcherRejectsUnsafeOrOversizedAnswers() async {

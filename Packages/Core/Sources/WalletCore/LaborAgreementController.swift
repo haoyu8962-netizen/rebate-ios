@@ -23,6 +23,8 @@ public struct LaborSnapshot: Equatable, Sendable {
     }
 
     public var error: Notice?
+    /// 签署时后台已发新版、本页换成新版正文后的提示（labor_agreement.resign_hint）：显示在顶部，代替首次签署的说明句。
+    public var updateNotice: Notice?
     /// 这份协议内容所属的身份（共性第 52 条）：读取时绑定，【同意并签署】回调带上它。
     public var owner: WalletOwner
 }
@@ -42,6 +44,8 @@ public final class LaborAgreementController: ObservableObject, IdentityResumable
     private var loadSeq = 0
     private var deferredBack = false
     private var completed = false
+    /// 签署时服务端答复「这份协议不是当前版本」：此后读到的正文都带「协议已更新」提示，会话换代时清掉。
+    private var replaced = false
     /// 因身份暂时未知中止的读取与签署结果（FU-IOS-0712 整体重理：与各资金页同一套机制；签署不重放，只在身份确认后采用已到的结果）。
     public let deferral = IdentityDeferral()
 
@@ -130,6 +134,10 @@ public final class LaborAgreementController: ObservableObject, IdentityResumable
         if let version = data?["version"] as? String, let text = data?["text"] as? String,
            let sha = data?["text_sha256"] as? String {
             state = LaborSnapshot(phase: .content, version: version, text: text, sha256: sha, owner: state.owner)
+            if replaced {
+                serial += 1
+                state.updateNotice = Notice("labor_agreement.resign_hint", id: serial)
+            }
             return
         }
         // 读取错误统一处理（共性第 3 条）：42901 更新共享截止时间、5xxxx 带 trace6
@@ -183,12 +191,30 @@ public final class LaborAgreementController: ObservableObject, IdentityResumable
             back()
             return
         }
+        if Self.agreementReplaced(result) {
+            reloadReplaced()
+            return
+        }
         let error = WalletErrors.of(result)
         if error.kind == .retryAfter {
             deps.gates.labor.start(error.disableMillis)
         }
         serial += 1
         state.error = error.notice(id: serial)
+    }
+
+    /// 用户看到的不是当前有效协议：版本已换（10004 labor_agreement），或正文摘要对不上（20001 fields 含 text_sha256）。
+    private static func agreementReplaced(_ result: ApiResult) -> Bool {
+        let input = WalletErrors.outcomeInput(result)
+        return (input.code == 10004 && input.data["consent_type"] == "labor_agreement")
+            || (input.code == 20001 && input.fields.contains("text_sha256"))
+    }
+
+    /// 旧正文、版本、摘要与勾选一起清掉，再重新读取并核对；不代用户勾选，也不重发签署（BR-WDR-31：每个版本由用户读过后自己签）。
+    private func reloadReplaced() {
+        replaced = true
+        state = LaborSnapshot(phase: .loading, owner: state.owner)
+        load()
     }
 
     private func back() {
@@ -210,6 +236,7 @@ public final class LaborAgreementController: ObservableObject, IdentityResumable
         guard !left else { return }
         deferredBack = false
         completed = false
+        replaced = false
         loadSeq += 1
         deferral.reset()
         state = LaborSnapshot(phase: deps.labor == nil ? .unavailable : .loading, owner: owner)
