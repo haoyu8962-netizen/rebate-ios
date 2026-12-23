@@ -113,6 +113,10 @@ final class AppNetwork {
         hooks.riskNotice = { ticket, owner, stillValid in
             await source.riskNotice(ticket, owner: owner, stillValid: stillValid)
         }
+        // BR-ID-11：点登录 / 获取验证码时设备还没注册，不等退避到点，提前补一次注册
+        hooks.loginDeviceMissing = {
+            Task { @MainActor in source.privacy?.loginDeviceMissing() }
+        }
         return hooks
     }
 

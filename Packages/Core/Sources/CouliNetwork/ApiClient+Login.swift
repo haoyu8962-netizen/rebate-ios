@@ -4,6 +4,24 @@ import Session
 
 /// 登录响应的令牌保存与清会话（10404）。
 extension ApiClient {
+    // MARK: - 设备还没注册（BR-ID-11）
+
+    /// 用户点登录或获取验证码会发的操作。与 `loginOperations`（响应里带登录令牌、要保存会话的操作）不是同一份清单。
+    /// `loginOneTap`（本机号码一键登录）在当前锁定的契约里还没有，契约接入后自动生效。
+    static let loginTapOperations: Set<String> = [
+        "sendSmsCode", "createOauthAttempt",
+        "loginBySms", "loginByWechat", "loginByApple", "loginByHuawei", "loginOneTap",
+    ]
+
+    /// 本地结束的调用原样返回；登录类操作因设备还没注册而没发出时先通知一次（`NetworkHooks.loginDeviceMissing`）。
+    func notingMissingDevice(_ result: ApiResult, _ operation: ApiOperation) -> ApiResult {
+        if result == .localReject(reason: LocalRejectReason.deviceNotReady),
+           Self.loginTapOperations.contains(operation.operationId) {
+            hooks.loginDeviceMissing()
+        }
+        return result
+    }
+
     // MARK: - 登录响应
 
     /// 登录响应的令牌保存结果。

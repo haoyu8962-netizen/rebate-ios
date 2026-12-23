@@ -130,6 +130,10 @@ public final class PrivacyGate {
     public var raiseWithdrawalReadBarriers: () -> Void = {}
     /// 撤回记录未落盘的内存标记（与 `WithdrawalCleanupRunner.writeGuard` 共用同一个实例）。
     public var withdrawalWriteGuard = WithdrawalWriteGuard()
+    /// 现在不能提前补设备注册（上一次注册返回 42901，照原退避等；BR-ID-11）。App 接 `DeviceRegistry.rateLimited`。
+    public var deviceRetryHeld: () -> Bool = { false }
+    /// 网络恢复监听（BR-ID-11）：第一次注册失败、开始等待时才启动，撤回同意时停止。
+    public var networkRecovery: (any NetworkRecoveryMonitoring)?
 
     private let store: any PrivacyStore
     private let clock: () -> Int64
@@ -140,6 +144,8 @@ public final class PrivacyGate {
     /// 异步设备注册步骤（取代同名同步步骤）与尝试链代次（重新发起时 +1，旧链的重试作废）。
     private var deviceRegistration: ((@escaping (Bool) -> Void) -> Void)?
     private var deviceChain: UInt64 = 0
+    /// 当前这段退避等待（BR-ID-11，见 PrivacyGate+DeviceRetry.swift）；没有在等为 nil。
+    var deviceWait: DeviceRetryWait?
     /// 本次同意周期是否已发起过初始化。
     private var initStarted = false
     /// 同意周期代次：撤回同意时递增，旧周期排着的设备注册重试据此作废。
@@ -235,6 +241,8 @@ public final class PrivacyGate {
         stage = .none
         initStarted = false
         cycle &+= 1
+        deviceWait = nil
+        networkRecovery?.stop()
         if withdrawalWriteGuard.isUnpersisted {
             scheduleWithdrawalWriteRetry(attempt: 1)
         }
@@ -259,6 +267,7 @@ public final class PrivacyGate {
     public func restartDeviceRegistration() {
         guard initStarted, effectiveDecision == .consented else { return }
         deviceChain &+= 1
+        deviceWait = nil
         attemptDeviceRegister(attempt: 1, cycle: cycle)
     }
 
@@ -281,7 +290,7 @@ public final class PrivacyGate {
 
     // MARK: - 内部
 
-    private var effectiveDecision: PrivacyDecision {
+    var effectiveDecision: PrivacyDecision {
         // 撤回清理未完成，或撤回记录还没落盘：无论记录里写着什么，一律按基本模式（不初始化、不放行完整功能，R2-01、F-ALL-05）。
         if withdrawalWriteGuard.isUnpersisted || store.withdrawalCleanupPending || isBasicModeStored {
             return .basicMode
@@ -371,30 +380,21 @@ public final class PrivacyGate {
         return min(retryBaseMillis << Int64(exponent), retryCapMillis)
     }
 
-    private func attemptDeviceRegister(attempt: Int, cycle attemptCycle: UInt64) {
+    func attemptDeviceRegister(attempt: Int, cycle attemptCycle: UInt64) {
         let chain = deviceChain
-        guard attemptCycle == cycle, effectiveDecision == .consented else {
-            return
+        guard attemptCycle == cycle, effectiveDecision == .consented else { return }
+        runDeviceStep { [weak self] succeeded in
+            guard let self, !succeeded, attemptCycle == cycle, chain == deviceChain else { return }
+            waitForDeviceRetry(afterFailure: attempt, cycle: attemptCycle)
         }
+    }
+
+    /// 执行一次设备注册步骤，有结果时回调；同步步骤抛错算失败。没有登记步骤时不回调。
+    func runDeviceStep(_ done: @escaping (Bool) -> Void) {
         if let deviceRegistration {
-            deviceRegistration { [weak self] succeeded in
-                guard let self, !succeeded, attemptCycle == cycle, chain == deviceChain else { return }
-                retryScheduler.schedule(delayMillis: Self.retryDelayMillis(afterFailure: attempt)) { [weak self] in
-                    guard let self, chain == deviceChain else { return }
-                    attemptDeviceRegister(attempt: attempt + 1, cycle: attemptCycle)
-                }
-            }
-            return
-        }
-        guard let action = steps[PrivacyInitStep.deviceRegister] else {
-            return
-        }
-        do {
-            try action()
-        } catch {
-            retryScheduler.schedule(delayMillis: Self.retryDelayMillis(afterFailure: attempt)) { [weak self] in
-                self?.attemptDeviceRegister(attempt: attempt + 1, cycle: attemptCycle)
-            }
+            deviceRegistration(done)
+        } else if let action = steps[PrivacyInitStep.deviceRegister] {
+            done((try? action()) != nil)
         }
     }
 }
