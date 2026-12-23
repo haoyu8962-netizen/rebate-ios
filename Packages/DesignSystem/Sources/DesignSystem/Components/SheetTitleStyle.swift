@@ -53,6 +53,18 @@ struct ScrollingBody<Content: View>: View {
     }
 }
 
+extension View {
+    /// 半屏滑入时整块一起动。不加的话，半屏挂在导航栈外时 `ScrollingBody` 里的正文直接画在最终位置，底板和标题随后才滑上来。
+    /// iOS 16 没有这个系统能力，维持原样。
+    @ViewBuilder func movesAsOnePiece(_ isSheet: Bool) -> some View {
+        if isSheet, #available(iOS 17.0, *) {
+            geometryGroup()
+        } else {
+            self
+        }
+    }
+}
+
 /// 可选的可访问标识（nil 时不加，既有调用方不变）。
 struct SheetOptionalIdentifier: ViewModifier {
     let id: String?
