@@ -104,9 +104,10 @@ jobs:
 
       # 镜像默认只带 iOS 27。arm64 只限定运行时下载，通用模拟器构建仍编译两种架构。
       # 下载后改登记为普通磁盘映像，否则系统可能中途重新挂载，正在运行的模拟器会被关机。
+      # 再生成公共库缓存，否则开头几十分钟新进程启动极慢。下载 8.5 GB 有时要二十多分钟。
       - &simulator
         name: Prepare iOS 26.5 simulator
-        timeout-minutes: 45
+        timeout-minutes: 60
         working-directory: ios
         shell: bash
         run: |

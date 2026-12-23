@@ -25,6 +25,7 @@ DEBUG = ("packages", *APP, *UI)
 VISUAL = {"wallet": (757, 758, 760), "withdraw": (759,), "profile": (766, 767, 768)}
 # Apple 同时提供 23F73 和 23F77 两个 iOS 26.5。只写 26.5 会随机下到其中一个，这里固定为本机验收用的版本。
 RUNTIME, RUNTIME_BUILD = "com.apple.CoreSimulator.SimRuntime.iOS-26-5", "23F77"
+DYLD_CACHES = Path("/Library/Developer/CoreSimulator/Caches/dyld")
 
 # 仅包装托管作业中的启动步骤。bootstatus 可能先报告 Finished，随后设备已关机。
 # 等原设备的运行时恢复后只重启一次。无法确认时保留首次退出码，重试失败则返回第二次的退出码。
@@ -86,7 +87,7 @@ def prepare_runtime():
     require(os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted", "只能在 GitHub 托管机上重新登记运行时")
     if not registrations():
         subprocess.run(["xcodebuild", "-downloadPlatform", "iOS", "-buildVersion", RUNTIME_BUILD,
-                        "-architectureVariant", "arm64"], check=True, timeout=20 * 60)
+                        "-architectureVariant", "arm64"], check=True, timeout=30 * 60)
     entries = registrations()
     require(entries, f"下载后没有找到 iOS 26.5 ({RUNTIME_BUILD})")
     if any(r["kind"] != "Disk Image" for r in entries):
@@ -99,10 +100,30 @@ def prepare_runtime():
         try:
             if runtime_settled():
                 print(f"iOS 26.5 ({RUNTIME_BUILD}) 已登记为普通磁盘映像", flush=True)
-                return
+                break
         except (subprocess.SubprocessError, json.JSONDecodeError) as exc:
             print(f"服务重启后暂时查不到运行时，{exc}", flush=True)
-    raise ValueError("120 秒内未确认 iOS 26.5 只有一条就绪的普通磁盘映像登记")
+    else:
+        raise ValueError("120 秒内未确认 iOS 26.5 只有一条就绪的普通磁盘映像登记")
+    build_dyld_cache()
+
+
+def build_dyld_cache():
+    """先生成模拟器的公共库缓存，再启动设备。
+
+    没有缓存时，每个新进程都要逐个加载系统库，网页和辅助功能会慢到超时。GitHub 只给镜像预装的运行时生成过。
+    """
+    system = subprocess.check_output(["sw_vers", "-buildVersion"], timeout=60).decode().strip()
+    cache = DYLD_CACHES / system / f"{RUNTIME}.{RUNTIME_BUILD}" / "dyld_sim_shared_cache_arm64"
+    before, start = cache.is_file(), time.monotonic()
+    subprocess.run(["xcrun", "simctl", "runtime", "dyld_shared_cache", "update", RUNTIME], check=True, timeout=10 * 60)
+    # 命令只负责排队，返回时缓存可能还没写完。写完后系统才把它移到这个路径。
+    for _ in range(60):
+        if cache.is_file():
+            print(f"公共库缓存原来{'已有' if before else '没有'}，现已就绪，等待 {time.monotonic() - start:.0f} 秒", flush=True)
+            return
+        time.sleep(10)
+    raise ValueError("10 分钟内没有生成 iOS 26.5 的公共库缓存")
 
 
 def register_as_disk_image(entries):

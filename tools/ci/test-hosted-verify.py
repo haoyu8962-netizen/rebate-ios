@@ -32,11 +32,12 @@ class FakeRuntimeHost:
     IMAGE = "/assets/a.asset/AssetData/Restore/runtime.dmg"
 
     def __init__(self, environment="github-hosted", builds=("23F77",), images=1, delete_after=1, image_after=0, image_first=False,
-                 added="Disk Image", ready_after=0, relapse=False, list_errors=0, mounted=True):
+                 added="Disk Image", ready_after=0, relapse=False, list_errors=0, mounted=True, cache_after=0):
         self.__dict__.update({k: v for k, v in locals().items() if k != "self"})
         self.table, self.calls, self.image = {}, [], False
         self.clock = self.deletes = self.polls = 0
         self.restarted = False
+        self.cache = None
 
     def register(self, kind, build="23F77", state="Ready"):
         uid = f"{len(self.calls):08X}-{len(self.table)}"
@@ -48,6 +49,8 @@ class FakeRuntimeHost:
             return "".join(f"{self.IMAGE}{n or ''}\n" for n in range(self.images)).encode()
         if args == ["xcrun", "simctl", "list", "runtimes", "-j"]:
             return json.dumps({"runtimes": [ci["RUNTIME"]] if self.mounted else []}).encode()
+        if args == ["sw_vers", "-buildVersion"]:
+            return b"26B000\n"
         assert args == ["xcrun", "simctl", "runtime", "list", "-j"], args
         if self.restarted:
             self.polls += 1
@@ -88,6 +91,11 @@ class FakeRuntimeHost:
             self.restarted = True
             if self.relapse:
                 self.register("Patchable Cryptex Disk Image")
+        elif "dyld_shared_cache" in args:
+            assert args == ["xcrun", "simctl", "runtime", "dyld_shared_cache", "update", ci["RUNTIME"]], args
+            assert self.restarted and all(r["state"] == "Ready" for r in self.table.values()), "运行时未就绪就生成缓存"
+            self.cache = self.clock + self.cache_after
+            self.sleep(0)
         else:
             assert args[2] == "chown" or args == ["xcrun", "simctl", "runtime", "scan-and-mount"], args
         if check and code:
@@ -96,18 +104,25 @@ class FakeRuntimeHost:
 
     def sleep(self, seconds):
         self.clock += seconds
+        if self.cache is not None and self.clock >= self.cache:
+            folder = self.caches / "26B000" / f"{ci['RUNTIME']}.23F77"
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "dyld_sim_shared_cache_arm64").touch()
 
     def names(self):
-        words = ("-downloadPlatform", "cp", "delete", "add", "kickstart")
+        words = ("-downloadPlatform", "cp", "delete", "add", "kickstart", "dyld_shared_cache")
         return list(dict.fromkeys(w for c in self.calls for w in words if w in c))
 
     def prepare(self):
         prepare = ci["prepare_runtime"]
-        with patch.object(subprocess, "run", side_effect=self.run), patch("time.sleep", side_effect=self.sleep), \
+        with tempfile.TemporaryDirectory() as folder, \
+                patch.object(subprocess, "run", side_effect=self.run), patch("time.sleep", side_effect=self.sleep), \
                 patch.object(subprocess, "check_output", side_effect=self.query), \
                 patch.dict(os.environ, RUNNER_ENVIRONMENT=self.environment), \
                 contextlib.redirect_stdout(io.StringIO()), \
-                patch.dict(prepare.__globals__, mounted_bundle=lambda info, name: name in info["runtimes"] or None):
+                patch.dict(prepare.__globals__, mounted_bundle=lambda info, name: name in info["runtimes"] or None,
+                           DYLD_CACHES=Path(folder)):
+            self.caches = Path(folder)
             prepare()
 
 
@@ -236,12 +251,13 @@ step "Generated Release" generated_release_conformance
             "登记先消失，映像晚些才清理": dict(image_after=4),
             "映像先消失，登记晚些才清理": dict(image_first=True, delete_after=3),
             "服务重启后暂时查不到，稍后才就绪": dict(list_errors=2, ready_after=5),
+            "命令返回后缓存还没写完": dict(cache_after=300),
         }.items():
             with self.subTest(name):
                 host = FakeRuntimeHost(**options)
                 host.register("Disk Image", build="24B8117")
                 host.prepare()
-                self.assertEqual(host.names(), ["-downloadPlatform", "cp", "delete", "add", "kickstart"])
+                self.assertEqual(host.names(), ["-downloadPlatform", "cp", "delete", "add", "kickstart", "dyld_shared_cache"])
                 self.assertEqual([(r["build"], r["kind"]) for r in host.table.values()],
                                  [("24B8117", "Disk Image"), ("23F77", "Disk Image")])
 
@@ -249,7 +265,7 @@ step "Generated Release" generated_release_conformance
         host = FakeRuntimeHost()
         host.register("Disk Image")
         host.prepare()
-        self.assertEqual(host.names(), ["kickstart"])
+        self.assertEqual(host.names(), ["kickstart", "dyld_shared_cache"])
 
     def test_runtime_is_never_touched_outside_hosted_runners(self):
         for environment in ("self-hosted", ""):
@@ -278,6 +294,12 @@ step "Generated Release" generated_release_conformance
                     host.prepare()
                 self.assertEqual("add" in host.names(), message == "120 秒")
                 self.assertLessEqual(host.clock, 420)
+
+    def test_missing_cache_fails_within_a_limit(self):
+        host = FakeRuntimeHost(cache_after=9999)
+        with self.assertRaisesRegex(ValueError, "公共库缓存"):
+            host.prepare()
+        self.assertLessEqual(host.clock, 660)
 
     def test_boot_retries_once_only_if_this_device_shut_down(self):
         # 执行真实的状态栏函数，模拟首次 bootstatus 正常返回后设备却已关机。
