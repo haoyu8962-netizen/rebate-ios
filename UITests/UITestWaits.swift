@@ -60,12 +60,14 @@ enum UIWait {
 /// 与 App 侧 DebugUITestSignals 同名的信号。
 enum UITestSignalNames {
     static let backgroundSaved = "com.couli.app.debug.uitest.background-saved"
+    static let ordersAtTop = "com.couli.app.debug.uitest.orders-at-top"
 }
 
 /// 一个 Darwin 通知的接收计数（模拟器里 App 与测试进程共用通知中心）。
 final class DarwinSignal: @unchecked Sendable {
     private let lock = NSLock()
     private var received = 0
+    private var lastReceipt: Date?
     private let name: String
 
     init(_ name: String) {
@@ -91,7 +93,15 @@ final class DarwinSignal: @unchecked Sendable {
         lock.withLock { received }
     }
 
+    /// 最近一次收到的时间。
+    var lastReceivedAt: Date? {
+        lock.withLock { lastReceipt }
+    }
+
     private func bump() {
-        lock.withLock { received += 1 }
+        lock.withLock {
+            lastReceipt = Date()
+            received += 1
+        }
     }
 }

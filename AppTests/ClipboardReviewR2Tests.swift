@@ -85,7 +85,7 @@ extension ClipboardWiringTests {
         XCTAssertNil(fixture.clipboard.beginPromptPaste(prompt.id), "读取等待期间点提示条不读")
         XCTAssertEqual(fixture.clipboard.readCount, 1)
         card(link)
-        await settle()
+        await fixture.api.waitForHeldRequest()
         XCTAssertEqual(fixture.api.bodies.count, 1, "第一次交付未被覆盖，照常 parse")
 
         // parse 在途时又出现一条提示条（探测与点击交错）：界面置灰，执行层也拦
@@ -94,7 +94,7 @@ extension ClipboardWiringTests {
         XCTAssertNil(fixture.clipboard.beginPromptPaste(9999), "parse 在途期间点提示条不读")
         XCTAssertEqual(fixture.clipboard.readCount, 1, "读取次数仍为 1")
         fixture.api.release()
-        await settle()
+        await fixture.clipboard.waitForParse()
         XCTAssertEqual(fixture.api.bodies.count, 1, "parse 请求次数仍为 1")
     }
 
@@ -109,11 +109,11 @@ extension ClipboardWiringTests {
         let fromPrompt = clickPrompt(fixture, id: prompt.id)
         XCTAssertNil(fixture.clipboard.beginPaste(entry: ManualPasteAction.entryHome), "读取等待期间常驻卡不读")
         fromPrompt(link)
-        await settle()
+        await fixture.api.waitForHeldRequest()
         XCTAssertNil(fixture.clipboard.beginPaste(entry: ManualPasteAction.entryHome), "parse 在途期间常驻卡不读")
         XCTAssertEqual(fixture.clipboard.readCount, 1)
         fixture.api.release()
-        await settle()
+        await fixture.clipboard.waitForParse()
         XCTAssertEqual(fixture.api.bodies.count, 1)
         XCTAssertTrue(fixture.clipboard.promptPasteEnabled, "请求结束后忙碌解除")
     }

@@ -14,7 +14,7 @@ import Session
 /// - 发码：13900000000 → 42901（Retry-After 120）；13700000000 第一次成功、之后 42901（Retry-After 3600，共性 12 演示）；
 ///   其余成功（60 秒）。
 /// - 登录：验证码 200020 → 20002、200030 → 20003、444444 → 44001、100070 → 10007 processing、104050 → 10405 no_account；
-///   其余成功：13600000000 拿 deletion_only，其余 full；带邀请码时按新号，语法合法 bound，否则 failed 30401。
+///   其余成功：13600000000 拿 deletion_only，其余 full；带邀请码时按新号，K7M4QX（码不存在）或格式错误时 failed 30401，其余 bound。
 final class DebugFakeLoginServer: URLProtocol {
     /// 一次回答：业务码、data 的 JSON 文本、响应头。
     struct Reply {
@@ -286,7 +286,7 @@ final class DebugFakeLoginServer: URLProtocol {
         var bind = ""
         if let invite = body["invite_code"] as? String {
             let valid = invite.count == 6 && invite.allSatisfy { "23456789ABCDEFGHJKLMNPQRSTUVWXYZ".contains($0) }
-            bind = valid ? ",\"invite_bind\":{\"result\":\"bound\",\"code\":null}"
+            bind = valid && invite != "K7M4QX" ? ",\"invite_bind\":{\"result\":\"bound\",\"code\":null}"
                 : ",\"invite_bind\":{\"result\":\"failed\",\"code\":30401}"
         }
         let data = "{\"user_id\":\"debug-user\",\"is_new_user\":\(!bind.isEmpty),\"tokens\":{\"access_token\":"

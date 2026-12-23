@@ -45,7 +45,7 @@ extension ClipboardWiringTests {
         fixture.routing.router.open(RouteRequest(route: "AgentChat", from: .inApp))
         let receive = try XCTUnwrap(fixture.clipboard.beginAgentLookup())
         receive(link)
-        await settle()
+        await fixture.clipboard.waitForParse()
         XCTAssertEqual(fixture.api.bodies.count, 1)
         XCTAssertFalse(try XCTUnwrap(fixture.api.bodies.first).contains("复制这段话"))
         XCTAssertEqual(fixture.routing.router.tabRoot.route, "AgentChat")

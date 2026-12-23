@@ -124,7 +124,7 @@ final class ClipboardBootScopeTests: XCTestCase {
         let prompt = try XCTUnwrap(after.clipboard.prompt, "外部链接出提示条")
         XCTAssertEqual(after.api.bodies.count, 0, "点击前不发请求")
         after.clipboard.promptPasted(prompt.id, text: BootRig.link)
-        await settle()
+        await after.clipboard.waitForParse()
         XCTAssertEqual(after.api.bodies.count, 1, "hash 不是自写：照常 1 次 parse")
         let body = try XCTUnwrap(after.api.bodies.first)
         XCTAssertTrue(body.contains("h.Demo01"))

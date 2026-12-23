@@ -38,7 +38,17 @@ final class BridgeConformanceUITests: XCTestCase {
         let web = app.webViews.firstMatch
         let ids = web.buttons.allElementsBoundByIndex.map(\.label).filter { !Self.separate.contains($0) }
         XCTAssertFalse(ids.isEmpty)
-        for id in ids {
+        // 先通过本页的真实写入用例准备探针。否则上个用例留下的跨应用内容可能弹出粘贴确认，
+        // 读按钮的 tap 会一直等 App 空闲，后面的 allowPaste 赶不上桥接超时。
+        let writeID = "clipboard.write/normal"
+        let write = web.buttons[writeID]
+        guard write.exists else { return XCTFail("缺少剪贴板写入用例") }
+        write.tap()
+        let reportAfterWrite = try waitForReport(app) { $0.item(writeID)?.outcome != nil }
+        guard let written = reportAfterWrite.item(writeID), written.pass == true, written.ok == true else {
+            return XCTFail("未能写入一致性页的剪贴板探针")
+        }
+        for id in ids where id != writeID {
             let button = web.buttons[id]
             guard button.exists else { continue }
             button.tap()

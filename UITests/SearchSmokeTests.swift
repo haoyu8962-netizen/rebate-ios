@@ -91,23 +91,6 @@ final class SearchSmokeTests: XCTestCase {
         Thread.sleep(forTimeInterval: seconds)
     }
 
-    /// 点卡片标题区域进详情（大字号时卡片下半部可能被每屏底部的口径说明区盖住）。
-    private func openCard(_ app: XCUIApplication, _ index: Int) {
-        reveal(app, "search.card.\(index)")
-        element(app, "search.card.\(index)").tapCardBody()
-    }
-
-    /// 滚到某张卡可点（先往下找，找不到再往上找：返回列表时保留了滚动位置）。
-    private func reveal(_ app: XCUIApplication, _ id: String) {
-        let target = element(app, id)
-        for _ in 0..<8 where !(target.exists && target.isHittable) {
-            app.swipeUp()
-        }
-        for _ in 0..<8 where !(target.exists && target.isHittable) {
-            app.swipeDown()
-        }
-    }
-
     func testShotsSearchStates() throws {
         try requireShots()
         let app = launch()
@@ -130,7 +113,7 @@ final class SearchSmokeTests: XCTestCase {
         app.swipeDown()
         app.swipeDown()
         app.swipeDown()
-        app.buttons["价格与返利说明"].firstMatch.tap()
+        openDisclaimer(app)
         pause()
         save(app, "SearchDisclaimerNote")
         app.buttons["知道了"].tap()
@@ -193,7 +176,7 @@ final class SearchSmokeTests: XCTestCase {
         save(app, "Search-states-3")
         SegmentedTab.searchPlatform(app, "pdd").tap()
         XCTAssertTrue(element(app, "search.card.0").waitForExistence(timeout: 10))
-        reveal(app, "search.card.5")
+        reveal(app, element(app, "search.card.5"))
         pause()
         save(app, "Search-pdd-amount-unknown")
         search(app, "slow", waitFor: "search.loading")
@@ -219,15 +202,26 @@ final class SearchSmokeTests: XCTestCase {
         app.swipeUp()
         pause()
         save(app, "Product-2")
-        let names = ["Product-no-rebate", "Product-off-shelf-30141", "Product-ref-expired-30143", "Product-stale",
-                     "Product-price-unavailable"]
-        for (index, name) in names.enumerated() {
+        let states = [
+            ("Product-no-rebate", "product.title", "保温杯"),
+            ("Product-off-shelf-30141", "product.offShelf", ""),
+            ("Product-ref-expired-30143", "product.refExpired", ""),
+            ("Product-stale", "product.title", "洗衣凝珠"),
+            ("Product-price-unavailable", "product.title", "卷纸"),
+        ]
+        for (index, state) in states.enumerated() {
+            let (name, id, title) = state
             app.buttons["返回"].firstMatch.tap()
             if index == 0 {
                 search(app, "states")
             }
             openCard(app, index)
-            XCTAssertTrue(element(app, "product.back").waitForExistence(timeout: 10) || app.buttons["返回"].exists)
+            let detail = element(app, id)
+            XCTAssertTrue(detail.waitForExistence(timeout: 10), "未进入对应详情状态：\(name)")
+            if !title.isEmpty {
+                XCTAssertTrue(detail.label.contains(title), "打开的商品不对：\(name)")
+            }
+            XCTAssertTrue(app.buttons["返回"].exists, "详情页可返回")
             pause(1)
             save(app, name)
         }
@@ -253,8 +247,7 @@ final class SearchSmokeTests: XCTestCase {
             save(app, prefix + "Search-2")
             app.swipeDown()
             app.swipeDown()
-            reveal(app, "search.card.0")
-            element(app, "search.card.0").buttons["价格与返利说明"].firstMatch.tap()
+            openDisclaimer(app)
             pause()
             save(app, prefix + "DisclaimerNote")
             app.buttons["知道了"].tap()
@@ -267,5 +260,49 @@ final class SearchSmokeTests: XCTestCase {
             save(app, prefix + "Product-2")
             app.terminate()
         }
+    }
+}
+
+private extension SearchSmokeTests {
+    func openCard(_ app: XCUIApplication, _ index: Int) {
+        let card = element(app, "search.card.\(index)")
+        reveal(app, card, relativeY: 0.1) // 与 tapCardBody 的点击位置一致
+        card.tapCardBody()
+    }
+
+    func openDisclaimer(_ app: XCUIApplication) {
+        let note = element(app, "search.card.0").buttons["价格与返利说明"].firstMatch
+        reveal(app, note)
+        note.tap()
+        XCTAssertTrue(app.buttons["知道了"].waitForExistence(timeout: 5), "打开价格与返利说明")
+    }
+
+    /// 卡片可见时，正文落点或说明按钮仍可能被底部常驻区遮挡。只在列表可见部分慢拖半屏，避免跳过目标。
+    func reveal(_ app: XCUIApplication, _ target: XCUIElement, relativeY: CGFloat = 0.5) {
+        let list = element(app, "search.results")
+        XCTAssertTrue(list.waitForExistence(timeout: 10))
+        let footer = element(app, "search.disclaimerFooter")
+        let viewport = list.frame
+        let bottom = footer.exists ? min(viewport.maxY, footer.frame.minY) : viewport.maxY
+        let height = bottom - viewport.minY
+        XCTAssertGreaterThan(height, 0)
+        let top = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+        let upper = top.withOffset(CGVector(dx: 0, dy: height * 0.25))
+        let lower = top.withOffset(CGVector(dx: 0, dy: height * 0.75))
+        for step in 0...16 {
+            let frame = target.exists ? target.frame : nil
+            let tapY = frame.map { $0.minY + $0.height * relativeY }
+            if let tapY, tapY > viewport.minY, tapY < bottom, target.isHittable {
+                return
+            }
+            if step == 16 {
+                break
+            }
+            // 未创建的行先向后找，再反向找；已知位置时直接朝目标滚动。
+            let forward = tapY.map { $0 > viewport.minY + height / 2 } ?? (step < 8)
+            let (start, end) = forward ? (lower, upper) : (upper, lower)
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        XCTFail("目标未进入可点击的结果区：\(target)")
     }
 }

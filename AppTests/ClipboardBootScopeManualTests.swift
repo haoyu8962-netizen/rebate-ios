@@ -59,7 +59,7 @@ final class ClipboardBootScopeManualTests: XCTestCase {
             fixture.clipboard.sceneActive()
             XCTAssertTrue(fixture.clipboard.writer.write(BootRig.link))
             fixture.clipboard.pasted(entry: entry, text: BootRig.link)
-            await settle()
+            await fixture.clipboard.waitForParse()
             XCTAssertEqual(fixture.api.bodies.count, 1, "\(entry)：App 写过的淘口令手动粘贴照常 1 次 parse")
             XCTAssertTrue(try XCTUnwrap(fixture.api.bodies.first).contains("h.Demo01"), entry)
         }
@@ -102,10 +102,10 @@ final class ClipboardBootScopeManualTests: XCTestCase {
         let before = snapshot(store)
         XCTAssertEqual(before.compactMap(\.self).count, recordKeys.count, "前提：五个键都已落盘 \(before)")
         fixture.clipboard.pasted(entry: ManualPasteAction.entryHome, text: BootRig.link)
-        await settle()
+        await fixture.clipboard.waitForParse()
         fixture.routing.router.path = [RouteDestination(route: "Search")]
         fixture.clipboard.pasted(entry: ManualPasteAction.entrySearchTyping, text: BootRig.otherLink)
-        await settle()
+        await fixture.clipboard.waitForParse()
         XCTAssertEqual(fixture.api.bodies.count, 2)
         XCTAssertEqual(snapshot(store), before, "手动粘贴不读不写 self_written*、ios_change_seen*")
     }

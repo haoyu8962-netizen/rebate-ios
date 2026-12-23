@@ -8,7 +8,7 @@ enum SearchScrollSpace {
     static let name = "search.results.viewport"
 }
 
-/// 各结果卡在列表视口坐标系里的框（序号 → 框）；LazyVStack 只上报已建出的卡。
+/// 各结果卡在列表视口坐标系里的框（序号 → 框）；LazyVGrid 只上报已建出的卡。
 struct SearchCardFramesKey: PreferenceKey {
     static let defaultValue: [Int: CGRect] = [:]
 
