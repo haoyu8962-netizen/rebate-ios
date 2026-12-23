@@ -11,6 +11,15 @@ extension LoginService {
 
     static let phoneInvalidData: [String: Any] = ["fields": ["phone"], "reason": PhoneNumber.reasonInvalid]
 
+    /// 本机清会话（当前会话）：ApiClient 按此刻的世代清令牌并换代 → Router.sessionEnded（清 pending_action、作废回查）
+    /// → 同步会话状态。
+    public func clearLocalSession() {
+        let generation = client.sessionGeneration
+        _ = client.signOut(expectedGeneration: generation)
+        host.sessionEnded(throughSession: generation)
+        host.sessionSynced()
+    }
+
     static func otherFailure(_ result: ApiResult) -> LoginOutcome {
         switch result {
         case let .sessionNotSaved(reason, traceId):
@@ -31,6 +40,12 @@ extension LoginService {
         default:
             return LoginOutcome("service_error", textKey: genericKey)
         }
+    }
+
+    /// 短信验证码错误（20002）或过期（20003）：服务端确定没有建号（BR-INV-04 待绑定码放回）。
+    static func codeRejected(_ result: ApiResult) -> Bool {
+        guard case let .failure(code, _, _, _, _, _) = result else { return false }
+        return code == 20002 || code == 20003
     }
 
     static func trace6(_ traceId: String?) -> String {

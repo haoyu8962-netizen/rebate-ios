@@ -85,7 +85,7 @@ final class PendingInviteApp17cTests: XCTestCase {
 
     // MARK: - C1 容器
 
-    /// set 替换旧码；peek 只读不取走；remove、clear 清空；consumeForRequest 取一次即空。
+    /// set 替换旧码；peek 只读不取走；remove、clear 清空；consumeForRequest 取一次即空，settleRequest 只结算这一次。
     func testContainerSetReplacesPeekKeepsRemoveAndConsumeClear() {
         let pending = PendingInviteCode()
         XCTAssertNil(pending.peek())
@@ -96,7 +96,11 @@ final class PendingInviteApp17cTests: XCTestCase {
         XCTAssertEqual(pending.peek(), codeK, "peek 不取走")
         XCTAssertEqual(pending.consumeForRequest(), codeK)
         XCTAssertNil(pending.peek(), "取出即清空")
+        pending.settleRequest(putBack: false)
+        XCTAssertNil(pending.peek(), "不放回就丢掉")
         XCTAssertNil(pending.consumeForRequest())
+        pending.settleRequest(putBack: true)
+        XCTAssertNil(pending.peek(), "没带码的请求没有可放回的，也不会放回更早那一份")
         pending.set(codeP)
         pending.remove()
         XCTAssertNil(pending.peek(), "【移除】即丢弃")

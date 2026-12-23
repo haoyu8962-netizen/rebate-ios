@@ -62,20 +62,6 @@ extension PendingInviteApp17cTests {
         XCTAssertNil(body(1)["invite_code"])
     }
 
-    /// G18：已带码提交、服务端回验证码错误（20002）也清除（「提交后不论结果都清除」）；下一次不再带。
-    func testSubmittedButRejected20002StillClears() async {
-        install([failReply(20002), okReply(loginData(scope: "full"))])
-        let (env, pending) = harness()
-        pending.set(codeK)
-        let wrong = await submit(env)
-        XCTAssertEqual(wrong.stateRaw, "code_error")
-        XCTAssertEqual(loginRequests.count, 1)
-        XCTAssertEqual(body(0)["invite_code"] as? String, codeK, "已提交")
-        XCTAssertNil(pending.peek(), "提交后不论结果都清")
-        _ = await submit(env)
-        XCTAssertNil(body(1)["invite_code"])
-    }
-
     /// G18（第 2 版，review r1 S1-2）：带码请求已到假服务、随后传输失败（断连，transportFailure）也清本次提交那份码，
     /// 不放回；重试（下一次提交）不再带。
     func testSubmittedThenTransportFailureStillClears() async {

@@ -215,8 +215,10 @@ final class LoginHarness {
     /// 刷新成功通知带的刷新来源（共性 19）。
     let refreshOrigins: MutableBox<[SessionRefreshOrigin]>
 
-    /// `saveGate`：给了就在写令牌处放一个可控同步点（`GatedSessionTokens`，APP-05a 共性 24 的交错测试）。
-    init(saveGate: SaveGate? = nil) {
+    /// `saveGate`：写令牌处的可控同步点（APP-05a 共性 24）；`beforeSend`：每次组请求前先等它；`reRegister`：10402 后的重新注册。
+    init(saveGate: SaveGate? = nil, device: any DeviceCredentials = StubDevice(),
+         beforeSend: @escaping @Sendable () async -> Void = {},
+         reRegister: @escaping @Sendable () async -> Bool = { false }) {
         let tokens = MemorySessionTokens()
         let update = MutableBox<RouterLoginHost.Update>(.supported)
         let clock = MutableBox<Int64>(1_700_000_000_000)
@@ -240,12 +242,13 @@ final class LoginHarness {
         client = ApiClient(
             identity: ClientIdentity(platform: "ios", appVersion: "9.9.9", build: "1", channel: "appstore"),
             context: {
-                NetworkContext(
+                await beforeSend()
+                return NetworkContext(
                     privacy: PrivacyRaw.full, environmentSettled: true, credentialsReadable: true,
                     update: networkUpdate(), apiBaseURL: URL(string: "https://api.test.invalid")
                 )
             },
-            device: StubDevice(),
+            device: device,
             tokens: saveGate.map { GatedSessionTokens(inner: tokens, gate: $0) } ?? tokens,
             pendingKeys: PendingKeyStore(backend: MemoryPendingKeyBackend(), clock: { 0 }),
             hooks: NetworkHooks(onForceUpdate: { _ in
@@ -255,7 +258,7 @@ final class LoginHarness {
                     update.value = .below
                     routerRef.value?.enterForceUpdate()
                 }
-            }, sessionRefreshed: { generation, origin in
+            }, reRegisterDevice: { _, _ in await reRegister() }, sessionRefreshed: { generation, origin in
                 refreshed.value.append(generation)
                 origins.value.append(origin)
             }),

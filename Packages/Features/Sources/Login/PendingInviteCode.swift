@@ -6,11 +6,15 @@ import Foundation
 /// - 存放：只在内存，有效期为本次进程；不持久化、不上传，也没有静态共享——App 只构造一份（AppLogin），剪贴板、登录页、
 ///   登录请求、以后的一键登录都用这一份（G21）。离开登录页不丢（Q1）。
 /// - 写入时规范化并按 BR-INV-01 字符集校验 6 位；不合格的不写入，原码不动（F-HM-52：避免带上超长值让整次登录 20001）。
-/// - 清除：登录页【移除】（`remove`）；随短信 / 一键登录请求带上时当场取走（`consumeForRequest`，之后不论结果都不再带，G18）；
+/// - 清除：登录页【移除】（`remove`）；随短信 / 一键登录请求带上时当场取走（`consumeForRequest`，G18）；
 ///   撤回同意、基本模式、切换环境（`clear`，App 接线）。第三方登录与绑手机不碰它（留给 InviteBackfill 预填，APP-17b）。
+/// - 放回（负责人 2026-12-23）：取走后留一份底，请求结束时由 `settleRequest` 决定放回还是丢掉。在途期间又确认了新码、点了移除、
+///   清除或退出登录（`forgetSubmitted`）的，底当场作废，之后不会再放回。
 @MainActor
 public final class PendingInviteCode: ObservableObject {
     @Published private var code: String?
+    /// 在途登录请求带走的那一份；没有在途请求、或已作废时为 nil。同一时刻只有一个登录请求（LoginService 的 BUSY）。
+    private var submitted: String?
 
     public init() {}
 
@@ -19,6 +23,7 @@ public final class PendingInviteCode: ObservableObject {
         let normalized = InviteField.normalize(value)
         guard !normalized.isEmpty, InviteField.decide(normalized, context: [:]).valid == true else { return }
         code = normalized
+        submitted = nil
     }
 
     /// 只读，不取走（登录页小字行、InviteBackfill 预填用）。
@@ -29,17 +34,33 @@ public final class PendingInviteCode: ObservableObject {
     /// 登录页小字行的【移除】：丢弃。
     public func remove() {
         code = nil
+        submitted = nil
     }
 
-    /// 取出并清空：只给短信（以后一键）登录请求在本地校验全部通过、即将发出时调用。
+    /// 取出并清空：只给短信（以后一键）登录请求在本地校验全部通过、即将发出时调用；请求结束后必须调用 `settleRequest`。
     public func consumeForRequest() -> String? {
-        defer { code = nil }
-        return code
+        submitted = code
+        code = nil
+        return submitted
+    }
+
+    /// 登录请求结束。`putBack`：确定服务端没有建号（从没发出，或验证码错误 / 过期），放回去给下次登录带上。
+    public func settleRequest(putBack: Bool) {
+        if putBack, let submitted {
+            code = submitted
+        }
+        submitted = nil
+    }
+
+    /// 退出登录：在途请求带走的那一份不再放回；还没提交的码不动。
+    public func forgetSubmitted() {
+        submitted = nil
     }
 
     /// 撤回同意、基本模式、切换环境时清除。
     public func clear() {
         code = nil
+        submitted = nil
     }
 }
 

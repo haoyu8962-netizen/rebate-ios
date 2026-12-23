@@ -7,8 +7,8 @@ import Session
 /// - 发码：先规范化，不合法本地给 20001 同一文案、不发出；同一号码截止前不再发出；成功 60 秒倒计时，42901 按 Retry-After；
 /// - 登录：手机号、6 位码、协议勾选时刻齐全才发；带包内协议版本与勾选 / 确认时刻；ApiClient 保存会话成功才算登录成功，
 ///   之后按 AfterLogin.plan 依次执行；
-/// - 邀请码（APP-17c，BR-INV-06）：只带待绑定码 `pendingInvite`，本地校验与 BUSY 都通过、即将发出时当场取走，之后不论结果都
-///   不再带（G18），在途期间新到的码不受影响；受限登录不读不清（G07）；
+/// - 邀请码（APP-17c，BR-INV-06）：只带待绑定码 `pendingInvite`，本地校验与 BUSY 都通过、即将发出时当场取走；从没发出、
+///   验证码错误或过期时放回（BR-INV-04，2026-12-23），其余不再带；在途期间新到的码不受影响；受限登录不读不清（G07）；
 /// - 归属（共性 1）：发码、登录、受限复查都以本次尝试的 `AttemptOwner` 发出（`ApiClient.send(_:isValid:)`），并在可取消的
 ///   Task 里运行。`invalidateAttempt` 同步作废归属并取消这些 Task（传输层随 Task 取消）；ApiClient 在保存会话的同一把锁里
 ///   核对归属，迟到的旧响应不保存会话、不通知 Router、不恢复待办；
@@ -197,11 +197,15 @@ public final class LoginService {
         loggingIn = true
         let client = client
         let saved = SavedGeneration()
+        let written = RequestWritten()
         let result = await run {
             await client.send(ApiCall(operationId: LoginErrorMapper.loginBySms, body: text),
-                              isValid: { attempt.isValid }, onSessionSaved: { saved.record($0) })
+                              isValid: { attempt.isValid }, onSessionSaved: { saved.record($0) },
+                              onWritten: { written.record() })
         }
         loggingIn = false
+        // BR-INV-04：只有从没发出、验证码错误或过期这两种确定没有建号的才放回；页面已离开也一样
+        pendingInvite?.settleRequest(putBack: !written.value || Self.codeRejected(result))
         // APP-05b：短信登录的账号一定绑了手机号（守卫按已绑手机，共性第 13 条「本次短信登录完成」）
         recordCommit(saved.value, phoneBound: true)
         switch result {
@@ -229,6 +233,7 @@ public final class LoginService {
         let generation = owner?.generation ?? client.sessionGeneration
         if client.sessionGeneration == generation {
             invalidateAttempt()
+            pendingInvite?.forgetSubmitted()
         }
         loggingOut = true
         if client.isolatedSessionScope != nil {
@@ -254,15 +259,6 @@ public final class LoginService {
             host.sessionSynced()
             return true
         }
-    }
-
-    /// 本机清会话（当前会话）：ApiClient 按此刻的世代清令牌并换代 → Router.sessionEnded（清 pending_action、作废回查）
-    /// → 同步会话状态。
-    public func clearLocalSession() {
-        let generation = client.sessionGeneration
-        _ = client.signOut(expectedGeneration: generation)
-        host.sessionEnded(throughSession: generation)
-        host.sessionSynced()
     }
 
     // MARK: - 登录成功

@@ -50,6 +50,20 @@ final class SavedGeneration: @unchecked Sendable {
     }
 }
 
+/// 一次登录请求有没有写出过（ApiClient 在结果返回前写入，之后在主线程读）。
+final class RequestWritten: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored = false
+
+    var value: Bool {
+        lock.withLock { stored }
+    }
+
+    func record() {
+        lock.withLock { stored = true }
+    }
+}
+
 /// 发码结果。
 public struct SendCodeOutcome: Equatable, Sendable {
     /// 这个号码上次成功发码的倒计时还没到：不再发出，页面直接进验证码步继续输入已收到的码（APP-05a 共性 5）。
