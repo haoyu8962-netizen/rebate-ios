@@ -120,7 +120,8 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
                 }
                 lock.withLock {
                     tasks[id] = task
-                    let admitted = isCurrent() && !(cancelWithTask && Task.isCancelled)
+                    // 先看取消、最后问闭包：闭包放行就一定启动，调用方据此记「已写出」，之后不能再否决（BR-INV-04）。
+                    let admitted = !(cancelWithTask && Task.isCancelled) && isCurrent()
                     probe?.admitted(admitted)
                     if !admitted {
                         // 先取消再启动：任务直接以 cancelled 结束，请求不会发出。

@@ -142,10 +142,12 @@ extension ApiClient {
 public extension ApiClient {
     /// 登录尝试的发送（APP-05a 共性 1、24；APP-04 共性 68）：`isValid` 同 `send(_:isValid:)`，并在保存登录会话的同一把锁里
     /// 再核对一次；保存成功时在这把锁里以保存后的会话世代调用 `onSessionSaved`（只做记录，不得回调 ApiClient）。
+    /// `onWritten`：请求确实写出过（`RunOptions.onWritten`），在结果返回之前调用。
     func send(
         _ call: ApiCall,
         isValid: @escaping @Sendable () -> Bool,
-        onSessionSaved: @escaping @Sendable (UInt64) -> Void
+        onSessionSaved: @escaping @Sendable (UInt64) -> Void,
+        onWritten: (@Sendable () -> Void)? = nil
     ) async -> ApiResult {
         guard let operation = ApiOperations.byId(call.operationId) else {
             return .localReject(reason: LocalRejectReason.invalidCall)
@@ -153,6 +155,7 @@ public extension ApiClient {
         var options = RunOptions(epoch: currentEpoch)
         options.callValid = isValid
         options.onSessionSaved = onSessionSaved
+        options.onWritten = onWritten
         return await run(call, operation, isReplay: false, options: options)
     }
 
