@@ -103,23 +103,23 @@ jobs:
           printf '%s\n' "$PWD" "$PWD/xcodegen/bin" >> "$GITHUB_PATH"
 
       # 镜像默认只带 iOS 27。arm64 只限定运行时下载，通用模拟器构建仍编译两种架构。
+      # 下载后改登记为普通磁盘映像，否则系统可能中途重新挂载，正在运行的模拟器会被关机。
       - &simulator
         name: Prepare iOS 26.5 simulator
-        timeout-minutes: 30
+        timeout-minutes: 45
+        working-directory: ios
         shell: bash
         run: |
           set -euo pipefail
           runtime=com.apple.CoreSimulator.SimRuntime.iOS-26-5
-          runtimes="$(xcrun simctl list runtimes available)"
-          if [[ "$runtimes" != *"$runtime"* ]]; then
-              xcodebuild -downloadPlatform iOS -buildVersion 26.5 -architectureVariant arm64
-          fi
+          python3 -I -B tools/ci/hosted-verify.py prepare-runtime
           device="$(xcrun simctl create 'iPhone 17' com.apple.CoreSimulator.SimDeviceType.iPhone-17 "$runtime")"
           if [[ ! "$device" =~ ^[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$ ]]; then
               echo "simctl 未返回有效的模拟器编号" >&2
               exit 1
           fi
           echo "COULI_SIM_DESTINATION=platform=iOS Simulator,id=$device" >> "$GITHUB_ENV"
+          echo "SIM_READY_AT=$(date '+%Y-%m-%d %H:%M:%S')" >> "$GITHUB_ENV"
 
       - name: Verify builds and enumerate tests
         id: verify
@@ -147,6 +147,22 @@ jobs:
                   }
               ' "$log"
           done
+
+      # 区分代码问题和托管机问题。只列出系统卸载运行时、关闭模拟器的记录。
+      - &shutdowns
+        name: Show simulator shutdowns
+        if: failure() && env.SIM_READY_AT != ''
+        timeout-minutes: 5
+        continue-on-error: true
+        shell: bash
+        run: |
+          xcrun simctl runtime list
+          log show --start "$SIM_READY_AT" --style compact \
+              --predicate 'process == "simdiskimaged" OR process CONTAINS "CoreSimulatorService"' |
+              awk '/on an unmounting volume|duplicate of existing image|force unmount/ {
+                       if (++count <= 20) print "模拟器 | " substr($0, 1, 300)
+                   }
+                   END { if (!count) print "模拟器 | 没有发现系统卸载运行时的记录" }'
 
   tests:
     needs: build
@@ -181,6 +197,7 @@ jobs:
           COULI_DERIVED_DATA: ${{ runner.temp }}/DerivedData
           PART: ${{ toJSON(matrix) }}
         run: python3 -I -B tools/ci/hosted-verify.py test
+      - *shutdowns
 
   # 保留原有的 verify 检查名。取消、缺组、重跑超限都不能通过。
   verify:
