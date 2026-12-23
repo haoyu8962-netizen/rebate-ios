@@ -8,7 +8,7 @@ import UIKit
 @testable import Web
 import XCTest
 
-/// LINT-STYLE-ios ③：警示、错误的浅底用状态底色令牌，不拿状态字色叠透明度代替（叠出来的底在深色下不达标，也不随令牌换值）。
+/// LINT-STYLE-ios ③：警示、错误的浅底用状态底色令牌，不拿状态字色叠透明度代替（叠出来的不是验收过对比度的那一对颜色，令牌换值时也不跟着变）。
 /// 渲染生产视图、数令牌底色的像素；旧写法叠出来的颜色与令牌差十个色阶以上，容差 3 分得开（`testJudgeRejectsOldTint` 自证）。
 @MainActor
 enum StatusTintJudge {
