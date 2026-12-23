@@ -144,5 +144,6 @@ final class WalletVisualSnapshotTests: WalletVisualTestCase {
                 assertSnapshot(of: image, as: .image(precision: 0.99, perceptualPrecision: 0.98), named: shot.name,
                                file: file, testName: testName, line: line)
             }
+        assertSnapshotHeader(of: image, named: shot.name, file: file, testName: testName, line: line)
     }
 }
