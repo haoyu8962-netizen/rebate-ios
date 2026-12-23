@@ -23,6 +23,7 @@ final class StepUpVisualSnapshotTests: StepUpVisualTestCase {
                 assertSnapshot(of: image, as: .image(precision: 0.99, perceptualPrecision: 0.98), named: name,
                                file: file, testName: testName, line: line)
             }
+        assertSnapshotHeader(of: image, named: name, file: file, testName: testName, line: line)
     }
 
     // D10-3641：原 testBoards 前置由提现挪到改收款（openSheet 换宿主），快照名 WithdrawStepUp-* → PayoutStepUp-*

@@ -13,6 +13,7 @@
 | 设计令牌 | `contracts/snapshot/design/design-tokens.json`（从规划仓库 `design/tokens/design-tokens.json` 按 `contract.lock` 转写） |
 | 设计稿 | `../couli-runs/design-hifi/`（`GUIDE.md`、`flow-map.md`、`adaptation-a11y-spec.md`、`project/*.dc.html`） |
 | 界面规则（改任何界面前先读；设计稿只管信息结构，控件外形用系统的） | 规划仓库 `../couli` 的 `design/ui-rules/README.md` 与 `design/ui-rules/ios.md`（读远端主干，同上） |
+| 已知的坑、排障结论、本机测试的假失败 | `docs/dev-notes.md`（只记结论；过程写在 PR） |
 
 ## 2. 命令
 

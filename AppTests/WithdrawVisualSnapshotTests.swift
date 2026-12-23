@@ -166,6 +166,7 @@ final class WithdrawVisualSnapshotTests: WithdrawVisualTestCase {
                 assertSnapshot(of: shotImage, as: .image(precision: 0.99, perceptualPrecision: 0.98), named: shot.name,
                                file: file, testName: testName, line: line)
             }
+        assertSnapshotHeader(of: shotImage, named: shot.name, file: file, testName: testName, line: line)
     }
 
     /// 就绪测量之外再核执行器状态：不是待确认的镜头不能带未决记录（T2 正是这样错图）。

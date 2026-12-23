@@ -304,7 +304,7 @@ private struct ModalOverlayModifier<Panel: View>: ViewModifier {
             if isPresented {
                 scrim
                     .transition(.opacity)
-                panel()
+                panel().movesAsOnePiece(alignment == .bottom)
                     // 弹窗四周留 24；半屏顶部留 24（最大高 = 可视高度 − 顶部安全区 − 24）。
                     .padding(alignment == .center ? .all : .top, CouliSpacing.s6)
                     .offset(y: drag)
