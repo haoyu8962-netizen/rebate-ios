@@ -41,6 +41,7 @@ final class PayoutVisualSnapshotTests: PayoutVisualTestCase {
                     assertSnapshot(of: frame, as: .image(precision: 0.99, perceptualPrecision: 0.98), named: shot.name,
                                    file: file, testName: testName, line: line)
                 }
+            assertSnapshotHeader(of: frame, named: shot.name, file: file, testName: testName, line: line)
         }
     }
 
