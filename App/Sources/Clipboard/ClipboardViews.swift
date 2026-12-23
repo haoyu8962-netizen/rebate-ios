@@ -261,7 +261,7 @@ private struct ErrorNoticeRow: View {
         .padding(.vertical, CouliSpacing.s2)
         .background(
             RoundedRectangle(cornerRadius: CouliRadius.button, style: .continuous)
-                .fill(CouliColor.statusErrorText.opacity(0.08))
+                .fill(CouliColor.token("status.error.background"))
         )
         .accessibilityElement(children: .contain)
     }
