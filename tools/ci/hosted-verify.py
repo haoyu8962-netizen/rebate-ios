@@ -8,6 +8,7 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from collections import defaultdict
 from pathlib import Path
@@ -22,6 +23,8 @@ APP = ("app1", "app2")
 UI = ("ui1", "ui2", "ui3", "ui4")
 DEBUG = ("packages", *APP, *UI)
 VISUAL = {"wallet": (757, 758, 760), "withdraw": (759,), "profile": (766, 767, 768)}
+# Apple 同时提供 23F73 和 23F77 两个 iOS 26.5。只写 26.5 会随机下到其中一个，这里固定为本机验收用的版本。
+RUNTIME, RUNTIME_BUILD = "com.apple.CoreSimulator.SimRuntime.iOS-26-5", "23F77"
 
 # 仅包装托管作业中的启动步骤。bootstatus 可能先报告 Finished，随后设备已关机。
 # 等原设备的运行时恢复后只重启一次。无法确认时保留首次退出码，重试失败则返回第二次的退出码。
@@ -58,6 +61,80 @@ def mounted_bundle(info, runtime):
         except (OSError, plistlib.InvalidFileException, ExpatError):
             pass
     return None
+
+
+def registrations():
+    data = subprocess.check_output(["xcrun", "simctl", "runtime", "list", "-j"], timeout=60)
+    return [r for r in json.loads(data).values() if r.get("build") == RUNTIME_BUILD]
+
+
+def runtime_settled():
+    entries = registrations()
+    if [(r["kind"], r["state"]) for r in entries] != [("Disk Image", "Ready")]:
+        return False
+    info = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "runtimes", "-j"], timeout=60))
+    return mounted_bundle(info, RUNTIME) is not None
+
+
+def prepare_runtime():
+    """下载 iOS 26.5，改登记为普通磁盘映像。
+
+    下载得到的运行时按 cryptex 登记，系统可能中途重新挂载，正在运行的模拟器随之关机（Apple 191574717）。
+    做法同 GitHub 对预装运行时的修复 actions/runner-images#15416，普通磁盘映像不会被重新挂载。
+    """
+    # 会删除已有登记，绝不能在开发者自己的电脑上执行。
+    require(os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted", "只能在 GitHub 托管机上重新登记运行时")
+    if not registrations():
+        subprocess.run(["xcodebuild", "-downloadPlatform", "iOS", "-buildVersion", RUNTIME_BUILD,
+                        "-architectureVariant", "arm64"], check=True, timeout=20 * 60)
+    entries = registrations()
+    require(entries, f"下载后没有找到 iOS 26.5 ({RUNTIME_BUILD})")
+    if any(r["kind"] != "Disk Image" for r in entries):
+        register_as_disk_image(entries)
+    # 与重启机器等效，让系统立刻按新登记挂载。重复登记在这里就会暴露，不会拖到测试中途。
+    subprocess.run(["sudo", "-n", "launchctl", "kickstart", "-k",
+                    "system/com.apple.CoreSimulator.simdiskimaged"], check=True)
+    for _ in range(12):
+        time.sleep(10)
+        try:
+            if runtime_settled():
+                print(f"iOS 26.5 ({RUNTIME_BUILD}) 已登记为普通磁盘映像", flush=True)
+                return
+        except (subprocess.SubprocessError, json.JSONDecodeError) as exc:
+            print(f"服务重启后暂时查不到运行时，{exc}", flush=True)
+    raise ValueError("120 秒内未确认 iOS 26.5 只有一条就绪的普通磁盘映像登记")
+
+
+def register_as_disk_image(entries):
+    found = subprocess.check_output(["sudo", "-n", "find", *sorted({r["path"] for r in entries}),
+                                     "-name", "*.dmg", "-size", "+100M"], timeout=60)
+    images = found.decode().splitlines()
+    require(len(images) == 1, f"运行时应有一个映像文件，实际 {len(images)} 个")
+    with tempfile.TemporaryDirectory() as directory:
+        # 删除登记会连映像一起删掉，先留一份。同一磁盘上是即时克隆，不多占空间。
+        copy = str(Path(directory) / f"{RUNTIME_BUILD}.dmg")
+        subprocess.run(["sudo", "-n", "cp", "-c", images[0], copy], check=True)
+        subprocess.run(["sudo", "-n", "chown", str(os.getuid()), copy], check=True)
+        remove_registrations(images[0])
+        # 默认会校验 Apple 签名，并等到挂载完成。
+        subprocess.run(["xcrun", "simctl", "runtime", "add", copy], check=True, timeout=10 * 60)
+
+
+def remove_registrations(image):
+    # 映像还在时系统会再次登记它，随后的 add 就会因重复而失败。删除可能推迟，也可能只删登记、留下映像（退出 30），
+    # 所以不看 delete 的退出码，反复核对到登记和映像都消失。
+    for attempt in range(31):
+        if attempt:
+            time.sleep(10)
+        entries = registrations()
+        left = subprocess.run(["sudo", "-n", "test", "-e", image]).returncode == 0
+        if not entries and not left:
+            return
+        for entry in entries:
+            subprocess.run(["xcrun", "simctl", "runtime", "delete", entry["identifier"]])
+        if not entries and attempt % 3 == 2:
+            subprocess.run(["xcrun", "simctl", "runtime", "scan-and-mount"])
+    raise ValueError(f"5 分钟内没有清除原登记，剩余 {len(entries)} 条，映像{'仍在' if left else '已删除'}")
 
 
 def wait_for_runtime(udid):
@@ -334,6 +411,12 @@ def output(key, value):
 
 def main(command):
     env = os.environ
+    if command == "prepare-runtime":
+        try:
+            prepare_runtime()
+        except (KeyError, ValueError, OSError, subprocess.SubprocessError) as exc:
+            sys.exit(f"无法准备 iOS 26.5 模拟器，{exc}")
+        return
     if command == "failures":
         try:
             report_failures(Path(sys.argv[2]))
@@ -365,7 +448,7 @@ def main(command):
         run(program(entry), logs)
         output(entry["part"], coverage(entry, logs) if entry["part"] in DEBUG else 0)
     else:
-        raise SystemExit("用法：hosted-verify.py build | test | check | wait-runtime <UDID> | failures <log>")
+        raise SystemExit("用法：hosted-verify.py build | test | check | prepare-runtime | wait-runtime <UDID> | failures <log>")
 
 
 if __name__ == "__main__":
