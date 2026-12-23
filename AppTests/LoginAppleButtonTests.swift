@@ -30,6 +30,8 @@ final class LoginAppleButtonTests: MeTestCase {
         let fill: ProductVisualPixels.RGB
         let black: Int
         let white: Int
+        /// 按钮左右各 6pt（避开圆角的上下段）里不是底色的像素数：应为 0，否则图形或文字顶到边了。
+        let clipped: Int
     }
 
     private static let id = "login.apple"
@@ -112,9 +114,15 @@ final class LoginAppleButtonTests: MeTestCase {
         let shot = ProductVisualPixels(ProductVisualRender.image(canvas.window))
         let black = ProductVisualPixels.RGB(red: 0, green: 0, blue: 0)
         let white = ProductVisualPixels.RGB(red: 255, green: 255, blue: 255)
-        return Look(fill: shot.color(at: CGPoint(x: rect.minX + rect.width / 8, y: rect.minY + 4)),
-                    black: shot.count(in: rect) { $0.near(black, tolerance: 8) },
-                    white: shot.count(in: rect) { $0.near(white, tolerance: 8) })
+        let fill = shot.color(at: CGPoint(x: rect.minX + rect.width / 8, y: rect.minY + 4))
+        let middle = rect.insetBy(dx: 1, dy: CouliRadius.button)
+        let sides = [middle.minX, middle.maxX - 6].map { left in
+            shot.count(in: CGRect(x: left, y: middle.minY, width: 6, height: middle.height)) {
+                !$0.near(fill, tolerance: 8)
+            }
+        }
+        return Look(fill: fill, black: shot.count(in: rect) { $0.near(black, tolerance: 8) },
+                    white: shot.count(in: rect) { $0.near(white, tolerance: 8) }, clipped: sides.reduce(0, +))
     }
 
     /// 【获取验证码】画出来的边界：读屏框外扩了焦点环，不能直接拿来比，按主色底的像素量。
@@ -143,6 +151,7 @@ final class LoginAppleButtonTests: MeTestCase {
         let (background, glyphs) = dark ? (seen.white, seen.black) : (seen.black, seen.white)
         XCTAssertGreaterThan(glyphs, 200, "\(name)：图形和文字没有画出来", file: file, line: line)
         XCTAssertGreaterThan(background, glyphs, name, file: file, line: line)
+        XCTAssertEqual(seen.clipped, 0, "\(name)：文字顶到按钮左右边，可能被裁切", file: file, line: line)
     }
 
     // MARK: - 外观
@@ -181,6 +190,18 @@ final class LoginAppleButtonTests: MeTestCase {
         }
     }
 
+    /// 最窄屏加最大字号：主按钮的字会折成两行，这里保持单行高（不低于命中区），通栏、文字不裁切。
+    func testNarrowestScreenWithLargestText() async throws {
+        let canvas = await mount(width: 320, height: 2000, size: .accessibility5)
+        let button = try frame(onlyButton(canvas), canvas)
+        let primary = try primaryBounds(canvas)
+        XCTAssertEqual(button.minX, primary.minX, accuracy: 1)
+        XCTAssertEqual(button.width, primary.width, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(button.height, CouliComponentMetric.buttonMinHeight)
+        XCTAssertLessThanOrEqual(button.height, primary.height + 1)
+        try assertStyle(dark: false, canvas)
+    }
+
     // MARK: - 行为
 
     /// 没勾协议：先弹确认框，不向服务端要 nonce、不拉起授权；同意后才发起。
@@ -202,11 +223,8 @@ final class LoginAppleButtonTests: MeTestCase {
     /// 读屏：只有一个停留点，名字是系统给的，双击与点按同样先问协议。
     func testVoiceOverElementAndActivation() async throws {
         let canvas = await mount()
-        // 测试的遍历会钻进元素的子视图；读屏停在容器上就不再往里走，里面的系统按钮不算
-        let named = A11yTree.elements(canvas.window).filter {
-            $0.label.contains("Apple") && !($0.object is ASAuthorizationAppleIDButton)
-        }
-        XCTAssertEqual(named.map(\.id), [Self.id], "读屏应只停一次")
+        let stops = A11yTree.stops(canvas.window).filter { $0.accessibilityLabel?.contains("Apple") == true }
+        XCTAssertEqual(stops.count, 1, "读屏应只停一次：\(stops)")
         let node = try element(Self.id, canvas)
         XCTAssertEqual(node.label, try onlyButton(canvas).accessibilityLabel)
         XCTAssertTrue(node.isButton)
@@ -232,6 +250,11 @@ final class LoginAppleButtonTests: MeTestCase {
         XCTAssertTrue(loading.traits.contains(.notEnabled), "进行中应为不可用")
         XCTAssertEqual(loading.frame.minY, before.minY, accuracy: 0.5, "进行中页面跳动")
         XCTAssertEqual(loading.frame.size.height, before.height, accuracy: 0.5, "进行中高度变了")
+        let ground = ProductVisualPixels.RGB(CouliColor.backgroundCanvas, dark: false)
+        let center = CGRect(x: before.midX - 12, y: before.midY - 12, width: 24, height: 24)
+        let drawn = ProductVisualPixels(ProductVisualRender.image(canvas.window))
+            .count(in: center) { !$0.near(ground, tolerance: 12) }
+        XCTAssertGreaterThan(drawn, 100, "进行中没有画出转圈")
 
         apple.complete(.cancelled)
         let restored = await canvas.wait { _ in !self.buttons(canvas).isEmpty }
