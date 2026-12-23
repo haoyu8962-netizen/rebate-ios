@@ -208,7 +208,7 @@ enum BridgeConformanceExpectations {
         "auth.getUser/normal": (timeout, "无后端：Debug 环境地址是保留域，ApiClient 传输失败按超时结束"),
         "auth.getH5Token/normal": (timeout, "无后端：同上"),
         "net.signedRequest/normal": (
-            notSupported, "openapi 9cd1e6f 没有 signed_paths 里的 POST /v1/orders/claims，按本端不支持结束（TODO(N-22)）"
+            timeout, "POST /v1/orders/claims 已登记为签名接口 createOrderClaim，Debug 无后端时按传输超时结束"
         ),
         // 一致性页 9cd1e6f 不含这一条；若以后出现，只能是 90001（App 固定浅色界面，做不到 light 状态栏，capability-ios.md）。
         "ui.setNavBar/status_bar_light": (notSupported, "status_bar_style=light 本端做不到，整次调用 90001"),
@@ -244,7 +244,8 @@ enum BridgeConformanceExpectations {
     static func failure(_ item: ConformanceCase) -> String? {
         let method = item.id.split(separator: "/").first.map(String.init) ?? item.method
         if let exception = environmentExceptions[item.id] {
-            return item.code == exception.code ? nil : "\(item.id)（预期例外：\(exception.reason)）\(item)"
+            let matches = item.pass == false && item.ok == false && item.code == exception.code
+            return matches ? nil : "\(item.id)（预期例外：\(exception.reason)）\(item)"
         }
         if notImplemented.contains(method), item.id == "\(method)/normal" {
             return item.code == notSupported ? nil : "\(item.id)：未实现的方法应返回 90001。\(item)"

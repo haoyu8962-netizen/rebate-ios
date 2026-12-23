@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 /// 冒烟（APP-05a 验收 5.2）：Debug 包 + 本机假服务（`-CouliFakeLoginServer`，URLProtocol 桩，不连任何地址）。
@@ -160,28 +161,34 @@ final class LoginSmokeTests: XCTestCase {
         save(app, "LoginDeletionProcessing")
     }
 
+    /// APP-17c：登录只提交游客确认过的待绑定码。用首页的真实粘贴入口，避免手填框掩盖丢码。
+    private func prepareInviteLogin(_ invite: String) -> XCUIApplication {
+        let app = launch()
+        UIPasteboard.general.string = "好友邀请你一起省钱，邀请码 \(invite)"
+        element(app, "clipboard.homeCard.paste").tap()
+        let prompt = element(app, "clipboard.invitePrompt")
+        XCTAssertTrue(prompt.waitForExistence(timeout: 10))
+        element(app, "clipboard.invite.confirm").tap()
+        XCTAssertTrue(prompt.waitForNonExistence(timeout: 10))
+        XCTAssertFalse(element(app, "login.page").waitForExistence(timeout: 2), "确认后不自动进登录页")
+        openLoginFromOrders(app)
+        reachCodeStep(app)
+        typeCode(app, "482913")
+        return app
+    }
+
     func testShotsInviteBoundAndFailed() throws {
         try requireShots()
-        var app = launch()
-        openLoginFromOrders(app)
-        reachCodeStep(app)
-        let invite = app.textFields["login.invite"]
-        invite.tap()
-        invite.typeText("K7M2QX")
-        typeCode(app, "482913")
-        save(app, "LoginCodeInvite")
+        var app = prepareInviteLogin("K7M2QX")
+        save(app, "LoginCodeBeforeInviteBind")
         app.buttons["login.submit"].tap()
-        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: element(app, "login.page"))
-        waitForExpectations(timeout: 10)
+        // 轻提示约 2 秒后消失，waitForExistence 约 1 秒后才查第一次，慢机器会错过；改为立即每 0.2 秒查一次。
+        UIWait.until("登录必须实际带码并绑定成功", ceiling: 5) { app.staticTexts["登录成功，已绑定邀请人"].exists }
         save(app, "LoginInviteBound")
+        XCTAssertTrue(element(app, "login.page").waitForNonExistence(timeout: 10))
         app.terminate()
-        app = launch()
-        openLoginFromOrders(app)
-        reachCodeStep(app)
-        let again = app.textFields["login.invite"]
-        again.tap()
-        again.typeText("K0M2QX")
-        typeCode(app, "482913")
+        // 格式合法、在本机假服务中无效的码才能走到服务端拒绝绑定的分支。
+        app = prepareInviteLogin("K7M4QX")
         app.buttons["login.submit"].tap()
         XCTAssertTrue(app.buttons["去补填"].waitForExistence(timeout: 10))
         save(app, "LoginInviteFailed")

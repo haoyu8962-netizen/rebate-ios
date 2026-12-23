@@ -72,12 +72,6 @@ final class ClipDefaultOnWiringTests: XCTestCase {
                    autoSwitch: autoSwitch, state: state)
     }
 
-    func settle() async {
-        for _ in 0..<20 {
-            await Task.yield()
-        }
-    }
-
     /// 经过后台再回前台，剪贴板内容换过（changeCount 变化）。
     func foregroundWithNewContent(_ rig: Rig) {
         rig.clipboard.sceneBackground()
@@ -113,7 +107,7 @@ final class ClipDefaultOnWiringTests: XCTestCase {
         XCTAssertFalse(rig.autoSwitch.isOn, "读取判定不改用户的开关")
         rig.api.reply = .success(card: true)
         rig.clipboard.pasted(entry: ManualPasteAction.entryHome, text: link)
-        await settle()
+        await rig.clipboard.waitForParse()
         XCTAssertEqual(rig.api.bodies.count, 1, "手动粘贴照常识别（手动任务不看开关）")
         XCTAssertEqual(rig.routing.router.path.last?.route, "ProductDetail")
     }

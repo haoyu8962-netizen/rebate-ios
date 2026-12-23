@@ -7,6 +7,13 @@ import Foundation
 import Router
 import XCTest
 
+extension AppClipboard {
+    /// 粘贴会同步置忙，解析返回后在同一次主线程回调里清除 busy 并处理结果。
+    func waitForParse(file: StaticString = #filePath, line: UInt = #line) async {
+        await waitUntil("粘贴解析未完成", file: file, line: line) { !self.busy }
+    }
+}
+
 /// APP-07 接线测试（续）：行内 10405、多卡、旧回调、撤回清理。
 extension ClipboardWiringTests {
     // MARK: - 行内 10405、多卡
@@ -16,7 +23,7 @@ extension ClipboardWiringTests {
         fixture.clipboard.sceneActive()
         fixture.api.reply = .inline(code: 10405)
         fixture.clipboard.pasted(entry: ManualPasteAction.entryHome, text: link)
-        await settle()
+        await fixture.clipboard.waitForParse()
         XCTAssertEqual(fixture.state.forced, 1, "行内 10405 主动进强更（共性第 20 条）")
     }
 
@@ -25,7 +32,7 @@ extension ClipboardWiringTests {
         fixture.clipboard.sceneActive()
         fixture.api.reply = .multi(errorCode: 42901)
         fixture.clipboard.pasted(entry: ManualPasteAction.entryHome, text: link)
-        await settle()
+        await fixture.clipboard.waitForParse()
         guard case let .cardList(rows, _) = try XCTUnwrap(fixture.clipboard.result).kind else {
             return XCTFail("多卡弹层")
         }
@@ -100,11 +107,28 @@ final class FakeParseApi: ParseApi, @unchecked Sendable {
     private let lock = NSLock()
     private var recorded: [String] = []
     private var waiters: [CheckedContinuation<Void, Never>] = []
+    private var answered = 0
     var hold = false
     var reply: Reply = .success(card: true)
 
     var bodies: [String] {
         lock.withLock { recorded }
+    }
+
+    /// 请求体写入后还要等挂起点就绪，避免过早 release 错过要恢复的请求。
+    @MainActor
+    func waitForHeldRequest(file: StaticString = #filePath, line: UInt = #line) async {
+        await waitUntil("解析请求未挂起", file: file, line: line) {
+            self.lock.withLock { !self.waiters.isEmpty }
+        }
+    }
+
+    /// 放行后等挂起的请求真正回包，否则「迟到回包不生效」在回包到达前就断言，等于没测。
+    @MainActor
+    func waitForAnswer(file: StaticString = #filePath, line: UInt = #line) async {
+        await waitUntil("解析请求没有回包", file: file, line: line) {
+            self.lock.withLock { self.answered == self.recorded.count }
+        }
     }
 
     func release() {
@@ -117,6 +141,7 @@ final class FakeParseApi: ParseApi, @unchecked Sendable {
     }
 
     func send(_ call: ApiCall, isValid: @escaping @Sendable () -> Bool) async -> ApiResult {
+        defer { lock.withLock { answered += 1 } }
         let held = lock.withLock {
             recorded.append(call.body ?? "")
             return hold

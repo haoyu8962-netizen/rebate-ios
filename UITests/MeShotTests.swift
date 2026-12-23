@@ -121,8 +121,13 @@ final class MeShotTests: XCTestCase, TradeUITest {
         pause()
         save(app, "SettingsAgreementSheet")
         element(app, "settings.agreement.privacy").tap()
-        pause()
-        app.navigationBars.buttons.firstMatch.tap()
+        // 协议页隐藏了系统导航栏，和 PrivacyVisualUITests 一样点网页容器的返回。
+        let back = app.buttons.matching(NSPredicate(format: "label IN %@", ["Back", "返回"])).firstMatch
+        XCTAssertTrue(element(app, "settings.page").waitForNonExistence(timeout: 10), "应离开设置页")
+        XCTAssertTrue(element(app, "web.trusted.webview").waitForExistence(timeout: 10), "应进入协议页的网页容器")
+        XCTAssertTrue(back.waitForExistence(timeout: 5), "协议页应有返回按钮")
+        back.tap()
+        XCTAssertTrue(element(app, "settings.page").waitForExistence(timeout: 10), "返回一次应回到设置")
         tap(app, "settings.row.clear_cache")
         pause()
         save(app, "SettingsClearCache")

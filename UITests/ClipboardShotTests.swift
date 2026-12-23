@@ -74,6 +74,11 @@ final class ClipboardShotTests: XCTestCase {
         var app = pasteFromHomeCard("好友邀请你一起省钱，邀请码 K7M3QX", expect: "clipboard.invitePrompt")
         save(app, "HomeClipboardInvite")
         element(app, "clipboard.invite.confirm").tap()
+        // APP-17c G19：确认只保留待绑定码，游客自己决定何时进入登录页。
+        XCTAssertTrue(element(app, "clipboard.invitePrompt").waitForNonExistence(timeout: 10))
+        XCTAssertFalse(element(app, "login.page").waitForExistence(timeout: 2), "确认后不自动进登录页")
+        XCTAssertTrue(element(app, "clipboard.homeCard.paste").isHittable)
+        ShellTabBar.tap(app, "订单")
         XCTAssertTrue(element(app, "login.page").waitForExistence(timeout: 10))
         let phone = app.textFields["login.phone"]
         phone.tap()
@@ -83,8 +88,13 @@ final class ClipboardShotTests: XCTestCase {
         XCTAssertTrue(element(app, "login.codeTitle").waitForExistence(timeout: 10))
         let invite = app.textFields["login.invite"]
         XCTAssertTrue(invite.waitForExistence(timeout: 5))
-        XCTAssertEqual(invite.value as? String, "K7M3QX", "进入验证码页时预填邀请码")
-        XCTAssertTrue(element(app, "login.invitePaste").exists, "邀请码行【粘贴】")
+        XCTAssertNotEqual(invite.value as? String, "K7M3QX", "待绑定码不预填到手动输入框")
+        let paste = element(app, "login.invitePaste")
+        XCTAssertTrue(paste.exists, "邀请码行【粘贴】")
+        paste.tap()
+        UIWait.until("主动粘贴后填入剪贴板里的邀请码", ceiling: 5) {
+            invite.value as? String == "K7M3QX"
+        }
         save(app, "LoginCodeInvite")
         app = pasteFromHomeCard(
             "邀请码 K7M3QX 一起来", expect: "clipboard.invitePrompt",

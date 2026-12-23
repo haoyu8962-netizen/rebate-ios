@@ -107,7 +107,7 @@ extension ClipboardWiringTests {
         let deliver = click(fixture, entry: ManualPasteAction.entryHome)
         deliver(link)
         deliver(link)
-        await settle()
+        await fixture.clipboard.waitForParse()
         XCTAssertEqual(fixture.api.bodies.count, 1, "同一次点击只交付一次")
         XCTAssertTrue(fixture.clipboard.pasteEnabled)
     }
@@ -120,7 +120,7 @@ extension ClipboardWiringTests {
         fixture.clipboard.sceneActive()
         fixture.api.reply = .failure(code: 30132)
         fixture.clipboard.pasted(entry: ManualPasteAction.entryHome, text: "https://e.tb.cn/h.Demo01 「降噪蓝牙耳机」")
-        await settle()
+        await fixture.clipboard.waitForParse()
         let result = try XCTUnwrap(fixture.clipboard.result)
         guard case let .unrecognized(_, prefill) = result.kind else {
             return XCTFail("整体 30132 给【用商品名搜索】")
@@ -138,7 +138,7 @@ extension ClipboardWiringTests {
         fixture.clipboard.sceneActive()
         fixture.api.reply = .failure(code: 30132)
         fixture.clipboard.pasted(entry: ManualPasteAction.entryHome, text: "看看这个 https://e.tb.cn/h.Demo01 好物")
-        await settle()
+        await fixture.clipboard.waitForParse()
         guard case let .unrecognized(_, prefill) = try XCTUnwrap(fixture.clipboard.result).kind else {
             return XCTFail("整体 30132")
         }
@@ -154,7 +154,7 @@ extension ClipboardWiringTests {
         fixture.clipboard.sceneActive()
         fixture.api.reply = .multi(errorCode: 42901)
         fixture.clipboard.pasted(entry: ManualPasteAction.entryHome, text: link)
-        await settle()
+        await fixture.clipboard.waitForParse()
         let result = try XCTUnwrap(fixture.clipboard.result)
         guard case let .cardList(rows, _) = result.kind, let card = rows.first?.card else {
             return XCTFail("多卡弹层")
