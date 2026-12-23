@@ -56,9 +56,9 @@ final class PrivacyVisualGuardTests: XCTestCase {
             "Packages/Core/Sources/MeCore/CustomerServiceEntry.swift":
                 "7596cfc8831a223a9732acfc2e7adc817c580b399da60b73095ad03e38d17132",
             "Packages/Core/Sources/Privacy/PrivacyGate.swift":
-                "b0d6a7e2efc675ac3ed7e671ba2c9a20fef77724fbe48c184248a96db19f5d4f",
+                "0fe4c70c3e5be7c9fe6b7c98c5d44939e4c20f5771497a2dd1b16bfe52a850df",
             "App/Sources/Privacy/PrivacyController.swift":
-                "ac0d9d6853b0ce16beeb74a080d8f8e2e704a7517e5a6bb9df920d95f3a94c4f",
+                "89daa542741351fd735f3fc6db27b6022a33a87afa0ce0f960336519f55e373e",
             "App/Sources/Me/MeRouteViews.swift":
                 "3a32258056218f8c4b0f97f86ed93f02c1302a14740bd5de27d3990b11da9a72",
             "App/Sources/Me/AppMe+Flows.swift":
