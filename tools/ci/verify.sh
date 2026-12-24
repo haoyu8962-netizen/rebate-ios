@@ -103,7 +103,7 @@ lint_fixtures() {
             out="$(swiftlint lint --strict --no-cache --config "$ROOT/.swiftlint.yml" "$file" 2>&1)"
             status=$?
             if [ "$rule" = "allowed" ]; then
-                grep_status -qE "\((no_hardcoded_chinese_in_features|sdk_init_only_in_privacy_gate|no_observable_macro|no_debug_condition_in_packages)\)" <<<"$out"
+                grep_status -qE "\((no_hardcoded_chinese_in_features|sdk_init_only_in_privacy_gate|no_observable_macro|no_debug_condition_in_packages|(style|native)_[a-z_]+)\)" <<<"$out"
                 case $? in
                     1) ;;
                     0)
@@ -710,6 +710,7 @@ step "源码树可完整读取（自测 + 全仓，F-X-07）" bash -c 'python3 t
 step "swiftformat --lint（不用缓存，D10-2071）" swiftformat --lint --cache ignore .
 step "swiftlint --strict" swiftlint lint --strict --no-cache
 step "lint 违反样例必须被拦" lint_fixtures
+step "写死样式与自绘控件只减不增（LINT-STYLE-ios：反例逐行自测 + 全仓）" bash -c 'python3 tools/ci/check-swiftlint-baseline.py --self-test && python3 tools/ci/check-swiftlint-baseline.py'
 step "金额用例重试名单解析自测（UTF-8 坏字节，D10-1681）" retried_tests_selftest
 step "Feature 之间无依赖（依赖图 + import 检查自测 + 源码）" feature_isolation
 step "check-feature-imports 违反样例必须被拦（含扫不完整退出 4）" feature_import_fixtures
