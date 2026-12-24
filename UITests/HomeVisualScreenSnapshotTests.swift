@@ -100,22 +100,35 @@ final class HomeVisualScreenSnapshotTests: HomeVisualUITestCase {
         }
     }
 
-    func testStressAndNoRebateBaselines() throws {
-        for kind in ["scroll", "grid", "feed"] {
-            for width in [320, 390] {
-                try launch(.standard(scene: "stress_" + kind, width: width, category: "accessibilityExtraLarge"))
-                try alignForSnapshot("home.product.\(kind).0")
-                snapshot(name: "stress-\(kind)-w\(width)")
-            }
-            try launch(.standard(scene: "no_rebate_" + kind))
-            let info = try revealFullyVisible("home.info.\(kind).0")
-            info.tap()
-            XCTAssertTrue(element("home.info.content.\(kind).0").waitForExistence(timeout: 5))
+    // 每种商品版式一条，云端机器慢时也不碰单条 600 秒上限；基准图文件名不变。
+    func testStressAndNoRebateScrollBaselines() throws {
+        try stressAndNoRebate("scroll")
+    }
+
+    func testStressAndNoRebateGridBaselines() throws {
+        try stressAndNoRebate("grid")
+    }
+
+    func testStressAndNoRebateFeedBaselines() throws {
+        try stressAndNoRebate("feed")
+    }
+
+    private func stressAndNoRebate(_ kind: String) throws {
+        // 沿用拆分前已录的文件名。
+        let baseline = "testStressAndNoRebateBaselines()"
+        for width in [320, 390] {
+            try launch(.standard(scene: "stress_" + kind, width: width, category: "accessibilityExtraLarge"))
             try alignForSnapshot("home.product.\(kind).0")
-            XCTAssertTrue(element("home.list").frame.contains(element("home.info.content.\(kind).0").frame),
-                          "无返利展开文案必须完整进入截图")
-            snapshot(name: "no-rebate-\(kind)-expanded")
+            snapshot(name: "stress-\(kind)-w\(width)", testName: baseline)
         }
+        try launch(.standard(scene: "no_rebate_" + kind))
+        let info = try revealFullyVisible("home.info.\(kind).0")
+        info.tap()
+        XCTAssertTrue(element("home.info.content.\(kind).0").waitForExistence(timeout: 5))
+        try alignForSnapshot("home.product.\(kind).0")
+        XCTAssertTrue(element("home.list").frame.contains(element("home.info.content.\(kind).0").frame),
+                      "无返利展开文案必须完整进入截图")
+        snapshot(name: "no-rebate-\(kind)-expanded", testName: baseline)
     }
 
     /// #24 test-change（FU-IOS-NATIVE-TABBAR v3）：系统玻璃标签栏展开 / 收起的动画在 XCUI 按钮位置停稳后还会画几帧（实现 r1-2：
