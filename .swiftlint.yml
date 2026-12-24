@@ -1,4 +1,7 @@
 # SwiftLint：tools/ci/verify.sh 用 --strict 运行（警告也算失败）。
+# style_* / native_* 两组规则的存量记在这份基线里，只减不增；减少后运行 tools/ci/check-swiftlint-baseline.py --update。
+baseline: tools/ci/swiftlint-baseline.json
+
 excluded:
   - Packages/Generated/Sources   # 生成物
   - App/Sources/Generated        # 生成物（gen.py 输出的 DebugOnlyRoutes）
@@ -78,4 +81,153 @@ custom_rules:
     match_kinds:
       - identifier
     message: "系统权限只经 PermissionRequester 申请（03 §4.9）；系统授权接口只写在 PermissionSystem.swift"
+    severity: error
+
+  # LINT-STYLE-ios ①：页面层不写死样式，一律取设计令牌。Debug 与生成物不管，DesignSystem 由 DesignTokenSourceGuardTests 管。
+  # 数字的白名单是 0、1、2（字号、阴影不适用）；命中区扩展写成 hit 开头的常量。要加例外就改这里的规则（保护路径，先问负责人），不能在代码里关规则。
+  style_hardcoded_color:
+    included: ".*/(Packages/Features|App)/Sources/.*\\.swift$"
+    excluded: ".*/Sources/(.*/)?(Debug|Generated)/.*"
+    regex: "\\b(?:UI|CG)?Color\\s*\\(\\s*(?:\\.\\w+\\s*,\\s*)?(?:red|white|hue|hex|displayP3Red)\\s*:|\\b(?:UI|CG)?Color\\s*\\([^()]*0x[0-9A-Fa-f]{6}|\"#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?\""
+    excluded_match_kinds: [comment, doccomment]
+    message: "页面不写死颜色，取 CouliColor 令牌"
+    severity: error
+
+  style_hardcoded_font:
+    included: ".*/(Packages/Features|App)/Sources/.*\\.swift$"
+    excluded: ".*/Sources/(.*/)?(Debug|Generated)/.*"
+    regex: "\\bsystem\\s*\\(\\s*size\\s*:"
+    excluded_match_kinds: [comment, doccomment]
+    message: "页面不写死字号，用 .couliFont 取字阶令牌"
+    severity: error
+
+  style_hardcoded_radius:
+    included: ".*/(Packages/Features|App)/Sources/.*\\.swift$"
+    excluded: ".*/Sources/(.*/)?(Debug|Generated)/.*"
+    regex: "\\bcornerRadius\\s*(?:\\(|=(?!=)|(?<!let cornerRadius|var cornerRadius|\\.cornerRadius):)\\s*(?:(?:[^(),\\n\\[\\]]|\\n\\s*(?=[?:]|&&|\\|\\|)|(?<=&&|\\|\\|)\\n|\\[(?:[^\\[\\]]|\\[[^\\[\\]]*+\\])*+\\]|\\((?:[^()]|\\((?:[^()]|\\([^()]*+\\))*+\\))*+\\))*?\\?\\s*(?:(?:[^(),\\n\\[\\]]|\\n\\s*(?=[?:]|&&|\\|\\|)|(?<=&&|\\|\\|)\\n|\\[(?:[^\\[\\]]|\\[[^\\[\\]]*+\\])*+\\]|\\((?:[^()]|\\((?:[^()]|\\([^()]*+\\))*+\\))*+\\))*?:\\s*)?)?(?:(?:CGFloat|Double)\\s*\\(\\s*)?-?(?!(?:0|1|2)(?:\\.0+)?(?![\\d.]))\\d+(?:\\.\\d+)?"
+    excluded_match_kinds: [comment, doccomment]
+    message: "页面不写死圆角，取 CouliRadius 令牌"
+    severity: error
+
+  style_hardcoded_shadow:
+    included: ".*/(Packages/Features|App)/Sources/.*\\.swift$"
+    excluded: ".*/Sources/(.*/)?(Debug|Generated)/.*"
+    regex: "\\.shadow\\s*\\((?:[^()\\[\\]]|\\[(?:[^\\[\\]]|\\[[^\\[\\]]*+\\])*+\\]|\\((?:[^()]|\\((?:[^()]|\\([^()]*+\\))*+\\))*+\\))*?\\b(?:radius|x|y)\\s*:\\s*(?:(?:[^(),\\n\\[\\]]|\\n\\s*(?=[?:]|&&|\\|\\|)|(?<=&&|\\|\\|)\\n|\\[(?:[^\\[\\]]|\\[[^\\[\\]]*+\\])*+\\]|\\((?:[^()]|\\((?:[^()]|\\([^()]*+\\))*+\\))*+\\))*?\\?\\s*(?:(?:[^(),\\n\\[\\]]|\\n\\s*(?=[?:]|&&|\\|\\|)|(?<=&&|\\|\\|)\\n|\\[(?:[^\\[\\]]|\\[[^\\[\\]]*+\\])*+\\]|\\((?:[^()]|\\((?:[^()]|\\([^()]*+\\))*+\\))*+\\))*?:\\s*)?)?(?:(?:CGFloat|Double)\\s*\\(\\s*)?-?(?:0\\.\\d*)?[1-9]"
+    excluded_match_kinds: [comment, doccomment]
+    message: "页面不写死阴影，用 .couliShadow"
+    severity: error
+
+  style_hardcoded_padding:
+    included: ".*/(Packages/Features|App)/Sources/.*\\.swift$"
+    excluded: ".*/Sources/(.*/)?(Debug|Generated)/.*"
+    regex: "\\bEdgeInsets\\s*\\((?:[^()\\[\\]]|\\[(?:[^\\[\\]]|\\[[^\\[\\]]*+\\])*+\\]|\\((?:[^()]|\\((?:[^()]|\\([^()]*+\\))*+\\))*+\\))*?[?:]\\s*(?:(?:CGFloat|Double)\\s*\\(\\s*)?-?(?!(?:0|1|2)(?:\\.0+)?(?![\\d.]))\\d+(?:\\.\\d+)?|\\.padding\\s*\\(\\s*(?:(?:[^()\\[\\]]|\\[(?:[^\\[\\]]|\\[[^\\[\\]]*+\\])*+\\]|\\((?:[^()]|\\((?:[^()]|\\([^()]*+\\))*+\\))*+\\))*?[,?:]\\s*)?(?:(?:CGFloat|Double)\\s*\\(\\s*)?-?(?!(?:0|1|2)(?:\\.0+)?(?![\\d.]))\\d+(?:\\.\\d+)?"
+    excluded_match_kinds: [comment, doccomment]
+    message: "页面不写死边距，取 CouliSpacing 令牌"
+    severity: error
+
+  style_hardcoded_spacing:
+    included: ".*/(Packages/Features|App)/Sources/.*\\.swift$"
+    excluded: ".*/Sources/(.*/)?(Debug|Generated)/.*"
+    regex: "(?<!let |var |\\.)\\b\\w*[sS]pacing\\s*:\\s*(?:(?:[^(),\\n\\[\\]]|\\n\\s*(?=[?:]|&&|\\|\\|)|(?<=&&|\\|\\|)\\n|\\[(?:[^\\[\\]]|\\[[^\\[\\]]*+\\])*+\\]|\\((?:[^()]|\\((?:[^()]|\\([^()]*+\\))*+\\))*+\\))*?\\?\\s*(?:(?:[^(),\\n\\[\\]]|\\n\\s*(?=[?:]|&&|\\|\\|)|(?<=&&|\\|\\|)\\n|\\[(?:[^\\[\\]]|\\[[^\\[\\]]*+\\])*+\\]|\\((?:[^()]|\\((?:[^()]|\\([^()]*+\\))*+\\))*+\\))*?:\\s*)?)?(?:(?:CGFloat|Double)\\s*\\(\\s*)?-?(?!(?:0|1|2)(?:\\.0+)?(?![\\d.]))\\d+(?:\\.\\d+)?"
+    excluded_match_kinds: [comment, doccomment]
+    message: "页面不写死间距，取 CouliSpacing 令牌"
+    severity: error
+
+  style_hardcoded_frame:
+    included: ".*/(Packages/Features|App)/Sources/.*\\.swift$"
+    excluded: ".*/Sources/(.*/)?(Debug|Generated)/.*"
+    regex: "\\.frame\\s*\\((?:[^()\\[\\]]|\\[(?:[^\\[\\]]|\\[[^\\[\\]]*+\\])*+\\]|\\((?:[^()]|\\((?:[^()]|\\([^()]*+\\))*+\\))*+\\))*?[?:]\\s*(?:(?:CGFloat|Double)\\s*\\(\\s*)?-?(?!(?:0|1|2)(?:\\.0+)?(?![\\d.]))\\d+(?:\\.\\d+)?"
+    excluded_match_kinds: [comment, doccomment]
+    message: "页面不写死宽高，取设计令牌"
+    severity: error
+
+  style_hardcoded_metric:
+    included: ".*/(Packages/Features|App)/Sources/.*\\.swift$"
+    excluded: ".*/Sources/(.*/)?(Debug|Generated)/.*"
+    regex: "\\b(?!hit)\\w+\\s*(?::\\s*CGFloat\\??\\s*=\\s*(?:(?:CGFloat|Double)\\s*\\(\\s*)?|=\\s*CGFloat\\s*\\(\\s*)-?(?!(?:0|1|2)(?:\\.0+)?(?![\\d.]))\\d+(?:\\.\\d+)?"
+    excluded_match_kinds: [comment, doccomment]
+    message: "页面不自建尺寸常量，取设计令牌；命中区扩展用 hit 开头的常量"
+    severity: error
+
+  style_token_opacity:
+    included: ".*/(Packages/Features|App)/Sources/.*\\.swift$"
+    excluded: ".*/Sources/(.*/)?(Debug|Generated)/.*"
+    regex: "\\bCouliColor(?:\\s*\\.\\s*\\w+(?:\\([^()]*\\))?)+?\\s*\\.\\s*opacity\\s*\\((?!(?:[^()\\[\\]]|\\[(?:[^\\[\\]]|\\[[^\\[\\]]*+\\])*+\\]|\\((?:[^()]|\\((?:[^()]|\\([^()]*+\\))*+\\))*+\\))*?(?:[(\\[](?:[^()\\[\\]]|\\[(?:[^\\[\\]]|\\[[^\\[\\]]*+\\])*+\\]|\\((?:[^()]|\\((?:[^()]|\\([^()]*+\\))*+\\))*+\\))*?){0,3}(?:\\bp|P)ressed\\b)(?!(?:[^()\\[\\]]|\\[(?:[^\\[\\]]|\\[[^\\[\\]]*+\\])*+\\]|\\((?:[^()]|\\((?:[^()]|\\([^()]*+\\))*+\\))*+\\))*?(?:\\?\\s*(?:1(?:\\.0+)?\\s*:\\s*0?\\.\\d*[1-9]\\d*|0?\\.\\d*[1-9]\\d*\\s*:\\s*1(?:\\.0+)?)\\s*\\)))"
+    excluded_match_kinds: [comment, doccomment]
+    message: "不拿令牌色调透明度当底色或文字色，直接取对应的令牌"
+    severity: error
+
+  style_disabled_opacity:
+    included: ".*/(Packages/Features|App)/Sources/.*\\.swift$"
+    excluded: ".*/Sources/(.*/)?(Debug|Generated)/.*"
+    regex: "\\.opacity\\s*\\((?!(?:[^()\\[\\]]|\\[(?:[^\\[\\]]|\\[[^\\[\\]]*+\\])*+\\]|\\((?:[^()]|\\((?:[^()]|\\([^()]*+\\))*+\\))*+\\))*?(?:[(\\[](?:[^()\\[\\]]|\\[(?:[^\\[\\]]|\\[[^\\[\\]]*+\\])*+\\]|\\((?:[^()]|\\((?:[^()]|\\([^()]*+\\))*+\\))*+\\))*?){0,3}(?:\\bp|P)ressed\\b)(?:[^()\\[\\]]|\\[(?:[^\\[\\]]|\\[[^\\[\\]]*+\\])*+\\]|\\((?:[^()]|\\((?:[^()]|\\([^()]*+\\))*+\\))*+\\))*?\\?\\s*(?:1(?:\\.0+)?\\s*:\\s*0?\\.\\d*[1-9]\\d*|0?\\.\\d*[1-9]\\d*\\s*:\\s*1(?:\\.0+)?)\\s*\\)"
+    excluded_match_kinds: [comment, doccomment]
+    message: "不用透明度表示不可用，用实色令牌或组件库按钮"
+    severity: error
+
+  style_pressed_opacity:
+    included: ".*/(Packages/Features|App)/Sources/.*\\.swift$"
+    excluded: ".*/Sources/(.*/)?(Debug|Generated)/.*"
+    regex: "\\.opacity\\s*\\((?:[^()\\[\\]]|\\[(?:[^\\[\\]]|\\[[^\\[\\]]*+\\])*+\\]|\\((?:[^()]|\\((?:[^()]|\\([^()]*+\\))*+\\))*+\\))*?(?:[(\\[](?:[^()\\[\\]]|\\[(?:[^\\[\\]]|\\[[^\\[\\]]*+\\])*+\\]|\\((?:[^()]|\\((?:[^()]|\\([^()]*+\\))*+\\))*+\\))*?){0,3}(?:\\bp|P)ressed\\b"
+    excluded_match_kinds: [comment, doccomment]
+    message: "页面不自己写按下变淡的 ButtonStyle，用组件库的按钮样式"
+    severity: error
+
+  style_plain_button:
+    included: ".*/(Packages/Features|App)/Sources/.*\\.swift$"
+    excluded: ".*/Sources/(.*/)?(Debug|Generated)/.*"
+    regex: "\\.buttonStyle\\s*\\(\\s*(?:\\.plain\\b|PlainButtonStyle\\s*\\()"
+    excluded_match_kinds: [comment, doccomment]
+    message: ".buttonStyle(.plain) 没有按压反馈，用 CouliPlainButtonStyle 或组件库按钮"
+    severity: error
+
+  # LINT-STYLE-ios ②：系统已有的控件不自己重画（00 D37）；系统控件可以直接用。
+  # UIDesignRequiresCompatibility 在 Info.plist / project.yml / xcconfig 里由 ShellSystemTabBarSourceTests 查，这里管源码。
+  native_back_button_hidden:
+    included: ".*/(Packages/(Features|DesignSystem)|App)/Sources/.*\\.swift$"
+    excluded: ".*/Sources/(.*/)?(Debug|Generated)/.*"
+    regex: "\\bnavigationBarBackButtonHidden\\s*\\(\\s*(?:true\\b|\\))"
+    excluded_match_kinds: [comment, doccomment]
+    message: "不藏系统返回键再自己画一个"
+    severity: error
+
+  native_tab_bar_hidden:
+    included: ".*/(Packages/(Features|DesignSystem)|App)/Sources/.*\\.swift$"
+    excluded: ".*/Sources/(.*/)?(Debug|Generated)/.*"
+    regex: "\\.toolbar(?:Visibility)?\\s*\\((?:[^()\\[\\]]|\\[(?:[^\\[\\]]|\\[[^\\[\\]]*+\\])*+\\]|\\((?:[^()]|\\((?:[^()]|\\([^()]*+\\))*+\\))*+\\))*?\\.hidden\\b(?:[^()\\[\\]]|\\[(?:[^\\[\\]]|\\[[^\\[\\]]*+\\])*+\\]|\\((?:[^()]|\\((?:[^()]|\\([^()]*+\\))*+\\))*+\\))*?\\.tabBar\\b"
+    excluded_match_kinds: [comment, doccomment]
+    message: "不藏系统标签栏"
+    severity: error
+
+  native_tab_bar_background:
+    included: ".*/(Packages/(Features|DesignSystem)|App)/Sources/.*\\.swift$"
+    excluded: ".*/Sources/(.*/)?(Debug|Generated)/.*"
+    regex: "\\.toolbarBackground(?:Visibility)?\\s*\\((?:[^()\\[\\]]|\\[(?:[^\\[\\]]|\\[[^\\[\\]]*+\\])*+\\]|\\((?:[^()]|\\((?:[^()]|\\([^()]*+\\))*+\\))*+\\))*?\\.tabBar\\b"
+    excluded_match_kinds: [comment, doccomment]
+    message: "不给系统标签栏设背景，保持系统材质"
+    severity: error
+
+  native_tab_bar_appearance:
+    included: ".*/(Packages/(Features|DesignSystem)|App)/Sources/.*\\.swift$"
+    excluded: ".*/Sources/(.*/)?(Debug|Generated)/.*"
+    regex: "\\bUITabBarAppearance\\b|\\bUITabBar\\s*\\.\\s*appearance\\b"
+    excluded_match_kinds: [comment, doccomment]
+    message: "不改系统标签栏的外观"
+    severity: error
+
+  native_design_compatibility:
+    included: ".*/(Packages/(Features|DesignSystem)|App)/Sources/.*\\.swift$"
+    excluded: ".*/Sources/(.*/)?(Debug|Generated)/.*"
+    regex: "\\bUIDesignRequiresCompatibility\\b"
+    excluded_match_kinds: [comment, doccomment]
+    message: "不加兼容开关，跟随系统外观"
+    severity: error
+
+  # 任务点名时的 8 + 2 处就是当时全部单击手势（含点输入框聚焦、点遮罩关闭），所以单击一律拦；双击（count: 2）放行。
+  native_tap_gesture:
+    included: ".*/(Packages/(Features|DesignSystem)|App)/Sources/.*\\.swift$"
+    excluded: ".*/Sources/(.*/)?(Debug|Generated)/.*"
+    regex: "\\.onTapGesture\\b(?!\\s*\\(\\s*count\\s*:\\s*[2-9])|\\bTapGesture\\s*\\(\\s*\\)"
+    excluded_match_kinds: [comment, doccomment]
+    message: "整卡或整行点击用 Button / NavigationLink，不用点按手势"
     severity: error
