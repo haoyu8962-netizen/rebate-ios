@@ -80,7 +80,7 @@ extension LoginViewModel {
     }
 }
 
-/// 第三方登录区：分隔线「其他登录方式」、微信圆形描边按钮（下方短名「微信」，读屏「微信登录」）、【通过 Apple 登录】黑底按钮。
+/// 第三方登录区：分隔线「其他登录方式」、微信圆形描边按钮（下方短名「微信」，读屏「微信登录」）、【通过 Apple 登录】系统官方按钮。
 /// 读屏顺序在邀请码入口之后、登录遇到问题之前（A11yFocusLogin）。
 struct ThirdPartyArea: View {
     @ObservedObject var model: LoginViewModel
@@ -122,8 +122,8 @@ struct ThirdPartyArea: View {
                         ProgressView().progressViewStyle(.circular)
                     } else {
                         // 图形不随字号放大（与品牌方块同口径）；微信品牌图形未提供，用设计系统的 chat 线性图标（rule-gaps iOS I09）
-                        Image(systemName: "bubble.left")
-                            .font(.system(size: 20))
+                        CouliIconView(.chat)
+                            .dynamicTypeSize(.large)
                             .foregroundColor(CouliColor.textSecondary)
                     }
                 }
@@ -145,34 +145,12 @@ struct ThirdPartyArea: View {
     }
 
     private var appleButton: some View {
-        let enabled = model.oauthEnabled(OAuthProvider.apple)
-        return Button {
+        AppleSignInButton(
+            title: model.text(LoginKeys.apple),
+            isEnabled: model.oauthEnabled(OAuthProvider.apple),
+            isLoading: model.oauthProvider == OAuthProvider.apple
+        ) {
             model.startOAuth(OAuthProvider.apple)
-        } label: {
-            HStack(spacing: CouliSpacing.s2) {
-                if model.oauthProvider == OAuthProvider.apple {
-                    ProgressView().progressViewStyle(.circular).tint(CouliColor.textInverse)
-                } else {
-                    Image(systemName: "apple.logo")
-                        .font(.system(size: 17, weight: .semibold))
-                        .accessibilityHidden(true)
-                }
-                Text(verbatim: model.text(LoginKeys.apple))
-                    .couliFont(.body, weight: .couliSemibold)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .multilineTextAlignment(.center)
-            }
-            .foregroundColor(CouliColor.textInverse)
-            .padding(.horizontal, CouliSpacing.s5)
-            .frame(maxWidth: .infinity, minHeight: CouliComponentMetric.buttonMinHeight)
-            .background(
-                RoundedRectangle(cornerRadius: CouliRadius.button, style: .continuous)
-                    .fill(CouliColor.textPrimary.opacity(enabled ? 1 : 0.5))
-            )
-            .contentShape(Rectangle())
         }
-        .buttonStyle(CouliPlainButtonStyle())
-        .disabled(!enabled)
-        .accessibilityIdentifier("login.apple")
     }
 }

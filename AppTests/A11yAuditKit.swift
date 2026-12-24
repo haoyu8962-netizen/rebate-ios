@@ -242,6 +242,22 @@ enum A11yTree {
         nodes(root).filter(\.isElement)
     }
 
+    /// 读屏真正会停的地方：停在一个元素上就不再往它里面走（`elements` 会继续钻进元素的子视图，数不出重复停留）。
+    static func stops(_ node: NSObject) -> [NSObject] {
+        if node.isAccessibilityElement {
+            return [node]
+        }
+        guard !node.accessibilityElementsHidden else { return [] }
+        if let children = node.accessibilityElements as? [NSObject], !children.isEmpty {
+            return children.flatMap(stops)
+        }
+        let count = node.accessibilityElementCount()
+        if count != NSNotFound, count > 0 {
+            return (0..<count).compactMap { node.accessibilityElement(at: $0) as? NSObject }.flatMap(stops)
+        }
+        return ((node as? UIView)?.subviews ?? []).flatMap(stops)
+    }
+
     static func node(_ id: String, in root: NSObject) -> A11yNode? {
         nodes(root).first { $0.id == id }
     }
