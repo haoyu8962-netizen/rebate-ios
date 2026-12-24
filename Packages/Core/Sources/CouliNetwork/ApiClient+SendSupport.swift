@@ -16,6 +16,16 @@ extension ApiClient {
         }
     }
 
+    /// 作废世代未变，且调用方的有效性仍为真。
+    func stillValid(_ options: RunOptions) -> Bool {
+        isCurrent(options.epoch) && (options.callValid?() ?? true)
+    }
+
+    /// 调用方给的有效性（没给的按有效）。
+    func callStillValid(_ options: RunOptions) -> Bool {
+        options.callValid?() ?? true
+    }
+
     /// 交给传输层发一次。真正发出（task.resume）前在登记任务的同一把锁里再核对作废世代与会话世代（lessons 22）；
     /// 桥调用另核对调用有效性（APP-04 三端共性第 22 条）；带发送前闸门的（订单请求）在这里做**最终准入**（APP-08 共性第 32 条）：
     /// admit 之后、实际写出之前别的请求启动了共享禁用期，本次也不写出，本地结束 send_blocked。闸门不进归属：先看归属，归属失效仍是
@@ -40,12 +50,13 @@ extension ApiClient {
             let allowed = !live || (sendAllowed?() ?? true)
             blocked.value = live && !allowed
             let proceed = live && allowed
-            written.value = proceed && !(callValid != nil && Task.isCancelled)
+            written.value = proceed
             return proceed
         }
         if case let .failure(kind) = outcome, kind == HttpTransport.kindCancelled, !written.value {
             return .notWritten(blocked.value ? LocalRejectReason.sendBlocked : LocalRejectReason.callCancelled)
         }
+        options.onWritten?()
         if case let .response(_, headers, _) = outcome {
             // 显示用的服务端时钟（BR-TEXT-11）：每个带 Date 的响应都看一次
             observeServerDate(headers)

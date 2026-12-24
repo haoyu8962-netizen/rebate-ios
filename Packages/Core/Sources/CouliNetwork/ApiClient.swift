@@ -300,6 +300,9 @@ public final class ApiClient: @unchecked Sendable {
         /// 登录响应的会话保存成功时，在保存所用的同一把锁里回调保存后的会话世代（APP-04 共性 68：桥 auth.login 绑定本次登录
         /// 保存的会话）。nil = 不需要。
         var onSessionSaved: (@Sendable (UInt64) -> Void)?
+        /// 每次请求确实写出后回调（含重放；只做记录）。本地拒绝不等于没发出：收到响应后又被作废的也按本地拒绝结束，
+        /// 要判断「从没发出」只能看它（BR-INV-04 待绑定码放回）。nil = 不需要。
+        var onWritten: (@Sendable () -> Void)?
         /// 逻辑调用开始时取的导航票据（APP-12 G09）：只在第一次 `run` 取一次，重放、续发沿用。
         var navTicket: UInt64?
         var navTicketTaken = false
@@ -334,16 +337,6 @@ public final class ApiClient: @unchecked Sendable {
 
     func isCurrent(_ value: UInt64) -> Bool {
         lock.withLock { epoch == value }
-    }
-
-    /// 作废世代未变，且调用方的有效性仍为真。
-    func stillValid(_ options: RunOptions) -> Bool {
-        isCurrent(options.epoch) && (options.callValid?() ?? true)
-    }
-
-    /// 调用方给的有效性（没给的按有效）。
-    func callStillValid(_ options: RunOptions) -> Bool {
-        options.callValid?() ?? true
     }
 
     /// 桥调用的迟到响应（APP-04 三端共性第 30 条）：调用已失效（页面关闭、换文档、撤回同意、切换环境）时不进入恢复分支——
