@@ -18,11 +18,11 @@ VERIFY = Path("tools/ci/verify.sh")
 HEARTBEAT = 60
 IDLE_LIMIT = 30 * 60  # 超过单例 600 秒和一次普通重试，防止 xcodebuild 卡住耗尽整组时间。
 # 分段依赖原脚本的行号。原入口调整后先核对每一步的归属，禁止静默漏掉新增检查。
-VERIFY_SHA256 = "2043ff07e35778dd66e45674a23187230f5609ca22330d02c3162668783dccfa"
+VERIFY_SHA256 = "89b2ee9358032f7977d10642ced4e431c547fe1493adc5091b87277114cc16b3"
 APP = ("app1", "app2")
 UI = ("ui1", "ui2", "ui3", "ui4")
 DEBUG = ("packages", *APP, *UI)
-VISUAL = {"wallet": (757, 758, 760), "withdraw": (759,), "profile": (766, 767, 768)}
+VISUAL = {"wallet": (758, 759, 761), "withdraw": (760,), "profile": (767, 768, 769)}
 # Apple 同时提供 23F73 和 23F77 两个 iOS 26.5。只写 26.5 会随机下到其中一个，这里固定为本机验收用的版本。
 RUNTIME, RUNTIME_BUILD = "com.apple.CoreSimulator.SimRuntime.iOS-26-5", "23F77"
 DYLD_CACHES = Path("/Library/Developer/CoreSimulator/Caches/dyld")
@@ -253,21 +253,21 @@ def program(entry=None):
         fi
 ''' + tail
         # 保留全部静态检查、三个构建、负向探针、Release 扫描和 Generated 一致性测试。
-        return section(1, 741) + r'''
+        return section(1, 742) + r'''
     step "枚举 Debug 测试" xcb -configuration Debug -destination "$DEST" test \
         -enumerate-tests -test-enumeration-style flat -test-enumeration-format json \
         -test-enumeration-output-path "$LOGS/tests.json"
     if visual_groups_needed; then wallet=1; else wallet=0; fi
     if visual_groups_needed "$ME_VISUAL_PATHS"; then profile=1; else profile=0; fi
     echo "$wallet $profile" >"$LOGS/visual-groups" || exit 1
-''' + section(773, 788)
+''' + section(774, 789)
 
     # 只读本次失败步骤自己的日志，保留原来的日志尾部、汇总和退出码。
     lines[lines.index(tail)] = r'''        if [[ "$1" == test_debug || "$1" == visual_group ]]; then
             python3 -I -B tools/ci/hosted-verify.py failures "$log" || echo "无法提取 XCTest 失败位置"
         fi
 ''' + tail
-    setup = section(1, 698) + section(723, 723) + section(735, 741)
+    setup = section(1, 698) + section(724, 724) + section(736, 742)
     part = entry["part"]
     if part in VISUAL:
         return setup + "".join(section(i, i) for i in VISUAL[part]) + "summary\n"
@@ -280,7 +280,7 @@ def program(entry=None):
     require(setup.count(first) == 1, "未找到唯一的 test_debug 首轮命令")
     filters = " ".join("-only-testing:" + s for s in selectors)
     setup = setup.replace(first, first + " " + filters)
-    return setup + section(742, 752) + "summary\n"
+    return setup + section(743, 753) + "summary\n"
 
 
 def executed(nodes, bundle=None):
