@@ -28,6 +28,11 @@ final class PurchaseVisualScreenSnapshotTests: XCTestCase, ProductVisualUITest {
 
     private static let blocked = (primary: "联系客服", secondary: "仍去购买（无返利）")
 
+    /// 每张画板都重启一次 App。云端模拟器启动慢，12 张、10 张放在一条里会碰到单条 600 秒上限，所以按内容拆开；
+    /// 基准图沿用拆分前的文件名（testDialogsAndSheets.*、testPriceConfirmsAndCancelledCards.*），不重录。
+    private static let dialogs = "testDialogsAndSheets()"
+    private static let priceConfirms = "testPriceConfirmsAndCancelledCards()"
+
     override func setUp() async throws {
         continueAfterFailure = true
     }
@@ -36,7 +41,7 @@ final class PurchaseVisualScreenSnapshotTests: XCTestCase, ProductVisualUITest {
         XCUIDevice.shared.appearance = .light
     }
 
-    func testDialogsAndSheets() throws {
+    func testAuthSheets() throws {
         try shoot([
             Board(name: "ProductAuthSheet-v2-light", link: "t-auth", waitFor: "purchase.authSheet"),
             Board(name: "ProductAuthSheetDark-dark", link: "t-auth", dark: true, waitFor: "purchase.authSheet"),
@@ -49,6 +54,11 @@ final class PurchaseVisualScreenSnapshotTests: XCTestCase, ProductVisualUITest {
             ),
             Board(name: "ProductAuthFailed-v2-light", link: "t-auth", extra: ["-CouliFakeWebCodeUnavailable"],
                   waitFor: "purchase.authSheet", then: "purchase.auth.go", buttons: Self.retryPair),
+        ], testName: Self.dialogs)
+    }
+
+    func testAuthUnavailableAndBlocked() throws {
+        try shoot([
             Board(name: "ProductAuthUnavailable-v2-light", link: "t-unavail", waitFor: "purchase.authUnavailable"),
             Board(
                 name: "ProductAuthBlocked-light",
@@ -64,6 +74,11 @@ final class PurchaseVisualScreenSnapshotTests: XCTestCase, ProductVisualUITest {
                 buttons: Self.blocked
             ),
             Board(name: "state-30103-light", link: "t-norebate", waitFor: "purchase.notice", buttons: Self.blocked),
+        ], testName: Self.dialogs)
+    }
+
+    func testPriceUnconfirmedSdkFailedAndJumpTips() throws {
+        try shoot([
             Board(name: "ProductPriceUnconfirmed-light", link: "t-503", waitFor: "purchase.notice",
                   buttons: (primary: "稍后再试", secondary: "仍去购买（无返利）")),
             Board(name: "ProductJumpSdkFailed-v2-light", link: "t-sdk", waitFor: "purchase.sdkFailed"),
@@ -71,10 +86,10 @@ final class PurchaseVisualScreenSnapshotTests: XCTestCase, ProductVisualUITest {
                   waitFor: "purchase.jumpTip"),
             Board(name: "ProductJumpTipDark-dark", link: "visual-link", extra: ["-CouliFakeTipsUnread"], dark: true,
                   waitFor: "purchase.jumpTip"),
-        ])
+        ], testName: Self.dialogs)
     }
 
-    func testPriceConfirmsAndCancelledCards() throws {
+    func testPriceConfirms() throws {
         try shoot([
             Board(name: "ProductPriceChanged-v2-light", link: "t-price", waitFor: "purchase.priceChanged"),
             Board(name: "ProductPriceChangedDark-dark", link: "t-price", dark: true, waitFor: "purchase.priceChanged"),
@@ -88,6 +103,11 @@ final class PurchaseVisualScreenSnapshotTests: XCTestCase, ProductVisualUITest {
             Board(name: "ProductPriceCompareNoRebate-v2-light", link: "t-compare", cardID: "pdd_coupon",
                   extra: ["-CouliFakePlatformStatus", "pdd=on"], waitFor: "purchase.compare",
                   buttons: (primary: "看看相似商品", secondary: "仍去购买（无返利）")),
+        ], testName: Self.priceConfirms)
+    }
+
+    func testCancelledCards() throws {
+        try shoot([
             Board(name: "ProductPriceChangedCancelled-v2-light", link: "t-price", waitFor: "purchase.priceChanged",
                   then: "purchase.dialog.cancel", texts: ["已取消购买，价格已更新为最新"]),
             Board(name: "ProductRebateGoneCancelled-v2-light", link: "t-gone", waitFor: "purchase.rebateGone",
@@ -96,7 +116,7 @@ final class PurchaseVisualScreenSnapshotTests: XCTestCase, ProductVisualUITest {
                   waitFor: "purchase.priceChanged", then: "purchase.dialog.cancel", texts: ["已取消购买，价格和返利信息已更新"]),
             Board(name: "ProductPriceCompareCancelled-v2-light", link: "t-compare", cardID: "pdd_coupon",
                   extra: ["-CouliFakePlatformStatus", "pdd=on"], waitFor: "purchase.compare", then: "关闭"),
-        ])
+        ], testName: Self.priceConfirms)
     }
 
     func testLoadingTimeoutToastsAndBanners() throws {
