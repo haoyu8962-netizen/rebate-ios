@@ -28,7 +28,7 @@ final class SnapshotStateTextPinUITests: XCTestCase, ProductVisualUITest {
         return try XCTUnwrap(texts[key], "契约缺 \(key)：运行时会回落 SearchDraftTexts 草稿")
     }
 
-    /// 与截图用例同一张卡与链接场景（PurchaseVisualScreenSnapshotTests.swift:106–107）：主按钮读名以 cta.text_key 的契约文字开头。
+    /// 与截图用例同一张卡与链接场景（PurchaseVisualScreenSnapshotTests 的 ProductJumpBrowser-v2-light）：主按钮读名以 cta.text_key 的契约文字开头。
     func testJumpBrowserPrimaryButtonText() throws {
         XCUIDevice.shared.appearance = .light
         let card = try visualCard("jd_no_coupon_single", overrides: ["link_id": "t-browser"])

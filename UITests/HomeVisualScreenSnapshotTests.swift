@@ -6,22 +6,21 @@ import XCTest
 /// 840pt、画板长图由 AppTests 的真实 RootView 宿主负责。
 @MainActor
 final class HomeVisualScreenSnapshotTests: HomeVisualUITestCase {
-    func testAMatrixViewportBaselines() throws {
-        let checked = try matrix(overlays: false)
-        guard ProcessInfo.processInfo.environment["COULI_HOME_VISUAL_CASE"] == nil else { return }
-        // 按钮找不到时不比，所以这里点名：这几张必须比到，不能悄悄漏掉
-        for name in ["Main-v3-light", "Main-v3-dark", "HomeGuest-v3-light", "HomeGuest-v3-dark"] {
-            XCTAssertTrue(checked.contains(name), "\(name)：没有单独比到「粘贴」按钮")
-        }
+    // 每张画板都重启一次 App，浅色、深色分开跑，云端机器慢时也不碰单条 600 秒上限；基准图文件名不变。
+    func testAMatrixLightViewportBaselines() throws {
+        try matrix(dark: false, mustCheckPaste: ["Main-v3-light", "HomeGuest-v3-light"])
+    }
+
+    func testAMatrixDarkViewportBaselines() throws {
+        try matrix(dark: true, mustCheckPaste: ["Main-v3-dark", "HomeGuest-v3-dark"])
     }
 
     func testBMatrixViewportBaselines() throws {
         try matrix(overlays: true)
     }
 
-    /// 返回单独比过「粘贴」按钮的画板名。
-    @discardableResult
-    private func matrix(overlays: Bool) throws -> Set<String> {
+    /// `dark` 为 nil 时深浅都跑。`mustCheckPaste`：这几张必须单独比到「粘贴」按钮，找不到按钮要报错，不能悄悄漏掉。
+    private func matrix(overlays: Bool = false, dark: Bool? = nil, mustCheckPaste: Set<String> = []) throws {
         var pasteChecked: Set<String> = []
         let cases = try HomeVisualFiles.cases()
         let selection = ProcessInfo.processInfo.environment["COULI_HOME_VISUAL_CASE"]
@@ -29,7 +28,7 @@ final class HomeVisualScreenSnapshotTests: HomeVisualUITestCase {
         let floating: Set = ["popup", "clipboard_card", "clipboard_no_price", "clipboard_material",
                              "clipboard_30132", "clipboard_network", "invite"]
         for item in cases where item.width <= 390 && floating.contains(item.scene) == overlays &&
-            (selection == nil || item.name == selection) {
+            (dark == nil || item.dark == dark) && (selection == nil || item.name == selection) {
             try launch(item)
             let state = try diagnostics()
             let sources = ["lkg": "lkg", "bundled": "bundled"]
@@ -56,21 +55,25 @@ final class HomeVisualScreenSnapshotTests: HomeVisualUITestCase {
         }
         if let selection {
             XCTAssertTrue(cases.contains { $0.name == selection && $0.width <= 390 })
+        } else {
+            XCTAssertEqual(mustCheckPaste.subtracting(pasteChecked), [], "没有单独比到「粘贴」按钮")
         }
-        return pasteChecked
     }
 
     /// 「粘贴」按钮只占整图约 0.9%，整块换色也过得了整图 1% 的容差（2026-12-19 深色改白底后，15 张旧基准一直没报错）。
     /// 按钮这一块单独严比：明显不同的像素不超过 2%。按钮不在画面里或被弹层挡住读屏时不比，返回 false。
     private func assertPasteButton(_ image: UIImage, named name: String) throws -> Bool {
-        let paste = element("clipboard.homeCard.paste"), canvas = element("home.visual.canvas").frame
-        guard paste.exists, !paste.frame.isEmpty, canvas.contains(paste.frame) else { return false }
+        // 每次读 frame 都是一次界面查询，云端很慢，只各读一次
+        let target = element("clipboard.homeCard.paste")
+        guard target.exists else { return false }
+        let paste = target.frame, canvas = element("home.visual.canvas").frame
+        guard !paste.isEmpty, canvas.contains(paste) else { return false }
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .appendingPathComponent("__Snapshots__/HomeVisualScreenSnapshotTests/matrix-overlays.\(name).png")
         let shown = try XCTUnwrap(image.cgImage)
         let reference = try XCTUnwrap(UIImage(contentsOfFile: url.path)?.cgImage, "\(name)：基准读不出")
         XCTAssertEqual([shown.width, shown.height], [reference.width, reference.height], "\(name)：尺寸不同")
-        let area = paste.frame.offsetBy(dx: -canvas.minX, dy: -canvas.minY)
+        let area = paste.offsetBy(dx: -canvas.minX, dy: -canvas.minY)
             .applying(CGAffineTransform(scaleX: image.scale, y: image.scale)).integral
         let now = try XCTUnwrap(HomeScreenShot.pixels(shown, area)).rgb
         let old = try XCTUnwrap(HomeScreenShot.pixels(reference, area)).rgb
