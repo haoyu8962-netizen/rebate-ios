@@ -187,7 +187,7 @@ public enum ExternalNavStyle: String, Sendable {
     }
 
     var secondary: Color {
-        self == .dark ? CouliColor.textInverse.opacity(0.8) : CouliColor.textSecondary
+        self == .dark ? CouliColor.textInverse : CouliColor.textSecondary
     }
 }
 

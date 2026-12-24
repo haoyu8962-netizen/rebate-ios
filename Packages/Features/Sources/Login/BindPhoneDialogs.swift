@@ -74,7 +74,7 @@ struct BindPendingCardView: View {
             .padding(CouliSpacing.s3)
             .background(
                 RoundedRectangle(cornerRadius: CouliRadius.button, style: .continuous)
-                    .fill(CouliColor.statusWarningText.opacity(0.1))
+                    .fill(CouliColor.statusWarningBackground)
             )
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isStaticText)
