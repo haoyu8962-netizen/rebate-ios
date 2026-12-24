@@ -7,14 +7,22 @@ import XCTest
 @MainActor
 final class HomeVisualScreenSnapshotTests: HomeVisualUITestCase {
     func testAMatrixViewportBaselines() throws {
-        try matrix(overlays: false)
+        let checked = try matrix(overlays: false)
+        guard ProcessInfo.processInfo.environment["COULI_HOME_VISUAL_CASE"] == nil else { return }
+        // 按钮找不到时不比，所以这里点名：这几张必须比到，不能悄悄漏掉
+        for name in ["Main-v3-light", "Main-v3-dark", "HomeGuest-v3-light", "HomeGuest-v3-dark"] {
+            XCTAssertTrue(checked.contains(name), "\(name)：没有单独比到「粘贴」按钮")
+        }
     }
 
     func testBMatrixViewportBaselines() throws {
         try matrix(overlays: true)
     }
 
-    private func matrix(overlays: Bool) throws {
+    /// 返回单独比过「粘贴」按钮的画板名。
+    @discardableResult
+    private func matrix(overlays: Bool) throws -> Set<String> {
+        var pasteChecked: Set<String> = []
         let cases = try HomeVisualFiles.cases()
         let selection = ProcessInfo.processInfo.environment["COULI_HOME_VISUAL_CASE"]
         // FU-X-CLIP-DEFAULT-ON（test-change）：consent 场景随用途说明弹层删除
@@ -40,12 +48,38 @@ final class HomeVisualScreenSnapshotTests: HomeVisualUITestCase {
             }
             assertSceneMarker(item.scene)
             // 沿用已录的 matrix-overlays.* 文件名；移出 b 组不另起一套 a 基准。
-            snapshot(name: item.name, testName: "matrix(overlays:)")
+            let image = snapshot(name: item.name, testName: "matrix(overlays:)")
+            if try assertPasteButton(image, named: item.name) {
+                pasteChecked.insert(item.name)
+            }
             keepTree(item.name)
         }
         if let selection {
             XCTAssertTrue(cases.contains { $0.name == selection && $0.width <= 390 })
         }
+        return pasteChecked
+    }
+
+    /// 「粘贴」按钮只占整图约 0.9%，整块换色也过得了整图 1% 的容差（2026-12-19 深色改白底后，15 张旧基准一直没报错）。
+    /// 按钮这一块单独严比：明显不同的像素不超过 2%。按钮不在画面里或被弹层挡住读屏时不比，返回 false。
+    private func assertPasteButton(_ image: UIImage, named name: String) throws -> Bool {
+        let paste = element("clipboard.homeCard.paste"), canvas = element("home.visual.canvas").frame
+        guard paste.exists, !paste.frame.isEmpty, canvas.contains(paste.frame) else { return false }
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("__Snapshots__/HomeVisualScreenSnapshotTests/matrix-overlays.\(name).png")
+        let shown = try XCTUnwrap(image.cgImage)
+        let reference = try XCTUnwrap(UIImage(contentsOfFile: url.path)?.cgImage, "\(name)：基准读不出")
+        XCTAssertEqual([shown.width, shown.height], [reference.width, reference.height], "\(name)：尺寸不同")
+        let area = paste.frame.offsetBy(dx: -canvas.minX, dy: -canvas.minY)
+            .applying(CGAffineTransform(scaleX: image.scale, y: image.scale)).integral
+        let now = try XCTUnwrap(HomeScreenShot.pixels(shown, area)).rgb
+        let old = try XCTUnwrap(HomeScreenShot.pixels(reference, area)).rgb
+        let different = stride(from: 0, to: now.count, by: 3).count { index in
+            (0..<3).contains { abs(Int(now[index + $0]) - Int(old[index + $0])) > 32 }
+        }
+        XCTAssertLessThanOrEqual(Double(different) / Double(now.count / 3), 0.02,
+                                 "\(name)：「粘贴」按钮和基准不一样，基准可能过时")
+        return true
     }
 
     func testEveryProductSectionAndFooterLightAndDark() throws {
@@ -124,13 +158,14 @@ final class HomeVisualScreenSnapshotTests: HomeVisualUITestCase {
         }
     }
 
+    @discardableResult
     private func snapshot(
         name: String,
         maskTabBar: Bool = false,
         file: StaticString = #filePath,
         testName: String = #function,
         line: UInt = #line
-    ) {
+    ) -> UIImage {
         let canvas = element("home.visual.canvas")
         XCTAssertTrue(canvas.exists, "必须截整个真实 RootView（包含系统浮层）", file: file, line: line)
         var image = stableShot(of: canvas)
@@ -149,5 +184,6 @@ final class HomeVisualScreenSnapshotTests: HomeVisualUITestCase {
                 assertSnapshot(of: image, as: .image(precision: 0.99, perceptualPrecision: 0.98), named: name,
                                file: file, testName: testName, line: line)
             }
+        return image
     }
 }

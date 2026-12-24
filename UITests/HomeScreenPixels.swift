@@ -164,7 +164,7 @@ struct HomeScreenShot {
     }
 
     /// 区域的像素（RGB 连排；隔行隔列抽样）与抽样后的每行像素数。
-    private static func pixels(_ image: CGImage, _ crop: CGRect) -> (rgb: [UInt8], width: Int)? {
+    static func pixels(_ image: CGImage, _ crop: CGRect) -> (rgb: [UInt8], width: Int)? {
         guard let part = image.cropping(to: crop) else { return nil }
         let width = part.width, height = part.height
         var bytes = [UInt8](repeating: 0, count: width * height * 4)
