@@ -26,6 +26,6 @@
 
 | 用例 | 情况 |
 | --- | --- |
-| `HomeVisualAppSnapshotTests` 的 `testMainGuestDarkAndRankArtboards`、`testLargeTextAndBothLargeScreenIdentities` | iPhone 17 / iOS 26.5 上共 5 张首页图与基准不符，`main`（`8c3edaa`）上一样；原因没查 |
+| `HomeVisualAppSnapshotTests` 的 `testMainGuestDarkAndRankArtboards`、`testLargeTextAndBothLargeScreenIdentities` | iPhone 17 / iOS 26.5 上共 5 张首页图与基准不符，`main`（`8c3edaa`、`b120ab2`）上一样。2026-12-25 量了其中 3 张：不同的像素不到十万分之二，每个颜色分量最多差 1（满分 255），比对工具却报约 23% 不符，所以不是界面变了；工具为什么误报没查 |
 | `FuIosPayout50301Tests` 的 `testWithdrawSubmit50301ShowsUnifiedErrorWithTrace6` | 全量跑时见过一次取到空值，单独连跑 10 遍没复现。看代码是等待条件有空子：等的是「错误编号变了」，再次提交时旧错误先被清空，也满足 |
 | `PlatformIconResourceTests` 的 `testPlatformDirectoryContainsOnlyRegisteredOriginalsAndDocumentation` | 编译产物放在 `/private/tmp` 下会假失败（路径被写成 `/tmp`，截错位置），`main` 上一样；放别处就好 |
