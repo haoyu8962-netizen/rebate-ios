@@ -11,7 +11,7 @@ import MeCore
 /// me=frozen,appeals=upheld,…`）：me=normal|frozen|frozen_appealing|banned|appealing|minor|unavailable|unbound|backfill；
 /// appeals=none|processing|upheld|revoked；reason=<类别>|none；until=none；wechat=no|yes；cs_open=fail；kf=none；filing=none；
 /// guide=1（强制显示通知引导条，只给 MeHidden 截图）。banned / appealing 场景下白名单外接口回 10006（BR-ID-31）。
-/// 改昵称、通知设置的待定 operation（G01、G02）只在进程内实现（`FakeNickname`、`FakeNotify`）：第 4 次改昵称回 30415，含 mingan 回
+/// 改昵称、通知设置只在进程内实现，不发请求（`FakeNickname`、`FakeNotify`）：第 4 次改昵称回 30415，含 mingan 回
 /// 20001 nickname_sensitive。
 final class DebugFakeMe: @unchecked Sendable {
     static let marker = "COULI_FAKE_ME_SERVER_APP12_IOS_2b9e47"
@@ -178,8 +178,8 @@ final class DebugFakeMe: @unchecked Sendable {
     /// 把假服务接到 App（只在假登录服务打开时）：改昵称、通知设置的待定 operation 后端、微信与拉起结果的截图开关。
     @MainActor
     static func backends(arguments: [String] = ProcessInfo.processInfo.arguments)
-        -> (nickname: NicknameBackend?, notify: NotifyBackend?) {
-        guard arguments.contains(DebugFakeLoginServer.launchArgument) else { return (nil, nil) }
+        -> (nickname: NicknameBackend?, notify: NotifyBackend?)? {
+        guard arguments.contains(DebugFakeLoginServer.launchArgument) else { return nil }
         return (FakeNickname(fake: shared), FakeNotify(fake: shared))
     }
 }
