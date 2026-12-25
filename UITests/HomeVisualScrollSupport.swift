@@ -26,7 +26,8 @@ extension HomeVisualUITestCase {
     /// 每次最多 0.35 屏，320 宽 AX3 下视口只剩约 463pt、卡高 580pt，被甩远一次就追不回来。现在：① 每次拖完等位置稳定再读；
     /// ② 只用不短于 `minimumDrag` 的拖动，余量不足时先反向退开再一大步回来；③ 甩出（实际位移明显大于请求）不当作手势识别距离
     /// 来学习；④ 单次可拖到约 0.6 屏，追回被甩远的距离；⑤ 对齐判据（±0.5pt、整卡顶边 / 页脚底边、可命中）不变。
-    func alignForSnapshot(_ id: String, bottom: Bool = false) throws {
+    /// `tolerance`：停位允许差多少点。大字号截图文字边缘多，差 1 点就会超过整图 1% 的容差，那里传 `Self.samePixel`。
+    func alignForSnapshot(_ id: String, bottom: Bool = false, tolerance: CGFloat = 0.5) throws {
         let target = try reveal(id)
         // #24 test-change（FU-IOS-NATIVE-TABBAR v2，D10-826 ⑤）：系统标签栏是悬浮玻璃，首页列表铺到窗口底、iOS 26 还会随滚动收起。
         // 对齐前先展开标签栏（只点胶囊、不拖页面），列表的可见区下沿取标签栏容器上沿（原来列表就止于自绘底栏上沿，同义）；
@@ -41,23 +42,23 @@ extension HomeVisualUITestCase {
             let frame = settledFrame(of: target)
             let expected = bottom ? list.maxY - 16 : list.minY + 12
             let actual = bottom ? frame.maxY : frame.minY
-            if abs(actual - expected) <= 0.5 {
+            if abs(actual - expected) <= tolerance {
                 if expandBeforeShot(id, tries: &expandTries) {
                     continue
                 }
                 XCTAssertTrue(target.isHittable)
-                XCTAssertEqual(actual, expected, accuracy: 0.5, "截图锚点：\(id)")
+                XCTAssertEqual(actual, expected, accuracy: tolerance, "截图锚点：\(id)")
                 return
             }
             // 无返利信息流较短，到底后首卡可能无法再顶齐；此时改用精确的页脚底边锚点。
             let footer = element("home.footer")
             if !bottom, actual > expected, footer.exists, footer.isHittable,
-               list.contains(frame), abs(footer.frame.maxY - (list.maxY - 16)) <= 0.5 {
+               list.contains(frame), abs(footer.frame.maxY - (list.maxY - 16)) <= tolerance {
                 if expandBeforeShot(id, tries: &expandTries) {
                     continue
                 }
                 XCTAssertTrue(target.isHittable)
-                XCTAssertEqual(footer.frame.maxY, list.maxY - 16, accuracy: 0.5, "截图已到内容底部")
+                XCTAssertEqual(footer.frame.maxY, list.maxY - 16, accuracy: tolerance, "截图已到内容底部")
                 return
             }
             let delta = actual - expected
@@ -102,6 +103,9 @@ extension HomeVisualUITestCase {
               bottom > frame.minY else { return frame }
         return CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: bottom - frame.minY)
     }
+
+    /// 3 倍屏上落在同一个像素：1 像素是 1/3 点，差不到半个像素。
+    static let samePixel: CGFloat = 0.17
 
     /// 单次拖动下限：实测短于约 30pt 的合成拖动常带惯性滑出，留足余量。
     private static let minimumDrag: CGFloat = 60
