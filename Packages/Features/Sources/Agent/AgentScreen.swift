@@ -29,6 +29,8 @@ public struct AgentScreen: View {
             header
             if chat.unavailable {
                 unavailable
+            } else if chat.consentDeclined {
+                declined
             } else {
                 if !chat.availability.filing.isEmpty {
                     footnote(chat.availability.filing)
@@ -84,7 +86,7 @@ public struct AgentScreen: View {
                 .foregroundColor(CouliColor.textPrimary)
                 .accessibilityAddTraits(.isHeader)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if !chat.unavailable {
+            if !chat.unavailable, !chat.consentDeclined {
                 Button {
                     chat.newConversation()
                     follow = true

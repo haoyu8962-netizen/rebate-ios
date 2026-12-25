@@ -29,6 +29,8 @@ public struct AgentActions {
     public var pasteResult: AnyView?
     public var shortcuts: [AgentShortcut]
     public var heroArt: AnyView?
+    /// 订单、收益、登录、客服、页面引导卡的显示内容；nil 时整卡只显示服务端降级文案。
+    public var card: (AgentInfoCard) -> AgentCardContent?
 
     public init(
         text: @escaping (String) -> String, search: @escaping (String?) -> Void, quota: @escaping (String) -> Void,
@@ -36,7 +38,8 @@ public struct AgentActions {
         buy: @escaping (ChatProduct) -> Void,
         prepare: @escaping (ChatProduct, ProductCardData) -> ProductCardData,
         consent: [String: String], paste: AnyView? = nil, pasteResult: AnyView? = nil,
-        shortcuts: [AgentShortcut] = [], heroArt: AnyView? = nil
+        shortcuts: [AgentShortcut] = [], heroArt: AnyView? = nil,
+        card: @escaping (AgentInfoCard) -> AgentCardContent? = { _ in nil }
     ) {
         self.text = text
         self.search = search
@@ -49,5 +52,6 @@ public struct AgentActions {
         self.pasteResult = pasteResult
         self.shortcuts = shortcuts
         self.heroArt = heroArt
+        self.card = card
     }
 }

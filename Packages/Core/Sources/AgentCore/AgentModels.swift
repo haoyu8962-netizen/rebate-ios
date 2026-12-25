@@ -86,6 +86,7 @@ public struct ChatCard: Identifiable, Sendable {
     public let fallback: String
     public let noticeKey: String?
     public let actions: [ChatSuggestion]
+    public let info: AgentInfoCard?
 
     init?(_ card: [String: Any]) {
         guard let id = card["card_id"] as? String, !id.isEmpty,
@@ -104,6 +105,7 @@ public struct ChatCard: Identifiable, Sendable {
             noticeKey = nil
             actions = []
         }
+        info = AgentInfoCard(type: type, data: value)
         let items = AgentCardValidation.products(type, value)
         // 历史 grid 与新 list 共用一列。缺字段或编号重复就整卡显示服务端降级文案，不混淆序号。
         let mapped = items.compactMap { AgentCardValidation.product($0) ? ChatProduct($0) : nil }
