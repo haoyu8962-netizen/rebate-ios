@@ -14,10 +14,9 @@ struct BindGuide: Equatable {
     let id: Int
 }
 
-/// Sign in with Apple 的 entitlement 开关（rule-gaps iOS I01）：Team ID 与 com.apple.developer.applesignin
-/// 都没给，App/Couli.entitlements
-/// 为空；没有 entitlement 时系统授权必定失败，所以三套构建都先关着（按钮不显示，不放点不动的按钮）。负责人给齐签名资料、entitlement
-/// 加上后把它改成 true，流程不用改。TODO(N-29) APPLE-ENTITLEMENT。
+/// Sign in with Apple 的 entitlement 开关（rule-gaps iOS I01）：开发者后台还没给 com.couli.app 开通这项能力，
+/// App/Couli.entitlements 为空；没有 entitlement 时系统授权必定失败，所以三套构建都先关着（按钮不显示，不放点不动的按钮）。
+/// 后台开通、entitlement 加上后把它改成 true，流程不用改。TODO(N-29) APPLE-ENTITLEMENT。
 enum AppleSignInSwitch {
     static let enabled = false
 }
