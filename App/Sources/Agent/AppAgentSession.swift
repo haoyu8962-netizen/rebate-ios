@@ -9,6 +9,8 @@ final class AppAgentSession: ObservableObject {
     private var controller: AgentChatController?
     private var owner: RequestOwnership?
     private var lastEntry: UUID?
+    /// 隐私中心【撤回 AI 服务同意】；撤回成功时同一身份的对话同步清空。
+    private(set) lazy var withdrawal = AgentConsentWithdrawal { [weak self] in self?.consentWithdrawn($0) }
 
     static func context(_ entry: RouteDestination) -> AgentContext? {
         guard !entry.readonly, case let .object(values) = entry.params["context"], values.count == 1,
@@ -31,6 +33,12 @@ final class AppAgentSession: ObservableObject {
         controller = nil
         owner = nil
         // 保留已消费的入口 id，账号切换时不能把上一账号的订单再带进来。
+    }
+
+    /// 撤回发起时的身份仍是这段对话的主人才清，免得误清刚登录的另一个账号。
+    func consentWithdrawn(_ owner: RequestOwnership) {
+        guard self.owner == owner else { return }
+        controller?.consentWithdrawn()
     }
 
     func discardIfChanged(_ current: RequestOwnership, availability: AgentAvailability) {

@@ -153,6 +153,7 @@ struct RootView: View {
                 }
         }
         .environmentObject(agent)
+        .modifier(AgentWithdrawHost(agent.withdrawal))
         .onChange(of: login.sessionVersion) { _ in checkAgent() }
         .onChange(of: environment.switchAttempts) { _ in checkAgent() }
         .onChange(of: privacy.state.decision) { _ in checkAgent() }

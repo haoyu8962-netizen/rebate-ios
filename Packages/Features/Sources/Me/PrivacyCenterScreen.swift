@@ -55,6 +55,7 @@ struct PrivacyCenterBody: View {
     @ObservedObject var personalizationSync: MePersonalizationSync
     @AccessibilityFocusState private var withdrawFocused: Bool
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.privacyAiConsent) private var aiConsent
 
     var texts: MeTexts {
         controller.deps.texts
@@ -69,6 +70,12 @@ struct PrivacyCenterBody: View {
             .navigationBarBackButtonHidden(state.dialog != nil || withdraw.busy)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("privacy.page")
+            .onAppear {
+                // 基本模式和从强更页进来时没有这一行，也不查
+                if controller.model().personalizationSwitch {
+                    aiConsent?.refresh()
+                }
+            }
             .couliDialog(isPresented: state.dialog != nil, restoreFocusTo: $withdrawFocused) {
                 withdrawDialog(state.dialog ?? MeDialog(kind: "", id: 0), actions)
             }
@@ -127,6 +134,9 @@ struct PrivacyCenterBody: View {
                     onChange: actions.personalization
                 )
             }
+        }
+        if model.personalizationSwitch, let aiConsent, aiConsent.visible {
+            PrivacyAiConsentCard(consent: aiConsent, locked: withdraw.busy)
         }
         if model.permissionSection {
             permissions(model, state, actions)
