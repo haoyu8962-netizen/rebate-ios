@@ -48,6 +48,11 @@ enum WebContainerSupport {
         return disposition?.lowercased().hasPrefix("attachment") ?? false
     }
 
+    /// 主框架文档的 4xx / 5xx（图片、脚本、接口与子框架由页面自己处理）。只用于可信容器：第三方页的错误页照常显示（03 §5.1）。
+    static func isErrorDocument(_ response: WKNavigationResponse) -> Bool {
+        response.isForMainFrame && ((response.response as? HTTPURLResponse)?.statusCode ?? 200) >= 400
+    }
+
     /// 子框架的空白文档（about:blank、about:srcdoc）：不是去往某个地址的导航。
     static func isBlankDocument(_ url: URL?) -> Bool {
         guard let url else { return true }
