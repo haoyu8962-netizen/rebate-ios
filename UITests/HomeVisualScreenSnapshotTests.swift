@@ -114,21 +114,21 @@ final class HomeVisualScreenSnapshotTests: HomeVisualUITestCase {
     }
 
     private func stressAndNoRebate(_ kind: String) throws {
-        // 沿用拆分前已录的文件名。
+        // 沿用拆分前已录的文件名。系统标签栏的玻璃有时深有时浅，这里遮住；标签栏本身由 ShellSystemTabBar* 用例守。
         let baseline = "testStressAndNoRebateBaselines()"
         for width in [320, 390] {
             try launch(.standard(scene: "stress_" + kind, width: width, category: "accessibilityExtraLarge"))
-            try alignForSnapshot("home.product.\(kind).0")
-            snapshot(name: "stress-\(kind)-w\(width)", testName: baseline)
+            try alignForSnapshot("home.product.\(kind).0", tolerance: Self.samePixel)
+            snapshot(name: "stress-\(kind)-w\(width)", maskTabBar: true, testName: baseline)
         }
         try launch(.standard(scene: "no_rebate_" + kind))
         let info = try revealFullyVisible("home.info.\(kind).0")
         info.tap()
         XCTAssertTrue(element("home.info.content.\(kind).0").waitForExistence(timeout: 5))
-        try alignForSnapshot("home.product.\(kind).0")
+        try alignForSnapshot("home.product.\(kind).0", tolerance: Self.samePixel)
         XCTAssertTrue(element("home.list").frame.contains(element("home.info.content.\(kind).0").frame),
                       "无返利展开文案必须完整进入截图")
-        snapshot(name: "no-rebate-\(kind)-expanded", testName: baseline)
+        snapshot(name: "no-rebate-\(kind)-expanded", maskTabBar: true, testName: baseline)
     }
 
     /// #24 test-change（FU-IOS-NATIVE-TABBAR v3）：系统玻璃标签栏展开 / 收起的动画在 XCUI 按钮位置停稳后还会画几帧（实现 r1-2：
