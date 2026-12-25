@@ -30,10 +30,13 @@ final class BootTimeSourceGuardTests: XCTestCase {
         "Packages/Core/Sources/CouliNetwork",
         "App/Sources/Network",
         "Packages/Core/Sources/ClientCore/TrackerQueue.swift",
+        "Packages/Core/Sources/ClientCore/TrackerQueue+Upload.swift",
+        "Packages/Core/Sources/ClientCore/TrackerUploadTicket.swift",
         "Packages/Core/Sources/ClientCore/TrackerUploadTimer.swift",
         "Packages/Core/Sources/ClientCore/TrackAttribution.swift",
         "Packages/Core/Sources/ClientCore/EventDiagnostics.swift",
         "App/Sources/ClientCore/AppTracker.swift",
+        "App/Sources/ClientCore/AppEventsUploader.swift",
         "App/Sources/Trade/AppJumpPorts.swift",
         "Packages/Generated/Sources/Generated/TrackerEvents.swift",
     ]

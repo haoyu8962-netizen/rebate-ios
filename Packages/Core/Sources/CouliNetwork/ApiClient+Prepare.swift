@@ -29,7 +29,7 @@ extension ApiClient {
         if read == .unreadable, !Self.sendsWhenIdentityUnknown(operation, call) {
             return .rejected(LocalRejectReason.sessionUnreadable)
         }
-        let live = read.live
+        let live = options?.withoutSession == true ? nil : read.live
         let accessToken = live?.access
         hooks.afterCredentialAdmission()
         // device_id 与 install_secret 一次读出（同一份凭据，不拼两次读取的结果）。设备凭据也过撤回禁读屏障（APP-08 iOS r3g
@@ -101,6 +101,9 @@ extension ApiClient {
     func readyMismatch(_ ready: Ready, _ operation: ApiOperation, _ call: ApiCall, _ options: RunOptions) -> String? {
         if let reason = expectedMismatch(ready, operation, options) {
             return reason
+        }
+        if options.detached != nil, ready.request.headers[HeaderNames.deviceId] == nil {
+            return LocalRejectReason.deviceNotReady
         }
         guard operation.auth == Self.authOptional else { return nil }
         if call.requiresSession {

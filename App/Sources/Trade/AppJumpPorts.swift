@@ -62,7 +62,7 @@ final class AppJumpPorts: JumpPorts {
     }
 }
 
-/// link_jump 上报（经 Tracker 本地队列；上报 sink 仍为 TODO(N-20)）。业务字段来自 `LinkJumpEvents.build`；公共字段 page：购买可从详情
+/// link_jump 上报（经 Tracker 本地队列，由 AppEventsUploader 上报）。业务字段来自 `LinkJumpEvents.build`；公共字段 page：购买可从详情
 /// 或搜索结果发起，三端统一记 ProductDetail（A14 同口径，TODO(N-28)），startup 同样记 ProductDetail。
 /// 购买外跳的步骤带发起时固定的请求归属（APP-08 iOS r3g NEW-06）：交给埋点队列之前与当前归属比较，变了（换号、切环境）就丢弃；
 /// 没变时 user_id 用固定归属里的账号编码，不在编码时再读当前会话。
@@ -118,7 +118,7 @@ final class AppLinkJumpSink: LinkJumpSink {
     /// sdk_init_failed，购买流程的判定靠它们），只在这里换成契约取值：
     /// 拉起与已复制口令都记 requested；已初始化但这一步明确失败记 failed + step_failed；百川初始化失败记 failed + sdk_init_failed。
     /// 失败一律带 failure_reason、绝不记成 requested；契约的 requested、unknown 原样认；其余取值不上报。
-    /// TODO(N-20)：接上报 sink 时由交易模块直接产契约新取值（含 unknown），并删掉本映射。
+    /// TODO: 由交易模块直接产契约取值（含 unknown）之后删掉本映射。
     static func linkJumpResult(_ raw: String?)
         -> (TrackerEvents.LinkJump.ResultValue, TrackerEvents.LinkJump.FailureReasonValue?)? {
         typealias Result = TrackerEvents.LinkJump.ResultValue

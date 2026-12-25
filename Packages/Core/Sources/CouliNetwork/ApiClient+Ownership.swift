@@ -188,7 +188,8 @@ extension ApiClient {
 
     /// 调用归属在任何屏障等待之前绑定（lessons 30）：有令牌时记下会话世代与账号；之后会话变了就结束旧调用。
     func bindOwnership(_ state: NetworkContext, _ options: inout RunOptions) {
-        guard options.boundGeneration == nil else {
+        // 不带令牌的后台单次发送与此刻登录的会话无关，不绑定
+        guard options.boundGeneration == nil, !options.withoutSession else {
             return
         }
         // 先比较（快照仍可信、调用仍属当前作废世代、固定归属的会话世代未变）、再读取，同一把锁（APP-08 iOS NEW-01）

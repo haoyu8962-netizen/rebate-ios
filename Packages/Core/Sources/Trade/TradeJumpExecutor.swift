@@ -16,7 +16,7 @@ public protocol JumpPorts: AnyObject {
     func copy(_ text: String) -> Bool
 }
 
-/// link_jump 上报口（App 接 Tracker 本地队列，上报 sink 仍为 TODO(N-20)）：参数是 `LinkJumpEvents.build` 的一条业务字段。
+/// link_jump 上报口（App 接 Tracker 本地队列，由 AppEventsUploader 上报）：参数是 `LinkJumpEvents.build` 的一条业务字段。
 @MainActor
 public protocol LinkJumpSink: AnyObject {
     func report(_ fields: TradeObject)

@@ -13,7 +13,7 @@ import Session
 ///   撤回同意、切换环境的清理注册表里也登记了清队列（`TrackerQueueCleaner`）。
 /// - 强更检查没有结果（检查中、未知）时只入队不上报；有了结果立即补一次上报。
 /// - user_id 取会话里登录时保存的账号（凭据可读时）；游客为空，事件只带 device_id。
-/// - TODO(N-20): openapi 里没有 /v1/events，生产 sink 是空实现（返回 false：事件留在队列里，不冒充已上报）。
+/// - 生产经 `AppEventsUploader` 发 POST /v1/events，被受理才从队列删；测试可换成同步的 `sink`。
 @MainActor
 final class AppTracker {
     static let fileName = "tracker-queue.json"
@@ -39,12 +39,12 @@ final class AppTracker {
         file: ClientFile = ClientFile(name: AppTracker.fileName),
         withdrawalRegistry: EnvironmentSwitchCleanerRegistry = PrivacyWithdrawalCleanup.registry,
         environmentRegistry: EnvironmentSwitchCleanerRegistry = .shared,
-        sink: @escaping ([String], TrackerUploadTicket) -> Bool = AppTracker.productionSink,
+        sink: (([String], TrackerUploadTicket) -> Bool)? = nil,
         ticker: any RepeatingTicker = MainRunLoopTicker()
     ) {
         let identity = AppNetwork.identity
         let registry = network.registry
-        let readable = credentialsReadable
+        let (readable, uploader) = (credentialsReadable, sink == nil ? Self.makeUploader(network) : nil)
         // 冷启动里清理器已在启动对账之前登记（`AppLaunchCleanup`）；没有时（测试组合）在这里登记。
         let cleaner = preRegistered ?? Self.registerQueueCleaner(
             file: file, withdrawalRegistry: withdrawalRegistry, environmentRegistry: environmentRegistry
@@ -77,6 +77,7 @@ final class AppTracker {
                 uploadGuard: { readable() && environmentReady() },
                 // 批次带发送票据交给 sink：撤回同意、切换环境时作废并取消已交接的发送（R1-05，F-AND-12）。
                 ticketedSink: sink,
+                uploader: uploader,
                 clientTicket: { client.invalidationTicket }
             )
         }
@@ -95,6 +96,16 @@ final class AppTracker {
             if Self.updateKnown(status) {
                 self?.queue?.flush()
             }
+        }
+    }
+
+    /// 生产的上报口：POST /v1/events。
+    private static func makeUploader(_ network: AppNetwork) -> TrackerQueue.Uploader {
+        let uploader = AppEventsUploader(client: network.client) { [weak network] in
+            network?.ownershipNow() ?? RequestOwnership(account: nil, generation: 0, epoch: 0)
+        }
+        return { events, ticket, done in
+            MainActor.assumeIsolated { uploader.upload(events, ticket, done: done) }
         }
     }
 
@@ -136,14 +147,6 @@ final class AppTracker {
     @discardableResult
     func track(_ event: TrackEvent, attribution: TrackAttribution?) -> Bool {
         queue?.track(event: event, attribution: attribution) ?? false
-    }
-
-    /// TODO(N-20): /v1/events 未定义，先不上报。接通时：只登记交接、发送前核对 `ticket.isValid`，经
-    /// `ApiClient.send(_:ticket:)` 以 `ticket.clientTicket` 发送，并用 `ticket.onCancel` 登记取消、结束时 `finish()`。
-    /// 空实现也明确结束票据（APP-03b 共性 26）：同步拒收，不留在发送中。
-    nonisolated static func productionSink(_: [String], _ ticket: TrackerUploadTicket) -> Bool {
-        ticket.finish()
-        return false
     }
 
     /// 结论是「已同意」且凭据可读（撤回清理已完成）才算已同意；撤回清理未完成按基本模式。
