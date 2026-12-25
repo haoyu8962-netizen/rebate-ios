@@ -11,7 +11,7 @@
 | 业务规则取值（BR） | `规划/08_业务规则/`；不在本仓库复述数值 |
 | 接口、错误码、枚举、桥、路由、文案 | `contracts/snapshot/`（从 `../rebate-platform/contracts/` 按 `contract.lock` 锁定的提交转写，禁止手改） |
 | 设计令牌 | `contracts/snapshot/design/design-tokens.json`（从规划仓库 `design/tokens/design-tokens.json` 按 `contract.lock` 转写） |
-| 设计稿 | `../couli-runs/design-hifi/`（`GUIDE.md`、`flow-map.md`、`adaptation-a11y-spec.md`、`project/*.dc.html`） |
+| 设计稿（不公开，不提交到任何仓库） | 先读 `../couli-runs/先读我.md`。以 `../couli-runs/design-ui-r3/` 为准；`../couli-runs/design-hifi/` 是旧稿，只在新稿没画到时参考。两处都没画到就问负责人，不猜界面 |
 | 界面规则（改任何界面前先读；设计稿只管信息结构，控件外形用系统的） | 规划仓库 `../couli` 的 `design/ui-rules/README.md` 与 `design/ui-rules/ios.md`（读远端主干，同上） |
 | 已知的坑、排障结论、本机测试的假失败 | `docs/dev-notes.md`（只记结论；过程写在 PR） |
 

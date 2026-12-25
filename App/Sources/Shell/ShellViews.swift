@@ -170,7 +170,8 @@ struct BasicModeHomeView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("home.root")
-        .background(CouliColor.backgroundCanvas.ignoresSafeArea())
+        // 与完整功能首页同一底色；搜索框自己是 backgroundCanvas，底色相同就看不出框
+        .background(CouliColor.backgroundSurface.ignoresSafeArea())
     }
 
     private var topBar: some View {
