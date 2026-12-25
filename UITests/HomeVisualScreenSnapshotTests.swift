@@ -6,22 +6,29 @@ import XCTest
 /// 840pt、画板长图由 AppTests 的真实 RootView 宿主负责。
 @MainActor
 final class HomeVisualScreenSnapshotTests: HomeVisualUITestCase {
-    func testAMatrixViewportBaselines() throws {
-        try matrix(overlays: false)
+    // 每张画板都重启一次 App，浅色、深色分开跑，云端机器慢时也不碰单条 600 秒上限；基准图文件名不变。
+    func testAMatrixLightViewportBaselines() throws {
+        try matrix(dark: false, mustCheckPaste: ["Main-v3-light", "HomeGuest-v3-light"])
+    }
+
+    func testAMatrixDarkViewportBaselines() throws {
+        try matrix(dark: true, mustCheckPaste: ["Main-v3-dark", "HomeGuest-v3-dark"])
     }
 
     func testBMatrixViewportBaselines() throws {
         try matrix(overlays: true)
     }
 
-    private func matrix(overlays: Bool) throws {
+    /// `dark` 为 nil 时深浅都跑。`mustCheckPaste`：这几张必须单独比到「粘贴」按钮，找不到按钮要报错，不能悄悄漏掉。
+    private func matrix(overlays: Bool = false, dark: Bool? = nil, mustCheckPaste: Set<String> = []) throws {
+        var pasteChecked: Set<String> = []
         let cases = try HomeVisualFiles.cases()
         let selection = ProcessInfo.processInfo.environment["COULI_HOME_VISUAL_CASE"]
         // FU-X-CLIP-DEFAULT-ON（test-change）：consent 场景随用途说明弹层删除
         let floating: Set = ["popup", "clipboard_card", "clipboard_no_price", "clipboard_material",
                              "clipboard_30132", "clipboard_network", "invite"]
         for item in cases where item.width <= 390 && floating.contains(item.scene) == overlays &&
-            (selection == nil || item.name == selection) {
+            (dark == nil || item.dark == dark) && (selection == nil || item.name == selection) {
             try launch(item)
             let state = try diagnostics()
             let sources = ["lkg": "lkg", "bundled": "bundled"]
@@ -40,12 +47,42 @@ final class HomeVisualScreenSnapshotTests: HomeVisualUITestCase {
             }
             assertSceneMarker(item.scene)
             // 沿用已录的 matrix-overlays.* 文件名；移出 b 组不另起一套 a 基准。
-            snapshot(name: item.name, testName: "matrix(overlays:)")
+            let image = snapshot(name: item.name, testName: "matrix(overlays:)")
+            if try assertPasteButton(image, named: item.name) {
+                pasteChecked.insert(item.name)
+            }
             keepTree(item.name)
         }
         if let selection {
             XCTAssertTrue(cases.contains { $0.name == selection && $0.width <= 390 })
+        } else {
+            XCTAssertEqual(mustCheckPaste.subtracting(pasteChecked), [], "没有单独比到「粘贴」按钮")
         }
+    }
+
+    /// 「粘贴」按钮只占整图约 0.9%，整块换色也过得了整图 1% 的容差（2026-12-19 深色改白底后，15 张旧基准一直没报错）。
+    /// 按钮这一块单独严比：明显不同的像素不超过 2%。按钮不在画面里或被弹层挡住读屏时不比，返回 false。
+    private func assertPasteButton(_ image: UIImage, named name: String) throws -> Bool {
+        // 每次读 frame 都是一次界面查询，云端很慢，只各读一次
+        let target = element("clipboard.homeCard.paste")
+        guard target.exists else { return false }
+        let paste = target.frame, canvas = element("home.visual.canvas").frame
+        guard !paste.isEmpty, canvas.contains(paste) else { return false }
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("__Snapshots__/HomeVisualScreenSnapshotTests/matrix-overlays.\(name).png")
+        let shown = try XCTUnwrap(image.cgImage)
+        let reference = try XCTUnwrap(UIImage(contentsOfFile: url.path)?.cgImage, "\(name)：基准读不出")
+        XCTAssertEqual([shown.width, shown.height], [reference.width, reference.height], "\(name)：尺寸不同")
+        let area = paste.offsetBy(dx: -canvas.minX, dy: -canvas.minY)
+            .applying(CGAffineTransform(scaleX: image.scale, y: image.scale)).integral
+        let now = try XCTUnwrap(HomeScreenShot.pixels(shown, area)).rgb
+        let old = try XCTUnwrap(HomeScreenShot.pixels(reference, area)).rgb
+        let different = stride(from: 0, to: now.count, by: 3).count { index in
+            (0..<3).contains { abs(Int(now[index + $0]) - Int(old[index + $0])) > 32 }
+        }
+        XCTAssertLessThanOrEqual(Double(different) / Double(now.count / 3), 0.02,
+                                 "\(name)：「粘贴」按钮和基准不一样，基准可能过时")
+        return true
     }
 
     func testEveryProductSectionAndFooterLightAndDark() throws {
@@ -63,22 +100,35 @@ final class HomeVisualScreenSnapshotTests: HomeVisualUITestCase {
         }
     }
 
-    func testStressAndNoRebateBaselines() throws {
-        for kind in ["scroll", "grid", "feed"] {
-            for width in [320, 390] {
-                try launch(.standard(scene: "stress_" + kind, width: width, category: "accessibilityExtraLarge"))
-                try alignForSnapshot("home.product.\(kind).0")
-                snapshot(name: "stress-\(kind)-w\(width)")
-            }
-            try launch(.standard(scene: "no_rebate_" + kind))
-            let info = try revealFullyVisible("home.info.\(kind).0")
-            info.tap()
-            XCTAssertTrue(element("home.info.content.\(kind).0").waitForExistence(timeout: 5))
-            try alignForSnapshot("home.product.\(kind).0")
-            XCTAssertTrue(element("home.list").frame.contains(element("home.info.content.\(kind).0").frame),
-                          "无返利展开文案必须完整进入截图")
-            snapshot(name: "no-rebate-\(kind)-expanded")
+    // 每种商品版式一条，云端机器慢时也不碰单条 600 秒上限；基准图文件名不变。
+    func testStressAndNoRebateScrollBaselines() throws {
+        try stressAndNoRebate("scroll")
+    }
+
+    func testStressAndNoRebateGridBaselines() throws {
+        try stressAndNoRebate("grid")
+    }
+
+    func testStressAndNoRebateFeedBaselines() throws {
+        try stressAndNoRebate("feed")
+    }
+
+    private func stressAndNoRebate(_ kind: String) throws {
+        // 沿用拆分前已录的文件名。系统标签栏的玻璃有时深有时浅，这里遮住；标签栏本身由 ShellSystemTabBar* 用例守。
+        let baseline = "testStressAndNoRebateBaselines()"
+        for width in [320, 390] {
+            try launch(.standard(scene: "stress_" + kind, width: width, category: "accessibilityExtraLarge"))
+            try alignForSnapshot("home.product.\(kind).0", tolerance: Self.samePixel)
+            snapshot(name: "stress-\(kind)-w\(width)", maskTabBar: true, testName: baseline)
         }
+        try launch(.standard(scene: "no_rebate_" + kind))
+        let info = try revealFullyVisible("home.info.\(kind).0")
+        info.tap()
+        XCTAssertTrue(element("home.info.content.\(kind).0").waitForExistence(timeout: 5))
+        try alignForSnapshot("home.product.\(kind).0", tolerance: Self.samePixel)
+        XCTAssertTrue(element("home.list").frame.contains(element("home.info.content.\(kind).0").frame),
+                      "无返利展开文案必须完整进入截图")
+        snapshot(name: "no-rebate-\(kind)-expanded", maskTabBar: true, testName: baseline)
     }
 
     /// #24 test-change（FU-IOS-NATIVE-TABBAR v3）：系统玻璃标签栏展开 / 收起的动画在 XCUI 按钮位置停稳后还会画几帧（实现 r1-2：
@@ -124,13 +174,14 @@ final class HomeVisualScreenSnapshotTests: HomeVisualUITestCase {
         }
     }
 
+    @discardableResult
     private func snapshot(
         name: String,
         maskTabBar: Bool = false,
         file: StaticString = #filePath,
         testName: String = #function,
         line: UInt = #line
-    ) {
+    ) -> UIImage {
         let canvas = element("home.visual.canvas")
         XCTAssertTrue(canvas.exists, "必须截整个真实 RootView（包含系统浮层）", file: file, line: line)
         var image = stableShot(of: canvas)
@@ -149,5 +200,6 @@ final class HomeVisualScreenSnapshotTests: HomeVisualUITestCase {
                 assertSnapshot(of: image, as: .image(precision: 0.99, perceptualPrecision: 0.98), named: name,
                                file: file, testName: testName, line: line)
             }
+        return image
     }
 }

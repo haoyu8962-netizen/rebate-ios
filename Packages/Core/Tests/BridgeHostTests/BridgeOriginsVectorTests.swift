@@ -11,7 +11,8 @@ final class BridgeOriginsVectorTests: XCTestCase {
     static let stagingKid = "config-staging-2026-11b"
     static let stagingSha256Prefix16 = "07ba14efc5908e5c"
     static let vectorTestKid = "n22-vector-test-key-1"
-    /// 构建配置（Debug / Staging.xcconfig 的 COULI_CONFIG_SIGN_KEYS）里的 staging 公钥 SPKI DER 十六进制。
+    /// 向量里的 staging 公钥 SPKI DER 十六进制。这是旧的 2026-11b（已停用，不再随包），只用来测验签器；
+    /// 随包的现行 staging 钥由 AppTests 的 N22BridgeOriginsWiringTests 守。
     static let stagingDerHex = "3059301306072a8648ce3d020106082a8648ce3d03010703420004ae883f464888bece2a33c015a42e897e"
         + "07672c37b43a244f556678f595417dbcf359128f1ee420e841b4b286d06e487882b7d4a1a92abd5e7e81db5715462af0"
     static let stagingOrigin = "https://h5-stg.couliapp.cn"
@@ -42,7 +43,7 @@ final class BridgeOriginsVectorTests: XCTestCase {
         }
         XCTAssertEqual(sha256Prefix16(try pemDER("es256.pub")), Self.stagingSha256Prefix16, "es256.pub.pem 摘要")
         XCTAssertEqual(sha256Prefix16(try pemDER("n22-vector-test-key-1.pub")), "f3494fc5043fc593", "测试钥 PEM 摘要")
-        XCTAssertEqual(hexString(try pemDER("es256.pub")), Self.stagingDerHex, "构建配置里的 staging 公钥与 PEM 不一致")
+        XCTAssertEqual(hexString(try pemDER("es256.pub")), Self.stagingDerHex, "向量的 staging 公钥与 PEM 不一致")
     }
 
     // MARK: - 逐条跑

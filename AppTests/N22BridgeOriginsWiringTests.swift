@@ -11,21 +11,20 @@ import XCTest
 /// 网络是本地假服务（WalletStubProtocol，脚本 `GET /v1/config`）；测试钥在测试里现生成（env test），不进任何构建配置。
 @MainActor
 final class N22BridgeOriginsWiringTests: MeTestCase {
-    static let stagingKid = "config-staging-2026-11b"
+    static let stagingKid = "config-staging-2026-12c"
     static let testOrigin = "https://h5-test.couliapp.cn"
     static let otherOrigin = "https://other.example.test:8443"
     static let evilOrigin = "https://evil.example.test"
     static let stagingOrigin = "https://h5-stg.couliapp.cn"
-    /// 三端共用向量文件在仓库里的位置（与 BridgeHostTests 读的是同一份，不在测试源码里另抄 jws）。
-    static let vectorsPath = "Packages/Core/Tests/BridgeHostTests/Resources/N22/n22-bridge-origins-vectors.json"
 
     // MARK: - 构建配置
 
     /// 宿主 App 是 Debug 构建：随包公钥表含 staging 钥，不含测试钥 / env test。
     func testBundledSignKeysCarryStagingKeyAndNoTestKey() {
         let entries = AppConfig.bundledSignKeys.entries
-        let staging = ConfigSignKeys.Entry(env: "staging", kid: Self.stagingKid, spkiSha256Prefix16: "07ba14efc5908e5c")
+        let staging = ConfigSignKeys.Entry(env: "staging", kid: Self.stagingKid, spkiSha256Prefix16: "16b7b123eafed58f")
         XCTAssertTrue(entries.contains(staging), "随包公钥表缺 staging 钥：\(entries)")
+        XCTAssertEqual(entries.filter { $0.env == "staging" }.map(\.kid), [Self.stagingKid], "staging 只带一把现行的钥")
         XCTAssertFalse(entries.contains { $0.env == "test" }, "随包公钥表里有 env test：\(entries)")
         XCTAssertFalse(entries.contains { $0.kid == "n22-vector-test-key-1" }, "测试钥进了构建配置：\(entries)")
         let envs = Set(entries.map(\.env))
@@ -38,7 +37,8 @@ final class N22BridgeOriginsWiringTests: MeTestCase {
     func testReleaseConfigCarriesNoNonProdKey() throws {
         let root = try Self.repositoryRoot()
         let forbidden = [
-            "staging", "config-staging", "test:", "n22-vector-test-key", "ae883f464888bece", try vectorTestKeyHex(),
+            "staging", "config-staging", "test:", "n22-vector-test-key", "c2e4c2d9e5babdee",
+            "ae883f464888bece", try vectorTestKeyHex(),
         ]
         for name in ["Release", "Base"] {
             let code = stripComments(try String(contentsOf: root.appendingPathComponent("App/Config/\(name).xcconfig"),
@@ -227,19 +227,19 @@ extension N22BridgeOriginsWiringTests {
     func stagingLiveText() throws -> String {
         try N22OriginsSigner.text([
             "dict_version": "stg-live", "h5_base_url": Self.stagingOrigin,
-            "bridge_origins": ["jws": try Self.stagingLiveJws()],
+            "bridge_origins": ["jws": Self.stagingLiveJws()],
         ])
     }
 
-    /// 2026-11-22 staging 实测 /v1/config 的 bridge_origins.jws（向量 stg_live_ok，= N22-VECTORS/stg-live.jws）。
-    static func stagingLiveJws() throws -> String {
-        let url = try Self.repositoryRoot().appendingPathComponent(Self.vectorsPath)
-        let root = try XCTUnwrap(
-            JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any], "向量文件不是 JSON 对象"
-        )
-        let cases = try XCTUnwrap(root["cases"] as? [[String: Any]], "向量文件缺 cases")
-        let live = try XCTUnwrap(cases.first { $0["name"] as? String == "stg_live_ok" }, "向量里没有 stg_live_ok")
-        return try XCTUnwrap(live["jws"] as? String, "stg_live_ok 缺 jws")
+    /// 2026-12-25 重建后的 staging 实测 /v1/config 的 bridge_origins.jws（kid config-staging-2026-12c，构建配置里那把 staging 钥签的公开文档）。
+    /// 三端共用向量的 stg_live_ok 是旧钥 config-staging-2026-11b 签的，只用来测验签器本身。这里存头与载荷的原文和签名段，拼出来与回包逐字相同。
+    static func stagingLiveJws() -> String {
+        let header = #"{"alg":"ES256","kid":"config-staging-2026-12c","typ":"couli-bridge-origins+jws"}"#
+        let payload = #"{"v":1,"app_id":"couli","env":"staging","version":0,"origins":["https://h5-stg.couliapp.cn"]}"#
+        let signature = "xR3_Fs1knwDElQ_hdHPjCLpNoa9dQMmWleRU-U4Mv4y"
+            + "NnLrmOV7Pi3OgYiOMG5PKfoqV3TO4WLYUw0Hu5FW7mg"
+        let input = N22OriginsSigner.base64URL(Data(header.utf8)) + "." + N22OriginsSigner.base64URL(Data(payload.utf8))
+        return input + "." + signature
     }
 
     static func repositoryRoot() throws -> URL {

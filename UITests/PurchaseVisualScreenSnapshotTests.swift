@@ -28,6 +28,12 @@ final class PurchaseVisualScreenSnapshotTests: XCTestCase, ProductVisualUITest {
 
     private static let blocked = (primary: "联系客服", secondary: "仍去购买（无返利）")
 
+    /// 每张画板都重启一次 App。云端模拟器慢时一张要 70 秒以上，单条上限 600 秒，所以一条最多放 4 张；
+    /// 基准图沿用拆分前的文件名（下面三个），不重录。
+    private static let dialogs = "testDialogsAndSheets()"
+    private static let priceConfirms = "testPriceConfirmsAndCancelledCards()"
+    private static let loading = "testLoadingTimeoutToastsAndBanners()"
+
     override func setUp() async throws {
         continueAfterFailure = true
     }
@@ -36,7 +42,7 @@ final class PurchaseVisualScreenSnapshotTests: XCTestCase, ProductVisualUITest {
         XCUIDevice.shared.appearance = .light
     }
 
-    func testDialogsAndSheets() throws {
+    func testAuthSheets() throws {
         try shoot([
             Board(name: "ProductAuthSheet-v2-light", link: "t-auth", waitFor: "purchase.authSheet"),
             Board(name: "ProductAuthSheetDark-dark", link: "t-auth", dark: true, waitFor: "purchase.authSheet"),
@@ -49,6 +55,11 @@ final class PurchaseVisualScreenSnapshotTests: XCTestCase, ProductVisualUITest {
             ),
             Board(name: "ProductAuthFailed-v2-light", link: "t-auth", extra: ["-CouliFakeWebCodeUnavailable"],
                   waitFor: "purchase.authSheet", then: "purchase.auth.go", buttons: Self.retryPair),
+        ], testName: Self.dialogs)
+    }
+
+    func testAuthUnavailableAndBlocked() throws {
+        try shoot([
             Board(name: "ProductAuthUnavailable-v2-light", link: "t-unavail", waitFor: "purchase.authUnavailable"),
             Board(
                 name: "ProductAuthBlocked-light",
@@ -64,6 +75,11 @@ final class PurchaseVisualScreenSnapshotTests: XCTestCase, ProductVisualUITest {
                 buttons: Self.blocked
             ),
             Board(name: "state-30103-light", link: "t-norebate", waitFor: "purchase.notice", buttons: Self.blocked),
+        ], testName: Self.dialogs)
+    }
+
+    func testPriceUnconfirmedSdkFailedAndJumpTips() throws {
+        try shoot([
             Board(name: "ProductPriceUnconfirmed-light", link: "t-503", waitFor: "purchase.notice",
                   buttons: (primary: "稍后再试", secondary: "仍去购买（无返利）")),
             Board(name: "ProductJumpSdkFailed-v2-light", link: "t-sdk", waitFor: "purchase.sdkFailed"),
@@ -71,14 +87,19 @@ final class PurchaseVisualScreenSnapshotTests: XCTestCase, ProductVisualUITest {
                   waitFor: "purchase.jumpTip"),
             Board(name: "ProductJumpTipDark-dark", link: "visual-link", extra: ["-CouliFakeTipsUnread"], dark: true,
                   waitFor: "purchase.jumpTip"),
-        ])
+        ], testName: Self.dialogs)
     }
 
-    func testPriceConfirmsAndCancelledCards() throws {
+    func testPriceChangedAndCouponGone() throws {
         try shoot([
             Board(name: "ProductPriceChanged-v2-light", link: "t-price", waitFor: "purchase.priceChanged"),
             Board(name: "ProductPriceChangedDark-dark", link: "t-price", dark: true, waitFor: "purchase.priceChanged"),
             Board(name: "ProductCouponGone-light", link: "t-coupon", waitFor: "purchase.priceChanged"),
+        ], testName: Self.priceConfirms)
+    }
+
+    func testBenefitGoneAndCompare() throws {
+        try shoot([
             Board(name: "ProductRebateGone-v2-light", link: "t-gone", waitFor: "purchase.rebateGone"),
             Board(
                 name: "ProductPriceChangedRebateGone-v2-light",
@@ -88,6 +109,11 @@ final class PurchaseVisualScreenSnapshotTests: XCTestCase, ProductVisualUITest {
             Board(name: "ProductPriceCompareNoRebate-v2-light", link: "t-compare", cardID: "pdd_coupon",
                   extra: ["-CouliFakePlatformStatus", "pdd=on"], waitFor: "purchase.compare",
                   buttons: (primary: "看看相似商品", secondary: "仍去购买（无返利）")),
+        ], testName: Self.priceConfirms)
+    }
+
+    func testCancelledCards() throws {
+        try shoot([
             Board(name: "ProductPriceChangedCancelled-v2-light", link: "t-price", waitFor: "purchase.priceChanged",
                   then: "purchase.dialog.cancel", texts: ["已取消购买，价格已更新为最新"]),
             Board(name: "ProductRebateGoneCancelled-v2-light", link: "t-gone", waitFor: "purchase.rebateGone",
@@ -96,25 +122,30 @@ final class PurchaseVisualScreenSnapshotTests: XCTestCase, ProductVisualUITest {
                   waitFor: "purchase.priceChanged", then: "purchase.dialog.cancel", texts: ["已取消购买，价格和返利信息已更新"]),
             Board(name: "ProductPriceCompareCancelled-v2-light", link: "t-compare", cardID: "pdd_coupon",
                   extra: ["-CouliFakePlatformStatus", "pdd=on"], waitFor: "purchase.compare", then: "关闭"),
-        ])
+        ], testName: Self.priceConfirms)
     }
 
-    func testLoadingTimeoutToastsAndBanners() throws {
+    func testOpeningTimeoutAndBrowser() throws {
         try shoot([
             Board(name: "ProductBuyOpening-v2-light", link: "t-slow", waitFor: "purchase.opening", wait: 0.5),
             Board(name: "ProductBuyTimeout-v2-light", link: "t-slow", waitFor: "product.buyTimeout", wait: 0.4),
             Board(name: "ProductJumpBrowser-v2-light", link: "t-browser", cardID: "jd_no_coupon_single",
                   waitFor: "purchase.browser", wait: 0.3),
+        ], testName: Self.loading)
+    }
+
+    func testPausedCachedNotInstalledAndOffShelf() throws {
+        try shoot([
             Board(name: "ProductConvertPaused-v2-light", link: "t-maint"),
             Board(name: "ProductRequoteCached-light", link: "t-requote", texts: ["暂时无法确认最新价格，以下单页为准"]),
             Board(name: "ProductJumpNotInstalled-v2-light", link: "visual-link",
                   extra: ["-CouliFakeInstalled", "taobao=false"], waitFor: "purchase.notInstalled", wait: 0.3,
                   texts: ["安装淘宝后下单才有返利", "复制淘口令", "已复制淘口令"]),
             Board(name: "ProductOffShelf-v3-light", link: "t-offshelf", wait: 1.5),
-        ])
+        ], testName: Self.loading)
     }
 
-    private func shoot(_ boards: [Board], file: StaticString = #filePath, testName: String = #function,
+    private func shoot(_ boards: [Board], testName: String, file: StaticString = #filePath,
                        line: UInt = #line) throws {
         for board in boards {
             XCUIDevice.shared.appearance = board.dark ? .dark : .light
