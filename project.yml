@@ -66,8 +66,8 @@ targets:
         # 单尺寸 1024 universal，Any / Dark / Tinted 三个外观：Any = icon-default，Dark = icon-dark，Tinted = icon-dark 的构图按亮度
         # 转灰阶（深底浅图形，与系统着色图标约定一致；icon-tinted 是浅底深图形，只作单色识别检查，见 design/app-icon/README.md），着色由系统完成）。
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        # Info.plist 手写并经 C 预处理（APP-02a）：测试用深链 scheme 只在 Debug / Staging 声明，
-        # Release 的 Info.plist 里没有 CFBundleURLTypes（占位 scheme 不进正式包，needs N-05）。
+        # Info.plist 手写并经 C 预处理（APP-02a）：测试用深链 scheme couli-debug 只在 Debug / Staging 声明，
+        # Release 只声明契约 apps.json 登记的自有 scheme couli（verify.sh 核对正式包）。
         # XcodeGen 的 info.properties 不能按配置增删键，所以不再由它生成 App/Info.plist。
         INFOPLIST_FILE: App/Info.plist
         INFOPLIST_PREPROCESS: YES

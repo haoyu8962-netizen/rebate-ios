@@ -51,11 +51,11 @@ final class StagingHostsEnvironmentTests: HomeAppTestCase {
         }
     }
 
-    /// E03 prod 逐字不变，stream 为 nil（Release 的 stream 恒为空，安卓评审 S2-2）。
-    func testProdIsUnchangedAndHasNoStream() {
-        XCTAssertEqual(AppEnvironment.prod.endpoints.apiBaseURL.absoluteString, "https://api.prod.couli.invalid")
-        XCTAssertEqual(AppEnvironment.prod.endpoints.h5BaseURL.absoluteString, "https://h5.prod.couli.invalid")
-        XCTAssertNil(AppEnvironment.prod.endpoints.streamBaseURL)
+    /// E03 prod 恰为规划 02 §3.4 域名表的三个正式子域（与安卓、鸿蒙同值）。
+    func testProdUsesTheOfficialHosts() {
+        XCTAssertEqual(AppEnvironment.prod.endpoints.apiBaseURL.absoluteString, "https://api.couliapp.com")
+        XCTAssertEqual(AppEnvironment.prod.endpoints.h5BaseURL.absoluteString, "https://h5.couliapp.com")
+        XCTAssertEqual(AppEnvironment.prod.endpoints.streamBaseURL?.absoluteString, "https://stream.couliapp.com")
     }
 
     /// E04 两参数构造时 stream 为 nil；三参数时原样。
@@ -78,8 +78,8 @@ final class StagingHostsEnvironmentTests: HomeAppTestCase {
         XCTAssertEqual(context.streamBaseURL?.absoluteString, Self.stagingStream)
         try fixture.environment.switchTo(.prod)
         context = fixture.network.source.snapshot()
-        XCTAssertEqual(context.apiBaseURL?.absoluteString, "https://api.prod.couli.invalid")
-        XCTAssertNil(context.streamBaseURL)
+        XCTAssertEqual(context.apiBaseURL?.absoluteString, "https://api.couliapp.com")
+        XCTAssertEqual(context.streamBaseURL?.absoluteString, "https://stream.couliapp.com")
     }
 
     // MARK: - D 组 深链
@@ -112,15 +112,18 @@ final class StagingHostsEnvironmentTests: HomeAppTestCase {
         }
     }
 
-    /// D03 Release 分支仍是 `.empty`（源码层核对：AppRouting.deepLinkConfig 的 #else 分支）。
-    func testReleaseDeepLinkConfigStaysEmpty() throws {
+    /// D03 Release 分支只认自有 scheme couli，不认任何链接域（源码层核对：AppRouting.deepLinkConfig 的 #else 分支）。
+    func testReleaseDeepLinkConfigOnlyHasOwnScheme() throws {
         let text = try SourceScan.read("App/Sources/Routing/AppRouting.swift")
         let body = try XCTUnwrap(text.range(of: "static var deepLinkConfig: DeepLinkConfig {"), "找不到 deepLinkConfig")
         let tail = String(text[body.upperBound...])
         let elseRange = try XCTUnwrap(tail.range(of: "#else"))
         let endRange = try XCTUnwrap(tail.range(of: "#endif"))
         let releaseBranch = SourceScan.code(String(tail[elseRange.upperBound..<endRange.lowerBound]))
-        XCTAssertEqual(releaseBranch.trimmingCharacters(in: .whitespacesAndNewlines), ".empty")
+        XCTAssertEqual(
+            releaseBranch.trimmingCharacters(in: .whitespacesAndNewlines),
+            #"DeepLinkConfig(schemes: ["couli"], hosts: [])"#
+        )
     }
 
     // MARK: - X 组 源码位置

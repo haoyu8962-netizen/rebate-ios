@@ -111,14 +111,14 @@ final class AppRouting {
         #endif
     }
 
-    /// 深链入站配置。正式的 scheme 与 `l.` 子域未定（needs N-05），apps.json inbound 为空：Release 不认任何深链。
+    /// 深链入站配置。Release 只认契约 apps.json inbound 登记的自有 scheme `couli`（Info.plist 只在 Release 声明，
+    /// AppTests/LaunchDeclarationsTests 核对两处与契约一致）；https 链接域等 Team ID 与关联域名（needs N-04、N-05），暂不认。
     /// Debug / Staging 认测试 scheme `couli-debug`（Info.plist 只在这两套配置声明）与 staging 链接域（FU-X-STAGING-HOSTS，只管解析）。
     static var deepLinkConfig: DeepLinkConfig {
         #if DEBUG
         DeepLinkConfig(schemes: ["couli-debug"], hosts: ["l-stg.couliapp.cn"])
         #else
-        // TODO(N-05): 负责人给定 scheme 与链接域名后由 apps.json 生成。
-        .empty
+        DeepLinkConfig(schemes: ["couli"], hosts: [])
         #endif
     }
 

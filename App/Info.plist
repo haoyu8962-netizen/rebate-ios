@@ -24,8 +24,12 @@
 	<string>$(CONFIGURATION)</string>
 	<key>CouliConfigSignKeys</key>
 	<string>$(COULI_CONFIG_SIGN_KEYS)</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>用于把你选择保存的海报图片存入相册</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
@@ -51,6 +55,18 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>couli-debug</string>
+			</array>
+		</dict>
+	</array>
+#else
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.couli.app.deeplink</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>couli</string>
 			</array>
 		</dict>
 	</array>
