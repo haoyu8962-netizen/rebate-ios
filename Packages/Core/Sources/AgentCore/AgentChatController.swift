@@ -54,6 +54,8 @@ public final class AgentChatController: ObservableObject {
     /// 刚登记完同意、正在恢复对话：这时再被拒不连着弹第二次。
     var settlingConsent = false
     var opened = false
+    /// 还在路上的【暂不使用】记录。换对话、换身份都不取消它。
+    var declining: Task<Void, Never>?
     var pending: Outgoing?
     var transmission: Task<Void, Never>?
 

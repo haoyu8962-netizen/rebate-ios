@@ -97,7 +97,7 @@ final class AgentChatTests: XCTestCase {
 
     func testConsentIsExplicitBoundToVersionAndReplaysAtMostOnce() async throws {
         let remote = FakeAgent()
-        remote.answers = [consent, ok(), ok(#"{"session":null}"#), ok(#"{"session_id":"s"}"#)]
+        remote.answers = [consent, ok(), ok(), ok(#"{"session":null}"#), ok(#"{"session_id":"s"}"#)]
         remote.turns = [[.end(consent)]]
         let chat = AgentChatController(remote: remote, availability: enabled)
         await chat.open()
@@ -105,16 +105,16 @@ final class AgentChatTests: XCTestCase {
         await chat.submit("耳机")
         XCTAssertTrue(remote.exchanges.isEmpty, "弹窗没答之前不发送")
         await chat.answerConsent(false)
-        XCTAssertTrue(chat.messages.isEmpty)
-        XCTAssertTrue(!chat.needsConsent && chat.consentDeclined)
-        XCTAssertEqual(remote.operations, ["getCurrentAgentSession"])
+        XCTAssertTrue(chat.messages.isEmpty && !chat.needsConsent && chat.consentDeclined)
+        await chat.declining?.value
+        XCTAssertEqual(remote.operations, ["getCurrentAgentSession", "recordConsent"])
         await chat.submit("耳机")
         await chat.answerConsent(true)
         XCTAssertEqual(
             remote.operations,
-            ["getCurrentAgentSession", "recordConsent", "getCurrentAgentSession", "createAgentSession"]
+            ["getCurrentAgentSession", "recordConsent", "recordConsent", "getCurrentAgentSession", "createAgentSession"]
         )
-        let payload = try json(remote.calls.first { $0.operationId == "recordConsent" }?.body)
+        let payload = try json(remote.calls.last { $0.operationId == "recordConsent" }?.body)
         XCTAssertEqual(payload["channel"] as? String, "agent_sheet")
         XCTAssertEqual(payload["version"] as? Int, 5)
         XCTAssertEqual(payload["type"] as? String, "ai_third_party")

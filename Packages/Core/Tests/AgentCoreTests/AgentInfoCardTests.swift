@@ -109,19 +109,21 @@ final class AgentInfoCardTests: XCTestCase {
 
     func testDecliningOnEntryLeavesOnlyAnExplicitWayBack() async {
         let remote = FakeAgent()
-        remote.answers = [denied, ok(), ok(#"{"session":null}"#)]
+        remote.answers = [denied, ok(), ok(), ok(#"{"session":null}"#)]
         let chat = AgentChatController(remote: remote, availability: enabled)
         await chat.open()
         XCTAssertTrue(chat.needsConsent)
         await chat.answerConsent(false)
+        await chat.declining?.value
         await chat.open()
         XCTAssertFalse(chat.needsConsent, "拒绝后再进页面不反复弹")
-        XCTAssertEqual(remote.operations, ["getCurrentAgentSession"], "拒绝不登记，也不再请求 AI 接口")
+        XCTAssertEqual(remote.operations, ["getCurrentAgentSession", "recordConsent"], "拒绝只登记一条，不再请求 AI 接口")
         chat.askConsentAgain()
         XCTAssertTrue(chat.needsConsent)
         await chat.answerConsent(true)
         XCTAssertFalse(chat.consentDeclined)
-        XCTAssertEqual(remote.operations, ["getCurrentAgentSession", "recordConsent", "getCurrentAgentSession"])
+        XCTAssertEqual(remote.operations.suffix(3), ["recordConsent", "recordConsent", "getCurrentAgentSession"])
+        XCTAssertEqual(remote.operations.count, 4)
         XCTAssertTrue(remote.exchanges.isEmpty)
     }
 

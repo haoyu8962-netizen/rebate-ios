@@ -26,7 +26,7 @@ struct AgentConsentSheet: View {
                 } else {
                     // 正式文案未发版时，只允许退出，不能据草稿登记同意。
                     Text(verbatim: actions.text("agent.unavailable_hint"))
-                    CouliButton(actions.text("agent.report.close")) { Task { await chat.answerConsent(false) } }
+                    CouliButton(actions.text("agent.report.close")) { chat.dismissConsent() }
                 }
             }
             .padding(CouliSpacing.s5)

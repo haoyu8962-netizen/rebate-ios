@@ -239,3 +239,45 @@ final class AgentCardTests: XCTestCase {
         XCTAssertTrue(chat.needsConsent)
     }
 }
+
+/// 同意弹窗里的按钮：点【暂不使用】才向服务端登记，没有表态就离开不登记（BR-AI-13）。
+extension AgentCardTests {
+    private var consentRequests: Int {
+        AppStubProtocol.requests.filter { $0.path == "/v1/consents" }.count
+    }
+
+    /// 打开页面，点弹窗里的一个按钮，等页面停到说明页。
+    private func leaveSheet(consent: [String: String], tapping title: String) async throws -> AgentChatController {
+        AppStubProtocol.install { request in
+            request.path == "/v1/consents" ? .json(status: 200, body: #"{"code":0,"msg":"","data":{},"trace_id":"t"}"#)
+                : .json(status: 200, body: """
+                {"code":10004,"msg":"","data":{"consent_type":"ai_third_party"},"trace_id":"t"}
+                """)
+        }
+        let (chat, page) = await mount(consent: consent)
+        var button: A11yNode?
+        for _ in 0..<60 where button == nil {
+            await page.pump()
+            if let sheet = page.window.rootViewController?.presentedViewController?.view {
+                button = A11yTree.elements(sheet).first { $0.isButton && $0.label == title }
+            }
+        }
+        try XCTAssertTrue(A11yTree.activate(XCTUnwrap(button, "弹窗里没有「\(title)」")))
+        for _ in 0..<60 where !chat.consentDeclined || consentRequests == 0 {
+            await page.pump()
+        }
+        XCTAssertTrue(chat.consentDeclined && !chat.needsConsent)
+        return chat
+    }
+
+    func testTappingDeclineInTheSheetSendsOneRecord() async throws {
+        let title = try XCTUnwrap(AgentDraftTexts.consent["decline"])
+        _ = try await leaveSheet(consent: AgentDraftTexts.consent, tapping: title)
+        XCTAssertEqual(consentRequests, 1)
+    }
+
+    func testClosingTheSheetWithoutConsentTextSendsNoRecord() async throws {
+        _ = try await leaveSheet(consent: [:], tapping: text("agent.report.close"))
+        XCTAssertEqual(consentRequests, 0, "没看到同意正文，不能算表态")
+    }
+}

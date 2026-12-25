@@ -10,6 +10,8 @@ final class FakeAgent: AgentServing {
     var turns: [[AgentDelivery]] = []
     var holdHistory = false
     var waitingForHistory: CheckedContinuation<Void, Never>?
+    var holdConsent = false
+    var waitingForConsent: CheckedContinuation<Void, Never>?
     var open = false
     var pending: AsyncStream<AgentDelivery>.Continuation?
 
@@ -17,6 +19,9 @@ final class FakeAgent: AgentServing {
         calls.append(call)
         if holdHistory, call.operationId == "listAgentSessionMessages" {
             await withCheckedContinuation { waitingForHistory = $0 }
+        }
+        if holdConsent, call.operationId == "recordConsent" {
+            await withCheckedContinuation { waitingForConsent = $0 }
         }
         guard !answers.isEmpty else { return .localReject(reason: "unexpected") }
         return answers.removeFirst()

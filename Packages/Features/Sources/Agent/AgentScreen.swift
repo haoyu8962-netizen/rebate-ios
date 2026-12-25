@@ -68,7 +68,7 @@ public struct AgentScreen: View {
         .sheet(isPresented: Binding(get: { chat.needsConsent }, set: { _ in })) {
             AgentConsentSheet(chat: chat, actions: actions)
                 .interactiveDismissDisabled()
-                .accessibilityAction(.escape) { Task { await chat.answerConsent(false) } }
+                .accessibilityAction(.escape) { chat.dismissConsent() }
         }
         .sheet(item: $report) { message in
             AgentReportSheet(chat: chat, actions: actions, message: message.id)
