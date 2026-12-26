@@ -75,6 +75,7 @@ final class LoginV2ConfigurationTests: MeTestCase {
                     #"{"reward_enabled":true,"reward_amount_fen":"1000"}"#,
                     #"{"reward_enabled":true,"reward_amount_fen":true}"#,
                     #"{"reward_enabled":true,"reward_amount_fen":1.5}"#,
+                    #"{"reward_enabled":true,"reward_amount_fen":2147483648}"#,
                     #"{"reward_enabled":true,"reward_amount_fen":18446744073709551615}"#,
                     #"{"reward_enabled":true}"#] {
             XCTAssertNil(AppLogin.inviteReward(in: #"{"invite":\#(bad)}"#))

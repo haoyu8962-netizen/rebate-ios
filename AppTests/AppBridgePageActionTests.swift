@@ -183,3 +183,44 @@ final class WebSupportLifetimeTests: XCTestCase {
         XCTAssertEqual(entry.sheet?.fromRoute, "Me")
     }
 }
+
+extension BridgeDisabledMethodsWebTests {
+    func testInviteDisplayConfigUsesSameSnapshotAsLoginAndOmitsUnrequestedFields() async throws {
+        let app = makeSigned()
+        await app.loadConfig()
+        let web = makeWeb(app)
+        defer { withExtendedLifetime(web) {} }
+        let driver = try DisabledMethodsFixture(client: app.network.client, disabled: [])
+        let host = try pageHost(app, web, driver)
+        try await setConfig(app, disabled: [], invite: [
+            "reward_enabled": true, "reward_amount_fen": 1020, "eligibility_days": 30,
+            "backfill_hours": 12, "bind_phone_guide": true, "other": "internal",
+        ])
+        let keys = ["invite", "help_links", "bridge_origins", "dict_version"]
+        let reply = try await driver.call(host, method: "app.getConfig", params: ["keys": keys])
+        let fields = try rewardFields(reply)
+        XCTAssertEqual(Set(fields.keys), ["reward_enabled", "reward_amount_fen", "eligibility_days"])
+        XCTAssertEqual(fields["reward_enabled"] as? Bool, true)
+        XCTAssertEqual(fields["reward_amount_fen"] as? Int, 1020)
+        XCTAssertEqual(fields["eligibility_days"] as? Int, 30)
+        XCTAssertEqual(AppLogin.inviteReward(in: app.config.snapshotJson), "首单结算后，你和好友各得 ¥10.2")
+
+        try await setConfig(app, disabled: [], invite: [
+            "reward_enabled": false, "reward_amount_fen": 1020, "eligibility_days": 30,
+        ])
+        let disabled = try await driver.call(host, method: "app.getConfig", params: ["keys": keys])
+        let updated = try rewardFields(disabled)
+        XCTAssertEqual(Set(updated.keys), ["reward_enabled"])
+        XCTAssertEqual(updated["reward_enabled"] as? Bool, false)
+        XCTAssertNil(AppLogin.inviteReward(in: app.config.snapshotJson))
+    }
+
+    private func rewardFields(_ reply: [String: Any]) throws -> [String: Any] {
+        XCTAssertEqual(reply["code"] as? Int, BridgeCode.ok)
+        let data = try XCTUnwrap(reply["data"] as? [String: Any])
+        let values = try XCTUnwrap(data["values"] as? [String: Any])
+        XCTAssertNil(values["dict_version"])
+        XCTAssertNil(values["bridge_origins"])
+        return try XCTUnwrap(values["invite"] as? [String: Any])
+    }
+}

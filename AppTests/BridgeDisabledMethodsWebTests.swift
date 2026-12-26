@@ -127,15 +127,17 @@ final class BridgeDisabledMethodsWebTests: MeTestCase {
     /// 回一份新配置：bridge_origins 为测试钥现签的 {"jws"}（version 每次 +1），并确认它成为可信源。
     func setConfig(
         _ app: MeAppFixture, disabled: [String], origins: [String] = [DisabledMethodsFixture.origin],
-        hosts: [String] = []
+        hosts: [String] = [], invite: [String: Any]? = nil
     ) async throws {
         let marker = UUID().uuidString
         originsVersion += 1
         let jws = try originsSigner.jws(version: originsVersion, origins: origins)
-        let data = try JSONSerialization.data(withJSONObject: [
+        var config: [String: Any] = [
             "dict_version": marker, "bridge_origins": ["jws": jws],
             "bridge_disabled_methods": disabled, "external_hosts": hosts,
-        ])
+        ]
+        config["invite"] = invite
+        let data = try JSONSerialization.data(withJSONObject: config)
         script.ok("GET /v1/config", try XCTUnwrap(String(bytes: data, encoding: .utf8)))
         app.config.store.onForeground()
         await waitUntil("新配置没有成为生效配置") { app.config.snapshotJson.contains(marker) }

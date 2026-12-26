@@ -1,4 +1,5 @@
 import Combine
+import Config
 import CouliNetwork
 import DesignSystem
 import Foundation
@@ -319,11 +320,7 @@ extension AppLogin {
     /// BR-INV-24 ⑨。开关和金额必须来自同一份配置，布尔、字符串或小数都不能当作整数分。
     static func inviteReward(in snapshot: String) -> String? {
         guard let config = try? JSONSerialization.jsonObject(with: Data(snapshot.utf8)) as? [String: Any],
-              let invite = config["invite"] as? [String: Any],
-              let enabled = invite["reward_enabled"] as? NSNumber, CFGetTypeID(enabled) == CFBooleanGetTypeID(),
-              enabled.boolValue, let amount = invite["reward_amount_fen"] as? NSNumber,
-              CFGetTypeID(amount) != CFBooleanGetTypeID(), !CFNumberIsFloatType(amount),
-              let fen = Int64(amount.stringValue), fen > 0 else { return nil }
+              case let .active(fen, _) = InviteRewardDisplay(config["invite"]) else { return nil }
         return LoginDraftTexts.format("invite.reward.tip", ["amount": CouliFormat.money(fen: fen)])
     }
 }
