@@ -43,6 +43,7 @@ final class PrivacyVisualGuardTests: XCTestCase {
     /// 执行器、纯规则、撤回协调器、向量、契约逐字节不变。
     func testRedLineFilesByteIdentical() throws {
         // #24 test-change：注册后补报首启同意，撤回前作废补报，收集清单改用契约的 collect_list。
+        // #24 test-change：网页客服入口增加并发与归属核对，退出后旧回调不再弹窗。链接、资金和隐私页面不变，见 WebSupportLifetimeTests。
         let pinned: [String: String] = [
             "Packages/Core/Sources/MeCore/PrivacyCenterController.swift":
                 "169c0fd5898e35114c258a9c3f024c74485a75b30cb2b4a99895fb46b7c63472",
@@ -55,7 +56,7 @@ final class PrivacyVisualGuardTests: XCTestCase {
             "Packages/Core/Sources/MeCore/CsRules.swift":
                 "94bb0bf72a41dd03230ae4fc40b20b29a22c9209374f8527e1dbd091b83159e9",
             "Packages/Core/Sources/MeCore/CustomerServiceEntry.swift":
-                "7596cfc8831a223a9732acfc2e7adc817c580b399da60b73095ad03e38d17132",
+                "18e1c2643428e9a5439225d1479e54c644a3bdee5df3f5d13a07aa88d5f94b8a",
             "Packages/Core/Sources/Privacy/PrivacyStore.swift":
                 "74cafa644761ea44e655f80a6a733bff090466cb5ca0792456e93fed02f806be",
             "App/Sources/Privacy/FirstLaunchConsent.swift":

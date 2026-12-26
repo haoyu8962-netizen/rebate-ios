@@ -87,7 +87,7 @@ public protocol BridgeUI: AnyObject {
 ///   强更等待之后分派之前再判一次；
 ///   声明给 H5 的方法列表（`declaredMethods`，H5 has() 的依据）同时去掉它们。名单里的未知方法名无副作用。
 /// - 在途 id：与仍在处理中的调用相同的 id，后到的那次 90002、不执行（03 §5.3「信封 id」）。
-/// - 本端提供的方法见 `implemented`；契约里有、since.ios 为 null 或本任务不实现的（trade.*、ext.*、cs.open 等）
+/// - 本端提供的方法见 `implemented`；契约里有、since.ios 为 null 或本任务不实现的（后续能力等）
 ///   在协议准入通过后返回 90001（编排者三端裁定：先协议判定再 90001；TODO 见 `notImplementedTasks`）。
 /// - 强更守卫（03 §4.4「未知状态下的桥调用」）：检查中最多等 5 秒按未知；未知时只读方法照常、nav.open 只开只读页面、其余 90500；
 ///   低于最低版本时全部 90500（从强更页进入的页面里只读方法照常）。被拒的调用不排队、不补执行。
@@ -102,15 +102,14 @@ public final class BridgeHost {
         "ui.toast", "ui.showLoading", "ui.hideLoading", "ui.setNavBar", "nav.open", "nav.close",
         "clipboard.write", "clipboard.read", "clipboard.setAutoDetect", "perm.getPushStatus", "perm.request",
         "track.event", "share.open", "media.saveImage", "media.previewImage",
+        "trade.openProduct", "ext.openBrowser", "cs.open",
     ]
 
     /// 本任务不实现、准入通过后返回 90001 的方法与负责的任务（不臆造实现）：
-    /// TODO(APP-07) trade.openProduct、trade.convertAndOpen、trade.authorize、ext.openApp（TradeJump 与授权）；
-    /// TODO(APP-14) ext.openBrowser、cs.open；
+    /// TODO(APP-07) trade.convertAndOpen、trade.authorize（TradeJump 与授权）；ext.openApp 当前所有目标均为 trade_only。
     /// P1：trade.openUnionActivity、ext.openMiniProgram、media.scan、media.uploadImage（since 全为 null，不声明）。
     public static let notImplementedTasks: [String: String] = [
-        "trade.openProduct": "APP-07", "trade.convertAndOpen": "APP-07", "trade.authorize": "APP-07",
-        "ext.openApp": "APP-07", "ext.openBrowser": "APP-14", "cs.open": "APP-14",
+        "trade.convertAndOpen": "APP-07", "trade.authorize": "APP-07", "ext.openApp": "APP-07",
     ]
 
     /// 强更未知时照常执行的只读方法（03 §4.4「未知状态下的桥调用」第一类）。
@@ -246,8 +245,8 @@ public final class BridgeHost {
             }
             return
         }
-        // RA-05：即使已经授权相册，也只允许从原生刚记录到的点击发起保存。
-        guard allowsImageSaveGesture(method: method, tapped: userGesture, id: id, reply: reply) else { return }
+        // 保存与外跳只由真实点击发起，即使系统权限已经授予。
+        guard allowsDeviceAction(method: method, tapped: userGesture, id: id, reply: reply) else { return }
         start(id: id, contract: contract, params: BridgeParams(raw: params), state: state, reply: reply)
     }
 

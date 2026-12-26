@@ -54,6 +54,7 @@ final class MeVisualFundsGuardTests: XCTestCase {
         // #24 test-change：确认绑定后收起补填入口，隐私撤回时作废首启补报许可。金额计算与展示均不变。
         // #24 test-change：仅为个性化偏好增加版本与回写检查，通知条与资产字段无变化。
         // #24 test-change：BR-ID-04 增加登录方式枚举与本机读写，保留通知、资产和个性化设置原有逻辑。
+        // #24 test-change：网页客服入口增加并发与归属核对，退出后旧回调不再弹窗。链接、资金和隐私页面不变，见 WebSupportLifetimeTests。
         let pinned: [String: String] = [
             "Packages/Core/Sources/MeCore/MeView.swift":
                 "6be108e275b39b7bc61e875e7adc4f3ad496a31f5eb6becb18fa8f6f84bb9ef9",
@@ -66,7 +67,7 @@ final class MeVisualFundsGuardTests: XCTestCase {
             "Packages/Core/Sources/MeCore/PushReportPolicy.swift":
                 "8823ef5d27bb49952aee206bc09ac064c1c0114edf86554d5d8031db66c4200a",
             "Packages/Core/Sources/MeCore/CustomerServiceEntry.swift":
-                "7596cfc8831a223a9732acfc2e7adc817c580b399da60b73095ad03e38d17132",
+                "18e1c2643428e9a5439225d1479e54c644a3bdee5df3f5d13a07aa88d5f94b8a",
             "Packages/Core/Sources/MeCore/MeJSON.swift":
                 "344cfb3cd896c92d6d1893fa59246df2d44f8c14e3783362fed0e035eb8df9c9",
             "Packages/Core/Sources/MeCore/MeDraftTexts.swift":

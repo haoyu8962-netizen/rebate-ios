@@ -36,13 +36,8 @@ extension BridgeHost {
                 bodyJson: params["body"].flatMap(JSONKind.encode),
                 validity: owner.validity
             )
-        case "nav.open":
-            let target = (params["params"] as? [String: Any]).flatMap(JSONKind.encode) ?? "{}"
-            let route = JSONKind.string(params, "route") ?? ""
-            // 打开的目标可能让本容器出栈（如 Home 清栈）：这次调用先按结果结算，再 teardown（三端共性第 43 条）。
-            return await performNavigation(owner) {
-                await self.services.navOpen(route: route, paramsJson: target, readOnlyPagesOnly: readOnlyMode)
-            }
+        case "trade.openProduct", "nav.open":
+            return await dispatchNavigation(method, params, readOnlyMode, owner)
         default:
             return await dispatchDevice(method, params, owner: owner)
         }
@@ -54,11 +49,7 @@ extension BridgeHost {
               params["channel"] == nil || params["channel"] as? String == "system" else {
             return .fail(BridgeCode.notSupported)
         }
-        return await sharing.shareInvite(content) { [weak self] in
-            guard let self, !Task.isCancelled, owner.validity.isValid, !disabledMethods().contains("share.open"),
-                  caller().update == BridgeUpdateState.supported else { return false }
-            return stillOwned(generation: owner.generation, state: owner.state)
-        }
+        return await sharing.shareInvite(content, isCurrent: actionValidity("share.open", owner))
     }
 
     /// 剪贴板、权限、埋点。
@@ -68,6 +59,8 @@ extension BridgeHost {
         owner: BridgeCallOwner
     ) async -> BridgeOutcome {
         switch method {
+        case "ext.openBrowser", "cs.open":
+            await dispatchExternal(method, params, owner: owner)
         case "media.saveImage", "media.previewImage":
             await dispatchImages(method, params, owner: owner)
         case "share.open":

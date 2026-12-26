@@ -18,17 +18,6 @@ extension BridgeHost {
             }
             return images.previewImages(urls, at: index)
         }
-        return await images.saveImages(urls) { [weak self] in
-            guard let self, !Task.isCancelled, owner.validity.isValid, !disabledMethods().contains(method),
-                  caller().update == BridgeUpdateState.supported else { return false }
-            return stillOwned(generation: owner.generation, state: owner.state)
-        }
-    }
-
-    func allowsImageSaveGesture(method: String, tapped: Bool, id: String, reply: (String?) -> Void) -> Bool {
-        guard method == "media.saveImage", !tapped else { return true }
-        services.reportRejected(method: method, code: BridgeCode.gestureMissing)
-        reply(BridgeProtocol.response(id: id, code: BridgeCode.gestureMissing))
-        return false
+        return await images.saveImages(urls, isCurrent: actionValidity(method, owner))
     }
 }

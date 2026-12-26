@@ -5,6 +5,7 @@ import Config
 import CouliNetwork
 import Foundation
 import Generated
+import MeCore
 import Privacy
 import Router
 import SwiftUI
@@ -33,6 +34,11 @@ final class AppWeb: ObservableObject {
     lazy var photoWriter = SharePhotoWriter(permissions: permissions)
     /// 短信登录（APP-05a）：桥 auth.login 据它认定本次登录保存的会话（CouliApp 创建后接上）。
     weak var login: AppLogin?
+    weak var customerService: CustomerServiceEntry?
+    var openSystemBrowser: @MainActor (String) async -> Bool = { url in
+        await AppJumpPorts(writer: nil).openBrowser(url)
+    }
+
     /// 剪贴板识别（APP-07）：桥 clipboard.write 经它的写入口、setAutoDetect 按容器实例抑制（CouliApp 创建后接上）。
     weak var clipboard: AppClipboard?
     /// getMe 的共享读取截止时间（APP-12 MeGates.read；桥 auth.getUser 与「我的」、钱包实名查询共用）。nil = 没接。
