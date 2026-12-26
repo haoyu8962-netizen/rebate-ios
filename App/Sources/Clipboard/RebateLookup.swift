@@ -5,7 +5,7 @@ import Foundation
 
 /// 仅在查返利半屏存活。原文不写入路由、搜索历史、日志或可恢复状态。
 @MainActor
-final class RebateLookup: ObservableObject {
+final class RebateLookup: ObservableObject, Identifiable {
     var selectingShare = false
     var origin: String
     var returningFromDetail = false

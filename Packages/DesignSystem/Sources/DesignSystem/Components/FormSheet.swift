@@ -4,15 +4,23 @@ import SwiftUI
 public struct CouliFormSheet<Content: View, Actions: View>: View {
     private let title: String
     private let closeLabel: String
+    private let closeID: String?
+    private let expand: Bool
+    @State private var height: PresentationDetent
     private let onClose: () -> Void
     private let content: Content
     private let actions: Actions
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.colorScheme) private var scheme
 
-    public init(title: String, closeLabel: String, onClose: @escaping () -> Void,
+    public init(title: String, closeLabel: String, closeID: String? = nil, expand: Bool = false,
+                onClose: @escaping () -> Void,
                 @ViewBuilder content: () -> Content, @ViewBuilder actions: () -> Actions) {
         self.title = title
         self.closeLabel = closeLabel
+        self.closeID = closeID
+        self.expand = expand
+        _height = State(initialValue: expand ? .large : .medium)
         self.onClose = onClose
         self.content = content()
         self.actions = actions()
@@ -38,7 +46,14 @@ public struct CouliFormSheet<Content: View, Actions: View>: View {
             .background(CouliColor.backgroundSurface)
             .navigationTitle(Text(verbatim: title))
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarColorScheme(scheme, for: .navigationBar)
             .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text(verbatim: title)
+                        .couliFont(.body, weight: .couliSemibold)
+                        .foregroundColor(CouliColor.textPrimary)
+                        .accessibilityAddTraits(.isHeader)
+                }
                 ToolbarItem(placement: .cancellationAction) {
                     Button(action: onClose) {
                         CouliIconView(.close)
@@ -46,11 +61,18 @@ public struct CouliFormSheet<Content: View, Actions: View>: View {
                             .couliHitTarget()
                     }
                     .accessibilityLabel(Text(verbatim: closeLabel))
+                    .modifier(SheetOptionalIdentifier(id: closeID))
                 }
             }
             .accessibilityAction(.escape, onClose)
         }
-        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large],
+                             selection: typeSize.isAccessibilitySize ? .constant(.large) : $height)
+        .onChange(of: expand) { needed in
+            if needed {
+                height = .large
+            }
+        }
         .presentationDragIndicator(.visible)
     }
 }

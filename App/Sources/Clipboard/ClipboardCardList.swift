@@ -167,10 +167,13 @@ private struct ClipboardCardSheet: ViewModifier {
                 }
             }
         )
-        .couliSheet(isPresented: draft != nil, dismissOnScrim: { draft.map(clipboard.closeLookup) }, sheet: {
-            if let draft {
-                RebateLookupView(clipboard: clipboard, draft: draft)
-            }
-        })
+        .sheet(item: Binding(get: { draft }, set: { next in
+            // 系统下滑是放弃草稿。因跳转详情而收起时，保留原查询供返回后继续查看。
+            guard next == nil, let draft, !draft.returningFromDetail,
+                  draft.origin == clipboard.currentOrigin() else { return }
+            clipboard.closeLookup(draft)
+        })) { active in
+            RebateLookupView(clipboard: clipboard, draft: active)
+        }
     }
 }

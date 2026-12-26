@@ -47,63 +47,14 @@ struct RebateLookupView: View {
 
     private var sheet: some View {
         ScrollViewReader { proxy in
-            CouliSheet(
+            CouliFormSheet(
                 title: ClipboardDraftTexts.text("lookup.title"),
                 closeLabel: ClipboardDraftTexts.text("clipboard.card_list.close"),
                 closeID: "lookup.close",
+                expand: !draft.rows.isEmpty || draft.notice != nil,
                 onClose: { clipboard.closeLookup(draft) },
-                content: {
-                    Text(verbatim: ClipboardDraftTexts.text("lookup.heading"))
-                        .couliFont(.body, weight: .couliSemibold)
-                        .foregroundColor(CouliColor.textPrimary)
-                        .accessibilityAddTraits(.isHeader)
-                    editor
-                    if let notice = draft.notice {
-                        Text(verbatim: notice)
-                            .couliFont(.footnote)
-                            .foregroundColor(CouliColor.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("lookup.notice")
-                    }
-                    if draft.searchByName {
-                        searchAlternative
-                    }
-                    if !draft.rows.isEmpty {
-                        Text(verbatim: ClipboardDraftTexts.format(
-                            "lookup.results",
-                            ["count": String(draft.rows.count)]
-                        ))
-                        .couliFont(.body, weight: .couliSemibold)
-                        .foregroundColor(CouliColor.textPrimary)
-                        .accessibilityAddTraits(.isHeader)
-                        .id("lookup.results")
-                    }
-                    ForEach(Array(draft.rows.enumerated()), id: \.offset) { index, row in
-                        result(row, index: index, revision: draft.revision)
-                            .id(index)
-                    }
-                    if draft.rows.isEmpty, !draft.searchByName {
-                        shortcuts
-                    }
-                }, actions: {
-                    if let index = singleQuoteIndex {
-                        let revision = draft.revision
-                        CouliButton(ClipboardDraftTexts.text("lookup.view"), isEnabled: clipboard.pasteEnabled,
-                                    fillsWidth: true) {
-                            clipboard.lookupDetail(draft, index: index, revision: revision)
-                        }
-                        .accessibilityIdentifier("lookup.view")
-                    }
-                    CouliButton(submitTitle, kind: resubmitIsSecondary ? .secondary : .primary,
-                                isLoading: clipboard.busy,
-                                isEnabled: clipboard.pasteEnabled && !draft.input
-                                    .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                                fillsWidth: true) {
-                        editing = false
-                        clipboard.queryLookup(draft)
-                    }
-                    .accessibilityIdentifier("lookup.submit")
-                }
+                content: { queryContent },
+                actions: { queryActions }
             )
             .onAppear {
                 if let index = draft.selectedRow {
@@ -116,6 +67,68 @@ struct RebateLookupView: View {
                 }
             }
         }
+    }
+}
+
+private extension RebateLookupView {
+    @ViewBuilder
+    var queryContent: some View {
+        Text(verbatim: ClipboardDraftTexts.text("lookup.heading"))
+            .couliFont(.body, weight: .couliSemibold)
+            .foregroundColor(CouliColor.textPrimary)
+            .accessibilityAddTraits(.isHeader)
+        editor
+        if let notice = draft.notice {
+            Text(verbatim: notice)
+                .couliFont(.footnote)
+                .foregroundColor(CouliColor.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("lookup.notice")
+        }
+        if draft.searchByName {
+            searchAlternative
+        }
+        if !draft.rows.isEmpty {
+            Text(verbatim: ClipboardDraftTexts.format(
+                "lookup.results",
+                ["count": String(draft.rows.count)]
+            ))
+            .couliFont(.body, weight: .couliSemibold)
+            .foregroundColor(CouliColor.textPrimary)
+            .accessibilityAddTraits(.isHeader)
+            .id("lookup.results")
+        }
+        ForEach(Array(draft.rows.enumerated()), id: \.offset) { index, row in
+            result(row, index: index, revision: draft.revision)
+                .id(index)
+        }
+        if draft.rows.isEmpty, !draft.searchByName {
+            shortcuts
+        }
+    }
+
+    private var queryActions: some View {
+        VStack(spacing: CouliSpacing.s3) {
+            if let index = singleQuoteIndex {
+                let revision = draft.revision
+                CouliButton(ClipboardDraftTexts.text("lookup.view"), isEnabled: clipboard.pasteEnabled,
+                            fillsWidth: true) {
+                    clipboard.lookupDetail(draft, index: index, revision: revision)
+                }
+                .accessibilityIdentifier("lookup.view")
+            }
+            CouliButton(submitTitle, kind: resubmitIsSecondary ? .secondary : .primary,
+                        isLoading: clipboard.busy,
+                        isEnabled: clipboard.pasteEnabled && !draft.input
+                            .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                        fillsWidth: true) {
+                editing = false
+                clipboard.queryLookup(draft)
+            }
+            .accessibilityIdentifier("lookup.submit")
+        }
+        .padding(.horizontal, CouliSpacing.s4)
+        .padding(.vertical, CouliSpacing.s2)
     }
 
     private func shareSelection(_ share: AppShare) -> some View {

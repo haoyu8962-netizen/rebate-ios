@@ -204,3 +204,52 @@ enum HomeLookupAction {
         submit.tap()
     }
 }
+
+extension ClipboardSmokeTests {
+    func testLookupDragClearsOnlyUnsubmittedDraftAndDoesNotReadAgain() {
+        let app = launch(clip: "「纯牛奶」")
+        defer { app.terminate() }
+        let open = element(app, "lookup.open")
+        let submit = element(app, "lookup.submit")
+        XCTAssertTrue(open.waitForExistence(timeout: 10))
+        open.tap()
+        let paste = element(app, "lookup.paste")
+        XCTAssertTrue(paste.waitForExistence(timeout: 8))
+        XCTAssertFalse(submit.isEnabled)
+        paste.tap()
+        UIWait.until("粘贴只填入草稿") { submit.isEnabled }
+        let bar = app.navigationBars["查返利"].firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 5))
+        let start = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let bottom = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97))
+        start.press(forDuration: 0.12, thenDragTo: bottom, withVelocity: .fast, thenHoldForDuration: 0)
+        UIWait.until("主动下滑放弃草稿", ceiling: 6) { !submit.exists && open.isHittable }
+        XCTAssertTrue(diagnostics(app).contains("parse=0"))
+        open.tap()
+        XCTAssertTrue(submit.waitForExistence(timeout: 8))
+        XCTAssertFalse(submit.isEnabled)
+        XCTAssertFalse(element(app, "lookup.clear").exists)
+        element(app, "lookup.close").tap()
+        UIWait.until("可再次关闭") { !submit.exists && open.isHittable }
+        XCTAssertTrue(diagnostics(app).contains("parse=0"))
+    }
+
+    func testLookupRetainsSingleQuoteReturningFromProductWithoutSendingAgain() {
+        let app = launch(clip: "手动粘贴")
+        defer { app.terminate() }
+        UIPasteboard.general.string = sampleLink
+        HomeLookupAction.submitPaste(app)
+        let detail = element(app, "lookup.view")
+        XCTAssertTrue(detail.waitForExistence(timeout: 15))
+        detail.tap()
+        XCTAssertTrue(element(app, "product.buy").waitForExistence(timeout: 15))
+        XCTAssertFalse(element(app, "lookup.input").exists)
+        app.buttons["返回"].firstMatch.tap()
+        XCTAssertTrue(detail.waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, "lookup.result.0").waitForExistence(timeout: 8))
+        element(app, "lookup.close").tap()
+        UIWait.until("回到首页") { !detail.exists && self.element(app, "lookup.open").isHittable }
+        XCTAssertTrue(diagnostics(app).contains("parse=1"))
+        assertNoPasteAlert(app, "手动粘贴查看详情再返回")
+    }
+}
