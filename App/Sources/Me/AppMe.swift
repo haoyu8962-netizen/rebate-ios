@@ -51,6 +51,7 @@ final class AppMe: ObservableObject {
     var inviteBindingOwner: MeIdentity?
     @Published var inviteBound = false
     var invitePrefills: [UUID: InvitePrefill] = [:]
+    var registrationInvite: RegistrationInvite?
     let favoriteReadGate = RetryAfterGate()
     let rankReadGate = RetryAfterGate()
     @Published var promotionBlocked = false
@@ -152,6 +153,7 @@ final class AppMe: ObservableObject {
     }
 
     private func wire(network: AppNetwork, login: AppLogin, update: AppUpdate) {
+        wireRegistrationInvite(login)
         login.service.personalization = { [weak self] in self?.loginPreference() }
         network.source.personalizationOff = { [local] in local.personalizationOffNow }
         network.source
@@ -212,6 +214,7 @@ final class AppMe: ObservableObject {
         let previous = currentIdentity
         if next != previous {
             invitePrefills.removeAll()
+            cancelRegistrationInvite()
             currentIdentity = next
             // 10006 版式依据绑定触发时的身份（共性第 30 条）：身份任一部分变了（换账号、退出、撤回、切环境）同步清除
             if entered10006 != nil, entered10006 != next {

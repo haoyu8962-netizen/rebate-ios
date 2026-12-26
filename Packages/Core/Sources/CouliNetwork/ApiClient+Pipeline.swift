@@ -35,7 +35,7 @@ extension ApiClient {
             return transportFailure(outcome, ready, options.held)
         }
         if envelope.code == 0 {
-            return await finishSuccess(operation, envelope, ready, options)
+            return await finishSuccess(operation, envelope, ready, options, headers: headers)
         }
         // 失效桥调用的迟到 10401：不校时、不重签（APP-04 三端共性第 30 条，其余恢复分支见 `abandonsRecovery`）。
         if envelope.code == Self.invalidSignatureCode, !callStillValid(options) {

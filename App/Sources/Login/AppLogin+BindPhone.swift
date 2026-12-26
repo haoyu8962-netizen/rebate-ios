@@ -5,6 +5,7 @@ import Generated
 import Login
 import Router
 import Session
+import Trade
 import UIKit
 
 /// 第三方新号的绑手机引导（LoginBindPhoneGuide；BR-INV-03 细则 ①）。`session` 是第三方登录保存后的会话世代，`id` 是弹窗实例编号。
@@ -57,6 +58,10 @@ extension AppLogin {
         // 第三方新号：登录页关闭后盖在恢复页上弹引导（不新增路由，rule-gaps 22 同口径）
         host.onBindGuide = { [weak self] session, provider in
             guard let self else { return }
+            if purchaseLogin {
+                routing.router.releasePendingHold(.resumeOnly, session: session)
+                return
+            }
             guideSerial += 1
             bindGuide = BindGuide(session: session, provider: provider, id: guideSerial)
         }
@@ -86,7 +91,7 @@ extension AppLogin {
         let ids = bindEntries.filter { $0.value.controller.owner == source }.map(\.key)
         let wasVisible = sceneActive && router.path.last.map { ids.contains($0.id) } == true
         pendingInvite.clear()
-        inviteFailedKey = nil
+        guidedBinding = nil
         onPhoneBound?(source)
         for id in ids {
             removeBindPage(id)
@@ -110,6 +115,9 @@ extension AppLogin {
 
     private func pathChanged(_ next: [RouteDestination]) {
         let alive = Set(next.map(\.id))
+        if let guidedBinding, !alive.contains(guidedBinding) {
+            self.guidedBinding = nil
+        }
         for (id, entry) in bindEntries where !alive.contains(id) {
             bindEntries[id] = nil
             entry.left()
@@ -153,7 +161,11 @@ extension AppLogin {
         hooks.completed = { [weak self] id, generation in
             guard let self else { return }
             toast = CouliToastMessage(LoginDraftTexts.text(BindPhoneKeys.done))
+            let fromGuide = guidedBinding == id
             removeBindPage(id)
+            if fromGuide, offerAfterBind?(generation) == true {
+                return
+            }
             // 真正绑定成功才算完成前置步骤（共性第 3 条）：重置计时后经 Router 守卫恢复
             router.releasePendingHold(.prerequisiteDone, session: generation)
         }
@@ -195,6 +207,11 @@ extension AppLogin {
 
     // MARK: - 引导
 
+    /// 购买触发的登录直接回到本次购买，不打断去绑手机或填邀请码（BR-INV-03）。
+    var purchaseLogin: Bool {
+        routing.router.pendingAction(PurchasePendingKeys.action)?["kind"] as? String == PurchasePendingKeys.kindLogin
+    }
+
     /// 【暂不】/ 关闭：释放暂缓并只恢复（不重置计时，共性第 3 条）。
     func skipBindGuide(_ id: Int) {
         guard let guide = bindGuide, guide.id == id else { return }
@@ -207,7 +224,9 @@ extension AppLogin {
         guard let guide = bindGuide, guide.id == id else { return }
         bindGuide = nil
         let decision = routing.router.open(RouteRequest(route: RoutePolicy.bindPhone, from: .inApp))
-        if !decision.opensPage {
+        if decision.opensPage, let top = routing.router.path.last, top.route == RoutePolicy.bindPhone {
+            guidedBinding = top.id
+        } else {
             routing.router.releasePendingHold(.resumeOnly, session: guide.session)
         }
     }
@@ -223,6 +242,9 @@ extension AppLogin {
             bindGuide = nil
         }
         for entry in bindEntries.values where !bind.isCurrent(entry.controller.owner) {
+            if guidedBinding == entry.controller.entryId {
+                guidedBinding = nil
+            }
             entry.rebuild()
         }
     }

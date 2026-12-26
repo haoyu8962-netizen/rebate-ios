@@ -40,6 +40,15 @@ public struct LoginCommit: Sendable, Equatable {
 final class SavedGeneration: @unchecked Sendable {
     private let lock = NSLock()
     private var stored: UInt64?
+    private var delay: Int64?
+
+    var inviteDelay: Int64? {
+        lock.withLock { delay }
+    }
+
+    func recordInviteDelay(_ millis: Int64) {
+        lock.withLock { delay = millis }
+    }
 
     var value: UInt64? {
         lock.withLock { stored }

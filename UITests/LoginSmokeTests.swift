@@ -289,3 +289,37 @@ final class LoginSmokeTests: XCTestCase {
         }
     }
 }
+
+extension LoginSmokeTests {
+    private func newAccount() -> XCUIApplication {
+        let app = launch(["-CouliFakeMe", "me=backfill"])
+        openLoginFromOrders(app)
+        reachCodeStep(app)
+        typeCode(app, "482913")
+        app.buttons["login.submit"].tap()
+        XCTAssertTrue(element(app, "invite.backfill.input").waitForExistence(timeout: 12))
+        XCTAssertTrue(element(app, "invite.backfill.optional").exists)
+        XCTAssertFalse(element(app, "orders.findEntry").exists)
+        return app
+    }
+
+    func testNewAccountMaySkipInvite() {
+        let app = newAccount()
+        app.buttons["invite.backfill.skip"].tap()
+        XCTAssertTrue(element(app, "orders.findEntry").waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, "invite.backfill.input").waitForNonExistence(timeout: 5))
+    }
+
+    func testNewAccountConfirmsInviteAndReturns() {
+        let app = newAccount()
+        let field = app.textFields["invite.backfill.input"]
+        let confirm = app.buttons["invite.backfill.submit"]
+        XCTAssertFalse(confirm.isEnabled)
+        field.tap()
+        field.typeText("K7M2QX")
+        XCTAssertTrue(confirm.isEnabled)
+        confirm.tap()
+        XCTAssertTrue(element(app, "orders.findEntry").waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, "invite.backfill.input").waitForNonExistence(timeout: 5))
+    }
+}

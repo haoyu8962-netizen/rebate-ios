@@ -45,6 +45,7 @@ final class SettingsVisualGuardTests: XCTestCase {
     func testLogicFilesByteIdentical() throws {
         // #24 test-change：会员邀请码临时预填及会话清理，不改变设置页状态或金额。
         // #24 test-change：接入登录时的个性化偏好提供器，保留原设置页与账号状态清理。
+        // #24 test-change：登录补填资格查询和出栈恢复由会话统一处理；设置项、读取和资金页面未改。
         let pinned: [String: String] = [
             "Packages/Core/Sources/MeCore/SettingsController.swift":
                 "b44ec705274ea024a157f9aad274ad29eea7cbe79a8f44176921a208b0771bd4",
@@ -58,8 +59,8 @@ final class SettingsVisualGuardTests: XCTestCase {
                 "5ac5f71f68c7450b7e3c0aca9d129186334a0ff47e0b6f7de9d6ab6b266773d1",
             "Packages/Core/Sources/MeCore/MePageHost.swift":
                 "6fde193124dc276c23ebb436a26eae5fc2e90e7f0b8b5639361b51632351f843",
-            "App/Sources/Me/AppMe.swift": "85be188ba39364e1031b0741ccebc144b47f7d2e4ac63627b44e4dc0b8867c49",
-            "App/Sources/Me/AppMe+Pages.swift": "df7eca277b2eb4ace1617fe707dfd3a6db93a644921f91eec8ca1e2e2ca47237",
+            "App/Sources/Me/AppMe.swift": "43fe60e7ca3ffc33b42f4a8ab3afed5a18ffc92c8678c7f92a34f4025f6de1d7",
+            "App/Sources/Me/AppMe+Pages.swift": "e12d45796ad3977ec225d16884798b914c74d93bd6807cc667893e6aec7621a9",
         ]
         for (path, expected) in pinned.sorted(by: { $0.key < $1.key }) {
             XCTAssertEqual(digest(try read(path)), expected, "\(path) 被改（brief §0）")

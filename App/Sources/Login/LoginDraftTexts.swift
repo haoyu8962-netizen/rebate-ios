@@ -63,12 +63,6 @@ enum LoginDraftTexts {
         "login.deletion.cs": "联系客服",
         "login.deletion.ok": "知道了",
         // LoginInviteBound / LoginInviteFailed（BR-INV-06 细则：42901 另有一句）
-        "login.invite_bound": "登录成功，已绑定邀请人",
-        "login.invite_failed.title": "邀请码未生效",
-        "login.invite_failed.body": "邀请码无效，注册 7 天内可在“我的”补填",
-        "login.invite_failed.rate_limited": "尝试次数过多，请明天再试",
-        "login.invite_failed.ok": "知道了",
-        "login.invite_failed.backfill": "去补填",
         // ---- APP-05b：第三方登录区（Login 画板「其他登录方式」）、provider 名（{provider_name}）
         "login.wechat": "微信登录",
         "login.wechat.short": "微信",

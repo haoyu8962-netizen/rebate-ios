@@ -24,7 +24,7 @@ extension ApiClient {
 
     /// 成功回包先结束敏感请求的未决键。登录和并号还需在原归属下保存令牌。
     func finishSuccess(_ operation: ApiOperation, _ envelope: Envelope, _ ready: Ready,
-                       _ options: RunOptions) async -> ApiResult {
+                       _ options: RunOptions, headers: [String: String]) async -> ApiResult {
         if let held = options.held {
             pendingKeys.onResponse(
                 key: held.key, kind: PendingKeyStore.envelopeSuccess, account: held.account, callOwner: held.owner
@@ -37,10 +37,19 @@ extension ApiClient {
         ) {
             return .sessionNotSaved(reason: reason, traceId: envelope.traceId)
         }
+        if operation.operationId == "loginBySms", let data = envelope.data as? [String: Any],
+           let invite = data["invite_bind"] as? [String: Any], JSONFields.string(invite, "result") == "failed",
+           JSONFields.int(invite, "code") == 42901 {
+            options.onInviteRetryAfter?(ErrorActionMapper.retryAfterMillis(headers))
+        }
         return .success(
             data: JSONFields.encode(envelope.data), traceId: envelope.traceId, idempotencyKey: ready.idempotencyKey
         )
     }
+
+    static let loginOperations: Set<String> = [
+        "loginBySms", "loginByWechat", "loginByApple", "loginByHuawei", mergeOperation,
+    ]
 
     // MARK: - 登录响应
 
@@ -215,6 +224,7 @@ public extension ApiClient {
         _ call: ApiCall,
         isValid: @escaping @Sendable () -> Bool,
         onSessionSaved: @escaping @Sendable (UInt64) -> Void,
+        onInviteRetryAfter: (@Sendable (Int64) -> Void)? = nil,
         onWritten: (@Sendable () -> Void)? = nil
     ) async -> ApiResult {
         guard let operation = ApiOperations.byId(call.operationId) else {
@@ -224,6 +234,7 @@ public extension ApiClient {
         options.callValid = isValid
         options.onSessionSaved = onSessionSaved
         options.onWritten = onWritten
+        options.onInviteRetryAfter = onInviteRetryAfter
         return await run(call, operation, isReplay: false, options: options)
     }
 

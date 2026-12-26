@@ -18,23 +18,6 @@ struct LoginRouteView: View {
     }
 }
 
-/// 登录成功后的邀请码未生效弹窗（LoginInviteFailed）：【知道了】/【去补填】（打开「我的」，补填页另有任务）。
-@MainActor
-enum InviteFailedDialog {
-    static func make(_ login: AppLogin, bodyKey: String) -> CouliDialog {
-        CouliDialog(
-            title: LoginDraftTexts.text("login.invite_failed.title"),
-            message: LoginDraftTexts.text(bodyKey),
-            primary: CouliDialogAction(LoginDraftTexts.text("login.invite_failed.backfill")) {
-                login.openInviteBackfill()
-            },
-            secondary: CouliDialogAction(LoginDraftTexts.text("login.invite_failed.ok")) {
-                login.inviteFailedKey = nil
-            }
-        )
-    }
-}
-
 /// 路由 BindPhone（APP-05b）：Features/Login 的绑手机页。一个导航实例一份执行器（AppLogin 按 RouteDestination.id 缓存，出栈、会话换代时
 /// 在同步出口作废）。用自己的顶栏，系统导航栏隐藏。
 struct BindPhoneRouteView: View {

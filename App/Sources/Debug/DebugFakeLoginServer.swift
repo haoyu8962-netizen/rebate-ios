@@ -289,7 +289,9 @@ final class DebugFakeLoginServer: URLProtocol {
             bind = valid && invite != "K7M4QX" ? ",\"invite_bind\":{\"result\":\"bound\",\"code\":null}"
                 : ",\"invite_bind\":{\"result\":\"failed\",\"code\":30401}"
         }
-        let data = "{\"user_id\":\"debug-user\",\"is_new_user\":\(!bind.isEmpty),\"tokens\":{\"access_token\":"
+        // 只在本机调试组合显式指定新用户资格时模拟首次注册。
+        let newAccount = !bind.isEmpty || DebugFakeMe.shared.options["me"] == "backfill"
+        let data = "{\"user_id\":\"debug-user\",\"is_new_user\":\(newAccount),\"tokens\":{\"access_token\":"
             + "\"debug-at-1\",\"refresh_token\":\"debug-rt-1\",\"session_scope\":\"\(scope)\"}\(bind)}"
         return Reply(code: 0, data: data)
     }

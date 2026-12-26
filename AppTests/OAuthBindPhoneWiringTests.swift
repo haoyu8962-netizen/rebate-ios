@@ -352,3 +352,33 @@ extension OAuthBindPhoneWiringTests {
         XCTAssertEqual(requests("POST", "/v1/auth/merge").count, 1)
     }
 }
+
+extension OAuthBindPhoneWiringTests {
+    func testNewAccountAfterGuidedBindingPrefillsWithoutSubmitting() async throws {
+        let body = Data(MeSamples.me(account: "user-oauth", inviter: false, phoneBound: true).utf8)
+        var me = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        me["invite_backfill"] = ["eligible": true, "deadline_at": "2099-10-12T10:00:00+08:00"] as [String: Any]
+        script.ok(
+            "GET /v1/me",
+            try XCTUnwrap(String(data: JSONSerialization.data(withJSONObject: me), encoding: .utf8))
+        )
+        let fixture = make(account: nil)
+        fixture.login.pendingInvite.set("K7M2QX")
+        _ = try await oauthNewUser(fixture, opening: "OrderList")
+        fixture.login.goBindPhone(try XCTUnwrap(fixture.login.bindGuide).id)
+        let controller = try bindEntry(fixture).controller
+        controller.appeared()
+        controller.setPhone("13800138000")
+        controller.setCode("123456")
+        controller.submit()
+        await waitUntil("第三方新号绑手机后进入可跳过的补填") { fixture.router.path.last?.route == "InviteBackfill" }
+        let page = try XCTUnwrap(fixture.router.path.last)
+        XCTAssertEqual(page.params, ["source": .string("login")])
+        XCTAssertEqual(fixture.me.consumeInvitePrefill(page.id), "K7M2QX")
+        XCTAssertNil(fixture.me.consumeInvitePrefill(page.id))
+        XCTAssertTrue(fixture.me.close(page: page.id))
+        await waitUntil("跳过后恢复原待办") { fixture.router.tabRoot.route == "OrderList" }
+        XCTAssertTrue(requests("POST", "/v1/me/inviter").isEmpty)
+        XCTAssertFalse(fixture.router.pendingHeld)
+    }
+}

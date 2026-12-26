@@ -17,8 +17,9 @@ final class AppLogin: ObservableObject {
     @Published private(set) var sessionVersion = 0
     /// 页顶轻提示（邀请绑定结果、10405 提示等：登录页已关闭后仍要显示的）。
     @Published var toast: CouliToastMessage?
-    /// 登录成功后的邀请码未生效弹窗（LoginInviteFailed）：值为正文键。
-    @Published var inviteFailedKey: String?
+    /// 第三方新账号从引导进入的绑定实例，普通绑定、并号和购买登录均不出补填步骤。
+    var guidedBinding: UUID?
+    var offerAfterBind: ((UInt64) -> Bool)?
 
     let service: LoginService
     let host: RouterLoginHost
@@ -249,23 +250,10 @@ final class AppLogin: ObservableObject {
         return config
     }
 
-    /// 登录成功后的邀请绑定结果（LoginInviteBound / LoginInviteFailed；BR-INV-06 细则）：bound → 轻提示；failed → 弹窗，
-    /// 【去补填】打开「我的」（补填页另有任务）；ignored_existing_user 不提示。不改变登录后的路由计划（AFTER-03）。
+    /// 已绑定只给一次轻提示。失败由注册引导按服务器资格决定页内说明或轻提示。
     private func showInviteResult(_ outcome: LoginOutcome) {
-        switch outcome.inviteResult {
-        case "bound":
-            toast = CouliToastMessage(LoginDraftTexts.text("login.invite_bound"))
-        case "failed":
-            inviteFailedKey = outcome.inviteCode == 42901
-                ? "login.invite_failed.rate_limited" : "login.invite_failed.body"
-        default:
-            break
-        }
-    }
-
-    func openInviteBackfill() {
-        inviteFailedKey = nil
-        routing.router.open(RouteRequest(route: "Me", from: .inApp))
+        guard outcome.inviteResult == "bound" else { return }
+        toast = CouliToastMessage(LoginDraftTexts.text("invite.bound_toast"))
     }
 
     /// 设置页【退出登录】确认之后。返回 true = 已回到游客。
