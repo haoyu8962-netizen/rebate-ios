@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>凑狸 App · 第二稿与界面文案对照</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;--green:#0b5a50;--line:#d8e3de;--copper:#984018;--dim:#50615e}
+body{background:#f6f6f2;margin:0;color:#1a312d;font:17px/1.77 -apple-system,"PingFang SC",system-ui,sans-serif;overflow-wrap:anywhere}
+a{color:var(--green);text-underline-offset:.22em}a:hover{text-decoration-thickness:2px}
+a:focus-visible,summary:focus-visible{outline:3px solid #ad481a;outline-offset:4px}
+main,.wrap{width:min(100% - 40px,980px);margin:auto}
+header{padding:45px 0 28px;background:#133d37;color:#f9faf6}
+.top{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;align-items:baseline;font-size:15px}
+.top strong{letter-spacing:.12em;color:#f7cb98}.top a{color:white}
+h1,h2,h3,h4,p{margin:0}h1,h2,h3,h4{line-height:1.42;text-wrap:pretty}
+h1{font-size:clamp(27px,4.5vw,44px);letter-spacing:-.02em;margin:27px 0 10px}
+header p{color:#deebe6;font-size:16px;max-width:720px}
+h2{font-size:clamp(23px,3vw,31px);margin:24px 0 10px}
+h3{font-size:20px}h4{font-size:17px;margin:22px 0 8px;color:var(--green)}
+.links{display:flex;flex-wrap:wrap;gap:6px 22px;align-items:center}
+.links a{font-size:15px;display:inline-flex;align-items:center;min-height:42px;text-decoration:none;font-weight:600}
+.strip{padding:8px 0;background:#fff;border-bottom:1px solid var(--line)}
+#start>p,footer{font-size:15px;color:var(--dim)}
+.scenes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start;margin:20px 0 30px}
+.scene{border-radius:16px;border:1px solid var(--line);background:white;padding:24px 25px;font-size:16px}
+.scene:last-child,.scene:has(details[open]){grid-column:1/-1}
+.num{float:right;font-size:14px;color:var(--copper);font-weight:600;letter-spacing:.06em}
+.scene>p:not(.num){margin-top:10px;color:var(--dim)}
+.refs{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14px}
+details{margin:15px 0 0;border-top:1px solid var(--line)}
+summary{font-weight:600;color:var(--green);cursor:pointer;padding:13px 0 0;min-height:40px}
+.piece{margin-top:12px;padding:13px 17px;border-left:3px solid #eab584;background:#fff8f0;border-radius:0 8px 8px 0}
+.piece p,.document p,dd{white-space:pre-line}
+.piece a{color:var(--copper);font-size:14px}
+.document{background:#fff;border-radius:16px;border:1px solid var(--line);padding:25px clamp(18px,5vw,64px);margin:20px 0 30px}
+.document h2{margin:4px 0 15px}
+.chapters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 22px;padding-bottom:20px;border-bottom:1px solid var(--line);font-size:15px}
+.meta{font-size:15px;color:var(--dim)}
+.document p{margin:14px 0}.chapter{margin:35px 0 14px;padding-top:17px;border-top:1px solid var(--line);font-size:22px}
+dl{display:grid;grid-template-columns:minmax(110px,26%) 1fr;gap:13px;padding:11px 14px;margin:0;border-top:1px solid var(--line);font-size:16px;background:#f8faf8}
+dt{color:var(--green);font-weight:600}dd{margin:0}
+.up{display:block;margin-top:30px;font-size:15px}
+footer{padding-bottom:48px}
+[id]{scroll-margin-top:85px}
+@media(min-width:800px){.strip{position:sticky;top:0;z-index:2}}
+@media(max-width:750px){.scenes,.chapters,dl{grid-template-columns:minmax(0,1fr)}dl{gap:3px}.scene{padding:20px}header{padding:24px 0}
+main,.wrap{width:min(100% - 28px,660px)}.links{gap:0 15px}.links a{min-height:36px;font-size:14px}[id]{scroll-margin-top:14px}}
+@media print{body{background:white;color:black;font-size:11pt}.strip,summary,.up,.piece a,.top a{display:none}header,header p,.top strong{background:white;color:black}
+.document{break-before:page;border:0;padding:0}.scenes{display:block}.scene{margin:12px 0}h2,h3,h4{break-after:avoid}dl{break-inside:avoid}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+<div class="top"><strong>凑狸　/　iOS　/　内部审阅</strong><a href="index.html">查看全部界面文案 ↗</a></div>
+<h1>协议第二稿与界面文案</h1>
+<p>2026 年 12 月 25 日送审稿，生效日尚未确定。本页按实际打包内容展示两份协议和两份清单。审阅和批注只在本机进行，不会对外发布或代替批准。</p>
+</div></header>
+<div class="strip"><nav class="wrap links" aria-label="文档与审阅"><a href="#start">审阅重点</a>@@LINKS@@</nav></div>
+<main>
+<section id="start">
+<h2>先核对这五个场景</h2>
+<p>展开卡片可看 App 里的文字。所引章节在下方，点「批注此项」可在文案页定位该句。多条意见可在同一文案页填写，关闭前请导出保存。</p>
+<div class="scenes">@@SCENES@@</div>
+</section>
+@@DOCS@@
+<footer>佛山析数云科技有限公司 · 凑狸 iOS 内部审阅材料　<a href="#start">回到开头</a></footer>
+</main>
+</body>
+</html>

@@ -26,11 +26,12 @@ textarea{resize:vertical}footer{border-top:1px solid #d9e0de;color:#526865;paddi
 <header>
 <em>凑狸　/　内部审阅　/　iOS</em>
 <h1>上架前的界面文案</h1>
+@@POLICY@@
 <p>提审预检识别出 @@PRIORITY@@ 个优先核对项和 @@FILECOUNT@@ 个带提审限制标记的源文件。这里还列出了首启弹窗、AI 提示、首页草稿及契约字典的对照文字。动态内容以花括号或变量表示。</p>
 <p>展开每条文案可查看来源并填写意见。批注只保存在当前页面，关闭前请导出。导入和导出都在本机完成，不会发布文案、修改代码或替代审批。</p>
 </header>
 <aside>
-<div><h3>实名认证</h3><p>单独同意书里仍有占位文字。请确认核验服务商名称、处理范围和风险提示，并提供可使用的完整正文。</p></div>
+<div><h3>实名认证</h3><p>单独同意说明已按隐私政策第二稿和项目核验规则起草。请核对阿里云核验服务、处理范围、未通过时的处理和风险提示。</p></div>
 <div><h3>AI 助手</h3><p>请对照隐私政策第二稿第 5.3 节和第八节核对内容审核方、模型服务方、拟保存 190 天的范围和撤回后的处理。调试版使用草稿，发布版不会用它获取授权。</p></div>
 <div><h3>注销与资金</h3><p>请对照用户协议第二稿第九条核对冷静期、处理期限、人工结清和余额放弃条件。隐私政策另列了注销后仍须保留的部分记录。</p></div>
 <div><h3>首启与权限</h3><p>请核对剪贴板读取条件、个性化推荐开关、系统权限与实际启用的 SDK。第二稿尚未确定生效日期。此页只供内部核对。</p></div>
@@ -97,6 +98,18 @@ byId("notes").onchange=async event=>{
   }catch{byId("status").textContent="文件格式、大小或文案版本不匹配，未导入批注。"}
 };
 window.addEventListener("beforeunload",e=>{if(changed){e.preventDefault();e.returnValue=""}});
-show();
+function focusNote(){
+  const target=location.hash.match(/^#note-([a-f0-9]{64})$/);
+  const row=target && rows.find(r=>r.id===target[1]);
+  if(!row){show();return;}
+  byId("kind").value=row.el.dataset.group;
+  byId("query").value=row.el.querySelector("code").textContent;
+  row.el.querySelector("details").open=true;
+  show();
+  row.note.focus({preventScroll:true});
+  row.note.scrollIntoView({block:"center"});
+}
+window.addEventListener("hashchange",focusNote);
+focusNote();
 </script>
 </html>

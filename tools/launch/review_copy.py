@@ -9,6 +9,7 @@ import re
 import sys
 
 import check
+import review_policy
 
 EXTRA = ("App/Sources/Agent/AgentDraftTexts.swift", "Packages/Core/Sources/HomeCore/HomeTextDrafts.swift")
 DICT = "contracts/snapshot/contracts/texts.default.json"
@@ -109,7 +110,7 @@ def inventory():
     return {"version": version, "files": files, "priorityCount": len(required), "rows": rows}
 
 
-def make_html(data):
+def make_html(data, include_policy=False):
     template = Path(__file__).with_name("review_copy.html").read_text(encoding="utf-8")
     lines = []
     for item in data["rows"]:
@@ -126,15 +127,17 @@ def make_html(data):
     files = "".join(f'<li>{escape(item["path"])} · {item["count"]} 项</li>' for item in data["files"])
     groups = list(dict.fromkeys(item["section"] for item in data["rows"]))
     buttons = "".join(f'<option>{escape(group)}</option>' for group in groups)
-    return (template.replace("@@VERSION@@", data["version"]).replace("@@FILES@@", files)
+    policy = '<a href="agreements.html">打开协议第二稿与界面文案对照 ↗</a>' if include_policy else ""
+    return (template.replace("@@POLICY@@", policy)
+            .replace("@@VERSION@@", data["version"]).replace("@@FILES@@", files)
             .replace("@@FILECOUNT@@", str(len(data["files"]))).replace("@@PRIORITY@@", str(data["priorityCount"]))
             .replace("@@GROUPS@@", buttons).replace("@@CONTENTS@@", "\n".join(lines)))
 
 
 def export(destination):
     data = inventory()
-    html = make_html(data)
     destination.mkdir(parents=True, exist_ok=True)
+    html = make_html(data, review_policy.write(destination, data))
     (destination / "copy.json").write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     (destination / "index.html").write_text(html, encoding="utf-8")
     return data

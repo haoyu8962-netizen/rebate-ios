@@ -1,11 +1,14 @@
 """The exported inventory and the public-submission check must cover the same keys."""
 from pathlib import Path
+from html import escape
 import json
+import re
 import tempfile
 import unittest
 
 import check
 import review_copy
+import review_policy
 
 
 class ReviewCopyTests(unittest.TestCase):
@@ -70,6 +73,31 @@ class ReviewCopyTests(unittest.TestCase):
         self.assertIn("勾选放弃并完成注销", items["deletion.notice.6"])
         self.assertIn("{cooling_days}", items["deletion.notice.2"])
         self.assertIn("{process_workdays}", items["deletion.notice.4"])
+
+    def test_review_guide_matches_each_embedded_block_and_all_links(self):
+        bundle = json.loads(check.read("App/Resources/BundledAgreements.json"))
+        if bundle.get("status") != "review_draft":
+            self.skipTest("本测试只对应第二稿")
+        data = review_copy.inventory()
+        html = review_policy.render(bundle, data)
+        ids = set(re.findall(r' id="([^"]+)"', html))
+        self.assertTrue(set(re.findall(r'href="#([^"]+)"', html)).issubset(ids))
+        linked = re.findall(r'href="index.html#note-([a-f0-9]+)"', html)
+        self.assertGreater(len(linked), 20)
+        self.assertTrue(set(linked).issubset({r["id"] for r in data["rows"]}))
+        self.assertEqual(len(linked), len(set(linked)))
+        self.assertIn("7 天冷静期", html)
+        self.assertIn("15 个工作日内办结", html)
+        self.assertNotIn("{cooling_days}", html)
+        self.assertNotIn("<script", html)
+        for document in bundle["documents"]:
+            source = "".join(review_policy.body(document))
+            for block in document["blocks"]:
+                for line in block["text"].splitlines():
+                    self.assertIn(escape(line), source)
+        for key in ("draftEdition", "status"):
+            with self.assertRaises(ValueError):
+                review_policy.render({**bundle, key: None}, data)
 
 
 if __name__ == "__main__":
