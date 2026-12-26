@@ -10,6 +10,9 @@ final class AccessibilityAuditTests: XCTestCase {
         guard #available(iOS 17.0, *) else { throw XCTSkip("系统无障碍审计自 iOS 17 开始支持") }
         app.launchArguments = ["-CouliPrivacyPreset", "consented", "-CouliFakeLoginServer",
                                "-CouliHideDebugInfo", "1", "-CouliUpdateReset", "1", "-CouliHomeTestReset", "1"]
+        if ProcessInfo.processInfo.environment["COULI_AUDIT_SYSTEM_THEME"] == "1" {
+            app.launchArguments += ["-CouliFollowSystemAppearance", "YES"]
+        }
         app.launchEnvironment["COULI_TEST_AGENT_ENTRY"] = "enabled"
         app.launchEnvironment["COULI_TEST_AGENT_CONVERSATION"] = "existing"
         app.launch()
@@ -97,8 +100,12 @@ final class AccessibilityAuditTests: XCTestCase {
         continueAfterFailure = true
         // 导航字号按 §10.4 在约 200% 封顶。系统的字号、颜色和截字结果另跑完整审计，保留原始问题与截屏。
         // 默认审计检查所有可见控件的名称、角色、可发现性与可点击范围，不豁免任何节点。
-        if ProcessInfo.processInfo.environment["COULI_FULL_ACCESSIBILITY_AUDIT"] == "1" {
+        let options = ProcessInfo.processInfo.environment
+        if options["COULI_FULL_ACCESSIBILITY_AUDIT"] == "1" {
             try app.performAccessibilityAudit()
+        } else if options["COULI_CONTRAST_AUDIT"] == "1" {
+            keep(app, "contrast-" + ready)
+            try app.performAccessibilityAudit(for: [.contrast])
         } else {
             try app.performAccessibilityAudit(for: [
                 .elementDetection,
