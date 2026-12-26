@@ -322,7 +322,7 @@ struct HomeItemImage: View {
         CouliColor.backgroundPlaceholder
             .overlay {
                 if !item.imageFailed {
-                    ProductRemoteImage(url: ProductImageSource.url(item.image)) { phase in
+                    ProductImage(url: ProductImageSource.url(item.image)) { phase in
                         if let ticket, phase == .loaded || phase == .failed {
                             controller.imageLoaded(ticket, ok: phase == .loaded)
                         }

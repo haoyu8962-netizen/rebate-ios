@@ -1,5 +1,6 @@
 @testable import Couli
 import CouliNetwork
+import DesignSystem
 import Foundation
 import HomeCore
 import SnapshotTesting
@@ -100,6 +101,8 @@ final class HomeVisualAppSnapshotTests: HomeAppTestCase {
         window?.isHidden = true
         window?.rootViewController = nil
         await fixture.config.confirmAgentForVisualTest(file: file, line: line)
+        // #24 test-change：每次独立截图要同时清请求记录和解码缓存，确保原有真实请求断言仍有效。
+        ProductImageLoader.shared.clear()
         AppColorBlockImages.reset()
         let root = HomeVisualAppHost.root(fixture, defaults: defaults, directory: storageRoot)
             .environment(\.colorScheme, dark ? .dark : .light).environment(\.dynamicTypeSize, size)

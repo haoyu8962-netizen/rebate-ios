@@ -9,6 +9,14 @@ struct HomePresentation {
     var reportedMissing: Set<String> = []
     var renderedSections: Set<String> = []
     var suppliedProducts: Set<String> = []
+    var warming: [String: Task<Void, Never>] = [:]
+
+    mutating func cancelImages() {
+        for task in warming.values {
+            task.cancel()
+        }
+        warming.removeAll()
+    }
 }
 
 extension HomeController {
@@ -22,6 +30,7 @@ extension HomeController {
     func reportPresentedPage() {
         guard presentation.mounted, lifetime.valid, !preview, identity.level != .basic,
               deps.signals.visible, deps.identityCheck() == .current, let page, page.key == "home" else { return }
+        prefetchFirstScreen()
         if !presentation.reported {
             presentation.reported = true
             // 现行 page_view 无扩展字段。page_version 只传给契约声明了这个字段的 sdui_card_error。
@@ -47,6 +56,28 @@ extension HomeController {
             return HomeDrop(id: item.id, type: item.type, version: item.version, reason: "block_missing")
         }
         reportErrors(unseen, version: page.version)
+    }
+
+    /// 只处理首屏附近已通过展示过滤的图片。限制候选卡数、单卡条数和全页数量，不预取整个物料流。
+    private func prefetchFirstScreen() {
+        guard let loader = deps.images as? any HomeImagePrefetching else { return }
+        for section in state.sections.prefix(3) {
+            let role: HomeImageRole = switch section.type {
+            case "banner": .banner
+            case "icon_grid": .icon
+            default: .card
+            }
+            for item in section.items.prefix(role == .icon ? 4 : 2) {
+                guard presentation.warming.count < 6 else { return }
+                guard !item.imageFailed, let raw = HomeValue.https(item.image), presentation.warming[raw] == nil else {
+                    continue
+                }
+                presentation.warming[raw] = Task {
+                    guard !Task.isCancelled else { return }
+                    await loader.prefetch(raw, role: role)
+                }
+            }
+        }
     }
 
     /// 自然为空、活动过期、网络异常和正在按游标补齐都不是配置缺失。

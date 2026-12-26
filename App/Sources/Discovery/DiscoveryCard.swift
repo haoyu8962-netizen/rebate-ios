@@ -37,7 +37,7 @@ struct DiscoveryCard: View {
             let spoken = ad.map { $0 + PriceTerms.spokenPause + read.summary } ?? read.summary
             ProductCard(data, onBuy: { buy?() }, onOpen: open, spokenLabel: spoken,
                         opensContent: true, framed: framed, search: read, image: {
-                            ProductRemoteImage(url: ProductImageSource.url(row.card["image"]))
+                            ProductImage(url: ProductImageSource.url(row.card["image"]))
                                 .overlay(alignment: .topLeading) {
                                     if let ad {
                                         CouliTag(ad, style: .outline)

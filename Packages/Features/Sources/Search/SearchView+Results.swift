@@ -281,7 +281,7 @@ extension SearchView {
             spokenLabel: style.summary,
             search: style,
             // 契约 image（共性 22）：加载中、为空、失败时显示占位底。
-            image: { ProductRemoteImage(url: ProductImageSource.url(item["image"])) }
+            image: { ProductImage(url: ProductImageSource.url(item["image"])) }
         )
         .contentShape(Rectangle())
         // 点卡片进详情（读屏另由整卡一项双击）；卡内 i 按钮与购买按钮各自独立聚焦。

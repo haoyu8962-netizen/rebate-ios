@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 // 商品详情页主体（APP-06v-a，App 内高保真第 1 批定稿 Product-v2 / ProductJd / ProductOffShelf-v3 /
-// ProductPriceCompareCancelled-v2）：头图、价格大卡、口径块。旧的 ProductHeroImage / ProductDetailHeader / DisclaimerFooter(.boxed)
+// ProductPriceCompareCancelled-v2）：头图、价格大卡、口径块。旧的 旧版头图 / ProductDetailHeader / DisclaimerFooter(.boxed)
 // 保持不变（DS 目录基准不动），详情页改用这里的新件。测量编号（product.*）只在有测量接收方时上报（Release 没有接收方）。
 
 // MARK: - 头图
@@ -43,7 +43,7 @@ public struct ProductDetailHero: View {
     public var body: some View {
         ZStack(alignment: .topLeading) {
             CouliColor.backgroundPlaceholder
-            ProductRemoteImage(url: url, contentMode: .fit) { phase = $0 }
+            ProductImage(url: url, contentMode: .fit) { phase = $0 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             if let adLabel {
                 CouliTag(adLabel, style: .outline)

@@ -186,7 +186,7 @@ public struct ShareProductSummary: View {
 
     public var body: some View {
         ImageLeadingLayout(spacing: CouliSpacing.s3) {
-            ProductImageFrame(side: CouliComponentMetric.listImage) { ProductRemoteImage(url: imageURL) }
+            ProductImageFrame(side: CouliComponentMetric.listImage) { ProductImage(url: imageURL) }
             VStack(alignment: .leading, spacing: CouliSpacing.s1) {
                 BadgedTitle(
                     platform: platformName, platformCode: platformCode, title: title, style: .footnote, lineLimit: 2

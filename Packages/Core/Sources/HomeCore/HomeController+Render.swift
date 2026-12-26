@@ -24,6 +24,7 @@ extension HomeController {
         state.loadFailed = nil
         state.sectionErrors = [:]
         state.dropped = page.dropped
+        presentation.cancelImages()
         presentation = HomePresentation()
         reportErrors(page.dropped, version: page.version)
         rebuild()
@@ -212,6 +213,9 @@ extension HomeController {
         rebuild()
         fillEmptyFeed()
         reconsiderPopup()
+        if !deps.signals.visible {
+            presentation.cancelImages()
+        }
         reportPresentedPage()
     }
 }

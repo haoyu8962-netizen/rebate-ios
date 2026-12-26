@@ -62,6 +62,14 @@ public final class HomeTimerHandle {
 }
 
 public protocol HomeImageLoader: Sendable { func load(_ url: String) async -> Bool }
+
+public enum HomeImageRole: Sendable { case banner, icon, card }
+
+/// 能预取的宿主与视图共用图片会话。仅做弹窗检查的预览器无须实现。
+public protocol HomeImagePrefetching: HomeImageLoader {
+    func prefetch(_ url: String, role: HomeImageRole) async
+}
+
 /// 网络线程只读这份锁保护的存活标记，不从发送前闸门跳到主线程。
 final class HomeLifetime: @unchecked Sendable {
     private let lock = NSLock()

@@ -132,7 +132,7 @@ struct CouliApp: App {
         _ web: AppWeb, _ login: AppLogin, _ update: AppUpdate, _ shop: MeShopModules, _ pushSource: PushTokenSource
     ) -> (wallet: AppWallet, me: AppMe) {
         let wallet = makeWallet(web, login, shop.clipboard, shop.orders)
-        var system: MeSystemPorts = IOSMeSystem(permissions: web.permissions)
+        var system: MeSystemPorts = AppImageServices.system(permissions: web.permissions)
         let api = web.network.client
         var backends: (nickname: NicknameBackend?, notify: NotifyBackend?) = (
             ContractNicknameBackend(api: api), ContractNotifyBackend(api: api)
@@ -244,6 +244,7 @@ struct CouliApp: App {
         if let configuration = DebugFakeLoginServer.configurationIfEnabled() {
             // APP-11v：首页视觉场景在本机假会话清空之后读请求（会员身份写入假会话）
             DebugHomeVisual.bootstrap()
+            AppImageServices.useLocalImages()
             return AppNetwork(configuration: configuration)
         }
         #endif

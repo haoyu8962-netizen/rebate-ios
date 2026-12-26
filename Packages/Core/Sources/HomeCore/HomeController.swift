@@ -142,6 +142,7 @@ import Generated
 
     public func invalidate() {
         lifetime.invalidate()
+        presentation.cancelImages()
         fallbackTimer?.cancel()
         gateTimer?.cancel()
         noticeTimer?.cancel()

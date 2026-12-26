@@ -1,6 +1,7 @@
 import Combine
 import Config
 import CouliNetwork
+import DesignSystem
 import Foundation
 import Generated
 import HomeCore
@@ -36,14 +37,20 @@ import UIKit
     }
 }
 
-struct AppHomeImages: HomeImageLoader {
+struct AppHomeImages: HomeImagePrefetching {
+    func prefetch(_ raw: String, role: HomeImageRole) async {
+        guard !Task.isCancelled, let url = ProductImageSource.url(raw) else { return }
+        let pixels = switch role {
+        case .banner: 1280
+        case .icon: 320
+        case .card: 640
+        }
+        _ = await ProductImageLoader.shared.prepare(url, pixels: pixels)
+    }
+
     func load(_ raw: String) async -> Bool {
-        guard let url = URL(string: raw), url.scheme == "https", url.host != nil else { return false }
-        do {
-            let (data, response) = try await URLSession.shared.data(from: url)
-            return UIImage(data: data) != nil && (response as? HTTPURLResponse)
-                .map { (200..<300).contains($0.statusCode) } == true
-        } catch { return false }
+        guard let url = ProductImageSource.url(raw) else { return false }
+        return await ProductImageLoader.shared.prepare(url, pixels: 1280)
     }
 }
 
@@ -56,6 +63,7 @@ struct AppHomeImages: HomeImageLoader {
     }
 
     func cleanForEnvironmentSwitch() throws {
+        ProductImageLoader.shared.clear()
         var failure: Error?
         do { try storage.lkg.clearAll() } catch { failure = error }
         do { try storage.prefs.clearAll() } catch { failure = failure ?? error }

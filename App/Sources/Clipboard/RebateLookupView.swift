@@ -251,7 +251,7 @@ struct RebateLookupView: View {
             // ProductCard 约定点卡手势由调用方挂（读屏整卡一项在卡内）；外面再包 Button 会让卡内的购买 / 说明按钮嵌进按钮里，
             // 读屏整卡项变成空名按钮。整卡按压态要在 DesignSystem 的 ProductCard 里统一加，不在这里单独改。
             ProductCard(data, onBuy: open, onOpen: open, search: style) {
-                ProductRemoteImage(url: ProductImageSource.url(card["image"]))
+                ProductImage(url: ProductImageSource.url(card["image"]))
             }
             .contentShape(Rectangle())
             .onTapGesture(perform: open)

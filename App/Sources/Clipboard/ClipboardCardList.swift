@@ -54,7 +54,7 @@ struct ClipboardCardList: View {
                             onOpen: { clipboard.openCard(id, card: card) },
                             framed: !single,
                             image: {
-                                ProductRemoteImage(url: ProductImageSource.url(card["image"]))
+                                ProductImage(url: ProductImageSource.url(card["image"]))
                             }
                         )
                         .contentShape(Rectangle())

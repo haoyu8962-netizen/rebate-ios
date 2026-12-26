@@ -151,7 +151,7 @@ private struct AgentProductRow: View {
                 onDisclaimer: { showBasis = true },
                 disclaimerFocus: $infoFocused,
                 onOpen: open,
-                image: { ProductRemoteImage(url: ProductImageSource.url(fields["image"])) }
+                image: { ProductImage(url: ProductImageSource.url(fields["image"])) }
             )
             .contentShape(Rectangle())
             .onTapGesture(perform: open)

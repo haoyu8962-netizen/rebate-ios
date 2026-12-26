@@ -48,7 +48,7 @@ struct PlacementProducts: View {
                             onOpen: { content.open(row.item) }, image: {
                                 // 图像按填充模式裁剪，推广标识单独对齐到最终可见的图片框。
                                 CouliColor.backgroundPlaceholder
-                                    .overlay { ProductRemoteImage(url: ProductImageSource.url(row.item.image)) }
+                                    .overlay { ProductImage(url: ProductImageSource.url(row.item.image)) }
                                     .clipped()
                                     .overlay(alignment: .topLeading) { PlacementAd(label: row.item.adLabel) }
                                     .accessibilityHidden(true)

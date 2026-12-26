@@ -163,12 +163,7 @@ private struct NavBackground: View {
                 Color.clear
             }
             if let image = style.image {
-                AsyncImage(url: image) { picture in
-                    picture.resizable().scaledToFill()
-                } placeholder: {
-                    Color.clear
-                }
-                .clipped()
+                ProductImage(url: image).clipped()
             }
         }
     }

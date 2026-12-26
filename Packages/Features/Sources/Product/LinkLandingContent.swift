@@ -70,7 +70,7 @@ public struct LinkLandingContent: View {
             Image(systemName: "photo")
                 .font(.largeTitle)
                 .foregroundColor(CouliColor.textSecondary)
-            ProductRemoteImage(url: ProductImageSource.url(page.card["image"]), contentMode: .fit)
+            ProductImage(url: ProductImageSource.url(page.card["image"]), contentMode: .fit)
         }
         .frame(maxWidth: .infinity)
         .frame(height: CouliPendingTokenMetric.linkHeroHeight)

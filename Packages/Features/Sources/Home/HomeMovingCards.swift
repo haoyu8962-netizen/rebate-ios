@@ -199,7 +199,7 @@ public struct HomePopupView: View {
     /// 图片区：没有动作的图片按普通图片画（不用禁用按钮：系统会把禁用态压淡）。
     @ViewBuilder private var image: some View {
         let picture = Color.clear
-            .overlay(ProductRemoteImage(url: ProductImageSource.url(popup.image)))
+            .overlay(ProductImage(url: ProductImageSource.url(popup.image)))
             .overlay(alignment: .topLeading) { HomeAdBadge(label: popup.adLabel).padding(CouliSpacing.s2) }
             .contentShape(Rectangle())
             .accessibilityLabel(Text(verbatim: popup.alt ?? HomeText.text("home.popup.image")))

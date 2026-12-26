@@ -291,7 +291,16 @@ final class FakeSignals: HomeSignals {
 }
 
 /// 图片加载替身：按地址给结果；可挂住。登记等待者与发布「已在等待」在同一把锁里；放行先于等待到达时保存结果（不丢放行）。
-final class FakeImages: HomeImageLoader, @unchecked Sendable {
+final class FakeImages: HomeImagePrefetching, @unchecked Sendable {
+    private var warm: [String] = []
+    var prefetched: [String] {
+        lock.withLock { warm }
+    }
+
+    func prefetch(_ url: String, role _: HomeImageRole) async {
+        lock.withLock { warm.append(url) }
+    }
+
     private let lock = NSLock()
     private var failing: Set<String> = []
     private var held: Set<String> = []

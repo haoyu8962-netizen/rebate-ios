@@ -89,13 +89,7 @@ struct ProductSeller: View {
     private var logo: some View {
         Group {
             if let url = shop.logo {
-                AsyncImage(url: url) { phase in
-                    if let image = phase.image {
-                        image.resizable().scaledToFit()
-                    } else {
-                        fallback
-                    }
-                }
+                ProductImage(url: url, contentMode: .fit, placeholder: { fallback })
             } else {
                 fallback
             }

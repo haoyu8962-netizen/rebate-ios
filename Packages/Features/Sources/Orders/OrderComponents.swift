@@ -156,7 +156,7 @@ struct OrderImage: View {
                     .padding(CouliSpacing.s1)
                     .modifier(OrderPlaceholderProbe(probe: probe, text: texts.text(OrderKeys.imagePlaceholder)))
             }
-            ProductRemoteImage(url: ProductImageSource.url(url))
+            ProductImage(url: ProductImageSource.url(url))
                 .clipShape(RoundedRectangle(cornerRadius: CouliRadius.small, style: .continuous))
         }
         .frame(width: OrderLayout.imageSize, height: OrderLayout.imageSize)

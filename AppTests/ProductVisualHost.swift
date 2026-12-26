@@ -119,6 +119,8 @@ final class ProductVisualHost {
         for (code, status) in statuses {
             trade.overrides.mark(code, status: status)
         }
+        // #24 test-change：每次独立截图要同时清请求记录和解码缓存，确保原有真实请求断言仍有效。
+        ProductImageLoader.shared.clear()
         ProductVisualImages.reset()
         let root = ProductDetailRouteView(destination: destination)
             .environmentObject(search)

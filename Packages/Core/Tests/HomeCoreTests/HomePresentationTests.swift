@@ -44,6 +44,28 @@ final class HomePresentationTests: HomeRigTestCase {
         XCTAssertEqual(views.count, 2)
     }
 
+    func testPrefetchOnlyTouchesUniqueFirstScreenImagesWhileActive() async {
+        let urls = (0..<12).map { "https://images.example.test/\($0).png" }
+        let cards = (0..<4).map { number in
+            HomeKit.banner("b\(number)", images: Array(urls[(number * 3)..<(number * 3 + 3)]))
+        }
+        let basic = await show(published(cards), identity: HomeKit.basic)
+        basic.presented(basic.state.render)
+        rig.signals.visible = false
+        let controller = await show(published(cards))
+        controller.presented(controller.state.render)
+        XCTAssertTrue(controller.presentation.warming.isEmpty)
+        XCTAssertTrue(rig.images.prefetched.isEmpty)
+        rig.signals.visible = true
+        controller.presented(controller.state.render)
+        for task in controller.presentation.warming.values {
+            await task.value
+        }
+        XCTAssertEqual(rig.images.prefetched.sorted(), [0, 1, 3, 4, 6, 7].map { urls[$0] })
+        rig.signals.visible = false
+        XCTAssertTrue(controller.presentation.warming.isEmpty)
+    }
+
     func testPreviewBasicAndInvalidatedControllersNeverCountRenders() async {
         let json = published([HomeKit.activity("guide", titles: ["帮助"])])
         let basic = await show(json, identity: HomeKit.basic)

@@ -261,9 +261,11 @@ final class OrderVisualImages: URLProtocol, @unchecked Sendable {
     static func install() {
         reset()
         URLProtocol.registerClass(OrderVisualImages.self)
+        configureImageFixture([OrderVisualImages.self])
     }
 
     static func uninstall() {
+        configureImageFixture([])
         URLProtocol.unregisterClass(OrderVisualImages.self)
     }
 

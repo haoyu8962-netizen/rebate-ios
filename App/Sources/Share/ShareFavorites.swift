@@ -175,7 +175,7 @@ struct FavoriteRows: View {
                 filter.selected = selected ? nil : row.id
             } label: {
                 HStack(spacing: CouliSpacing.s3) {
-                    ProductRemoteImage(url: ProductImageSource.url(row.card["image"]))
+                    ProductImage(url: ProductImageSource.url(row.card["image"]))
                         .frame(width: 64, height: 64)
                         .background(CouliColor.backgroundSurface)
                         .clipShape(RoundedRectangle(cornerRadius: CouliRadius.card))
