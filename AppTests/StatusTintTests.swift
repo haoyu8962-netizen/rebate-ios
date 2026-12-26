@@ -67,6 +67,22 @@ final class StatusTintTests: MeTestCase {
         XCTAssertGreaterThanOrEqual(SettingsVisualJudge.contrast(shown, bar), 4.5)
     }
 
+    /// APP-04。第三方页深底标题栏不能在深色模式下把背景解析成浅色文字令牌。
+    func testExternalHostAndSubtitleRemainLegibleInBothAppearances() {
+        for dark in [false, true] {
+            for style in [ExternalNavStyle.light, .dark] {
+                let background = ProductVisualPixels.RGB(style.background, dark: dark)
+                for text in [style.foreground, style.secondary] {
+                    let foreground = ProductVisualPixels.RGB(text, dark: dark)
+                    XCTAssertGreaterThanOrEqual(
+                        SettingsVisualJudge.contrast(foreground, background), 4.5,
+                        "nav_style=\(style.rawValue), dark=\(dark)"
+                    )
+                }
+            }
+        }
+    }
+
     /// 错误浅底上的图标、正文、链接在浅深两态都读得清（警告底那一对在 SettingsVisualPaletteTests）。
     func testContrastOnErrorBackground() {
         let background = CouliColor.token("status.error.background")

@@ -179,7 +179,10 @@ public enum ExternalNavStyle: String, Sendable {
     case dark
 
     var background: Color {
-        self == .dark ? CouliColor.textPrimary : CouliColor.backgroundSurface
+        // nav_style=dark 明确要求深底白字。动态 textPrimary 在深色外观下会变为浅色，
+        // 因此仅在这个反色背景上固定使用原来的深色取值。普通标题栏继续随系统切换。
+        guard self == .dark else { return CouliColor.backgroundSurface }
+        return TokenRGB(token: "text.primary")?.color ?? CouliColor.backgroundSurface
     }
 
     var foreground: Color {
