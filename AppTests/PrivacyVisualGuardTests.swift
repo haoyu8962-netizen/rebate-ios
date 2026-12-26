@@ -42,9 +42,10 @@ final class PrivacyVisualGuardTests: XCTestCase {
 
     /// 执行器、纯规则、撤回协调器、向量、契约逐字节不变。
     func testRedLineFilesByteIdentical() throws {
+        // #24 test-change：注册后补报首启同意，撤回前作废补报，收集清单改用契约的 collect_list。
         let pinned: [String: String] = [
             "Packages/Core/Sources/MeCore/PrivacyCenterController.swift":
-                "04b7e2ce1bdf876adcc540b161270f35c5d0975d3c904ae61bd554b98ceee17e",
+                "169c0fd5898e35114c258a9c3f024c74485a75b30cb2b4a99895fb46b7c63472",
             "Packages/Core/Sources/MeCore/PrivacyCenterView.swift":
                 "3ca4c944c2124cc61183e81709ed26f067b98a4519a680c2696fbc2aa1554dd8",
             "Packages/Core/Sources/MeCore/AboutController.swift":
@@ -55,14 +56,18 @@ final class PrivacyVisualGuardTests: XCTestCase {
                 "94bb0bf72a41dd03230ae4fc40b20b29a22c9209374f8527e1dbd091b83159e9",
             "Packages/Core/Sources/MeCore/CustomerServiceEntry.swift":
                 "7596cfc8831a223a9732acfc2e7adc817c580b399da60b73095ad03e38d17132",
+            "Packages/Core/Sources/Privacy/PrivacyStore.swift":
+                "74cafa644761ea44e655f80a6a733bff090466cb5ca0792456e93fed02f806be",
+            "App/Sources/Privacy/FirstLaunchConsent.swift":
+                "b6766cb43c8bbe9670833fb0dca0ea321a5e3d821086c92fb55e05e9d4abab97",
             "Packages/Core/Sources/Privacy/PrivacyGate.swift":
-                "0fe4c70c3e5be7c9fe6b7c98c5d44939e4c20f5771497a2dd1b16bfe52a850df",
+                "1c4c1b56f9b03f1af0374de93fdbe8935a62cfe1ee0e7e9e06026b877616c196",
             "App/Sources/Privacy/PrivacyController.swift":
-                "89daa542741351fd735f3fc6db27b6022a33a87afa0ce0f960336519f55e373e",
+                "6a7248a127f95c1fa8ea251efa40546d6d6ec5e102ed6e6d740e319e979ef4d2",
             "App/Sources/Me/MeRouteViews.swift":
                 "3a32258056218f8c4b0f97f86ed93f02c1302a14740bd5de27d3990b11da9a72",
             "App/Sources/Me/AppMe+Flows.swift":
-                "5fb08371a46e880a1e7eb20b0471bbb76f85eb192e3a9ba0074c3ede352f0af6",
+                "efd86a151200e1860f488bce4da5de1848d2008468943500ca975967c84526d5",
             "contract.lock":
                 "c176979590341817bfb6c4a99adaeaf047a227e90fb3cd643fb66fda7b6121ca",
             "contracts/snapshot/specs/system-permissions.json":
@@ -119,7 +124,7 @@ final class PrivacyVisualGuardTests: XCTestCase {
             "enabled: !withdraw.busy",
             "actions.document(row.type)",
             "actions.permission(row.type)",
-            "DocumentRow(key: \"privacy_center.collect_list\", type: \"privacy\", id: \"privacy.list.collect\")",
+            "DocumentRow(key: \"privacy_center.collect_list\", type: \"collect_list\", id: \"privacy.list.collect\")",
             "DocumentRow(key: \"privacy_center.share_list\", type: \"sdk_list\", id: \"privacy.list.share\")",
             "DocumentRow(key: \"privacy_center.privacy_policy\", type: \"privacy\", id: \"privacy.policy\")",
             "DocumentRow(key: \"privacy_center.agreement\", type: \"agreement\", id: \"privacy.agreement\")",

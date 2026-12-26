@@ -35,7 +35,7 @@ enum RouteViewRegistry {
             "InviteBackfill": { AnyView(InviteBackfillRouteView(destination: $0)) },
             "InviteShare": { AnyView(H5RouteView(destination: $0)) },
             // FU-IOS-AGREEMENT-ROUTE（D10-3555）：协议页是 H5（契约 h5_path /agreement）。
-            "Agreement": { AnyView(H5RouteView(destination: $0)) },
+            "Agreement": { AnyView(AgreementRouteView(online: H5RouteView(destination: $0))) },
             // APP-06a：搜索（Features/Search）与商品详情（Features/Product）。
             "Search": { AnyView(SearchRouteView(destination: $0)) },
             "AgentChat": { AnyView(AgentRouteView(destination: $0)) },

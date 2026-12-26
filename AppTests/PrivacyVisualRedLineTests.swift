@@ -117,7 +117,7 @@ final class PrivacyVisualRedLineTests: PrivacyVisualTestCase {
         let actions = try centerActions
         let router = try XCTUnwrap(page).fixture.router
         let before = router.path.count
-        for type in ["privacy", "sdk_list", "agreement"] {
+        for type in ["privacy", "collect_list", "sdk_list", "agreement"] {
             actions.document(type)
             XCTAssertNotEqual(router.path.last?.route, SettingsController.deleteAccount, type)
             XCTAssertEqual(router.path.count, before + 1, type)

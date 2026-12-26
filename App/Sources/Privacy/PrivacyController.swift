@@ -5,9 +5,10 @@ import Privacy
 import Router
 
 /// 包内协议副本的版本（BR-ID-11 细则「包内协议副本」、BR-ID-12：整数版本号）。
-/// TODO(N-16): 包内协议副本与版本号由构建时从当前生效版本导出（规划/03 §4.3）；法务定稿前固定为 1。
+/// 与包内实际文档绑定。正式文档导入与完整性校验见 tools/launch/agreements.py。
 enum BundledLegal {
-    static let privacyPolicyVersion = "1"
+    static let privacyPolicyVersion = BundledAgreements.current?.document(type: "privacy")
+        .map { String($0.version) } ?? "1"
 }
 
 /// App 侧的隐私闸门：持有 Core 的 `PrivacyGate`，把状态发布给界面，结论变化时通知路由接线。

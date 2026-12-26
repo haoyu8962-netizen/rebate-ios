@@ -56,7 +56,11 @@ final class PrivacyWiringTests: XCTestCase {
     }
 
     func testAgreementLinksMatchRouteEnum() {
-        XCTAssertEqual(AgreementLink.allCases.compactMap(\.agreementType), ["privacy", "agreement", "sdk_list"])
+        // #24 test-change：四份文档都在契约表里，不能忽略清单或误入默认的用户协议。
+        XCTAssertEqual(
+            AgreementLink.allCases.map(\.agreementType),
+            ["privacy", "agreement", "collect_list", "sdk_list"]
+        )
     }
 
     func testLaunchScreenColorMatchesCanvasToken() throws {

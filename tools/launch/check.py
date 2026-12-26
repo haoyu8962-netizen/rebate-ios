@@ -12,6 +12,8 @@ import re
 import sys
 from pathlib import Path
 
+import agreements
+
 ROOT = Path(__file__).resolve().parents[2]
 OWNER, DEV, LEGAL = "负责人", "开发", "法务"
 # 直接影响用户授权或财产的草稿文案：单独列出，要逐句定稿（规划 06 Q-F1、Q-F4、Q-F14）。
@@ -52,7 +54,11 @@ def source_blockers():
     if not setting(base, "DEVELOPMENT_TEAM"):
         yield OWNER, "没有 Apple 开发者 Team ID，不能签名和上传"
     if not setting(base, "COULI_CONFIG_SIGN_KEYS_PROD"):
-        yield OWNER, "没有正式环境的配置验签公钥，App 内网页（帮助、协议等）打不开"
+        yield OWNER, "缺少生产环境配置验签公钥，帮助和在线协议等可信网页不可用"
+    if not re.fullmatch(r"[1-9][0-9]+", setting(base, "COULI_APP_STORE_ID")):
+        yield DEV, "缺少 App Store 数字 ID，无法打开更新目标"
+    if agreements.check() != "published":
+        yield LEGAL, "包内隐私政策、用户协议和两份清单是内部审阅稿，需导入正式生效版本"
     gate = read("Packages/Core/Sources/MeCore/DeleteAccountEntry.swift")
     if re.search(r"sinceIOS: String\? = nil", gate):
         yield DEV, "注销账号入口关着，App Store 要求能注册的 App 必须能在 App 内注销"
@@ -76,6 +82,18 @@ def bundle_blockers(app):
         privacy = plistlib.load(file)
     with open(ROOT / "contracts/snapshot/contracts/apps.json", encoding="utf-8") as file:
         inbound = json.load(file)["inbound"]
+    base = read("App/Config/Base.xcconfig")
+    for field, expected in [
+        ("CFBundleIdentifier", "com.couli.app"),
+        ("CFBundleShortVersionString", setting(base, "MARKETING_VERSION")),
+        ("CFBundleVersion", setting(base, "COULI_BUILD_NUMBER")),
+        ("CouliAppStoreID", setting(base, "COULI_APP_STORE_ID")),
+    ]:
+        if info.get(field) != expected:
+            yield DEV, f"{field} 与正式版本配置不一致"
+    installed = app / agreements.RESOURCE.name
+    if not installed.is_file() or installed.read_bytes() != agreements.RESOURCE.read_bytes():
+        yield DEV, "安装包内协议缺失或与当前审核版本不一致"
     if info.get("CouliBuildConfiguration") != "Release":
         yield DEV, "这不是 Release 包"
     want = [i["scheme"] for i in inbound if i["kind"] == "custom_scheme" and "ios" in i["platforms"]]

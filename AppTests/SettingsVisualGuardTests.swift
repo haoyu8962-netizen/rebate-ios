@@ -43,6 +43,7 @@ final class SettingsVisualGuardTests: XCTestCase {
     /// test-change（第 4 批界面，负责人 2026-12-18 同意更新基线）：MeDeps（MeEnv 加 hidesPromotion，BR-INV-19）与 AppMe
     /// （收藏 / 分享 / 补填邀请码要登录、推广状态读取与节流门）换成第 4 批合入后的哈希；其余六个文件哈希不变。
     func testLogicFilesByteIdentical() throws {
+        // #24 test-change：会员邀请码临时预填及会话清理，不改变设置页状态或金额。
         let pinned: [String: String] = [
             "Packages/Core/Sources/MeCore/SettingsController.swift":
                 "b44ec705274ea024a157f9aad274ad29eea7cbe79a8f44176921a208b0771bd4",
@@ -56,8 +57,8 @@ final class SettingsVisualGuardTests: XCTestCase {
                 "5ac5f71f68c7450b7e3c0aca9d129186334a0ff47e0b6f7de9d6ab6b266773d1",
             "Packages/Core/Sources/MeCore/MePageHost.swift":
                 "6fde193124dc276c23ebb436a26eae5fc2e90e7f0b8b5639361b51632351f843",
-            "App/Sources/Me/AppMe.swift": "ca09020eb95950844e51775ff2ee1fc9cc9c9dc34dc69d2ebb83a7851dbd7787",
-            "App/Sources/Me/AppMe+Pages.swift": "258a377fc15a7c401034b51d31d58439af45b2a018d3b092d6b22905dbc6abe9",
+            "App/Sources/Me/AppMe.swift": "a5c775ac9ceea3007ef0a4d4993bddfb85cf1873440be0952bfd3f0afc827c03",
+            "App/Sources/Me/AppMe+Pages.swift": "df7eca277b2eb4ace1617fe707dfd3a6db93a644921f91eec8ca1e2e2ca47237",
         ]
         for (path, expected) in pinned.sorted(by: { $0.key < $1.key }) {
             XCTAssertEqual(digest(try read(path)), expected, "\(path) 被改（brief §0）")

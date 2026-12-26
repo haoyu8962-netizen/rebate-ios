@@ -51,6 +51,7 @@ final class MeVisualFundsGuardTests: XCTestCase {
     /// test-change（第 4 批界面，负责人 2026-12-18 同意更新基线）：MeView、MeJSON、MeDraftTexts、AppMe+Env 四个文件换成第 4 批合入后的哈希。
     /// 改动是宫格去掉「找回订单」、加提现记录 / 我的收藏 / 分享赚 / 补填邀请码，和 BR-INV-19 的推广入口隐藏；不涉及金额字段。其余九个文件哈希不变。
     func testLogicFilesByteIdentical() throws {
+        // #24 test-change：确认绑定后收起补填入口，隐私撤回时作废首启补报许可。金额计算与展示均不变。
         let pinned: [String: String] = [
             "Packages/Core/Sources/MeCore/MeView.swift":
                 "6be108e275b39b7bc61e875e7adc4f3ad496a31f5eb6becb18fa8f6f84bb9ef9",
@@ -68,8 +69,8 @@ final class MeVisualFundsGuardTests: XCTestCase {
                 "344cfb3cd896c92d6d1893fa59246df2d44f8c14e3783362fed0e035eb8df9c9",
             "Packages/Core/Sources/MeCore/MeDraftTexts.swift":
                 "1dc86bf83229d4c5e5395dafb196a02c246b46e6846a763e82fc5979a78ce43d",
-            "App/Sources/Me/AppMe+Env.swift": "07d55dd78a53883ed8cb4350f3af2c061a758b682af56c7a32478e1fc16eeca2",
-            "App/Sources/Me/AppMe+Flows.swift": "5fb08371a46e880a1e7eb20b0471bbb76f85eb192e3a9ba0074c3ede352f0af6",
+            "App/Sources/Me/AppMe+Env.swift": "9035e8f64fd546cbc241204482471c023b122c94883f2b696d1847bd21792d35",
+            "App/Sources/Me/AppMe+Flows.swift": "efd86a151200e1860f488bce4da5de1848d2008468943500ca975967c84526d5",
             "App/Sources/Me/AppMeTexts.swift": "8d696683f1cf48dbe271770c368659581d54db44aac39f8c12cb10150792db01",
             "App/Sources/Me/MeRouteViews.swift": "3a32258056218f8c4b0f97f86ed93f02c1302a14740bd5de27d3990b11da9a72",
             "App/Sources/Me/MeSystem.swift": "e7dc880181250359f034368ef803ac2b75d0a33e620fcd644aaf480f063ffbaa",

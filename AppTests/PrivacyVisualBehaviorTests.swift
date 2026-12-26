@@ -13,11 +13,11 @@ final class PrivacyVisualBehaviorTests: PrivacyVisualTestCase {
         WalletStubProtocol.requests.map { "\($0.method) \($0.path)" }.filter { $0 != "GET /v1/config" }
     }
 
-    /// 四行去向：收集清单、隐私政策同开 privacy（G-P19），共享清单 sdk_list，用户协议 agreement；每点一次恰好一条。
+    /// 四行去向：收集清单使用独立的 collect_list，隐私政策使用 privacy，共享清单 sdk_list，用户协议 agreement；每点一次恰好一条。
     func testDocumentRowsOpenAgreementOnce() async throws {
         try await openPrivacy()
         let router = try XCTUnwrap(page).fixture.router
-        for type in ["privacy", "sdk_list", "privacy", "agreement"] {
+        for type in ["collect_list", "sdk_list", "privacy", "agreement"] {
             let before = router.path.count
             try centerActions.document(type)
             XCTAssertEqual(router.path.count, before + 1, type)
