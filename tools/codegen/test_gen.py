@@ -284,6 +284,8 @@ class ProbeSnapshot(unittest.TestCase):
         sample = files[gen.APP_PREFIX + "DebugConfigExample.swift"]
         self.assertEqual(sample.splitlines()[3], "#if DEBUG")
         self.assertTrue(sample.rstrip().endswith("#endif"))
+        self.assertNotIn("consent_version", sample)
+        self.assertNotIn("consent_version", files["DefaultConfig.swift"])
         self.assertNotRegex(sample, r"https?://|example\.test")
         for name in ("bridge_origins", "help_links", "example-article-one", "aGVhZGVy.", "guest_daily_quota"):
             self.assertIn(name, sample)

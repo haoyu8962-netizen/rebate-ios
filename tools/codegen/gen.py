@@ -1715,6 +1715,9 @@ def gen_default_config(out: dict[str, str]):
     data = json.loads(json.dumps(data))
     for key in DEFAULT_CONFIG_DROPPED_KEYS:
         data.pop(key, None)
+    # BR-ID-11 已取消剪贴板的单独授权版本，联调也不能用示例恢复旧门槛。
+    if isinstance(data.get("clipboard"), dict):
+        data["clipboard"].pop("consent_version", None)
     patterns = bundled_link_patterns()
     data["link_patterns"] = patterns
     patterns_text = json.dumps(patterns, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
