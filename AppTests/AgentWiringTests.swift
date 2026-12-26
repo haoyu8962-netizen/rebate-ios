@@ -346,3 +346,33 @@ extension AgentWiringTests {
         XCTAssertEqual(config.store.issuedFetchId, 2)
     }
 }
+
+extension AgentWiringTests {
+    func testVisibleAgentAndTradeExpireInForegroundAndRecoverAfterFreshReply() async throws {
+        let (config, directory) = entryConfig()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let reply = """
+        {"code":0,"msg":"","data":{"lkg_max_age_sec":1,"agent":{"enabled":true,"whitelist_only":true},
+         "features":{"flags":{"agent.entry.visible":true},"platform_status":{"jd":"on"}}}}
+        """
+        AppStubProtocol.install { _ in .json(status: 200, body: reply) }
+        config.agentSessionChanged(generation: 1, state: .loggedIn)
+        config.startIfSettled(.settled)
+        try await waitForConfig(config, until: 1)
+        XCTAssertTrue(config.agentAccess.available)
+        XCTAssertEqual(config.purchaseStatus(platform: "jd"), "on")
+        var notified = false
+        let token = config.observePurchaseStatus { notified = true }
+        for _ in 0..<200 where !notified {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        token.cancel()
+        XCTAssertTrue(notified)
+        XCTAssertFalse(config.agentAccess.available)
+        XCTAssertEqual(config.purchaseStatus(platform: "jd"), "maintenance")
+        config.requestFresh()
+        try await waitForConfig(config, until: 2)
+        XCTAssertTrue(config.agentAccess.available)
+        XCTAssertEqual(config.purchaseStatus(platform: "jd"), "on")
+    }
+}

@@ -20,9 +20,7 @@ enum AppTradeRoutes {
     static let all = [authManage, login, search, help]
 }
 
-/// App 侧的购买（APP-06b）：一个进程一份的 AuthSheet 计数、点击结果确认的平台状态、百川、外跳端口、link_jump 上报、购买待办（Router 的
-/// 同一份本地记录）；给详情页、搜索页各建一份 OpenPurchaseController，给授权管理页建 AuthManageController；按 Router 导航栈与场景
-/// 前后台通知每个发起页「在前台 / 被覆盖或进后台」（03 §4.5，共性第 3、25 条），会话变为已登录、隐私变为已同意时通知发起页恢复一次。
+/// APP-06b。为各发起页装配购买、授权与跳转服务；按导航栈和场景前后台控制购买待办的恢复（03 §4.5）。
 @MainActor
 final class AppTrade {
     let counter = AuthSheetCounter()
@@ -345,7 +343,7 @@ extension AppTrade {
     }
 
     func platformStatus(_ platform: String) -> String? {
-        overrides.status(platform) ?? config.purchaseStatus(platform: platform)
+        config.purchaseStatus(platform: platform, override: overrides.status(platform))
     }
 
     func open(route: String, params: [String: String]) {
@@ -381,7 +379,8 @@ extension AppTrade {
     }
 
     func canBeginOnPage(_ id: UUID) -> Bool {
-        sceneActive && router.path.last?.id == id && privacy.state.decision == .consented
+        sceneActive && router.path.last?.id == id && privacy.state.decision == .consented && config.store
+            .allowsTransactions
     }
 
     func authorizeFromPage(

@@ -16,6 +16,7 @@ import XCTest
 @MainActor
 final class SearchWiringTests: XCTestCase {
     private var suiteName = ""
+    private var configuration: AppConfig?
     private var defaults: UserDefaults!
 
     override func setUpWithError() throws {
@@ -25,6 +26,8 @@ final class SearchWiringTests: XCTestCase {
     }
 
     override func tearDown() {
+        try? ClientFile(name: suiteName + ".json").write(nil)
+        configuration = nil
         defaults.removePersistentDomain(forName: suiteName)
         AppStubProtocol.reset()
     }
@@ -59,6 +62,7 @@ final class SearchWiringTests: XCTestCase {
             client: network.client, file: ClientFile(name: suiteName + ".json"),
             environmentRegistry: EnvironmentSwitchCleanerRegistry(cleaners: [])
         )
+        configuration = config
         network.attach(environment: environment, privacy: privacy, update: update)
         if shellReady {
             routing.shellAppeared()
@@ -101,7 +105,7 @@ final class SearchWiringTests: XCTestCase {
     }
 
     /// R2-01：详情页与搜索页都接上 AppConfig 的平台购买状态（包内 pdd=not_launched）。
-    func testPagesReadPlatformPurchaseStatusFromConfig() throws {
+    func testPagesReadPlatformPurchaseStatusFromConfig() async throws {
         let (search, routing) = makeSearch()
         let router = routing.router
         router.open(RouteRequest(
@@ -113,6 +117,10 @@ final class SearchWiringTests: XCTestCase {
         XCTAssertFalse(detail.controller.buyIntent())
         router.open(RouteRequest(route: "Search", from: .inApp))
         let page = search.searchPage(try XCTUnwrap(router.path.last))
+        XCTAssertFalse(page.buyAllowed(platform: "pdd"))
+        XCTAssertFalse(page.buyAllowed(platform: "taobao"))
+        let config = try XCTUnwrap(configuration)
+        await config.confirmPurchaseForTest()
         XCTAssertFalse(page.buyAllowed(platform: "pdd"))
         XCTAssertTrue(page.buyAllowed(platform: "taobao"))
     }
@@ -126,8 +134,10 @@ final class SearchWiringTests: XCTestCase {
     }
 
     /// R1-02：详情页【问问 AI】经 Router 打开 AgentChat（AI 助手的 Tab 根），不是未登记的路由（不进升级提示）。
-    func testAskAIButtonOpensAgentChatThroughRouter() throws {
+    func testAskAIButtonOpensAgentChatThroughRouter() async throws {
         let (search, routing) = makeSearch()
+        let config = try XCTUnwrap(configuration)
+        await config.confirmPurchaseForTest()
         let router = routing.router
         router.open(RouteRequest(
             route: "ProductDetail", values: ["platform": .string("taobao"), "product_key": .string("tb:milk")],
@@ -136,7 +146,7 @@ final class SearchWiringTests: XCTestCase {
         let destination = try XCTUnwrap(router.path.last)
         XCTAssertEqual(destination.route, "ProductDetail")
         let page = search.productPage(destination)
-        XCTAssertEqual(page.controller.snapshot.purchase, .on, "详情执行器接上配置源（包内 taobao=on）")
+        XCTAssertEqual(page.controller.snapshot.purchase, .on, "详情执行器接上配置源（已确认 taobao=on）")
         page.onAskAI()
         XCTAssertEqual(router.lastDecision?.route, "AgentChat")
         XCTAssertNotEqual(router.lastDecision?.kind, .upgrade)
@@ -253,8 +263,11 @@ final class SearchWiringTests: XCTestCase {
         XCTAssertNotNil(config.searchStatusLayers()["bundled"])
         // R2-01：平台购买状态逐个平台回落到包内配置（包内 pdd=not_launched、taobao=on），没有的平台为 nil。
         XCTAssertEqual(config.purchaseStatus(platform: "pdd"), "not_launched")
-        XCTAssertEqual(config.purchaseStatus(platform: "taobao"), "on")
-        XCTAssertNil(config.purchaseStatus(platform: "vip"))
+        XCTAssertEqual(config.store.platformStatus(platform: "taobao"), "on")
+        XCTAssertNil(config.store.platformStatus(platform: "vip"))
+        // 没有可用的生产配置时，搜索仍可读，包内平台示例不授予购买权限（03 §4.3）。
+        XCTAssertEqual(config.purchaseStatus(platform: "taobao"), "maintenance")
+        XCTAssertEqual(config.purchaseStatus(platform: "vip"), "maintenance")
         XCTAssertEqual(config.issuedFetchId, 0)
         config.requestFresh()
         XCTAssertEqual(config.issuedFetchId, 0, "环境闸门通过（冷启动）之前不拉配置")

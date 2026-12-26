@@ -83,7 +83,7 @@ struct LKGFile {
         return LKGFile(
             document: ConfigDocument(object: data),
             etag: root.object["etag"] as? String,
-            savedAt: (root.object["saved_at"] as? NSNumber)?.int64Value ?? 0,
+            savedAt: ConfigFreshness.positiveInteger(root.object["saved_at"]) ?? 0,
             lastGoodPatterns: root.object["link_patterns_last_good"].flatMap(ConfigResolver.completePatterns),
             lastGoodOrigins: BridgeOriginsLastGood.decode(root.object["bridge_origins_last_good"])
         )

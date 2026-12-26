@@ -18,6 +18,7 @@ extension BridgeDisabledMethodsWebTests {
 
     func testAuthorizeBridgeOnlyReturnsStatusAndIssuesNoPurchase() async throws {
         let app = makeSigned()
+        await app.loadConfig()
         let web = makeWeb(app)
         let trade = makeWebTrade(app, web)
         defer { withExtendedLifetime((web, trade)) {} }
@@ -41,6 +42,7 @@ extension BridgeDisabledMethodsWebTests {
 
     func testAuthorizeBridgeInvalidatingDocumentCancelsRequestAndReleasesOwner() async throws {
         let app = makeSigned()
+        await app.loadConfig()
         let web = makeWeb(app)
         let trade = makeWebTrade(app, web)
         defer { withExtendedLifetime(web) {} }
@@ -64,6 +66,7 @@ extension BridgeDisabledMethodsWebTests {
 
     func testAuthorizeBridgeReadOnlyOrBackgroundNeverStarts() async throws {
         let app = makeSigned()
+        await app.loadConfig()
         let web = makeWeb(app)
         let trade = makeWebTrade(app, web)
         defer { withExtendedLifetime(web) {} }
@@ -102,6 +105,7 @@ extension BridgeDisabledMethodsWebTests {
 
     func testConvertSignedRequestRespondsWithContractOnlyAndNeverLaunchesInput() async throws {
         let app = makeSigned()
+        await app.loadConfig()
         let web = makeWeb(app)
         let trade = makeWebTrade(app, web)
         defer { withExtendedLifetime((web, trade)) {} }
@@ -127,6 +131,7 @@ extension BridgeDisabledMethodsWebTests {
 
     func testConvertConfirmationBlocksDifferentProductAndPageCancellationSettles() async throws {
         let app = makeSigned()
+        await app.loadConfig()
         let web = makeWeb(app)
         let trade = makeWebTrade(app, web)
         defer { withExtendedLifetime((web, trade)) {} }
@@ -152,6 +157,7 @@ extension BridgeDisabledMethodsWebTests {
 
     func testClosingWebPageDuringConversionInvalidatesPlan() async throws {
         let app = makeSigned()
+        await app.loadConfig()
         let web = makeWeb(app)
         let trade = makeWebTrade(app, web)
         defer { withExtendedLifetime((web, trade)) {} }

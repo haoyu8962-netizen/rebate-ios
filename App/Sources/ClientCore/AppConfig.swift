@@ -30,7 +30,13 @@ final class AppConfig: ObservableObject {
     }
 
     // 与快照同步刷新，避免每次重绘 Tab、搜索、订单时都解码整个配置。
-    @Published private(set) var agentAccess = AgentAvailability(config: "{}")
+    @Published private var confirmedAgent = AgentAvailability(config: "{}")
+    private var expiryTask: Task<Void, Never>?
+
+    var agentAccess: AgentAvailability {
+        store.allowsTransactions ? confirmedAgent : AgentAvailability(config: "{}")
+    }
+
     private struct EntryScope: Equatable {
         let generation: UInt64
         let state: SessionState
@@ -132,22 +138,42 @@ final class AppConfig: ObservableObject {
         entryScope = next
         entryAfter = store.issuedFetchId
         entryConfirmed = false
-        agentAccess = AgentAvailability(config: "{}")
+        confirmedAgent = AgentAvailability(config: "{}")
         requestFresh()
     }
 
     private func apply(_ updated: ConfigStore) {
         let snapshot = updated.snapshotJson
         // 本地文件和包内示例没有本次身份的确认。相同内容的 200 或有效的 304 也可以恢复。
-        let confirmed = updated.appliedFetchId > entryAfter
+        rescheduleExpiry(updated)
+        let confirmed = updated.appliedFetchId > entryAfter && updated.allowsTransactions
         if confirmed != entryConfirmed || (confirmed && snapshotJson != snapshot) {
-            agentAccess = AgentAvailability(config: confirmed ? snapshot : "{}")
+            confirmedAgent = AgentAvailability(config: confirmed ? snapshot : "{}")
             entryConfirmed = confirmed
         }
         if snapshotJson != snapshot {
             snapshotJson = snapshot
         }
         source = updated.sourceRaw
+    }
+
+    /// 页面停留在前台也按期收起入口，回前台和点击时另按实时时钟核对。
+    private func rescheduleExpiry(_ updated: ConfigStore) {
+        expiryTask?.cancel()
+        expiryTask = nil
+        guard let remaining = updated.freshForMillis else { return }
+        expiryTask = Task { [weak self] in
+            do {
+                try await Task.sleep(for: .milliseconds(remaining))
+            } catch {
+                return
+            }
+            self?.store.refreshFreshness()
+        }
+    }
+
+    deinit {
+        expiryTask?.cancel()
     }
 
     /// 50304 或身份变化后请求新配置。环境闸门未通过、还没冷启动时不拉。
@@ -224,7 +250,15 @@ extension AppConfig: SearchConfigSource {
 /// 详情页与搜索列表的平台购买状态（APP-06a R2-01）：`features.platform_status.<platform>` 逐个平台回落，订阅转给 ConfigStore。
 extension AppConfig: PurchaseStatusSource {
     func purchaseStatus(platform: String) -> String? {
-        store.platformStatus(platform: platform)
+        purchaseStatus(platform: platform, override: nil)
+    }
+
+    func purchaseStatus(platform: String, override: String?) -> String? {
+        let status = override ?? store.platformStatus(platform: platform)
+        if store.allowsTransactions || status == PlatformPurchase.notLaunched.rawValue {
+            return status
+        }
+        return PlatformPurchase.maintenance.rawValue
     }
 
     func observePurchaseStatus(_ handler: @escaping @MainActor () -> Void) -> SearchObservation {
