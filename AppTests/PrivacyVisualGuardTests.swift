@@ -48,6 +48,7 @@ final class PrivacyVisualGuardTests: XCTestCase {
         // #24 test-change：失败回滚使用上次生效的偏好时刻，保留原有的界面和业务顺序。
         // #24 test-change：同一提交增加 specs/link-patterns 与 external-navigation.vectors 两个快照，另 23 个文件及权限表逐字节未变。
         // #24 test-change：BR-ID-11/12 增加双协议版本、10004 补同意、拒绝返回基本模式与会话暂停。PrivacyRenewalTests 与集成测试覆盖保留记录、撤回和匿名请求。
+        // #24 test-change：APP-20 只替换更多服务组，保留未配置和基本模式的固定格子，账户、金额及协议路由不变。见 PlacementUITests。
         let pinned: [String: String] = [
             "Packages/Core/Sources/MeCore/PrivacyCenterController.swift":
                 "7d0c084646a4d47ddd6579d78aef19f6882ae64505b30edda4a4b645172ab7d2",
@@ -70,7 +71,7 @@ final class PrivacyVisualGuardTests: XCTestCase {
             "App/Sources/Privacy/PrivacyController.swift":
                 "09933b5cc871343004285a3f1a0d3bf94033e8230c2384574bb46f24baa01787",
             "App/Sources/Me/MeRouteViews.swift":
-                "3a32258056218f8c4b0f97f86ed93f02c1302a14740bd5de27d3990b11da9a72",
+                "0987ab0d550ca36349ac6b68c43701791dd36cb7031868c5212cc2cd80118528",
             "App/Sources/Me/AppMe+Flows.swift":
                 "efd86a151200e1860f488bce4da5de1848d2008468943500ca975967c84526d5",
             // #24 test-change：170d8faec 增加 Android 和鸿蒙网络状态权限，iOS 对应权限表逐项未变。

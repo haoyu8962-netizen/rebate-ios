@@ -137,7 +137,7 @@ enum DebugFakeShare {
             let fail = options.contains("imgfail") && lock.withLock { once("imgfail") }
             return fail ? nil : DebugFakeShareFixtures.blueTriangle
         default:
-            return nil
+            return DebugPlacements.image(path)
         }
     }
 }

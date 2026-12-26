@@ -10,9 +10,11 @@ struct MeTabRouteView: View {
     @EnvironmentObject private var me: AppMe
 
     var body: some View {
-        MeTabScreen(host: me.tabHost, mask: me.mask, scroll: me.scroll)
-            .toolbar(.hidden, for: .navigationBar)
-            .debugRouteMarker(destination)
+        MeTabScreen(host: me.tabHost, mask: me.mask, scroll: me.scroll) { fallback, reload in
+            AnyView(PlacementView(destination: destination.id, slot: .me, reload: reload, fallback: fallback))
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .debugRouteMarker(destination)
     }
 }
 

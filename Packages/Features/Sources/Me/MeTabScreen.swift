@@ -56,7 +56,11 @@ public struct MeTabScreen: View {
     @ObservedObject var readGate: RetryAfterGate
     let scroll: MeScrollMemory
 
-    public init(host: MePageHost<MeTabController>, mask: AmountMaskStore, scroll: MeScrollMemory) {
+    private let moreServices: ((AnyView, Int) -> AnyView)?
+
+    public init(host: MePageHost<MeTabController>, mask: AmountMaskStore, scroll: MeScrollMemory,
+                moreServices: ((AnyView, Int) -> AnyView)? = nil) {
+        self.moreServices = moreServices
         self.host = host
         repo = host.controller.deps.repo
         self.mask = mask
@@ -65,7 +69,8 @@ public struct MeTabScreen: View {
     }
 
     public var body: some View {
-        MeTabBody(controller: host.controller, host: host, repo: repo, mask: mask, readGate: readGate, scroll: scroll)
+        MeTabBody(controller: host.controller, host: host, repo: repo, mask: mask, readGate: readGate, scroll: scroll,
+                  moreServices: moreServices)
             .onAppear { host.onAppear() }
     }
 }
@@ -79,6 +84,8 @@ struct MeTabBody: View {
     @ObservedObject var mask: AmountMaskStore
     @ObservedObject var readGate: RetryAfterGate
     let scroll: MeScrollMemory
+    var moreServices: ((AnyView, Int) -> AnyView)?
+    @State var moreReload = 0
     @StateObject private var notices = MeToastQueue()
 
     var texts: MeTexts {
@@ -120,6 +127,7 @@ struct MeTabBody: View {
                 }
                 .coordinateSpace(name: MeSectionTops.space)
                 .refreshable {
+                    moreReload &+= 1
                     guard controller.refresh(pull: true) else { return }
                     for _ in 0..<100 where repo.state.refreshing || repo.state.phase == .loading {
                         try? await Task.sleep(nanoseconds: 100_000_000)

@@ -8,11 +8,7 @@ extension MeTabBody {
         let groups = [MeView.groupOrders, "favorites", MeView.groupPromo, MeView.groupMore]
         return ForEach(groups, id: \.self) { group in
             let cells = MeSections.cells(view, group: group)
-            let items = cells.compactMap { cell -> EntryGridItem? in
-                guard let key = MeDraftTexts.gridKey(cell.item) else { return nil }
-                return EntryGridItem(id: cell.item, title: texts.text(key), icon: Self.icon(key),
-                                     accessibilityIdentifier: MeDraftTexts.gridIdentifier(cell.item))
-            }
+            let items = gridItems(cells)
             if group == "favorites", let cell = cells.first, let item = items.first {
                 Button { actions.tap(cell) } label: {
                     HStack(spacing: CouliSpacing.s3) {
@@ -32,7 +28,7 @@ extension MeTabBody {
                 .id("me.section.favorites")
                 .background(MeSectionTops.reader("me.section.favorites"))
             } else if !items.isEmpty {
-                EntryGrid(
+                let grid = EntryGrid(
                     title: texts.text("me.group.\(group)"), items: items,
                     columns: min(4, items.count), eager: true,
                     contentInsets: EdgeInsets(top: CouliSpacing.s4, leading: CouliSpacing.s2,
@@ -44,11 +40,26 @@ extension MeTabBody {
                         actions.tap(cell)
                     }
                 }
+                Group {
+                    if group == MeView.groupMore, let moreServices {
+                        moreServices(AnyView(grid), moreReload)
+                    } else {
+                        grid
+                    }
+                }
                 .id("me.section.\(group)")
                 .background(MeSectionTops.reader("me.section.\(group)"))
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("me.grid.\(group)")
             }
+        }
+    }
+
+    private func gridItems(_ cells: [GridCell]) -> [EntryGridItem] {
+        cells.compactMap { cell -> EntryGridItem? in
+            guard let key = MeDraftTexts.gridKey(cell.item) else { return nil }
+            return EntryGridItem(id: cell.item, title: texts.text(key), icon: Self.icon(key),
+                                 accessibilityIdentifier: MeDraftTexts.gridIdentifier(cell.item))
         }
     }
 

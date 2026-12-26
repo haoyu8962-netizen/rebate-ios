@@ -142,6 +142,7 @@ final class AppSearch: ObservableObject {
     }
 
     private func wireSuggestions(_ page: SearchPageConfig, id: UUID, controller: SearchController) {
+        page.topContent = AnyView(PlacementView(destination: id, slot: .search))
         page.openShortcut = { [weak self] target in
             self?.openShortcut(target, origin: id) == true
         }

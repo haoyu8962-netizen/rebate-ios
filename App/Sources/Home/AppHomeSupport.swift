@@ -135,6 +135,8 @@ extension AppHome {
 enum HomeDraftTexts {
     /// 交付稿 UI-r3 batch4 learn 卡（deck.js）。TODO(N-35)：随首页草稿一起转契约键。
     static let deck = [
+        "placement.new": "有新内容",
+        "placement.activity": "活动",
         "home.deck.guide": "第一单怎么省？",
         "home.deck.guide.hint": "从找优惠到核对返利",
         "home.deck.guide.action": "看教程",

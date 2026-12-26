@@ -206,6 +206,7 @@ import UIKit
         gate.reset()
         if outcome == .changed, let scope = confirmedMemberScope {
             try? storage.lkg.clearScope(scope)
+            try? storage.lkg.clearScope(scope.placement(.me))
         }
         controller = makeController(snapshot, environmentId: environmentId)
         if snapshot.known {

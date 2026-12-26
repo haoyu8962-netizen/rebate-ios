@@ -77,8 +77,10 @@ struct CouliApp: App {
         let (clipboard, search) = Self.makeShopping(web: web, login: login)
         let orders = Self.makeOrders(web: web, login: login, clipboard: clipboard, search: search)
         _orders = StateObject(wrappedValue: orders)
-        let account = Self.makeAccount(web, login, update, MeShopModules(clipboard, search, orders), pushSource)
-        (_wallet, _me) = (StateObject(wrappedValue: account.wallet), StateObject(wrappedValue: account.me))
+        let shop = MeShopModules(clipboard, search, orders)
+        let account = Self.makeAccount(web, login, update, shop, pushSource)
+        _wallet = StateObject(wrappedValue: account.wallet)
+        _me = StateObject(wrappedValue: account.me)
         let home = Self.makeHome(web, login, environment, clipboard)
         home.connect(me: account.me)
         _home = StateObject(wrappedValue: home)
@@ -290,6 +292,7 @@ struct CouliApp: App {
                 .environmentObject(wallet)
                 .environmentObject(me)
                 .environmentObject(home)
+                .environment(\.placementHome, home)
                 .onOpenURL { url in
                     routing.handle(url: url)
                 }

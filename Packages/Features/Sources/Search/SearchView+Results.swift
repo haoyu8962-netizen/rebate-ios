@@ -72,7 +72,10 @@ extension SearchView {
             ScrollView {
                 // 商品行由内层 LazyVGrid 按需加载。外层只排标题、网格和页尾，避免大字号滚动时两层反复估算高度。
                 VStack(alignment: .leading, spacing: CouliSpacing.s3) {
-                    Color.clear.frame(height: 0).id(SearchView.topAnchor)
+                    VStack(spacing: 0) {
+                        Color.clear.frame(height: 0).id(SearchView.topAnchor)
+                        page.topContent
+                    }
                     noticeBanner
                     if snapshot.stale {
                         NoticeBar(text: texts.text(SearchKeys.staleNotice), icon: .info)
