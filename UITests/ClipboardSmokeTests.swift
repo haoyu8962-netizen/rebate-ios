@@ -8,7 +8,8 @@ import XCTest
 /// 邀请内容出邀请提示条、确认后提示条消失并留在首页、不发请求（G19）。设置 TEST_RUNNER_COULI_SHOT_DIR 时另跑截图用例。
 @MainActor
 final class ClipboardSmokeTests: XCTestCase {
-    private let sampleLink = "【淘宝】全脂纯牛奶 https://e.tb.cn/h.Demo01?tk=Sample 「全脂纯牛奶 250ml」 复制这段话打开"
+    // #24 test-change：同一模拟器跨用例保留 24 小时提示记录。每次用例独立，同一次内原文固定，不重置去重账本。
+    private let sampleLink = "【淘宝】全脂纯牛奶 https://e.tb.cn/h.Demo01?tk=Sample 「全脂纯牛奶 250ml」 复制这段话打开 \(UUID().uuidString)"
 
     override func setUp() async throws {
         continueAfterFailure = false
@@ -113,7 +114,7 @@ final class ClipboardSmokeTests: XCTestCase {
     }
 
     func testGuestInviteFromHomeCardStaysHomeWithoutLoginOrRequest() {
-        let invite = "好友邀请你一起省钱，邀请码 K7M3QX"
+        let invite = "好友邀请你一起省钱，邀请码 K7M3QX  \(UUID().uuidString)"
         let app = launch(clip: invite)
         sleep(1)
         XCTAssertFalse(element(app, "clipboard.prompt").exists, "只有纯邀请码、没有链接时不自动提示（G07）")
@@ -125,6 +126,9 @@ final class ClipboardSmokeTests: XCTestCase {
         XCTAssertTrue(element(app, "clipboard.homeCard.paste").isHittable, "确认后仍在首页")
         XCTAssertFalse(element(app, "login.page").exists, "G19：确认邀请不打开登录页")
         XCTAssertTrue(diagnostics(app).contains("parse=0"), "游客确认只记录待绑定码、不上传：\(diagnostics(app))")
+        element(app, "clipboard.homeCard.paste").tap()
+        XCTAssertFalse(element(app, "clipboard.invitePrompt").waitForExistence(timeout: 2), "同一邀请不重复弹出")
+        XCTAssertTrue(diagnostics(app).contains("parse=0"))
         assertNoPasteAlert(app, "邀请")
     }
 }

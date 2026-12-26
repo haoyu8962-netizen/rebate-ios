@@ -4,7 +4,8 @@ import XCTest
 /// 剪贴板识别的设计稿比对截图（APP-07 brief §2.10）：只在设置 TEST_RUNNER_COULI_SHOT_DIR 时运行。样例数据全部是演示链接与邀请码。
 @MainActor
 final class ClipboardShotTests: XCTestCase {
-    private let sampleLink = "【淘宝】全脂纯牛奶 https://e.tb.cn/h.Demo01?tk=Sample 「全脂纯牛奶 250ml」 复制这段话打开"
+    // #24 test-change：同一模拟器跨用例保留 24 小时提示记录。每次用例独立，同一次内原文固定，不重置去重账本。
+    private let sampleLink = "【淘宝】全脂纯牛奶 https://e.tb.cn/h.Demo01?tk=Sample 「全脂纯牛奶 250ml」 复制这段话打开 \(UUID().uuidString)"
 
     override func setUp() async throws {
         continueAfterFailure = false
@@ -71,7 +72,7 @@ final class ClipboardShotTests: XCTestCase {
     }
 
     func testShotsInviteAndLoginCodeInvite() {
-        var app = pasteFromHomeCard("好友邀请你一起省钱，邀请码 K7M3QX", expect: "clipboard.invitePrompt")
+        var app = pasteFromHomeCard("好友邀请你一起省钱，邀请码 K7M3QX  \(UUID().uuidString)", expect: "clipboard.invitePrompt")
         save(app, "HomeClipboardInvite")
         element(app, "clipboard.invite.confirm").tap()
         // APP-17c G19：确认只保留待绑定码，游客自己决定何时进入登录页。
@@ -94,7 +95,7 @@ final class ClipboardShotTests: XCTestCase {
         XCTAssertFalse(element(app, "login.invitePaste").exists)
         save(app, "LoginCode")
         app = pasteFromHomeCard(
-            "邀请码 K7M3QX 一起来", expect: "clipboard.invitePrompt",
+            "邀请码 K7M3QX 一起来 \(UUID().uuidString)", expect: "clipboard.invitePrompt",
             ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
         )
         save(app, "AdaptLargeText200HomeClipboardInvite")

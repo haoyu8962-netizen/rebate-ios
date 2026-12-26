@@ -12,7 +12,8 @@ import XCTest
 /// 旧键 `couli.clipboard.autoDetect` 经启动参数放进 UserDefaults 参数域，验证它不影响新开关（C6）。
 @MainActor
 final class ClipDefaultOnUITests: XCTestCase {
-    private let link = "【淘宝】全脂纯牛奶 https://e.tb.cn/h.Demo01?tk=Sample 「全脂纯牛奶 250ml」 复制这段话打开"
+    // #24 test-change：同一模拟器跨用例保留 24 小时提示记录。每次用例独立，同一次内原文固定，不重置去重账本。
+    private let link = "【淘宝】全脂纯牛奶 https://e.tb.cn/h.Demo01?tk=Sample 「全脂纯牛奶 250ml」 复制这段话打开 \(UUID().uuidString)"
     /// 用例里关过开关时，结束后把本机开关恢复为「从未选择」，不影响后面的剪贴板 UI 测试。
     private var leftOff = false
 
