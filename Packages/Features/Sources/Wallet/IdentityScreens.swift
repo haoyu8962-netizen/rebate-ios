@@ -33,6 +33,7 @@ public struct RealNameActions {
 /// 实名认证（RealName 路由；设计稿 RealName、RealNameConsent）：单独同意默认不勾选、点遮罩不关闭，关闭后焦点回到【提交认证】。
 /// Release 里【提交认证】置灰并显示「实名认证暂未开放」（G01）。
 public struct RealNameScreen: View {
+    @Environment(\.resolvedNotice) var resolvedNotice
     @ObservedObject var controller: RealNameController
     @ObservedObject var gate: RetryAfterGate
     @ObservedObject var context: WalletPageContext
@@ -133,7 +134,7 @@ public struct RealNameScreen: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .couliCard()
             .walletProbe("realname.formCard", role: "card")
-            if let error = snapshot.error {
+            if let error = snapshot.error, resolvedNotice?.matches(error.key, id: error.id) != true {
                 NoticeBar(text: error.message(texts), noticeId: error.id, identifier: "realname.error", tone: .error)
                     .id(Self.errorAnchor)
             }

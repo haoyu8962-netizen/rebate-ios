@@ -42,6 +42,7 @@ public struct PayoutActions {
 /// PayoutAccount、PayoutAccountBank、PayoutAccountBound、PayoutAccountBoundBank、PayoutAccountBlocked、
 /// PayoutAccountPending*）。不显示微信零钱（排除项）。
 public struct PayoutAccountScreen: View {
+    @Environment(\.resolvedNotice) var resolvedNotice
     @ObservedObject var controller: PayoutAccountController
     @ObservedObject var flow: SensitiveFlow
     @ObservedObject var stepUp: StepUpController

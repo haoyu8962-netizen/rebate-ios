@@ -42,6 +42,7 @@ public struct WithdrawActions {
 /// Withdraw、WithdrawRealName、WithdrawCalculating、WithdrawNoteNet、WithdrawStepUp、WithdrawSubmitting、
 /// WithdrawBlocked、WithdrawPending*、WithdrawAbandon*、AdaptKeyboardWithdraw、AdaptLargeTextWithdraw、AdaptNarrowWithdraw）。
 public struct WithdrawScreen: View {
+    @Environment(\.resolvedNotice) var resolvedNotice
     @ObservedObject var controller: WithdrawController
     @ObservedObject var flow: SensitiveFlow
     @ObservedObject var readGate: RetryAfterGate

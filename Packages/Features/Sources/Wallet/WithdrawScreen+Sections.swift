@@ -68,7 +68,8 @@ extension WithdrawScreen {
     /// G-W13：金额类错误在金额卡显示时挪到金额框下（`fieldError`），这里不重复；金额卡不在（加载中、读取失败）时仍在这里，用户总能看到结局。
     @ViewBuilder func writeNotices(_ flowState: FlowState, _ flowActions: FlowActions,
                                    amountCardShown: Bool = false) -> some View {
-        if let error = flowState.error, !(amountCardShown && WithdrawErrorPlacement.belowAmountBox(error.key)) {
+        if let error = flowState.error, resolvedNotice?.matches(error.key, id: error.id) != true,
+           !(amountCardShown && WithdrawErrorPlacement.belowAmountBox(error.key)) {
             NoticeBar(text: error.message(texts), noticeId: error.id, identifier: "withdraw.flowError")
                 .walletProbe("withdraw.flowError", role: "notice")
         }

@@ -35,7 +35,7 @@ extension DeleteAccountBody {
                             action: actions.confirm)
                     .accessibilityIdentifier("deletion.pending.confirm")
             }
-            if let notice = flowState.pendingNotice {
+            if let notice = flowState.pendingNotice, resolvedNotice?.matches(notice.key, id: notice.id) != true {
                 errorLine(flowMessage(notice, controller.state), id: notice.id, identifier: "deletion.pending.notice",
                           assertive: notice.assertive)
             }

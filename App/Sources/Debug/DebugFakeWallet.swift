@@ -54,6 +54,7 @@ final class DebugFakeWallet: @unchecked Sendable {
     var payoutInitialized = false
     var serial = 0
     /// 收到过提交 / 保存（`rules=5xxxx_after_submit`、`payout_read=5xxxx_after_save` 据此开始失败）。
+    var verifiedDevice = false
     var submitSeen = false
     var saveSeen = false
     /// unknown_lost 丢在路上的键（`confirm=20903` 时再次发送回 20903）。
@@ -114,9 +115,12 @@ final class DebugFakeWallet: @unchecked Sendable {
         if method == "POST", path == "/v1/auth/sms-codes", body["purpose"] as? String == "step_up" {
             return stepUpSms(body, headers)
         }
+        if path == "/v1/me/deletion", method == "POST", options["at"] == "deletion" {
+            return lock.withLock { challengeDeletion(headers) }
+        }
         let mine = path.hasPrefix("/v1/wallet/") || path.hasPrefix("/v1/withdrawals") || path == "/v1/me"
             || path == "/v1/me/payout-account" || path == "/v1/auth/step-up" || path == "/v1/idempotency-keys/abandon"
-        guard mine else { return nil }
+        guard mine || path.hasPrefix("/v1/me/reverify") else { return nil }
         let state = options
         if state["offline"] != nil, path != "/v1/idempotency-keys/abandon", path != "/v1/me" {
             return .offline
@@ -127,6 +131,9 @@ final class DebugFakeWallet: @unchecked Sendable {
     // swiftlint:disable:next function_parameter_count
     private func route(method: String, path: String, query: [String: String], body: [String: Any],
                        headers: [String: String], _ state: [String: String]) -> Reply {
+        if let reply = reverify(method, path: path, body: body, state: state) {
+            return reply
+        }
         switch path {
         case "/v1/me":
             // me=5xxxx：打开资金页前的实名查询失败（打开错误卡，iOS R1-08）

@@ -146,7 +146,8 @@ extension DeleteAccountBody {
     func messages(_ view: DeletionView, _ state: DeletionSnapshot, _ flowState: FlowState,
                   _ actions: DeleteAccountActions) -> some View {
         // 30416 的提示由负余额提示块显示（取本次 amount_fen），不重复显示不带金额的错误条
-        if let error = flowState.error, error.key != "error.30416" {
+        if let error = flowState.error, error.key != "error.30416",
+           resolvedNotice?.matches(error.key, id: error.id) != true {
             errorLine(flowMessage(error, state), id: error.id, identifier: "deletion.error")
             if state.withdrawHint, view.showGoWithdraw {
                 CouliButton(texts.text("deletion.funds.go_withdraw"), kind: .text, size: .compact,

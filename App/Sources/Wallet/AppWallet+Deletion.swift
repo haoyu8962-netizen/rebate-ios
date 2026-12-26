@@ -178,7 +178,7 @@ struct DeleteAccountRouteView: View {
     var body: some View {
         Group {
             if let entry = wallet.entry(for: destination) {
-                entry.screen()
+                entry.presented(on: destination.id)
             }
         }
         .debugRouteMarker(destination)

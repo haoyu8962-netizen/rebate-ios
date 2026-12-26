@@ -30,6 +30,7 @@ final class AppWallet: ObservableObject, WalletEnv {
     let config: AppConfig
     let cache: WalletCacheStore
     let gates: WalletGates
+    let reverification = AppReverifySession()
     let mask: AmountMaskStore
     let lifetimes: WebRouteLifetimes
     private(set) var deps: WalletDeps!

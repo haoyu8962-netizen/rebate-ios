@@ -73,6 +73,7 @@ public struct DeleteAccountScreen: View {
 }
 
 struct DeleteAccountBody: View {
+    @Environment(\.resolvedNotice) var resolvedNotice
     @ObservedObject var controller: DeleteAccountController
     @ObservedObject var flow: SensitiveFlow
     @ObservedObject var writeGate: RetryAfterGate

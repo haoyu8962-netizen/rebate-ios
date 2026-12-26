@@ -35,6 +35,7 @@ enum DebugRouteAvailability {
             "ShareHub",
             "LinkLanding",
             "DataCopy",
+            "Reverify",
             "InviteBackfill",
             DiscoveryFeed.ranking,
             DiscoveryFeed.favorites,

@@ -17,6 +17,7 @@ final class WalletPageEntry {
     let leave: () -> Void
     let screen: () -> AnyView
     /// 页面此刻绑定的固定身份（构造时那一次快照；换上身份、换代重建时更新）。
+    var verification: WalletReverifyWatch?
     var owner = WalletOwner.none
     /// 构造时身份未确认的页面在身份确认后换上身份（缺省同换代：清空并按新身份重取；提现页另按新身份恢复金额草稿）。
     lazy var identityConfirmed: (WalletOwner) -> Void = self.sessionChanged
@@ -57,6 +58,7 @@ extension AppWallet {
         let snapshot = identity.snapshot()
         guard let made = identity.pinning(snapshot, { makeEntry(route, destination) }) else { return nil }
         made.owner = owner(for: snapshot)
+        made.verification = makeReverifyWatch(made)
         pages[destination.id] = made
         let id = destination.id
         lifetimes.register(destination) { [weak self] in
@@ -266,6 +268,9 @@ extension AppWallet {
     /// 场景进出前台（回前台按页面可见性重取，进后台算被覆盖）。
     func sceneChanged(active: Bool) {
         sceneActive = active
+        for controller in reverification.controllers.values {
+            controller.setForeground(active)
+        }
         updateVisibility(top: router.path.last?.id)
         if active {
             checkSession()
