@@ -98,13 +98,6 @@ private struct ContentTopKey: PreferenceKey {
     }
 }
 
-private struct VisibleBandKey: PreferenceKey {
-    static let defaultValue: VisibleBand? = nil
-    static func reduce(value: inout VisibleBand?, nextValue: () -> VisibleBand?) {
-        value = value ?? nextValue()
-    }
-}
-
 private struct KeyboardPrimaryScroll: ViewModifier {
     let proxy: ScrollViewProxy
     let target: String
@@ -120,20 +113,14 @@ private struct KeyboardPrimaryScroll: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .background {
-                GeometryReader { geo in
-                    let frame = geo.frame(in: .global)
-                    Color.clear.preference(
-                        key: VisibleBandKey.self,
-                        value: VisibleBand(top: frame.minY + geo.safeAreaInsets.top,
-                                           bottom: frame.maxY - geo.safeAreaInsets.bottom)
-                    )
-                }
-                .accessibilityHidden(true)
-            }
+            // iOS 16+ 直接观察滚动窗口。额外的透明背景会在登录页产生一个无名称的全屏读屏节点。
+            .onGeometryChange(for: VisibleBand.self) { geo in
+                let frame = geo.frame(in: .global)
+                return VisibleBand(top: frame.minY + geo.safeAreaInsets.top,
+                                   bottom: frame.maxY - geo.safeAreaInsets.bottom)
+            } action: { band = $0 }
             .onPreferenceChange(PrimaryFrameKey.self) { primary = $0 }
             .onPreferenceChange(ContentTopKey.self) { contentTop = $0 }
-            .onPreferenceChange(VisibleBandKey.self) { band = $0 }
             // 触发：可视区或钉底栏上沿变化、键盘弹起、键盘已在时换到本输入框，以及键盘弹起动画结束（系统把聚焦框滚进
             // 可视区的动画也在此前结束，r4：320 档系统滚动盖掉了先前那次）。只做判断，够了不滚；输入途中不触发。
             .onChange(of: band) { _ in bringIntoView() }
