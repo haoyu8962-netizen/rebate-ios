@@ -13,12 +13,17 @@ extension AppClipboard {
         records: ClipboardRecordsCleaner = .shared
     ) -> AppClipboard {
         let client = network.client
+        let historyStore: ClipboardHashStore
         #if DEBUG
         ClipboardAutoSwitch.debugResetIfRequested()
         records.store.debugResetSelfWrittenIfRequested()
+        // 每个首页视觉场景都是全新安装的夹具。邀请码的 24 小时去重仍然有效，只在本次启动的内存里记录。
+        historyStore = DebugHomeVisual.shared == nil ? records.store : MemoryClipboardHashStore()
+        #else
+        historyStore = records.store
         #endif
         let clipboard = AppClipboard(
-            system: system, store: records.store, api: client, router: routing.router,
+            system: system, store: historyStore, api: client, router: routing.router,
             deps: Deps(
                 privacy: { privacy.routerPrivacy },
                 privacyPrompting: { routing.showsPrivacyDialog },
