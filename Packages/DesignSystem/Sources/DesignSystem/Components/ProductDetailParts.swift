@@ -97,6 +97,7 @@ public struct ProductDetailCard: View {
     private let data: ProductCardData
     private let fetchedAt: String?
     private let shopName: String?
+    private let salesText: String?
     private let staleNote: String?
     private let offShelfLabel: String?
     private let rebateOverride: AnyView?
@@ -111,6 +112,7 @@ public struct ProductDetailCard: View {
         _ data: ProductCardData,
         fetchedAt: String? = nil,
         shopName: String? = nil,
+        salesText: String? = nil,
         staleNote: String? = nil,
         offShelfLabel: String? = nil,
         rebateOverride: AnyView? = nil,
@@ -122,6 +124,7 @@ public struct ProductDetailCard: View {
         self.data = data
         self.fetchedAt = fetchedAt
         self.shopName = shopName
+        self.salesText = salesText
         self.staleNote = staleNote
         self.offShelfLabel = offShelfLabel
         self.rebateOverride = rebateOverride
@@ -296,6 +299,13 @@ public struct ProductDetailCard: View {
         VStack(alignment: .leading, spacing: CouliSpacing.s1) {
             badgedTitle(color: color)
                 .accessibilityIdentifier("product.title")
+            if let salesText {
+                Text(verbatim: salesText)
+                    .couliFont(.caption)
+                    .foregroundColor(CouliColor.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("product.sales")
+            }
             shop
         }
     }

@@ -7,7 +7,7 @@ extension OpenPurchaseController {
                 request: RequestOwnership? = nil) {
         defer { endConversionIfIdle() }
         // 获取方案期间来源变了（换账号、切环境、换执行器）：旧方案作废，不更新卡片、不外跳、不弹确认（iOS RC-06）
-        guard originCurrent(origin) else {
+        guard originCurrent(origin), mayExecute(attempt) else {
             ready = nil
             revokePermit()
             state.phase = .idle
@@ -16,7 +16,7 @@ extension OpenPurchaseController {
         let late = LateResponsePolicy.decide(interrupt: interrupt == "timeout" ? LateResponsePolicy.cancel : interrupt)
         if !late.jump || !permitted(attempt) {
             // 取消、离开、后台、超时之后才到：只更新卡片（新价格、new_link_id、无返利状态），不外跳、不弹确认、不进登录 / 授权
-            if case let .success(data, _, _) = result, let object = TJSON.parse(data) {
+            if attempt.shop == nil, case let .success(data, _, _) = result, let object = TJSON.parse(data) {
                 patchCard(attempt, object)
             }
             if state.phase == .loading {
@@ -41,6 +41,7 @@ extension OpenPurchaseController {
             state.phase = .timeout
         case let .localReject(reason) where reason == LocalRejectReason.basicModeDenied:
             // 发出前隐私状态变了（撤回同意等）：按基本模式补同意
+            guard attempt.shop == nil else { return }
             requestConsent(for: latestCard(attempt), spm: spm)
         default:
             toast(PurchaseTextKeys.generic)
@@ -51,6 +52,10 @@ extension OpenPurchaseController {
         _ data: TradeObject, traceId: String?, attempt: PurchaseAttempt, origin: String? = nil,
         request: RequestOwnership? = nil
     ) {
+        if attempt.shop != nil {
+            shopSuccess(data, attempt: attempt, origin: origin, request: request)
+            return
+        }
         // 判断基准是尝试的原卡快照：迟到响应更新过的展示卡片不能消除改价 / 返利归零的确认（共性第 1 条，BR-PRICE-13）
         let outcome = OpenResponseAction.map(response: ["code": 0, "data": data], context: openContext(
             attempt.card, noRebateConfirmed: attempt.noRebate
@@ -99,6 +104,14 @@ extension OpenPurchaseController {
         code: Int, data: TradeObject, traceId: String?, effect: ErrorEffect, attempt: PurchaseAttempt,
         origin: String? = nil
     ) {
+        guard !handledShopError(code, attempt: attempt, trace: traceId) else { return }
+        routeFailure((code, data), traceId: traceId, effect: effect, attempt: attempt, origin: origin)
+    }
+
+    private func routeFailure(
+        _ failure: (Int, TradeObject), traceId: String?, effect: ErrorEffect, attempt: PurchaseAttempt, origin: String?
+    ) {
+        let (code, data) = failure
         let outcome = OpenErrorAction.map(code: code, data: data)
         switch outcome.actionRaw {
         case OpenErrorActions.login:
@@ -137,7 +150,7 @@ extension OpenPurchaseController {
     }
 
     /// 30101 / 30102 / 30111：记下授权上下文，弹 AuthSheet 或二选一（BR-ID-18）。
-    private func requireLogin(_ attempt: PurchaseAttempt) {
+    func requireLogin(_ attempt: PurchaseAttempt) {
         if let conversion {
             conversion.finish(.loginRequired)
             return
@@ -186,7 +199,7 @@ extension OpenPurchaseController {
             }
         } else if outcome.offerNoRebate || outcome.offerContact {
             showDialog(.notice(
-                textKey: outcome.textKey, traceId: traceId, noRebate: outcome.offerNoRebate,
+                textKey: outcome.textKey, traceId: traceId, noRebate: outcome.offerNoRebate && attempt.shop == nil,
                 contact: outcome.offerContact, retry: false
             ), from: attempt)
         } else {

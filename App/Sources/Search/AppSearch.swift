@@ -208,6 +208,7 @@ final class AppSearch: ObservableObject {
         let destinationId = destination.id
         // 待跟单卡归属在创建其他可选能力前固定。反馈入口检查会读取此刻会话，不能反过来决定卡片归属。
         let pending = orders?.pendingSlot(for: destination, purchase: purchase, trade: trade)
+        wireShop(purchase, product: controller, id: destinationId)
         let trend = priceTrend(controller)
         let feedback = productFeedback(controller, id: destinationId)
         let favorite = favoriteAction(controller, destination: destination)
@@ -340,6 +341,23 @@ extension AppSearch {
             let success = key == "favorite.added" || key == "favorite.removed"
             self?.toast = CouliToastMessage(label.isEmpty ? DiscoveryTexts.text("favorite.failed") : label,
                                             icon: success ? .success : .info)
+        }
+    }
+}
+
+extension AppSearch {
+    private func wireShop(
+        _ purchase: OpenPurchaseController?,
+        product controller: ProductDetailController,
+        id destinationId: UUID
+    ) {
+        purchase?.shopCurrent = { [weak controller, weak trade] entry in
+            guard let controller, let product = controller.snapshot.product, let trade,
+                  controller.snapshot.phase == .content,
+                  controller.productKey == entry.productKey, controller.platform == entry.platform,
+                  controller.snapshot.purchase.allowsBuy, trade.canBeginOnPage(destinationId)
+            else { return false }
+            return ProductShop(product)?.entry == entry
         }
     }
 }

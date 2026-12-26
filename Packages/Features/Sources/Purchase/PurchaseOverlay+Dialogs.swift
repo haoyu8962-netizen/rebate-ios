@@ -82,10 +82,11 @@ extension PurchaseOverlay {
         case let .authDeclined(platform, failed):
             DialogCard(
                 title: text.text(failed ? PurchaseKeys.authFailedTitle : PurchaseKeys.authDeclinedTitle),
-                icon: failed ? .alert : nil
+                icon: failed ? .alert : nil,
+                close: shopClose(actions)
             ) {
                 bodyText(text.text(
-                    controller.isPageConversion ? PurchaseKeys.authReason :
+                    controller.requiresAttributedJump ? PurchaseKeys.authReason :
                         (failed ? PurchaseKeys.authFailedBody : PurchaseKeys.authDeclinedBody),
                     platform: platform
                 ))
@@ -98,7 +99,7 @@ extension PurchaseOverlay {
                     CouliButton(text.text(PurchaseKeys.cancel), kind: .secondary, fillsWidth: true) { actions.dismiss()
                     }
                     .accessibilityIdentifier("purchase.auth.cancel")
-                } else {
+                } else if !controller.enteringShop {
                     CouliButton(text.text(PurchaseKeys.buyNoRebate), kind: .secondary, isEnabled: !state.rateLimited,
                                 fillsWidth: true) {
                         actions.noRebate()
@@ -139,7 +140,8 @@ extension PurchaseOverlay {
         case let .notice(textKey, traceId, noRebate, contact, retry):
             noticeCard(
                 title: text.withTrace(textKey ?? SearchErrorText.genericKey, platform: platform, traceId: traceId),
-                noRebate: noRebate && !controller.isPageConversion, contact: contact, retry: retry, actions: actions
+                noRebate: noRebate && !controller.requiresAttributedJump, contact: contact, retry: retry,
+                actions: actions
             )
             .accessibilityIdentifier("purchase.notice")
         case .compareNoRebate:
@@ -147,6 +149,11 @@ extension PurchaseOverlay {
         default:
             EmptyView()
         }
+    }
+
+    private func shopClose(_ actions: PurchaseDialogActions) -> DialogClose? {
+        guard controller.enteringShop else { return nil }
+        return DialogClose(label: text.text(PurchaseKeys.close), action: actions.dismiss)
     }
 
     /// 带按钮的错误提示（ProductAuthBlocked / ProductPriceUnconfirmed）。只换按钮位置、样式与文字，回调不变（G-D08、G-D09）：
@@ -159,11 +166,12 @@ extension PurchaseOverlay {
     func noticeCard(
         title: String, noRebate: Bool, contact: Bool, retry: Bool, actions: PurchaseDialogActions
     ) -> some View {
-        let blocked = contact && noRebate && !retry
+        let blocked = contact && (noRebate || controller.enteringShop) && !retry
         DialogCard(
             title: title,
             icon: blocked ? .alert : .info,
-            iconColor: blocked ? CouliColor.statusWarningText : (retry ? CouliColor.textSecondary : nil)
+            iconColor: blocked ? CouliColor.statusWarningText : (retry ? CouliColor.textSecondary : nil),
+            close: shopClose(actions)
         ) {
             EmptyView()
         } buttons: {
@@ -187,7 +195,7 @@ extension PurchaseOverlay {
                     actions.contact()
                 }
             }
-            if !retry {
+            if !retry, !controller.enteringShop {
                 CouliButton(text.text(PurchaseKeys.cancel), kind: .text, fillsWidth: true) { actions.dismiss() }
             }
         }

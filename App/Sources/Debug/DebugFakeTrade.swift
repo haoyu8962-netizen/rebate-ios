@@ -98,6 +98,9 @@ enum DebugFakeTrade {
     // MARK: - 回答
 
     static func answer(path: String, query: [String: String], request: URLRequest, body: [String: Any]) -> Answer? {
+        if path.hasPrefix("/v1/products/"), path.hasSuffix("/shop/open") {
+            return shop(request, body: body)
+        }
         if path.hasPrefix("/v1/products/"), path.contains(":t-"), !path.hasSuffix("/price-trend") {
             let key = String(path.dropFirst("/v1/products/".count)).removingPercentEncoding ?? ""
             return product(key).map { Answer(code: 0, data: DebugFakeSearch.json($0)) }
@@ -342,6 +345,28 @@ extension DebugFakeTrade {
             "stale": false, "age_sec": 12, "source": "\(platform)_union",
             "disclaimer_keys": ["price_basis", "rebate_estimate"], "availability": "ok", "shop_name": shop,
         ]
+    }
+}
+
+extension DebugFakeTrade {
+    private static func shop(_ request: URLRequest, body: [String: Any]) -> Answer {
+        guard request.value(forHTTPHeaderField: "Authorization") != nil else {
+            return Answer(code: 10001, data: "{}")
+        }
+        guard request.httpMethod == "POST",
+              request.value(forHTTPHeaderField: "Idempotency-Key")?.isEmpty == false,
+              body["platform"] != nil, body["installed"] != nil, body["no_rebate"] == nil else {
+            return Answer(code: 20001, data: "{}")
+        }
+        let args = ProcessInfo.processInfo.arguments
+        let outcome = args.firstIndex(of: "-CouliFakeShopOutcome").flatMap { args.dropFirst($0 + 1).first }
+        switch outcome {
+        case "auth" where lock.withLock { taobaoBinding } != "active":
+            return Answer(code: 30101, data: authUrl)
+        case "blocked": return Answer(code: 30153, data: "{}")
+        case "success", "auth": return Answer(code: 0, data: DebugFakeSearch.json(["jump": plan("t-browser")]))
+        default: return Answer(code: 30146, data: "{\"reason\":\"shop_unavailable\"}")
+        }
     }
 }
 #endif

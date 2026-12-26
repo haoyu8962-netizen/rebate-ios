@@ -5,6 +5,7 @@ import Foundation
 public enum TradeOperations {
     public static let openLink = "openLink"
     public static let convertLink = "convertLink"
+    public static let openProductShop = "openProductShop"
     public static let getUnionAuthUrl = "getUnionAuthUrl"
     public static let bindUnion = "bindUnion"
     public static let listUnionBindings = "listUnionBindings"

@@ -123,6 +123,7 @@ extension OpenPurchaseController {
             return
         }
         ready = nil
+        guard mayExecute(jump.attempt) else { return }
         // 外跳前查最新平台状态与下架（共性第 27、32 条）
         guard purchasable(latestCard(jump.attempt), notify: true) else { return }
         // 来源是获取这份方案时固定的那一份：完成事件原样带着它交付（持有者只比较），不在外跳或完成时重新取
@@ -138,7 +139,7 @@ extension OpenPurchaseController {
                 // 允许开始下一步：许可有效、在前台，且最新平台状态 / 下架仍可购（共性第 40 条）
                 allowed: { [weak self] in
                     guard let self else { return false }
-                    return allowed(granted) && originCurrent(origin)
+                    return allowed(granted) && originCurrent(origin) && mayExecute(jump.attempt)
                         && purchasable(latestCard(jump.attempt), notify: false)
                 },
                 // 允许上报已执行步骤：尝试仍是当前、页面没离开，且来源仍是获取方案时固定的那一份——外跳结果等待期间换号、
@@ -152,6 +153,12 @@ extension OpenPurchaseController {
                 executingJump = nil
             }
             guard !left else { return }
+            if jump.attempt.shop != nil {
+                if current === jump.attempt, originCurrent(origin) {
+                    shopJumpFinished(outcome)
+                }
+                return
+            }
             afterJump(jump, outcome, origin: origin)
             conversion?.finish(originCurrent(origin) ? .from(outcome) : .failed)
         }

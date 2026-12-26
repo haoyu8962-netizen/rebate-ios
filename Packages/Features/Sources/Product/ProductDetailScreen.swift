@@ -172,7 +172,7 @@ public struct ProductDetailScreen: View {
         }
     }
 
-    /// 可滚内容列（§2）：头图 → 价格大卡 →（价格走势：APP-16，G-D01，不绘制）→ 口径块；页面左右 16、区块间距 12，≥600 限宽居中。
+    /// 商品详情 v3：头图、价格与说明、走势、店铺、反馈。宽屏限宽居中。
     private func column(
         _ product: [String: Any], mapping: ProductCardMapping, view: ProductDetailView, viewport: CGFloat
     ) -> some View {
@@ -190,9 +190,10 @@ public struct ProductDetailScreen: View {
             // 契约 image（共性 22）：完整显示（contain），加载中、为空、失败时显示占位底。
             ProductGallery(product: product, title: title, adLabel: adLabel, disabled: offShelf, config: config)
             ProductDetailCard(
-                mapping.data,
+                ProductSeller.badge(mapping.data, product: product, texts: texts),
                 fetchedAt: mapping.quotedAt,
-                shopName: mapping.shopName,
+                shopName: offShelf ? mapping.shopName : nil,
+                salesText: offShelf ? nil : ProductSeller.sales(product, texts: texts),
                 staleNote: view.stale ? texts.text(ProductKeys.priceStale) : nil,
                 offShelfLabel: offShelf ? texts.text("error.\(ProductKeys.offShelfCode)") : nil,
                 rebateOverride: compare ? AnyView(compareReason(product)) : nil,
@@ -209,6 +210,10 @@ public struct ProductDetailScreen: View {
             if let trend = config.priceTrend, trend.matches(product) {
                 PriceTrendPanel(controller: trend, quote: TrendQuote(product: product, platform: trend.platform),
                                 texts: texts)
+            }
+            if !offShelf, let shop = ProductShop(product) {
+                ProductSeller(shop: shop, brand: ProductSeller.brand(product), texts: texts,
+                              purchase: controller.snapshot.purchase.allowsBuy ? config.purchase : nil)
             }
             if !offShelf, let feedback = config.feedback {
                 ProductFeedbackEntry(controller: feedback, texts: texts)

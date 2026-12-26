@@ -127,14 +127,18 @@ public extension OpenPurchaseController {
         if case .authDeclined = dialog {
             userRetry = true
         }
-        buy(target, spm: spm, userAuthRetry: userRetry, source: owned.source)
+        if let shop = owned.attempt.shop {
+            enterShop(shop, userAuthRetry: userRetry, source: owned.source)
+        } else {
+            buy(target, spm: spm, userAuthRetry: userRetry, source: owned.source)
+        }
     }
 
     /// 【仍去购买（无返利）】：no_rebate=true 的新请求（BR-ID-18、BR-PRICE-08）。
     /// 先核对弹窗的固定来源与尝试（APP-08 iOS NEW-02），不一致即作废弹窗（不清上下文、零请求）；原因只取自产生弹窗的同一来源。
     /// `ticket`：同 `retryPurchase(_:)`（r3f NEW-02）。
     func buyWithoutRebate(_ ticket: PurchaseDialogTicket?) {
-        guard conversion == nil else { return }
+        guard conversion == nil, !enteringShop else { return }
         let owned: DialogOrigin
         switch checkDialog(ticket) {
         case .foreign:

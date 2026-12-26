@@ -137,3 +137,82 @@ extension ProductOfferUITests {
         save(app, "offer-jd")
     }
 }
+
+extension ProductOfferUITests {
+    private func visibleShop(_ app: XCUIApplication, interactive: Bool = true) -> XCUIElement {
+        let item = node(app, interactive ? "product.shop.enter" : "product.shop")
+        for _ in 0..<4 {
+            if item.exists, item.isHittable {
+                break
+            }
+            app.swipeUp()
+        }
+        XCTAssertTrue(item.exists && item.isHittable, app.debugDescription)
+        return item
+    }
+
+    func testTMallStoreRequiresAuthorizationAndDisallowsPlainJump() throws {
+        let app = try launchProduct(visualCard("tb_coupon_range", overrides: [
+            "shop_type": "tmall", "shop_entry": true, "sales_text": "test-sales",
+        ]), extra: ["-CouliFakeShopOutcome", "auth"])
+        let item = visibleShop(app)
+        XCTAssertFalse(node(app, "product.sales").exists)
+        XCTAssertEqual(item.label, "天猫店铺，乳品生活旗舰店，进店")
+        XCTAssertTrue(item.frame.height >= 44)
+        XCTAssertTrue(node(app, "product.title").label.contains("天猫"))
+        save(app, "shop-tmall")
+        item.tap()
+        XCTAssertTrue(node(app, "purchase.auth.go").waitForExistence(timeout: 7), app.debugDescription)
+        app.buttons["关闭"].firstMatch.tap()
+        XCTAssertTrue(node(app, "purchase.auth.retry").waitForExistence(timeout: 7))
+        XCTAssertTrue(app.buttons["关闭"].firstMatch.isHittable)
+        XCTAssertFalse(node(app, "purchase.auth.cancel").exists)
+        XCTAssertFalse(node(app, "purchase.auth.noRebate").exists)
+        save(app, "shop-declined")
+        node(app, "purchase.auth.retry").tap()
+        XCTAssertTrue(node(app, "purchase.auth.go").waitForExistence(timeout: 7))
+        XCTAssertFalse(node(app, "purchase.jumpTip").exists)
+    }
+
+    func testPddStoreScoresSalesAndNoEntryAtLargeType() throws {
+        let app = try launchProduct(visualCard("pdd_coupon", overrides: [
+            "sales_text": "2.7万+", "shop_name": "云朵柔旗舰店", "shop_entry": false,
+            "shop_scores": [["key": "desc", "value": "高"], ["key": "serv", "value": "中"],
+                            ["key": "lgst", "value": "高"], ["key": "level", "value": "5.0"]],
+        ]), extra: ["-CouliFakePlatformStatus", "pdd=on", "-CouliDebugLayoutWidth", "320",
+                    "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
+        let item = visibleShop(app, interactive: false)
+        XCTAssertEqual(item.label, "拼多多店铺，云朵柔旗舰店，描述 高，服务 中，物流 高")
+        XCTAssertEqual(node(app, "product.sales").label, "销量（以平台返回为准）2.7万+")
+        XCTAssertFalse(node(app, "product.shop.enter").exists)
+        XCTAssertLessThanOrEqual(item.frame.width, 320)
+        save(app, "shop-pdd")
+    }
+
+    func testJDShopOpeningFailureStaysOnDetailAndCanRetry() throws {
+        let app = try launchProduct(visualCard("jd_no_coupon_single", overrides: [
+            "shop_name": "家居生活自营店", "shop_entry": true, "shop_scores": [["key": "level", "value": "4.90"]],
+        ]), extra: ["-CouliFakePlatformStatus", "jd=on", "-CouliFakeShopOutcome", "unavailable"])
+        let item = visibleShop(app)
+        XCTAssertEqual(item.label, "京东店铺，家居生活自营店，进店，店铺等级 4.90")
+        for _ in 0..<2 {
+            item.tap()
+            let toast = app.staticTexts["暂时不能进入这家店铺"].firstMatch
+            XCTAssertTrue(toast.waitForExistence(timeout: 8), app.debugDescription)
+            save(app, "shop-error")
+            XCTAssertTrue(UIWait.until("进店提示消失", ceiling: 10) { !toast.exists })
+            XCTAssertTrue(item.isHittable)
+            XCTAssertFalse(node(app, "purchase.jumpTip").exists)
+        }
+    }
+
+    func testBlockedStoreOffersSupportOnly() throws {
+        let app = try launchProduct(visualCard("tb_coupon_range", overrides: ["shop_entry": true]),
+                                    extra: ["-CouliFakeShopOutcome", "blocked"])
+        visibleShop(app).tap()
+        XCTAssertTrue(node(app, "purchase.notice.contact").waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertFalse(node(app, "purchase.notice.later").exists)
+        XCTAssertFalse(node(app, "purchase.notice.noRebate").exists)
+        save(app, "shop-blocked")
+    }
+}

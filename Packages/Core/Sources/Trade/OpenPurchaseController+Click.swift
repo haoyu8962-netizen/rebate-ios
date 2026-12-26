@@ -7,7 +7,7 @@ import Generated
 extension OpenPurchaseController {
     /// 用户点了【购买】。`spm` 为按钮的 页面.模块.坑位（03 §4.7）。
     public func buy(_ card: TradeObject, spm: String?) {
-        guard conversion == nil else { return }
+        guard conversion == nil, !enteringShop || !transactionBusy else { return }
         buy(card, spm: spm, userAuthRetry: false)
     }
 
@@ -111,24 +111,25 @@ extension OpenPurchaseController {
     /// `source` 给出时（授权后的自动 open、弹窗上核对过的无返利购买 / 重试）：新尝试沿用发起它的流程的固定来源；没给时首次发送时取一次。
     func startClick(
         _ card: TradeObject, key: String, noRebate: Bool, noRebateReason: String?, userAuthRetry: Bool,
-        source: JumpSource? = nil
+        source: JumpSource? = nil, shop: ProductShop.Entry? = nil
     ) {
-        // 原生卡片只允许 open。网页始终走 convert，不使用重报价或取详情产生的 link_id。
-        let linkId = conversion == nil ? TJSON.string(card["link_id"]) : nil
-        guard linkId != nil || (conversion?.valid == true && !noRebate && env.loggedIn() && !env.basicMode()) else {
+        let linkId = conversion == nil && shop == nil ? TJSON.string(card["link_id"]) : nil
+        if let shop {
+            guard conversion == nil, !noRebate, validShop(shop) else { return }
+        } else if linkId == nil && !(conversion?.valid == true && !noRebate && env.loggedIn() && !env.basicMode()) {
             toast(PurchaseTextKeys.refExpired)
             return
         }
         click += 1
         let platform = TJSON.string(card["platform"]) ?? ""
         let installed = conversion == nil ? ports.installed(platform) : TradeConstants.installedUnknown
-        let body = conversion?.input.body(platform: platform)
+        let body = shop?.body(installed: installed) ?? conversion?.input.body(platform: platform)
             ?? openBody(installed: installed, noRebate: noRebate, reason: noRebateReason)
         let attempt = PurchaseAttempt(
             click: click, card: card, linkId: linkId,
             body: body,
             key: key, noRebate: noRebate, noRebateReason: noRebateReason, installed: installed,
-            userAuthRetry: userAuthRetry
+            userAuthRetry: userAuthRetry, shop: shop
         )
         attempt.source = source
         self.card = card
@@ -144,6 +145,7 @@ extension OpenPurchaseController {
 
     /// 发 open（所有入口共用）：发之前再按此刻的平台状态与这张卡的可购状态核对一次（共性第 27 条），不可买就停在这里、同步界面。
     func send(_ attempt: PurchaseAttempt) {
+        guard shopRequestAllowed(attempt) else { return }
         guard purchasable(latestCard(attempt), notify: true) else {
             timer?.cancel()
             revokePermit()
@@ -183,6 +185,7 @@ extension OpenPurchaseController {
             guard let self else { return }
             // open 首发与超时重试都带固定的请求归属：排队到网络层之前换号，网络层比较拒绝、零发送（第五次修复 RC-06 残余）
             guard !left, current === attempt, myRequest == request else { return }
+            guard queuedShopAllowed(attempt, origin: origin) else { return }
             if let conversion, !conversion.valid {
                 timer?.cancel()
                 state.phase = .idle

@@ -45,6 +45,8 @@ public final class OpenPurchaseController: ObservableObject {
     /// 固定的请求归属仍是当前的（持有者给；只比内存里的会话世代与作废世代，不读令牌，D10-4007）：会话变化通知时用它判授权上下文，
     /// 凭据瞬时读失败不误判。nil = 没接，退回比较来源。
     public var requestCurrent: (@MainActor (RequestOwnership) -> Bool)?
+    /// 进入店铺需仍在原详情，且最新报价仍允许该店铺转链。默认不可用。
+    public var shopCurrent: (@MainActor (ProductShop.Entry) -> Bool)?
 
     let calls: TradeCalls
     let executor: TradeJumpExecutor
@@ -131,7 +133,7 @@ public final class OpenPurchaseController: ObservableObject {
 
     final class ReadyJump {
         let plan: TradeObject
-        let identity: PurchaseIdentity
+        let identity: PurchaseIdentity?
         let attempt: PurchaseAttempt
         /// 获取这份方案时固定的来源（会话、环境与持有者世代；iOS RC-06）。
         let origin: String?
@@ -139,7 +141,7 @@ public final class OpenPurchaseController: ObservableObject {
         let request: RequestOwnership?
 
         init(
-            plan: TradeObject, identity: PurchaseIdentity, attempt: PurchaseAttempt, origin: String?,
+            plan: TradeObject, identity: PurchaseIdentity?, attempt: PurchaseAttempt, origin: String?,
             request: RequestOwnership? = nil
         ) {
             self.plan = plan

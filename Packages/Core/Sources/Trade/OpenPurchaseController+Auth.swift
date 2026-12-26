@@ -10,7 +10,7 @@ public extension OpenPurchaseController {
         guard let context = authContext, case let .authSheet(platform, busy) = state.dialog, !busy,
               !left else { return }
         // 先比较来源（iOS RC-06）：旧账号 / 旧环境的 AuthSheet 不拉起授权、不发授权请求
-        guard originCurrent(context.origin) else {
+        guard originCurrent(context.origin), mayExecute(context.attempt) else {
             dropStaleAuth(context)
             return
         }
@@ -32,7 +32,7 @@ public extension OpenPurchaseController {
         guard case let .authCheckFailed(_, _, _, afterBind) = state.dialog, let context = authContext, !left,
               !gate.active
         else { return }
-        guard originCurrent(context.origin) else {
+        guard originCurrent(context.origin), mayExecute(context.attempt) else {
             dropStaleAuth(context)
             return
         }
@@ -154,7 +154,8 @@ extension OpenPurchaseController {
                 clearOwnPending(context.attempt)
                 let outcome = OpenErrorAction.map(code: code, data: object)
                 showDialog(
-                    .notice(textKey: outcome.textKey, traceId: nil, noRebate: true, contact: true, retry: false),
+                    .notice(textKey: outcome.textKey, traceId: nil, noRebate: context.attempt.shop == nil,
+                            contact: true, retry: false),
                     from: context.attempt
                 )
                 return
@@ -276,7 +277,7 @@ extension OpenPurchaseController {
             // 沿用授权上下文（即原尝试）的固定来源与请求归属，不在执行时重新读当前会话（APP-09 共性第 65 条）
             startClick(
                 target, key: keys.resendAfterAuth(), noRebate: false, noRebateReason: nil, userAuthRetry: false,
-                source: context.attempt.source
+                source: context.attempt.source, shop: context.attempt.shop
             )
         }
     }

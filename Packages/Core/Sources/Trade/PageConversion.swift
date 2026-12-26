@@ -187,6 +187,10 @@ extension OpenPurchaseController {
 
 extension PurchaseAttempt {
     var apiCall: ApiCall {
+        if let shop {
+            return ApiCall(operationId: TradeOperations.openProductShop, pathParams: ["product_key": shop.productKey],
+                           body: body, idempotencyKey: key)
+        }
         guard let linkId else {
             return ApiCall(operationId: TradeOperations.convertLink, body: body, idempotencyKey: key)
         }
