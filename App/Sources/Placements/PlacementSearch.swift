@@ -41,7 +41,7 @@ struct PlacementProducts: View {
                 header
             }
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: CouliSpacing.s3) {
+                HStack(alignment: .top, spacing: CouliSpacing.s3) {
                     ForEach(cards) { row in
                         HomeProductCard(
                             row.data, style: .scroll, index: row.id, width: width, spokenLabel: row.spoken,
@@ -57,6 +57,8 @@ struct PlacementProducts: View {
                         .background(content.visibility(row.item))
                     }
                 }
+                // 预售与长金额需要额外行，让横滑区按整排的实际内容取高。
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
         .accessibilityElement(children: .contain)

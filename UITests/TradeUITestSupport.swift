@@ -85,3 +85,42 @@ extension TradeUITest {
 
     // MARK: - 冒烟（verify.sh 每次都跑）
 }
+
+@MainActor
+protocol SearchResultsScrolling: XCTestCase {
+    func element(_ app: XCUIApplication, _ id: String) -> XCUIElement
+}
+
+extension SearchSmokeTests: SearchResultsScrolling {}
+extension PlacementUITests: SearchResultsScrolling {}
+
+extension SearchResultsScrolling {
+    /// 卡片可见时，正文落点或说明按钮仍可能被底部常驻区遮挡。只在列表可见部分慢拖半屏，避免跳过目标。
+    func reveal(_ app: XCUIApplication, _ target: XCUIElement, relativeY: CGFloat = 0.5) {
+        let list = element(app, "search.results")
+        XCTAssertTrue(list.waitForExistence(timeout: 10))
+        let footer = element(app, "search.disclaimerFooter")
+        let viewport = list.frame
+        let bottom = footer.exists ? min(viewport.maxY, footer.frame.minY) : viewport.maxY
+        let height = bottom - viewport.minY
+        XCTAssertGreaterThan(height, 0)
+        let top = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+        let upper = top.withOffset(CGVector(dx: 0, dy: height * 0.25))
+        let lower = top.withOffset(CGVector(dx: 0, dy: height * 0.75))
+        for step in 0...16 {
+            let frame = target.exists ? target.frame : nil
+            let tapY = frame.map { $0.minY + $0.height * relativeY }
+            if let tapY, tapY > viewport.minY, tapY < bottom, target.isHittable {
+                return
+            }
+            if step == 16 {
+                break
+            }
+            // 未创建的行先向后找，再反向找；已知位置时直接朝目标滚动。
+            let forward = tapY.map { $0 > viewport.minY + height / 2 } ?? (step < 8)
+            let (start, end) = forward ? (lower, upper) : (upper, lower)
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        XCTFail("目标未进入可点击的结果区：\(target)")
+    }
+}

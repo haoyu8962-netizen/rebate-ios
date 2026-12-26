@@ -88,8 +88,14 @@ final class PlacementUITests: XCTestCase, TradeUITest {
         save(app, "placement-narrow")
         let row = element(app, "search.placement.products")
         row.swipeLeft()
-        XCTAssertTrue(element(app, "home.product.scroll.1").waitForExistence(timeout: 6))
+        let last = element(app, "home.product.scroll.2")
+        XCTAssertTrue(last.waitForExistence(timeout: 6))
+        XCTAssertTrue(last.label.contains("预估返"), last.label)
         save(app, "placement-narrow-next")
+        reveal(app, last, relativeY: 0.98)
+        XCTAssertLessThanOrEqual(last.frame.maxY, row.frame.maxY + 1)
+        XCTAssertLessThanOrEqual(last.frame.maxY, element(app, "search.disclaimerFooter").frame.minY + 1)
+        save(app, "placement-narrow-price")
     }
 
     func testPinnedProductOpensDetailSeparateFromSearchResults() {
