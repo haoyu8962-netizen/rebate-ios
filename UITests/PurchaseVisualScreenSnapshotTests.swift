@@ -42,6 +42,8 @@ final class PurchaseVisualScreenSnapshotTests: XCTestCase, ProductVisualUITest {
         XCUIDevice.shared.appearance = .light
     }
 
+    // #24 test-change：仅两张授权和四张下单须知随系统半屏切换重录，原精度及其余基准不变。
+    // 下滑、票据和朗读顺序另见 PurchaseVisualReviewR1UITests、DialogTicketR3gTests 与 TradeShotTests。
     func testAuthSheets() throws {
         try shoot([
             Board(name: "ProductAuthSheet-v2-light", link: "t-auth", waitFor: "purchase.authSheet"),

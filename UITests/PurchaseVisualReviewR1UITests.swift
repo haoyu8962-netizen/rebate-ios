@@ -154,6 +154,39 @@ final class PurchaseVisualReviewR1UITests: XCTestCase, ProductVisualUITest {
         XCTAssertTrue(tip.buttons["知道了，去淘宝"].exists, "通栏【知道了，去淘宝】")
     }
 
+    func testDraggingJumpTipDownDoesNotLaunchOrMarkAsRead() throws {
+        let app = try launch("visual-link", extra: [Self.tipsUnread])
+        buy(app)
+        let tip = node(app, "purchase.jumpTip")
+        try dragAway(tip, in: app)
+        let log = try PurchaseVisualLog.read(app)
+        XCTAssertTrue(log.jumps.isEmpty)
+        XCTAssertEqual(log.opens.count, 1)
+        buy(app)
+        XCTAssertTrue(tip.waitForExistence(timeout: 10), "下滑不是确认，再点购买仍须展示须知")
+        XCTAssertTrue(try PurchaseVisualLog.read(app).jumps.isEmpty)
+    }
+
+    func testDraggingAuthDownShowsExplicitChoicesWithoutJump() throws {
+        let app = try launch("t-auth")
+        buy(app)
+        try dragAway(node(app, "purchase.authSheet"), in: app)
+        XCTAssertTrue(node(app, "purchase.authDeclined").waitForExistence(timeout: 10))
+        XCTAssertTrue(node(app, "purchase.auth.retry").isHittable)
+        XCTAssertTrue(app.buttons["仍去购买（无返利）"].firstMatch.isHittable)
+        let log = try PurchaseVisualLog.read(app)
+        XCTAssertTrue(log.jumps.isEmpty)
+        XCTAssertEqual(log.opens.count, 1)
+    }
+
+    private func dragAway(_ sheet: XCUIElement, in app: XCUIApplication) throws {
+        XCTAssertTrue(sheet.waitForExistence(timeout: 10))
+        let top = sheet.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.01))
+        let bottom = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.985))
+        top.press(forDuration: 0.1, thenDragTo: bottom, withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 10))
+    }
+
     // #24 test-change：D-35 c 搜索卡收起，礼貌播报只一次，状态读在搜相似之前。
 
     func testSearchOffShelfStatusIsReadBeforeBuyAndAnnouncedOnce() throws {

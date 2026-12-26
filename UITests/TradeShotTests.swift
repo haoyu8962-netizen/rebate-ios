@@ -236,7 +236,9 @@ final class TradeShotTests: XCTestCase, TradeUITest {
             app.terminate()
         }
     }
+}
 
+extension TradeShotTests {
     /// 读屏顺序（A11yFocusAuthSheet）：半屏打开后，可访问元素依次为 标题 → 关闭 → 三条要点 → 去授权；底层页面对读屏隐藏。
     /// 把顺序写进附件与截图目录（compare-ios.md 引用）。
     func testAuthSheetAccessibilityOrder() throws {
@@ -261,6 +263,28 @@ final class TradeShotTests: XCTestCase, TradeUITest {
             )
         }
         save(app, "A11yFocusAuthSheet")
+        // #24 test-change：系统滚动容器会重复暴露合并元素的子节点。保留原始列表，
+        // 另按真实层次深度优先遍历，不对文字去重、不按坐标重排，断言恰好六项。
+        let spoken = try sheetOrder(sheet.snapshot())
+        let report = XCTAttachment(string: spoken.joined(separator: "\n"))
+        report.name = "A11yFocusAuthSheet-tree"
+        report.lifetime = .keepAlways
+        add(report)
+        XCTAssertEqual(spoken.count, 6, spoken.joined(separator: " / "))
+        let expected = ["购买前需完成淘宝授权", "关闭", "授权后，才能识别", "只用于识别订单", "暂不支持自助更换", "去授权"]
+        for (actual, prefix) in zip(spoken, expected) {
+            XCTAssertTrue(actual.hasPrefix(prefix), "期待「\(prefix)」，实际「\(actual)」")
+        }
+    }
+
+    private func sheetOrder(_ node: XCUIElementSnapshot) -> [String] {
+        if node.elementType == .image {
+            return []
+        }
+        if !node.label.isEmpty, node.elementType == .staticText || node.elementType == .button {
+            return [node.label]
+        }
+        return node.children.flatMap { sheetOrder($0) }
     }
 }
 

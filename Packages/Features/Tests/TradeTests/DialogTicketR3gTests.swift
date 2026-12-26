@@ -229,11 +229,18 @@ final class DialogTicketR3gTests: XCTestCase {
         let rig = rig(session, kind: .jumpTip)
         let overlay = PurchaseOverlay(controller: rig.controller, texts: R3gTexts())
         await reach(.jumpTip, rig)
+        let sheet = overlay.sheetBinding(overlay.overlayActions())
+        XCTAssertNotNil(sheet.wrappedValue)
         let oldConfirm = overlay.overlayActions().confirm
         overlay.overlayActions().dismiss()
         session.switchToB()
         await reach(.jumpTip, rig)
 
+        let current = overlay.sheetBinding(overlay.overlayActions())
+        XCTAssertNotNil(current.wrappedValue)
+        XCTAssertNotEqual(current.wrappedValue?.id, sheet.wrappedValue?.id)
+        // 旧系统半屏的交互式关闭可能在新页面出现后才送达。
+        sheet.wrappedValue = nil
         oldConfirm()
         await settle()
         XCTAssertTrue(rig.api.calls(TradeOperations.markTipRead).isEmpty, "旧确认：零已读请求")
@@ -251,12 +258,19 @@ final class DialogTicketR3gTests: XCTestCase {
         let rig = rig(session, kind: .authSheet)
         let overlay = PurchaseOverlay(controller: rig.controller, texts: R3gTexts())
         await reach(.authSheet, rig)
+        let sheet = overlay.sheetBinding(overlay.overlayActions())
+        XCTAssertNotNil(sheet.wrappedValue)
         let oldAuthorize = overlay.overlayActions().authorize
         overlay.overlayActions().dismiss()
         overlay.overlayActions().dismiss()
         session.switchToB()
         await reach(.authSheet, rig)
 
+        let current = overlay.sheetBinding(overlay.overlayActions())
+        XCTAssertNotNil(current.wrappedValue)
+        XCTAssertNotEqual(current.wrappedValue?.id, sheet.wrappedValue?.id)
+        // 旧系统半屏的交互式关闭可能在新页面出现后才送达。
+        sheet.wrappedValue = nil
         oldAuthorize()
         await settle()
         XCTAssertEqual(rig.webCode.calls, 0, "旧【去授权】：零授权")
