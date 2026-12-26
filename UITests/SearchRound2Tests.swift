@@ -4,7 +4,7 @@ import XCTest
 /// 商品图（共性 22）。设置环境变量 TEST_RUNNER_COULI_SHOT_DIR 时另跑截图用例（窄屏 / 200% 缓存降级详情、常驻说明区、
 /// 无可搜索平台、图片占位）。
 @MainActor
-final class SearchRound2Tests: XCTestCase {
+final class SearchRound2Tests: XCTestCase, SearchResultsScrolling {
     override func setUp() async throws {
         continueAfterFailure = false
     }
@@ -24,7 +24,7 @@ final class SearchRound2Tests: XCTestCase {
         return app
     }
 
-    private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {
+    func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {
         app.descendants(matching: .any)[id].firstMatch
     }
 
@@ -224,11 +224,11 @@ final class SearchRound2Tests: XCTestCase {
             pause()
             save(app, prefix + "Search-footer")
             let card = element(app, "search.card.3")
-            for _ in 0..<8 where !(card.exists && card.isHittable) {
-                app.swipeUp()
-            }
+            // #24 test-change：可点的一角可能在常驻说明区上方，正文落点仍被挡住。先校验实际落点。
+            reveal(app, card, relativeY: 0.1)
             card.tapCardBody()
             XCTAssertTrue(element(app, "product.header").waitForExistence(timeout: 10), "没有进详情")
+            XCTAssertTrue(element(app, "product.title").label.contains("洗衣凝珠"), "缓存降级报价对应的商品")
             let fetched = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "以下单页为准")).firstMatch
             XCTAssertTrue(fetched.waitForExistence(timeout: 10), "缓存降级提示")
             for _ in 0..<6 where !fetched.isHittable {

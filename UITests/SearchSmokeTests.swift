@@ -205,7 +205,7 @@ final class SearchSmokeTests: XCTestCase {
         let states = [
             // #24 test-change BR-PRICE-08：首张有效卡有返利且图片 404，无返利卡不得出现在检索列表。
             ("Product-image-failed", "product.title", "保温杯"),
-            ("Product-off-shelf-30141", "product.offShelf", ""),
+            ("Product-off-shelf-30141", "product.stopped.reason", "商品已下架"),
             ("Product-ref-expired-30143", "product.refExpired", ""),
             ("Product-stale", "product.title", "洗衣凝珠"),
             ("Product-price-unavailable", "product.title", "卷纸"),
@@ -216,9 +216,15 @@ final class SearchSmokeTests: XCTestCase {
             if index == 0 {
                 search(app, "states")
             }
-            openCard(app, index)
+            // #24 test-change D-31、BR-PRICE-14：首次下架不再出灰卡，返回时同会话已移除该商品。
+            openCard(app, index > 1 ? index - 1 : index)
             let detail = element(app, id)
             XCTAssertTrue(detail.waitForExistence(timeout: 10), "未进入对应详情状态：\(name)")
+            if id == "product.stopped.reason" {
+                XCTAssertEqual(element(app, "product.stopped.similar").label, "用商品名搜索")
+                XCTAssertFalse(element(app, "product.stopped.title").exists)
+                XCTAssertFalse(element(app, "product.buy").exists)
+            }
             if !title.isEmpty {
                 XCTAssertTrue(detail.label.contains(title), "打开的商品不对：\(name)")
             }
