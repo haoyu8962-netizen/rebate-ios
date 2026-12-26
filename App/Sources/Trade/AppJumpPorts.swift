@@ -106,10 +106,11 @@ final class AppLinkJumpSink: LinkJumpSink {
         else { return nil }
         let duration = (fields["duration_ms"] as? NSNumber)?.intValue
         let installed = (fields["installed"] as? String).flatMap(Values.InstalledValue.init(rawValue:))
+        let openBy = (fields["sdk_open_by"] as? String).flatMap(Values.SdkOpenByValue.init(rawValue:))
         return TrackerEvents.linkJump(
             page: page, phase: phase, attemptId: fields["attempt_id"] as? String, linkId: fields["link_id"] as? String,
-            unionPlatform: platform, step: step, result: result, failureReason: failureReason, durationMs: duration,
-            installed: installed
+            unionPlatform: platform, step: step, result: result, failureReason: failureReason, sdkOpenBy: openBy,
+            durationMs: duration, installed: installed
         )
     }
 

@@ -4,8 +4,8 @@ import Foundation
 import TradeJump
 import XCTest
 
-/// CT-LOCK-01：`JumpStep` 新增可选 `sdk`（BaichuanOpen）。方案按字典动态读取，新字段一律忽略：步骤、模拟结果、执行结果、交给 SDK 的值、
-/// 上报字段与不带 sdk 时完全相同（按 sdk.open_by 执行归百川接入，G05）。
+/// CT-LOCK-01：`JumpStep` 新增可选 `sdk`（BaichuanOpen）。方案按字典动态读取，步骤、模拟结果、执行结果、交给 SDK 的值与
+/// 不带 sdk 时完全相同（按 sdk.open_by 执行归百川接入，G05）；上报只多一个 sdk_open_by 原值，契约对淘宝百川步骤必带。
 @MainActor
 final class CtLock01JumpStepSdkTests: XCTestCase {
     /// 记录交给 SDK 的值；可用、拉起成功。
@@ -75,7 +75,7 @@ final class CtLock01JumpStepSdkTests: XCTestCase {
         }
     }
 
-    func testExecutorHandsValueToTheSdkAndReportsTheSameFields() async {
+    func testExecutorHandsValueToTheSdkAndReportsHowItWasToOpen() async {
         var outcomes: [JumpOutcome] = []
         var opened: [[String]] = []
         var reported: [[TradeObject]] = []
@@ -97,12 +97,32 @@ final class CtLock01JumpStepSdkTests: XCTestCase {
         XCTAssertEqual(opened[0], ["https://s.click.taobao.com/t?e=x"], "仍把 value 原样交给 SDK，不读 sdk 对象")
         XCTAssertEqual(opened[0], opened[1])
         XCTAssertEqual(reported[0].count, 1)
+        XCTAssertEqual(reported[0].first?["sdk_open_by"] as? String, "url")
+        var rest = reported[0]
+        rest[0]["sdk_open_by"] = nil
         XCTAssertEqual(
-            reported[0].map { NSDictionary(dictionary: $0) },
-            reported[1].map { NSDictionary(dictionary: $0) }
+            rest.map { NSDictionary(dictionary: $0) },
+            reported[1].map { NSDictionary(dictionary: $0) }, "其余字段不变"
         )
-        XCTAssertNil(reported[0].first?["sdk_open_by"], "不上报 sdk_open_by（G05）")
         XCTAssertNil(reported[0].first?["sdk_error_code"])
+    }
+
+    /// 现在没有百川 SDK：sdk 步骤必定失败，仍要带打开方式；后面的 scheme 步骤不带（服务端两种都会拒收）。
+    func testUnavailableSdkStillReportsOpenByOnlyOnTheSdkStep() async {
+        let sink = FakeSink()
+        let executor = TradeJumpExecutor(
+            ports: FakePorts(), baichuan: UnavailableBaichuan(), sink: sink, elapsedMillis: { 7 }
+        )
+        _ = await executor.execute(
+            plan: plan(withSdk: true), platform: "taobao", installed: TradeConstants.installedTrue,
+            identity: PurchaseIdentity(attemptId: "A1", linkId: "L1")
+        )
+        XCTAssertEqual(sink.events.first?["result"] as? String, JumpTypes.sdkInitFailed)
+        XCTAssertEqual(sink.events.first?["sdk_open_by"] as? String, "url")
+        XCTAssertGreaterThan(sink.events.count, 1)
+        for event in sink.events.dropFirst() {
+            XCTAssertNil(event["sdk_open_by"])
+        }
     }
 
     func testOpenResultWithSdkInTheJumpMapsToTheSameAction() {

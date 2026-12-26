@@ -8,7 +8,9 @@ import XCTest
 
 /// CT-LOCK-01：events.yaml v2 在 link_jump 的 link_id 与 duration_ms 之间插入可选 sdk_open_by / sdk_error_code。Swift 的生成函数
 /// 全部带参数标签，唯一调用处 `AppLinkJumpSink.event` 按标签传参，不会错位。经真实上报口（执行器字段 → LinkJumpEvents.build →
-/// AppLinkJumpSink → TrackerEvents.linkJump）证明 duration_ms / installed 落在原字段、不带新字段、事件不丢（G05：不上报 sdk_open_by）。
+/// AppLinkJumpSink → TrackerEvents.linkJump）证明 duration_ms / installed 落在原字段、事件不丢，并带上
+/// sdk_open_by（契约对淘宝百川步骤必带，缺了服务端丢弃整条）。
+/// SDK 错误码要等接入百川才有，现在不带。
 @MainActor
 final class CtLock01LinkJumpWiringTests: XCTestCase {
     func testPurchaseStepKeepsDurationAndInstalledInTheirOwnFields() throws {
@@ -18,7 +20,7 @@ final class CtLock01LinkJumpWiringTests: XCTestCase {
         let step: TradeObject = [
             "phase": "purchase", "union_platform": "taobao", "step": "sdk", "result": "launched",
             "duration_ms": 42, "installed": "true",
-            // 执行器不会带这些键；即使带了也不进事件（LinkJumpEvents 白名单）
+            // 执行器不会带 sdk_error_code；即使带了也不进事件（LinkJumpEvents 白名单）
             "sdk_open_by": "url", "sdk_error_code": "E1",
         ]
         for fields in LinkJumpEvents.build(attemptId: "A7", linkId: "L1", steps: [step], isAuthJump: false) {
@@ -36,7 +38,7 @@ final class CtLock01LinkJumpWiringTests: XCTestCase {
         // LOCK-ios（D10-1682 ①）：契约 d47f660e5 起 link_jump.result 取 requested / failed / unknown，执行器的 launched 映射为
         // requested
         XCTAssertEqual(event.fields["result"], .string("requested"))
-        XCTAssertNil(event.fields["sdk_open_by"])
+        XCTAssertEqual(event.fields["sdk_open_by"], .string("url"))
         XCTAssertNil(event.fields["sdk_error_code"])
         // LOCK-ios（D10-1682 ①）：契约 d47f660e5 的 events.yaml version 2 → 6
         XCTAssertEqual(TrackerEvents.version, "6")
