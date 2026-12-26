@@ -24,12 +24,7 @@ extension ExternalWebController: WKNavigationDelegate, WKUIDelegate {
             finish(.cancel)
             return
         }
-        if action.shouldPerformDownload {
-            finish(.cancel)
-            reportDownload(frame: TrackerEvents.ExternalPageBlockedNav.FrameValue(rawValue: frame.rawValue) ?? .main)
-            return
-        }
-        if frame == .subframe, WebContainerSupport.isBlankDocument(url) {
+        if !action.shouldPerformDownload, frame == .subframe, WebContainerSupport.isBlankDocument(url) {
             finish(.allow)
             return
         }
@@ -45,7 +40,7 @@ extension ExternalWebController: WKNavigationDelegate, WKUIDelegate {
         let isReissue = consumeReissue(url, action)
         let allowed = decide(
             url: url?.absoluteString ?? "", frame: frame, isMainFrame: isMainFrame, isNewWindow: isNewWindow,
-            table: table, sample: !isReissue
+            table: table, sample: !isReissue, download: action.shouldPerformDownload
         )
         guard allowed else {
             finish(.cancel)

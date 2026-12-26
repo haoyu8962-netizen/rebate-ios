@@ -250,6 +250,28 @@ class ProbeSnapshot(unittest.TestCase):
 
     # ---- 现有快照 ----
 
+    def test_bundled_host_rules_use_locked_contract_and_reject_broken_tables(self):
+        path = os.path.join(self.snapshot, "specs", "link-patterns.json")
+        table = gen.bundled_link_patterns()
+        self.assertTrue(any(rule["category"] == "promo" for rule in table["rules"]))
+        hosts = {"platform": "jd", "category": "union_host", "hosts": ["jd.com"], "path_patterns": []}
+        product = dict(hosts, category="product", hosts=["item.jd.com"], path_patterns=["/*.html"])
+        for bad in [
+            {}, {"version": "1", "rules": []},
+            *[{"version": "1", "rules": [hosts, rule]} for rule in (
+                dict(product, hosts=["jd.com.example.org"]), dict(product, category="not_a_category"),
+                dict(product, platform="taobao"), dict(product, path_patterns=["bad"]),
+                dict(product, path_patterns=["/path?user=1"]), dict(hosts, hosts=["127.0.0.1"]),
+                dict(hosts, hosts=["jd.com", "jd.com"]), dict(hosts, path_patterns=["/item"]),
+                dict(hosts, hosts=["/"]), dict(hosts, hosts=["localhost"]), dict(product, path_patterns=[]),
+            )],
+        ]:
+            with self.subTest(table=bad):
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump(bad, f)
+                with self.assertRaises(gen.GenError):
+                    gen.bundled_link_patterns()
+
     def test_real_snapshot_typechecks_and_marks_debug_only_table(self):
         files = gen.generate()
         self.assertIn(gen.DEBUG_ONLY_ROUTE_MARKER, files["Routes.swift"])

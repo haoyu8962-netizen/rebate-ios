@@ -239,11 +239,10 @@ final class AppWeb: ObservableObject {
 
     // MARK: - 第三方页容器
 
-    /// 第三方页容器的判定（包内快照来自 DefaultConfig；TODO(N-21) 包内规则目前为空）。
-    lazy var externalPolicy: ExternalNavPolicy = {
-        let bundled = Self.object(DefaultConfig.json)?["link_patterns"] as? [String: Any]
-        return ExternalNavPolicy(bundledLinkPatterns: bundled ?? [:])
-    }()
+    /// BR-ATTR-29：冷启动尚无远端规则时，使用与当前契约相同提交的联盟平台表。
+    lazy var externalPolicy = ExternalNavPolicy(
+        bundled: LinkPatterns.parse(json: DefaultConfig.linkPatternsJson) ?? .empty
+    )
 
     func makeExternalController(url: URL?, container: UUID? = nil,
                                 onClose: @escaping @MainActor () -> Void) -> ExternalWebController {
@@ -254,6 +253,12 @@ final class AppWeb: ObservableObject {
                 self?.callerState(fromForceUpdatePage: false).privacy == BridgePrivacy.consented
             },
             productIntercept: { [weak self] in self?.interceptProducts == true },
+            unionHostBlock: { [weak self] in
+                guard let self else { return true }
+                return WebConfigReader.flag(
+                    configJson: configJson, name: "external_page.union_host_block", defaultValue: true
+                )
+            },
             navHostSampleBp: { [weak self] in
                 self.map { WebConfigReader.navHostSampleBp(configJson: $0.configJson) } ?? 0
             },

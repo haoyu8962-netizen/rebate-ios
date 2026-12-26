@@ -1659,6 +1659,50 @@ def gen_device_hash_seeds(out: dict[str, str]):
 DEFAULT_CONFIG_DROPPED_KEYS = ["h5_base_url", "share_domains", "kf", "platform_icons"]
 
 
+def bundled_link_patterns():
+    table = load("specs/link-patterns.json")
+    platforms = load("contracts/enums/platform.json")["enums"]["platform"]["values"]
+    if not isinstance(table, dict) or not isinstance(table.get("version"), str) or not table["version"]:
+        raise GenError("link_patterns 版本缺失")
+    rules = table.get("rules")
+    if not isinstance(rules, list) or not rules:
+        raise GenError("包内 link_patterns 不得为空")
+    domains = {}
+    products = []
+    for index, rule in enumerate(rules):
+        key = f"link_patterns.rules[{index}]"
+        if not isinstance(rule, dict) or set(rule) != {"platform", "category", "hosts", "path_patterns"}:
+            raise GenError(key + " 必须是完整规则")
+        platform, category = rule["platform"], rule["category"]
+        hosts, paths = rule["hosts"], rule["path_patterns"]
+        if not isinstance(platform, str) or platform not in platforms or category not in ("union_host", "product", "promo"):
+            raise GenError(key + " 平台或类别错误")
+        if not isinstance(hosts, list) or not hosts:
+            raise GenError(key + " 主机不完整")
+        for host in hosts:
+            if (not isinstance(host, str) or len(host) > 253 or "." not in host
+                    or re.fullmatch(r"(?:0x[a-f0-9]*|[0-9]+)", host.split(".")[-1])
+                    or not all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", part) for part in host.split("."))):
+                raise GenError(key + " 主机格式错误")
+        if len(set(hosts)) != len(hosts) or not isinstance(paths, list):
+            raise GenError(key + " 主机重复或路径缺失")
+        if category == "union_host":
+            if paths:
+                raise GenError(key + " 平台域名不能限定路径")
+            domains.setdefault(platform, set()).update(hosts)
+        else:
+            if not paths or any(not isinstance(path, str) or not re.fullmatch(r"/[^?#%\s]*", path) for path in paths):
+                raise GenError(key + " 路径格式错误")
+            if category == "product":
+                products.extend((platform, host) for host in hosts)
+    if not domains:
+        raise GenError("包内 link_patterns 缺少平台域名")
+    for platform, host in products:
+        if not any(host == domain or host.endswith("." + domain) for domain in domains.get(platform, [])):
+            raise GenError("link_patterns 商品主机不在同一平台域名内")
+    return table
+
+
 def gen_default_config(out: dict[str, str]):
     doc = load("contracts/openapi.json")
     try:
@@ -1671,21 +1715,19 @@ def gen_default_config(out: dict[str, str]):
     data = json.loads(json.dumps(data))
     for key in DEFAULT_CONFIG_DROPPED_KEYS:
         data.pop(key, None)
-    patterns = data.get("link_patterns")
-    if isinstance(patterns, dict):
-        patterns["rules"] = []
+    patterns = bundled_link_patterns()
+    data["link_patterns"] = patterns
+    patterns_text = json.dumps(patterns, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     text = json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     if re.search(r"https?://|example\.test", text):
         raise GenError("包内默认配置里仍有地址：" + text)
     lines = [
         HEADER.rstrip("\n"),
-        "// 快照：contracts/openapi.yaml GET /v1/config 200 响应示例的 data（03 §4.3 包内 default_config.json）。",
-        "// 去掉了地址类字段（" + "、".join(DEFAULT_CONFIG_DROPPED_KEYS) + "）并清空 link_patterns.rules：示例里是",
-        "// example.test 占位地址，不能进包。",
-        "// TODO(N-21): 发布构建时改为从生产配置当时的值生成（03 §4.3：features.search_status 等取生产值）。",
+        "// 链接规则来自锁定的 specs/link-patterns.yaml，替代契约示例中使用的占位域名。",
+        "// openapi 的配置示例仅用于联调。Release 按 03 §4.3 读取随包的生产搜索配置。",
         "",
-        "/// 包内默认配置（`ConfigStore` 没有当前配置与 LKG 时的最后一层）。",
         "public enum DefaultConfig {",
+        f"    public static let linkPatternsJson: Swift.String = {swift_string(patterns_text)}",
         f"    public static let json: Swift.String = {swift_string(text)}",
         "}",
         "",

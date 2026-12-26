@@ -62,8 +62,17 @@ extension BridgeDisabledMethodsWebTests {
             return !raw.hasSuffix("fail")
         }
         let valid = "https://docs.example.test/help"
-        let unconfigured = try await test.call(host, method: "ext.openBrowser", params: ["url": valid])
-        XCTAssertEqual(unconfigured["code"] as? Int, 90403)
+        // #24 test-change：BR-ATTR-29 的包内表已生成，离线时也能区分帮助页和交易地址。
+        for target in ["https://item.taobao.com/item.htm?id=1", "https://s.click.taobao.com/go",
+                       "https://item.jd.com/9.html", "https://mobile.yangkeduo.com/"] {
+            let trade = try await test.call(host, method: "ext.openBrowser", params: ["url": target])
+            XCTAssertEqual(trade["code"] as? Int, 90403)
+        }
+        XCTAssertTrue(opened.isEmpty)
+        let offline = try await test.call(host, method: "ext.openBrowser", params: ["url": valid])
+        XCTAssertEqual(offline["code"] as? Int, 0)
+        XCTAssertEqual(opened, [valid])
+        opened.removeAll()
         let config = #"""
         {"link_patterns":{"version":"page-test","rules":[
           {"platform":"taobao","category":"union_host","hosts":["sale.example.test"],"path_patterns":[]}

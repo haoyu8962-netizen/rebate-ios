@@ -46,6 +46,7 @@ final class PrivacyVisualGuardTests: XCTestCase {
         // #24 test-change：网页客服入口增加并发与归属核对，退出后旧回调不再弹窗。链接、资金和隐私页面不变，见 WebSupportLifetimeTests。
         // #24 test-change：同意记录按送审稿次与正式文档隔离，送审稿不触发正式同意补报。见 PrivacyDocumentContextTests。
         // #24 test-change：失败回滚使用上次生效的偏好时刻，保留原有的界面和业务顺序。
+        // #24 test-change：同一提交增加 specs/link-patterns 与 external-navigation.vectors 两个快照，另 23 个文件及权限表逐字节未变。
         let pinned: [String: String] = [
             "Packages/Core/Sources/MeCore/PrivacyCenterController.swift":
                 "7d0c084646a4d47ddd6579d78aef19f6882ae64505b30edda4a4b645172ab7d2",
@@ -73,7 +74,7 @@ final class PrivacyVisualGuardTests: XCTestCase {
                 "efd86a151200e1860f488bce4da5de1848d2008468943500ca975967c84526d5",
             // #24 test-change：170d8faec 增加 Android 和鸿蒙网络状态权限，iOS 对应权限表逐项未变。
             "contract.lock":
-                "ceb65186a3b3f4a5a1d9a0397c9bce8e5bfdb771fc6b332e5a4c7e02a2c436a2",
+                "1f49ec415fba434caa29a7add921f5dddb0fb72669e6e863a889830620c470b6",
             "contracts/snapshot/specs/system-permissions.json":
                 "4abcef2e8c00bc12922650daecc0f1d72cba87480b45e102a80be3dad92f191e",
             "specs/me-vectors.json":

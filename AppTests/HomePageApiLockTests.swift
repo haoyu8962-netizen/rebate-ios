@@ -5,7 +5,7 @@ import Generated
 import XCTest
 
 /// #24 test-change：iOS 1.0.0 升锁 170d8faec（CT-02ze 等），令牌锁保持 c404003。
-/// 保留全部 23 个文件的独立逐字节校验。同步工具还从对应的 git 提交重建一次，避免只校验本地文件。
+/// 保留全部 25 个文件的独立逐字节校验。同步工具还从对应的 git 提交重建一次，避免只校验本地文件。
 /// 本组另核对草稿占位符与契约同名键、倒计时插值和提现到账说明。
 final class HomePageApiLockTests: XCTestCase {
     static let lockedCommit = "170d8faec424d338cf1a80ce7b037ff9048eb417"
@@ -57,6 +57,11 @@ final class HomePageApiLockTests: XCTestCase {
             "9c679ba2d4a7a0c5723602dd8879f251ae5250663702b3ef6e3ad0ba359065aa",
         "specs/events.json":
             "015106231d21ba8e569fc0300c209b847000df98f011653131e32baa2ebd3831",
+        // #24 test-change：从同一提交原样转写联盟域名表与三端共用导航用例，旧摘要全部保留。
+        "specs/external-navigation.vectors.json":
+            "af4261950bc0f7d6bbdfc23f26d17746742b0b09f3f7362c6f779a379ae38f1a",
+        "specs/link-patterns.json":
+            "cae5a55e1dc17d1570142a9c6b66017d07580727f91b8049e5c5f621c1caa502",
         "specs/request-sign.vectors.json":
             "42512225bf4ada0642b761176d5cf5010c44c0d168f99b087166459518c1cbf9",
         "specs/system-permissions.json":
@@ -75,7 +80,7 @@ final class HomePageApiLockTests: XCTestCase {
                        "design_tokens 锁在 c404003（D10-3148）")
     }
 
-    /// 23 个快照先比对锁定摘要，再从文件重算摘要。
+    /// 25 个快照先比对锁定摘要，再从文件重算摘要。
     func testSnapshotFilesMatchThePinnedContractByteForByte() throws {
         let files = try XCTUnwrap(try lock()["files"] as? [String: String])
         XCTAssertEqual(files, Self.sameNameHashes, "contract.lock files 与已审核的摘要不一致")

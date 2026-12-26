@@ -62,7 +62,7 @@ let coreTargets: [Target] = [
     ),
     // APP-04：桥协议（信封、级别、白名单、事件）、BridgeHost 分派与第三方页导航判定。纯逻辑，不依赖 WebKit；
     // 容器（WKWebView）在 Features/Web。
-    .target(name: "BridgeHost", dependencies: [generated]),
+    .target(name: "BridgeHost", dependencies: ["Config", generated]),
     // N-22：三端共用的 bridge_origins 验签向量与公钥（原样拷自 couli-runs/NATIVE/N22-VECTORS，不改内容）。
     .testTarget(name: "BridgeHostTests", dependencies: ["BridgeHost"], resources: [.copy("Resources/N22")]),
     // APP-06a：搜索与商品详情的纯逻辑（SearchQuery、SearchTabs、SearchPager、SearchResultState、SearchSession、

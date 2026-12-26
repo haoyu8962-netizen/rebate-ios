@@ -13,6 +13,8 @@ public struct ExternalWebDependencies {
     public let consented: @MainActor () -> Bool
     /// features.flags.external_page.product_intercept。
     public let productIntercept: @MainActor () -> Bool
+    /// BR-ATTR-29：取不到开关时继续阻断联盟域名，系统浏览器出口不受此开关影响。
+    public let unionHostBlock: @MainActor () -> Bool
     /// external_page.nav_host_sample_bp（万分比）。
     public let navHostSampleBp: @MainActor () -> Int
     public let track: @MainActor (TrackEvent) -> Void
@@ -29,6 +31,7 @@ public struct ExternalWebDependencies {
         linkPatterns: @escaping @MainActor () -> String?,
         consented: @escaping @MainActor () -> Bool,
         productIntercept: @escaping @MainActor () -> Bool,
+        unionHostBlock: @escaping @MainActor () -> Bool = { true },
         navHostSampleBp: @escaping @MainActor () -> Int,
         track: @escaping @MainActor (TrackEvent) -> Void,
         onProductIntent: @escaping @MainActor (_ url: String, _ platform: String) -> Task<
@@ -45,6 +48,7 @@ public struct ExternalWebDependencies {
         self.linkPatterns = linkPatterns
         self.consented = consented
         self.productIntercept = productIntercept
+        self.unionHostBlock = unionHostBlock
         self.navHostSampleBp = navHostSampleBp
         self.track = track
         self.onProductIntent = onProductIntent
@@ -242,7 +246,8 @@ public final class ExternalWebController: NSObject, ObservableObject {
         isMainFrame: Bool,
         isNewWindow: Bool,
         table: LinkPatterns,
-        sample: Bool = true
+        sample: Bool = true,
+        download: Bool = false
     ) -> Bool {
         // 被拦时的提示（含「去搜索」）主框架、新窗口、子框架都出（BR-ATTR-29：内嵌框架被拦时出同样提示；三端共性第 31 条）。
         // 提示只有一个槽位，连续多次被拦合并成一条；原页面不动。
@@ -251,7 +256,12 @@ public final class ExternalWebController: NSObject, ObservableObject {
             notice = .blocked
             return false
         }
-        let decision = deps.policy.decide(url: url, isMainFrame: isMainFrame, isNewWindow: isNewWindow, table: table)
+        let decision = deps.policy.decide(
+            url: url, isMainFrame: isMainFrame, isNewWindow: isNewWindow, table: table
+        ).applying(
+            permitProduct: deps.consented() && deps.productIntercept(),
+            blockUnion: deps.unionHostBlock(), download: download
+        )
         // external_page_nav_host 抽样覆盖全部文档导航：点击、表单、脚本跳转、服务器重定向、iframe 自动加载（三端共性第 32 条）。
         // hit 只表示「是否命中规则表」（任一类别，含被放行的 promo），与导航动作分开记（三端共性第 49 条）。
         if sample, decision.actionRaw != ExternalNavAction.cancelReport {
@@ -267,7 +277,12 @@ public final class ExternalWebController: NSObject, ObservableObject {
         case ExternalNavAction.toNativeProduct:
             productReflow(url: url, decision: decision, frame: frame)
         case ExternalNavAction.cancelReport:
-            reportCancelled(decision, frame: frame)
+            if decision.reason == ExternalNavDecision.downloadReason {
+                reportDownload(frame: TrackerEvents.ExternalPageBlockedNav
+                    .FrameValue(rawValue: frame.rawValue) ?? .main)
+            } else {
+                reportCancelled(decision, frame: frame)
+            }
         default:
             notice = .blocked
             reportUnionHit(decision.match, frame: frame, outcome: .block)

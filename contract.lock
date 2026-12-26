@@ -30,6 +30,8 @@
     "specs/client-security-baseline.json": "0a5399fd8be85c108daacc56e0897e8c3c3ce5af338ec435f2211f1112da2719",
     "specs/device-hash.vectors.json": "9c679ba2d4a7a0c5723602dd8879f251ae5250663702b3ef6e3ad0ba359065aa",
     "specs/events.json": "015106231d21ba8e569fc0300c209b847000df98f011653131e32baa2ebd3831",
+    "specs/external-navigation.vectors.json": "af4261950bc0f7d6bbdfc23f26d17746742b0b09f3f7362c6f779a379ae38f1a",
+    "specs/link-patterns.json": "cae5a55e1dc17d1570142a9c6b66017d07580727f91b8049e5c5f621c1caa502",
     "specs/request-sign.vectors.json": "42512225bf4ada0642b761176d5cf5010c44c0d168f99b087166459518c1cbf9",
     "specs/system-permissions.json": "4abcef2e8c00bc12922650daecc0f1d72cba87480b45e102a80be3dad92f191e"
   }
