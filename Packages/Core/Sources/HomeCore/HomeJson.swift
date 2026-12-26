@@ -50,13 +50,7 @@ public enum HomeJson {
             guard types.contains(type) else { skipped.append(HomeSkip(id: id, reason: "unknown_type"))
                 continue
             }
-            guard !published || HomePublishedSection.acceptsVersion(object["min_app_version"], platform: platform),
-                  HomeSectionFilter.keep(
-                      minAppVersionJsonOrNull: object["min_app_version"],
-                      absent: object["min_app_version"] == nil,
-                      platform: platform,
-                      appVersion: appVersion
-                  ) else {
+            guard supported(object, published: published, platform: platform, appVersion: appVersion) else {
                 skipped.append(HomeSkip(id: id, reason: "min_app_version"))
                 continue
             }
@@ -72,7 +66,24 @@ public enum HomeJson {
                 dropped.append(HomeDrop(id: id, type: type, version: cardVersion, reason: reason))
             } catch { dropped.append(HomeDrop(id: id, type: type, version: cardVersion, reason: "bad_type")) }
         }
-        return HomePage(key: pageKey, version: version, sections: sections, dropped: dropped, skipped: skipped)
+        return HomePage(
+            key: pageKey,
+            version: version,
+            sections: sections,
+            dropped: dropped,
+            skipped: skipped,
+            published: published
+        )
+    }
+
+    private static func supported(_ object: [String: Any], published: Bool, platform: String,
+                                  appVersion: String) -> Bool {
+        let raw = object["min_app_version"]
+        if published, !HomePublishedSection.acceptsVersion(raw, platform: platform) {
+            return false
+        }
+        return HomeSectionFilter.keep(minAppVersionJsonOrNull: raw, absent: raw == nil,
+                                      platform: platform, appVersion: appVersion)
     }
 
     private static func validateCard(_ json: [String: Any], id: String, version: Int?,
@@ -112,6 +123,7 @@ public enum HomeJson {
         }
         guard let schedule = HomeSchedule(json) else { throw DecodeFailure.reason("bad_value") }
         var card = HomeSection(id: id, type: type, source: kind, schedule: schedule)
+        card.version = HomeValue.integer(json["version"]) ?? 1
         card.title = props["title"] as? String
         card.adLabel = json["ad_label"] as? String
         if let more = props["more_action"] {
@@ -121,6 +133,7 @@ public enum HomeJson {
         try configure(&card, props: props, source: source)
         if ["banner", "icon_grid", "activity_entry"].contains(type) {
             guard let items = source["items"] as? [Any] else { throw DecodeFailure.reason("missing_field") }
+            card.declaredItems = items.count
             card.items = items.compactMap { item($0, type: type, published: published) }
             if type == "activity_entry", card.items.count > 3 {
                 throw DecodeFailure.reason("bad_value")

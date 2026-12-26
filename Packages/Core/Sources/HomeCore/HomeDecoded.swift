@@ -8,6 +8,7 @@ public struct HomePage: Sendable {
     let sections: [HomeSection]
     let dropped: [HomeDrop]
     let skipped: [HomeSkip]
+    let published: Bool
 }
 
 struct HomeSkip: Sendable { let id: String
@@ -18,6 +19,8 @@ struct HomeSection: Sendable {
     let id: String
     let type: String
     let source: String
+    var version = 1
+    var declaredItems = 0
     var title: String?
     var adLabel: String?
     var more: RouteTarget?

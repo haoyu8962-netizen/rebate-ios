@@ -36,6 +36,7 @@ import Generated
     var candidate: HomeSection?
     var popupReady = false
     var coldStartShown = false
+    var presentation = HomePresentation()
 
     public init(identity: HomeIdentity, deps: HomeDeps, preview: Bool = false) {
         self.identity = identity

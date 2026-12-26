@@ -24,22 +24,8 @@ extension HomeController {
         state.loadFailed = nil
         state.sectionErrors = [:]
         state.dropped = page.dropped
-        if !preview, identity.level != .basic {
-            for drop in page.dropped where deps.dedupe.shouldSend(
-                pageVersion: page.version,
-                sectionId: drop.id,
-                reason: drop.reason
-            ) {
-                // 诊断字段（03 §4.7）：schema_version 取卡片自带 version，正是缺它而失败时填 unknown；首页是原生页，没有桥与 H5
-                deps.track(TrackerEvents.sduiCardError(
-                    page: "Home", type: drop.type, version: drop.version, pageVersion: page.version,
-                    reason: drop.reason,
-                    schemaVersion: drop.version.map(String.init) ?? EventDiagnostics.unknown,
-                    bridgeVersion: EventDiagnostics.unknown, configVersion: deps.configVersion(),
-                    h5Release: EventDiagnostics.unknown
-                ))
-            }
-        }
+        presentation = HomePresentation()
+        reportErrors(page.dropped, version: page.version)
         rebuild()
         for section in page.sections {
             if section
@@ -226,5 +212,6 @@ extension HomeController {
         rebuild()
         fillEmptyFeed()
         reconsiderPopup()
+        reportPresentedPage()
     }
 }

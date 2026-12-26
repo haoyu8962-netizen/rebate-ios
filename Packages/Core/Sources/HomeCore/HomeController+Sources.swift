@@ -69,6 +69,9 @@ extension HomeController {
             if section.source == "api" {
                 apiNotices[id] = items.compactMap { ($0 as? [String: Any])?["notice"] }.compactMap(HomeJson.notice)
             } else {
+                if !items.isEmpty {
+                    presentation.suppliedProducts.insert(id)
+                }
                 let mapped = items.compactMap(Self.productItem)
                 sectionItems[id] = (cursor == nil ? [] : sectionItems[id, default: []]) + mapped
                 let next = HomeValue.text(json["next_cursor"])
@@ -92,6 +95,8 @@ extension HomeController {
         rebuild()
         if continueSection {
             loadSection(id)
+        } else {
+            reportPresentedPage()
         }
     }
 
