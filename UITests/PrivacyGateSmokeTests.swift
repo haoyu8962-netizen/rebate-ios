@@ -13,6 +13,7 @@ final class PrivacyGateSmokeTests: XCTestCase {
     private func launch(_ arguments: [String]) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments += arguments + ["-CouliHideDebugInfo", "1"]
+        app.launchArguments.append("-CouliDebugRouteMarkers")
         app.launch()
         return app
     }

@@ -60,6 +60,7 @@ final class MeVisualFundsGuardTests: XCTestCase {
         // #24 test-change：APP-20 只替换更多服务组，保留未配置和基本模式的固定格子，账户、金额及协议路由不变。见 PlacementUITests。
         // #24 test-change：只追加个人信息副本键源，不改资产、提现或设置文案。
         // #24 test-change：BR-ID-04 仅允许记录 carrier_one_tap 登录方式。资金字段原样，校验见 CarrierLoginWiringTests。
+        // #24 test-change：仅调试路由探针改为按启动参数启用。正式页与客服、撤回接线未动，见 PrivacyVisualUITests 和 UpdateSmokeTests。
         let pinned: [String: String] = [
             "Packages/Core/Sources/MeCore/MeView.swift":
                 "6be108e275b39b7bc61e875e7adc4f3ad496a31f5eb6becb18fa8f6f84bb9ef9",
@@ -80,7 +81,7 @@ final class MeVisualFundsGuardTests: XCTestCase {
             "App/Sources/Me/AppMe+Env.swift": "9035e8f64fd546cbc241204482471c023b122c94883f2b696d1847bd21792d35",
             "App/Sources/Me/AppMe+Flows.swift": "efd86a151200e1860f488bce4da5de1848d2008468943500ca975967c84526d5",
             "App/Sources/Me/AppMeTexts.swift": "bd4268c92f55cdc45141cc66478246204fe13abe29f2723febfd80ea1eda0747",
-            "App/Sources/Me/MeRouteViews.swift": "0987ab0d550ca36349ac6b68c43701791dd36cb7031868c5212cc2cd80118528",
+            "App/Sources/Me/MeRouteViews.swift": "e65c86a2a00dd4f366cfb6e6bc2c37b5b6b1f3d67f52c27b08329a61627289fe",
             "App/Sources/Me/MeSystem.swift": "e7dc880181250359f034368ef803ac2b75d0a33e620fcd644aaf480f063ffbaa",
         ]
         let allowedLine = [

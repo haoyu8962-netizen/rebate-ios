@@ -50,6 +50,7 @@ final class PrivacyVisualGuardTests: XCTestCase {
         // #24 test-change：BR-ID-11/12 增加双协议版本、10004 补同意、拒绝返回基本模式与会话暂停。PrivacyRenewalTests 与集成测试覆盖保留记录、撤回和匿名请求。
         // #24 test-change：APP-20 只替换更多服务组，保留未配置和基本模式的固定格子，账户、金额及协议路由不变。见 PlacementUITests。
         // #24 test-change：BR-ID-11 号码认证登记在微信之后，退出同意时取消。原有初始化顺序、同意决策和清理规则不变，见 CarrierLoginWiringTests。
+        // #24 test-change：仅调试路由探针改为按启动参数启用。正式页与客服、撤回接线未动，见 PrivacyVisualUITests 和 UpdateSmokeTests。
         let pinned: [String: String] = [
             "Packages/Core/Sources/MeCore/PrivacyCenterController.swift":
                 "7d0c084646a4d47ddd6579d78aef19f6882ae64505b30edda4a4b645172ab7d2",
@@ -72,7 +73,7 @@ final class PrivacyVisualGuardTests: XCTestCase {
             "App/Sources/Privacy/PrivacyController.swift":
                 "fc32afe131dc81d52a2002d143cd0957603e18d7e30ea0d9c86ef6b90f1210f0",
             "App/Sources/Me/MeRouteViews.swift":
-                "0987ab0d550ca36349ac6b68c43701791dd36cb7031868c5212cc2cd80118528",
+                "e65c86a2a00dd4f366cfb6e6bc2c37b5b6b1f3d67f52c27b08329a61627289fe",
             "App/Sources/Me/AppMe+Flows.swift":
                 "efd86a151200e1860f488bce4da5de1848d2008468943500ca975967c84526d5",
             // #24 test-change：170d8faec 增加 Android 和鸿蒙网络状态权限，iOS 对应权限表逐项未变。

@@ -63,6 +63,7 @@ final class DeepLinkSmokeTests: XCTestCase {
         }
         let app = XCUIApplication()
         app.launchArguments += ["-CouliPrivacyPreset", "consented"]
+        app.launchArguments.append("-CouliDebugRouteMarkers")
         app.launch()
         XCTAssertTrue(ShellTabBar.bar(app).waitForExistence(timeout: 30))
         let url = try XCTUnwrap(URL(string: link))

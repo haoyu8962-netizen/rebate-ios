@@ -22,6 +22,7 @@ final class UpdateSmokeTests: XCTestCase {
     private func launch(_ scenario: String?, reset: Bool = true, extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments += ["-CouliPrivacyPreset", "consented", "-CouliHideDebugInfo", "1"]
+        app.launchArguments.append("-CouliDebugRouteMarkers")
         if let scenario {
             app.launchArguments += ["-CouliUpdateScenario", scenario]
         }
@@ -167,6 +168,13 @@ final class UpdateSmokeTests: XCTestCase {
         XCTAssertTrue(normal.waitForExistence(timeout: 10))
         normal.tap()
         let force = app.buttons["debug.update.force"]
+        // #24 test-change：短屏上 List 首屏只有 normal。向上滚动加载后续行，仍须点到 force 并进入强更页。
+        for _ in 0..<3 where !force.exists || !force.isHittable {
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+            let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42))
+            from.press(forDuration: 0.1, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        XCTAssertTrue(force.waitForExistence(timeout: 5) && force.isHittable)
         force.tap()
         // 下拉关闭调试面板（抓导航栏下拉，列表本身会吃掉下拉手势）。
         let grabber = app.navigationBars.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))

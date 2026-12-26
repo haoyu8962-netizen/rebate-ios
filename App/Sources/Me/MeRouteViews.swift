@@ -64,23 +64,26 @@ struct MeOverlays: ViewModifier {
 }
 
 extension View {
-    /// 更早任务的 UI 测试按路由名找页面（`route.placeholder.name`、`route.placeholder.restricted`）：Debug / Staging 在正式页上挂一个看不见的
-    /// 只读路由名标记（与 `clipboard.debug` 同做法）；Release 不编译。
+    /// 只有显式要求路由探针的测试才挂载只读标记。普通调试时读屏也应读到真实页面。
     @ViewBuilder
     func debugRouteMarker(_ destination: RouteDestination) -> some View {
         #if DEBUG
-        overlay(alignment: .topLeading) {
-            VStack(spacing: 0) {
-                Text(verbatim: destination.route ?? "")
-                    .accessibilityIdentifier("route.placeholder.name")
-                if destination.fromForceUpdatePage {
-                    Text(verbatim: "from force update")
-                        .accessibilityIdentifier("route.placeholder.restricted")
+        if ProcessInfo.processInfo.arguments.contains("-CouliDebugRouteMarkers") {
+            overlay(alignment: .topLeading) {
+                VStack(spacing: 0) {
+                    Text(verbatim: destination.route ?? "")
+                        .accessibilityIdentifier("route.placeholder.name")
+                    if destination.fromForceUpdatePage {
+                        Text(verbatim: "from force update")
+                            .accessibilityIdentifier("route.placeholder.restricted")
+                    }
                 }
+                .couliFont(.caption)
+                .foregroundColor(.clear)
+                .allowsHitTesting(false)
             }
-            .font(.system(size: 6))
-            .foregroundColor(.clear)
-            .allowsHitTesting(false)
+        } else {
+            self
         }
         #else
         self

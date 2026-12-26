@@ -97,6 +97,9 @@ final class PrivacyVisualUITests: XCTestCase, MeVisualUITest {
         enterSettings(app)
         reveal(app, "settings.row.about").tap()
         XCTAssertTrue(node(app, "about.page").waitForExistence(timeout: 10), "没有进关于")
+        // 未显式要求路由标记时，辅助功能树不应包含不可见的英文路由名。
+        XCTAssertFalse(app.staticTexts["route.placeholder.name"].exists)
+        XCTAssertFalse(app.staticTexts["route.placeholder.restricted"].exists)
         let user = reveal(app, "about.agreement.agreement")
         XCTAssertGreaterThanOrEqual(user.frame.height, 43.5, "行命中高")
         user.doubleTap()
