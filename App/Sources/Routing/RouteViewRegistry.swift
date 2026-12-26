@@ -4,7 +4,7 @@ import Router
 import SwiftUI
 
 /// 路由名 → 页面。Router 不 import 任何 Feature（03 §3.1 依赖方向）；由 App 在这里把路由名映射到各 Feature 暴露的入口视图。
-/// 未登记的路由一律显示占位页（G21）。
+/// 未登记的路由不展示内部路由名与参数。
 @MainActor
 enum RouteViewRegistry {
     typealias Builder = @MainActor (RouteDestination) -> AnyView
@@ -29,7 +29,7 @@ enum RouteViewRegistry {
             "About": { AnyView(MeRouteView(destination: $0)) },
             "RiskNotice": { AnyView(MeRouteView(destination: $0)) },
             "Appeal": { AnyView(MeRouteView(destination: $0)) },
-            // APP-13a-1：注销页（Features/Me；入口仍被 EntryGuard 过渡守卫挡着，since.ios=null，D10-1562）。
+            // APP-13a-1：注销页（Features/Me），正常与受限会话共用。
             "DeleteAccount": { AnyView(DeleteAccountRouteView(destination: $0)) },
             "Messages": { AnyView(H5RouteView(destination: $0)) },
             "InviteBackfill": { AnyView(InviteBackfillRouteView(destination: $0)) },
@@ -54,6 +54,8 @@ enum RouteViewRegistry {
             "OrderDetail": { AnyView(OrderDetailRouteView(destination: $0)) },
             "Ledger": { AnyView(H5RouteView(destination: $0)) },
             "Help": { AnyView(H5RouteView(destination: $0)) },
+            "Notice": { AnyView(H5RouteView(destination: $0)) },
+            "Rules": { AnyView(H5RouteView(destination: $0)) },
             // APP-09：钱包、提现、提现记录、收款账号、实名、劳务协议（Features/Wallet）；收益看板是 H5（since 三端为 null，G20）。
             "Wallet": { AnyView(WalletRouteView(destination: $0)) },
             "Withdraw": { AnyView(WalletRouteView(destination: $0)) },
@@ -81,52 +83,10 @@ enum RouteViewRegistry {
             } else if let builder = builders[route] {
                 builder(destination)
             } else {
-                RoutePlaceholderView(destination: destination)
+                UpgradePromptView()
             }
         } else {
             UpgradePromptView()
-        }
-    }
-}
-
-/// 占位页：显示路由名与参数（开发用英文字样，页面实现后替换）。
-private struct RoutePlaceholderView: View {
-    let destination: RouteDestination
-
-    var body: some View {
-        VStack(spacing: CouliSpacing.s3) {
-            Text(verbatim: destination.route ?? "")
-                .couliFont(.title)
-                .foregroundColor(CouliColor.textPrimary)
-                .accessibilityIdentifier("route.placeholder.name")
-            if destination.readonly {
-                Text(verbatim: "read-only")
-                    .couliFont(.footnote)
-                    .foregroundColor(CouliColor.textSecondary)
-            }
-            if destination.fromForceUpdatePage {
-                // 从强更页进入（APP-02c）。登录页（APP-05a LoginRouteView）读这个标记按受限登录显示。
-                Text(verbatim: "from force update")
-                    .couliFont(.footnote)
-                    .foregroundColor(CouliColor.textSecondary)
-                    .accessibilityIdentifier("route.placeholder.restricted")
-            }
-            ForEach(destination.params.keys.sorted(), id: \.self) { key in
-                Text(verbatim: "\(key) = \(describe(destination.params[key]))")
-                    .couliFont(.footnote)
-                    .foregroundColor(CouliColor.textSecondary)
-            }
-        }
-        .padding(CouliSpacing.s6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(CouliColor.backgroundCanvas.ignoresSafeArea())
-    }
-
-    private func describe(_ value: JSONValue?) -> String {
-        switch value {
-        case let .string(text): text
-        case let .some(other): "\(other)"
-        case .none: ""
         }
     }
 }

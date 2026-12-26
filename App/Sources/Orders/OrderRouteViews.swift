@@ -112,17 +112,34 @@ private struct OrderDetailRouteContent: View {
 enum H5RouteURL {
     static func make(route: String, params: [String: JSONValue], configJson: String) -> URL? {
         guard let spec = Routes.all[route], spec.kind == .h5, let path = spec.h5Path,
+              RouteParamValidator.isValid(params, spec: spec),
               let data = configJson.data(using: .utf8),
               let config = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let baseText = config["h5_base_url"] as? String, var base = URLComponents(string: baseText),
-              base.scheme?.lowercased() == "https", base.host?.isEmpty == false, base.query == nil, base.fragment == nil
+              base.scheme?.lowercased() == "https", base.host?.isEmpty == false,
+              base.user == nil, base.password == nil, base.query == nil, base.fragment == nil
         else { return nil }
         let trimmedBase = base.path.hasSuffix("/") ? String(base.path.dropLast()) : base.path
         base.path = trimmedBase + (path.hasPrefix("/") ? path : "/" + path)
-        let items = params.keys.sorted().compactMap { key -> URLQueryItem? in
-            params[key]?.stringValue.map { URLQueryItem(name: key, value: $0) }
+        // 只传契约允许的类型。指定版本时不可静默降级为最新协议。
+        var items: [URLQueryItem] = []
+        for key in params.keys.sorted() {
+            let value: String
+            switch params[key] {
+            case let .string(text): value = text
+            case let .integer(number): value = String(number)
+            case let .number(number):
+                guard let exact = Int64(exactly: number) else { return nil }
+                value = String(exact)
+            default: return nil
+            }
+            items.append(URLQueryItem(name: key, value: value))
         }
-        base.queryItems = items.isEmpty ? nil : items
+        if !items.isEmpty {
+            base.queryItems = items
+            // URLSearchParams 将未转义的加号当作空格。
+            base.percentEncodedQuery = base.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        }
         return base.url
     }
 }
