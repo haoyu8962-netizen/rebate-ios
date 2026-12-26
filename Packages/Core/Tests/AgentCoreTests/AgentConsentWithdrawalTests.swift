@@ -81,6 +81,64 @@ final class AgentConsentWithdrawalTests: XCTestCase {
         XCTAssertFalse(row.confirming, "限流期间不能再点")
     }
 
+    /// 10004 也用于隐私协议要重新同意：那时 AI 同意可能还有效，入口不能收起。
+    func testPrivacyReconsentDoesNotHideTheRow() async {
+        let remote = FakeAgent()
+        remote.answers = [.failure(
+            code: 10004, msg: "", data: Data(#"{"consent_type":"privacy"}"#.utf8), traceId: nil,
+            effect: ErrorEffect(code: 10004, kind: .consent), idempotencyKey: nil
+        )]
+        let row = AgentConsentWithdrawal { _ in }
+        await row.refresh(remote: remote, owner: owner, availability: enabled)
+        XCTAssertTrue(row.visible)
+    }
+
+    /// 撤回还在路上时 AI 助手被关、版本变了或换了账号：没撤回成也要提示，不能悄悄收起入口。
+    func testFailureIsReportedEvenWhenTheRowWasDiscardedMeanwhile() async {
+        let next = RequestOwnership(account: nil, generation: 2, epoch: 1)
+        for (current, access) in [(owner, AgentAvailability(config: "{}")), (next, enabled)] {
+            let remote = FakeAgent()
+            remote.answers = [ok(), failure(50001, .genericError)]
+            remote.holdConsent = true
+            let row = AgentConsentWithdrawal { _ in XCTFail("没撤回成功不能清对话") }
+            await row.refresh(remote: remote, owner: owner, availability: enabled)
+            row.ask()
+            let sending = Task { await row.confirm() }
+            while remote.waitingForConsent == nil {
+                await Task.yield()
+            }
+            row.discardIfChanged(current, availability: access)
+            XCTAssertNil(row.outcome)
+            remote.waitingForConsent?.resume()
+            await sending.value
+            XCTAssertEqual(row.outcome, .failed)
+            XCTAssertFalse(row.visible)
+            XCTAssertFalse(row.busy)
+        }
+    }
+
+    /// 等结果时入口因配置变化又查了一次、显示了出来：撤回成功后要收起。
+    func testLateSuccessHidesTheRowThatCameBack() async {
+        let remote = FakeAgent()
+        remote.answers = [ok(), ok(), ok()]
+        remote.holdConsent = true
+        var cleared = 0
+        let row = AgentConsentWithdrawal { _ in cleared += 1 }
+        await row.refresh(remote: remote, owner: owner, availability: enabled)
+        row.ask()
+        let sending = Task { await row.confirm() }
+        while remote.waitingForConsent == nil {
+            await Task.yield()
+        }
+        row.discardIfChanged(owner, availability: AgentAvailability(config: "{}"))
+        await row.refresh(remote: remote, owner: owner, availability: enabled)
+        XCTAssertTrue(row.visible)
+        remote.waitingForConsent?.resume()
+        await sending.value
+        XCTAssertFalse(row.visible)
+        XCTAssertEqual(cleared, 1)
+    }
+
     func testIdentityOrVersionChangeClosesTheDialog() async {
         let next = RequestOwnership(account: nil, generation: 2, epoch: 1)
         let renewed = AgentAvailability(config: """

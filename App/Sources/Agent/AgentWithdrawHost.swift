@@ -25,7 +25,7 @@ struct AgentWithdrawHost: ViewModifier {
         content
             .environment(\.privacyAiConsent, PrivacyAiConsent(
                 title: AgentDraftTexts.page["agent.draft.withdraw.row"] ?? "", visible: withdraw.visible,
-                enabled: !withdraw.busy && !gate.blocked, refresh: refresh, ask: withdraw.ask
+                enabled: !withdraw.busy && !gate.blocked, source: source, refresh: refresh, ask: withdraw.ask
             ))
             .onChange(of: login.sessionVersion) { _ in check() }
             .onChange(of: environment.switchAttempts) { _ in check() }
@@ -46,6 +46,12 @@ struct AgentWithdrawHost: ViewModifier {
             return nil
         }
         return login.client.currentOwnership(credentialsReadable: true)
+    }
+
+    /// 登录状态和 AI 助手配置的标记：冷启动、刚登录时配置晚到，变了就让隐私中心重新查一次。
+    private var source: String {
+        let access = config.agentAccess
+        return "\(login.sessionVersion)-\(access.available ? access.consentVersion ?? 0 : 0)"
     }
 
     private func refresh() {

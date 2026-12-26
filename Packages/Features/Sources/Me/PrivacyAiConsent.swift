@@ -5,14 +5,17 @@ public struct PrivacyAiConsent {
     public let title: String
     public let visible: Bool
     public let enabled: Bool
+    /// 查询条件的标记；停在隐私中心时它变了要重新查。
+    public let source: String
     public let refresh: () -> Void
     public let ask: () -> Void
 
-    public init(title: String, visible: Bool, enabled: Bool, refresh: @escaping () -> Void,
-                ask: @escaping () -> Void) {
+    public init(title: String, visible: Bool, enabled: Bool, source: String,
+                refresh: @escaping () -> Void, ask: @escaping () -> Void) {
         self.title = title
         self.visible = visible
         self.enabled = enabled
+        self.source = source
         self.refresh = refresh
         self.ask = ask
     }

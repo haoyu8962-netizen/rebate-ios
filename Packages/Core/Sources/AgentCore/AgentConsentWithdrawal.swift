@@ -45,8 +45,11 @@ public final class AgentConsentWithdrawal: ObservableObject {
         let result = await remote.request(ApiCall(operationId: "getCurrentAgentSession"))
         guard mine == generation else { return }
         switch result {
-        // 服务端明确说没有同意，或 AI 助手不对本人开放。
-        case .failure(10004, _, _, _, _, _), .failure(30501, _, _, _, _, _): visible = false
+        // 服务端明确说没有 AI 同意，或 AI 助手不对本人开放。10004 也用于隐私协议要重新同意，那时 AI 同意可能还有效。
+        case let .failure(10004, _, data, _, _, _)
+            where AgentChatController.dictionary(data)?["consent_type"] as? String == "ai_third_party":
+            visible = false
+        case .failure(30501, _, _, _, _, _): visible = false
         // 其余查不到结论时照常给出入口，不因为网络问题挡住撤回。
         default: visible = true
         }
@@ -95,7 +98,10 @@ public final class AgentConsentWithdrawal: ObservableObject {
             // 离开页面或换页后才回来也要清：服务端已经撤回，按发起时的身份处理。
             withdrawn(owner)
         }
-        guard mine == generation else { return }
+        guard mine == generation else {
+            settleLate(result, owner: owner)
+            return
+        }
         busy = false
         switch result {
         case .success:
@@ -106,6 +112,19 @@ public final class AgentConsentWithdrawal: ObservableObject {
             outcome = .limited
         default: outcome = .failed
         }
+    }
+
+    /// 等结果时配置、版本或身份变了，入口已经收起：没撤回成必须说，否则用户会以为撤回了，而服务端仍记着同意。
+    private func settleLate(_ result: ApiResult, owner: RequestOwnership) {
+        guard case .success = result else {
+            outcome = .failed
+            return
+        }
+        // 撤回前发出的查询可能还说「同意过」，不能让它把入口带回来。
+        guard self.owner == owner, !busy else { return }
+        generation += 1
+        visible = false
+        confirming = false
     }
 
     public func consumeOutcome() {

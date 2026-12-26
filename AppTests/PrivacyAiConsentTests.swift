@@ -143,6 +143,31 @@ final class PrivacyAiConsentTests: PrivacyVisualTestCase {
         }
     }
 
+    /// 冷启动、刚登录就进隐私中心：配置晚到，停在本页也要重新查并出现入口。
+    func testRowAppearsWhenConfigArrivesWhileThePageIsOpen() async throws {
+        let host = try await open(assistant: false)
+        host.script.ok("GET /v1/agent/sessions/current", agreed)
+        try await mount(host)
+        XCTAssertFalse(try labels().contains("撤回 AI 服务同意"))
+        XCTAssertEqual(sessionReads(), 0)
+
+        let current = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: Data(host.fixture.config.snapshotJson.utf8)
+        ) as? [String: Any])
+        var config = current
+        var assistant = config["agent"] as? [String: Any] ?? [:]
+        assistant["enabled"] = true
+        config["agent"] = assistant
+        config["features"] = ["flags": ["agent.entry.visible": true]]
+        host.script.ok("GET /v1/config", MeSamples.json(config))
+        host.fixture.config.requestFresh()
+        await waitUntil("配置没有更新") { host.fixture.config.agentAccess.available }
+        await waitUntil("入口没有出现") {
+            ((try? self.labels()) ?? []).contains("撤回 AI 服务同意")
+        }
+        XCTAssertEqual(sessionReads(), 1)
+    }
+
     func testRowFitsLargeTypeOnNarrowScreen() async throws {
         let host = try await open(size: .accessibility3)
         host.script.ok("GET /v1/agent/sessions/current", agreed)
