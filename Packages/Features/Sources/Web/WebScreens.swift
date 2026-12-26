@@ -15,8 +15,8 @@ struct WebViewHost: UIViewRepresentable {
     func updateUIView(_: WKWebView, context _: Context) {}
 }
 
-/// 返回按钮的读屏名称。TODO(N-21)：文案字典还没有通用「返回」键，先用英文占位。
-private let backLabel = "Back"
+/// 两个容器共用文案键，返回浏览历史与直接关闭当前容器分别播报。
+private let backLabel = text("web_page.back")
 
 private func text(_ key: String) -> String {
     DefaultTexts.text(key) ?? ""
@@ -112,6 +112,7 @@ public struct TrustedWebScreen: View {
                         Text(verbatim: text("external_page.close"))
                             .couliFont(.footnote)
                             .foregroundColor(foreground)
+                            .couliHitTarget()
                     }
                     .accessibilityIdentifier("web.trusted.close")
                 }
@@ -222,6 +223,7 @@ public struct ExternalWebScreen: View {
                             Text(verbatim: text("external_page.close"))
                                 .couliFont(.footnote)
                                 .foregroundColor(navStyle.foreground)
+                                .couliHitTarget()
                         }
                         .accessibilityIdentifier("web.external.close")
                     }
@@ -235,6 +237,7 @@ public struct ExternalWebScreen: View {
                     }
                 }
                 .background(navStyle.background.ignoresSafeArea(edges: .top))
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("web.external.navbar")
             }
             ZStack(alignment: .bottom) {
