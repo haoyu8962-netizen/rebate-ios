@@ -68,6 +68,8 @@ extension BridgeHost {
         owner: BridgeCallOwner
     ) async -> BridgeOutcome {
         switch method {
+        case "media.saveImage", "media.previewImage":
+            await dispatchImages(method, params, owner: owner)
         case "share.open":
             await dispatchShare(params, owner: owner)
         case "clipboard.write":

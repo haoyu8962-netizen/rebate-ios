@@ -155,6 +155,7 @@ struct H5RouteView: View {
         H5RouteContainer(web: web, destination: destination) {
             router.close(destination)
         }
+        .modifier(WebImagePresentation(preview: web.imagePreview, id: destination.id))
         .background {
             if destination.route == "InviteShare" {
                 InviteShareAnchor(panel: web.invitePanel, id: destination.id)

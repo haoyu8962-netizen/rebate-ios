@@ -34,7 +34,6 @@ public final class ShareImageStore: ObservableObject {
     /// 换一组素材（之前的全部作废）。
     public func load(_ materials: [ShareMaterial]) {
         cancel()
-        generation += 1
         for material in materials {
             urls[material.index] = Self.httpsURL(material.url)
             start(material.index)
@@ -65,12 +64,34 @@ public final class ShareImageStore: ObservableObject {
         start(index)
     }
 
-    /// 作废全部在途加载（离开页面）。
+    /// 网页预览只保留当前页和左右相邻的图片。超出范围的立即取消，回到该页时重新载入。
+    public func preview(_ sources: [URL], at current: Int) {
+        guard sources.indices.contains(current) else { return }
+        let window = sources.indices.filter { abs($0 - current) <= 1 }
+        for index in Array(urls.keys) where !window.contains(index) || urls[index] != sources[index] {
+            tasks.removeValue(forKey: index)?.cancel()
+            urls[index] = nil
+            bytes[index] = nil
+            decoded[index] = nil
+            states[index] = nil
+        }
+        for index in window where states[index] == nil {
+            urls[index] = Self.httpsURL(sources[index].absoluteString)
+            start(index)
+        }
+    }
+
+    /// 作废全部在途加载并清空本页素材（离开页面）。
     public func cancel() {
         for task in tasks.values {
             task.cancel()
         }
         tasks = [:]
+        generation += 1
+        urls = [:]
+        bytes = [:]
+        decoded = [:]
+        states = [:]
     }
 
     private func start(_ index: Int) {

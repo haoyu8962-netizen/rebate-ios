@@ -101,7 +101,7 @@ struct ProductSharePreview: View {
 /// 预览里的一页：加载成功完整显示（fit），可双指缩放、双击放大 / 还原，放大后单指拖动查看；未放大时下滑关闭（界面规则 ios.md §1
 /// 「大图预览」）。加载中转圈；失败显示说明与【重试】（只重取这一张）。翻到别的页时缩放复位。
 /// 放大后的拖动限制在图片边缘以内（图不会被拖出屏幕），且优先于左右翻页；要翻页先双击或捏回原大小。
-private struct SharePreviewPage: View {
+struct SharePreviewPage: View {
     /// 缩放范围与双击放大的倍数（行为常量，不是视觉令牌）。
     private static let minScale: CGFloat = 1
     private static let maxScale: CGFloat = 4

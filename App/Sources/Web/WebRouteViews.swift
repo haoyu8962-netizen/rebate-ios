@@ -12,6 +12,7 @@ struct WebPageRouteView: View {
         TrustedWebContainer(web: web, destination: destination) {
             router.close(destination)
         }
+        .modifier(WebImagePresentation(preview: web.imagePreview, id: destination.id))
     }
 }
 
