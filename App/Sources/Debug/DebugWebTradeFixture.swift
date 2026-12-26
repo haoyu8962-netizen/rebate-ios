@@ -57,6 +57,7 @@ enum DebugWebTradeFixture {
     <button onclick="run('slow')">延迟商品</button>
     <button onclick="run('auth')">平台授权</button>
     <p id="status" role="status">等待点击</p>
+    <a href="https://outside.invalid/example?from=sample">站外链接</a>
     <script>
       let seq = 0;
       async function run(action) {

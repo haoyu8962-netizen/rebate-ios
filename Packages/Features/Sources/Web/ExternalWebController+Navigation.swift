@@ -138,3 +138,18 @@ extension ExternalWebController {
         }
     }
 }
+
+/// 一次导航判定的记录（诊断与测试用）。
+public struct NavigationTrace: Equatable {
+    public enum Policy: Equatable {
+        case allow
+        case cancel
+        /// 取消原导航，改由容器以程序方式重新发起（不触发通用链接）。
+        case reissue
+    }
+
+    public let url: String
+    public let type: WKNavigationType
+    public let frame: TrackerEvents.ExternalPageNavHost.FrameValue
+    public let policy: Policy
+}

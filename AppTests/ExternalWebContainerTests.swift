@@ -314,6 +314,37 @@ final class ExternalWebContainerTests: WebViewTestCase {
 }
 
 extension ExternalWebContainerTests {
+    func testFailedFirstPageShowsOnlyHostAndPreservesCommittedHostOnFailure() throws {
+        let recorder = ExternalRecorder()
+        recorder.patterns = nil
+        let url = try XCTUnwrap(URL(string: "https://outside.invalid:8443/private?token=example#section"))
+        let controller = ExternalWebController(url: url, appVersion: AppWeb.appVersion, deps: recorder.deps()) {}
+        defer { controller.teardown() }
+        XCTAssertEqual(controller.displayHost, "")
+        controller.start()
+        XCTAssertTrue(controller.unavailable)
+        XCTAssertNil(controller.host)
+        XCTAssertEqual(controller.displayHost, "outside.invalid")
+        controller.retry()
+        XCTAssertEqual(controller.displayHost, "outside.invalid")
+        controller.host = "committed.invalid"
+        controller.loadFailed = true
+        XCTAssertEqual(controller.displayHost, "committed.invalid")
+    }
+
+    func testFailedPageDoesNotPromoteUnsupportedAddressToTitle() {
+        let recorder = ExternalRecorder()
+        recorder.patterns = nil
+        for value in ["http://shop.invalid/", "custom://shop.invalid", "https://user@shop.invalid/", ""] {
+            let controller = ExternalWebController(url: URL(string: value), appVersion: AppWeb.appVersion,
+                                                   deps: recorder.deps()) {}
+            controller.start()
+            XCTAssertTrue(controller.unavailable)
+            XCTAssertEqual(controller.displayHost, "")
+            controller.teardown()
+        }
+    }
+
     func testLivePolicySwitchesDoNotOpenAMatchedBrowserExitOrAllowADownload() throws {
         let recorder = ExternalRecorder()
         let deps = recorder.deps()

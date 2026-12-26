@@ -28,28 +28,33 @@ struct WebErrorView: View {
     let onClose: () -> Void
 
     var body: some View {
-        VStack(spacing: CouliSpacing.s4) {
-            Text(verbatim: text("external_page.load_failed"))
-                .couliFont(.body)
-                .foregroundColor(CouliColor.textPrimary)
-                .multilineTextAlignment(.center)
-                .accessibilityIdentifier("web.error.message")
-            HStack(spacing: CouliSpacing.s4) {
-                Button(action: onRetry) {
-                    Text(verbatim: text("external_page.retry"))
-                        .frame(minWidth: CouliHitTarget.minimum, minHeight: CouliHitTarget.minimum)
-                }
-                .accessibilityIdentifier("web.error.retry")
-                Button(action: onClose) {
-                    Text(verbatim: text("external_page.close"))
-                        .frame(minWidth: CouliHitTarget.minimum, minHeight: CouliHitTarget.minimum)
-                }
-                .accessibilityIdentifier("web.error.close")
+        ViewThatFits(in: .vertical) {
+            message.fixedSize(horizontal: false, vertical: true)
+            ScrollView {
+                message.frame(maxWidth: .infinity)
             }
         }
-        .padding(CouliSpacing.s6)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(CouliColor.backgroundCanvas.ignoresSafeArea())
+    }
+
+    private var message: some View {
+        VStack(spacing: CouliSpacing.s4) {
+            Text(verbatim: text("external_page.load_failed"))
+                .couliFont(.body, weight: .couliBold)
+                .foregroundColor(CouliColor.textPrimary)
+                .multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("web.error.message")
+            VStack(spacing: CouliSpacing.s3) {
+                CouliButton(text("external_page.retry"), fillsWidth: true, action: onRetry)
+                    .accessibilityIdentifier("web.error.retry")
+                CouliButton(text("external_page.close"), kind: .secondary, fillsWidth: true, action: onClose)
+                    .accessibilityIdentifier("web.error.close")
+            }
+            .frame(maxWidth: CouliPendingTokenMetric.webErrorActionWidth)
+        }
+        .padding(CouliSpacing.s6)
     }
 }
 
@@ -134,6 +139,8 @@ public struct TrustedWebScreen: View {
             WebViewHost(webView: controller.webView)
                 .id(ObjectIdentifier(controller.webView))
                 .accessibilityIdentifier("web.trusted.webview")
+                .allowsHitTesting(!controller.loadFailed)
+                .accessibilityHidden(controller.loadFailed)
             if controller.loadFailed {
                 WebErrorView(onRetry: controller.retry, onClose: controller.close)
             }
@@ -223,7 +230,7 @@ public struct ExternalWebScreen: View {
             if !controller.isFullscreen {
                 VStack(spacing: 0) {
                     NavBar(
-                        title: controller.host ?? "", backLabel: backLabel, foreground: navStyle.foreground,
+                        title: controller.displayHost, backLabel: backLabel, foreground: navStyle.foreground,
                         onBack: controller.goBack
                     ) {
                         Button(action: controller.close) {
@@ -250,6 +257,8 @@ public struct ExternalWebScreen: View {
             ZStack(alignment: .bottom) {
                 WebViewHost(webView: controller.webView)
                     .accessibilityIdentifier("web.external.webview")
+                    .allowsHitTesting(!(controller.loadFailed || controller.unavailable))
+                    .accessibilityHidden(controller.loadFailed || controller.unavailable)
                 if controller.productTask != nil {
                     ProgressView()
                         .frame(maxWidth: .infinity, maxHeight: .infinity)

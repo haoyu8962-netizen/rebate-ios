@@ -92,6 +92,9 @@ public enum CouliScrim {
 /// 设计稿（GUIDE §3、§6、§7）规定、但锁定令牌（v0.5.1）里还没有的尺寸，写字面值集中在这里，组件不散写数字。
 /// 待 DSX-02 令牌 v0.6.0 补上（tag padding、image frame、sheet handle）后由 DSX-120 改读令牌。
 public enum CouliPendingTokenMetric {
+    /// WebPageError、ExternalPageError 画板中重试与关闭按钮的最大宽度。
+    public static let webErrorActionWidth: CGFloat = 240
+
     /// ProductAuthSheet 与 ProductJumpTip-v2 的正文要点直径。
     public static let purchaseBullet: CGFloat = 5
 

@@ -94,6 +94,17 @@ public final class ExternalWebController: NSObject, ObservableObject {
     public static let page = "ExternalPage"
 
     @Published public internal(set) var host: String?
+
+    /// 首屏没加载出来时只展示初始 HTTPS 主机。跳转失败沿用最后已提交页面的主机。
+    var displayHost: String {
+        if let host {
+            return host
+        }
+        guard loadFailed || unavailable, let url = initialURL, url.scheme?.lowercased() == "https",
+              url.user == nil, url.password == nil else { return "" }
+        return url.host ?? ""
+    }
+
     @Published public internal(set) var notice: ExternalWebNotice?
     @Published public internal(set) var loadFailed = false
     /// 规则表为空或第一个 URL 不能在容器里打开：整个容器不加载页面。
@@ -375,19 +386,4 @@ public final class ExternalWebController: NSObject, ObservableObject {
         deps.track(TrackerEvents.externalPageBlockedNav(page: Self.page, kind: .download, frame: frame))
         notice = .downloadUnsupported
     }
-}
-
-/// 一次导航判定的记录（诊断与测试用）。
-public struct NavigationTrace: Equatable {
-    public enum Policy: Equatable {
-        case allow
-        case cancel
-        /// 取消原导航，改由容器以程序方式重新发起（不触发通用链接）。
-        case reissue
-    }
-
-    public let url: String
-    public let type: WKNavigationType
-    public let frame: TrackerEvents.ExternalPageNavHost.FrameValue
-    public let policy: Policy
 }

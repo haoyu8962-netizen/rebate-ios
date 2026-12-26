@@ -20,6 +20,29 @@ final class WebTradeFlowTests: XCTestCase, TradeUITest {
         return app
     }
 
+    func testExternalLoadErrorShowsHostRetriesAndReturnsToTrustedPage() {
+        let app = web()
+        let link = app.links["站外链接"]
+        XCTAssertTrue(link.waitForExistence(timeout: 8))
+        link.tap()
+        let retry = element(app, "web.error.retry")
+        let close = element(app, "web.error.close")
+        XCTAssertTrue(retry.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["outside.invalid"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'from=sample'")).firstMatch
+            .exists)
+        XCTAssertGreaterThanOrEqual(retry.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(close.frame.height, 44)
+        XCTAssertLessThan(retry.frame.maxY, close.frame.minY)
+        retry.tap()
+        UIWait.until("重试失败仍可关闭外部页面", ceiling: 15) {
+            close.exists && close.isHittable && retry.exists && retry.isHittable
+        }
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["变价商品"].waitForExistence(timeout: 8))
+    }
+
     func testRealWebTapPriceCancelAndIndependentBindingQuery() {
         let app = web()
         app.buttons["变价商品"].tap()
