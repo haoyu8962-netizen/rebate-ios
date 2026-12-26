@@ -63,42 +63,46 @@ struct PhoneNumberField<Focus: Hashable>: View {
         focus.wrappedValue != focusValue && !text.wrappedValue.isEmpty
     }
 
+    /// 预览可横滑查看末几位，轻点整行仍聚焦到真正的输入框。读屏只保留系统输入框。
+    private var readout: some View {
+        GeometryReader { box in
+            ScrollView(.horizontal, showsIndicators: false) {
+                Button {
+                    focus.wrappedValue = focusValue
+                } label: {
+                    Text(verbatim: text.wrappedValue)
+                        .couliFont(.title)
+                        .foregroundColor(CouliColor.textPrimary)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.horizontal, CouliSpacing.s3)
+                        .frame(minWidth: box.size.width, minHeight: box.size.height, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(CouliPlainButtonStyle())
+                .disabled(locked)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
     private var inputRow: some View {
         HStack(spacing: 0) {
-            TextField(text: text, prompt: Text(verbatim: placeholder)) {
-                Text(verbatim: label)
-            }
-            .couliFont(.title)
-            .foregroundColor(showsReadout ? Color.clear : CouliColor.textPrimary)
-            .keyboardType(.phonePad)
-            .textContentType(.telephoneNumber)
-            .disabled(locked)
-            .padding(.horizontal, CouliSpacing.s3)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .overlay(alignment: .leading) {
-                if showsReadout {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        Text(verbatim: text.wrappedValue)
-                            .couliFont(.title)
-                            .foregroundColor(CouliColor.textPrimary)
-                            .lineLimit(1)
-                            .fixedSize()
-                            .padding(.horizontal, CouliSpacing.s3)
-                            .frame(maxHeight: .infinity)
+            CouliTextField.phoneInput(label, text: text, prompt: Text(verbatim: placeholder))
+                .couliFont(.title)
+                .foregroundColor(showsReadout ? Color.clear : CouliColor.textPrimary)
+                .disabled(locked)
+                .padding(.horizontal, CouliSpacing.s3)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .overlay(alignment: .leading) {
+                    if showsReadout {
+                        readout
                     }
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        if !locked {
-                            focus.wrappedValue = focusValue
-                        }
-                    }
-                    .accessibilityHidden(true)
                 }
-            }
-            .focused(focus, equals: focusValue)
-            .accessibilityLabel(Text(verbatim: label + " " + prefix))
-            .accessibilityHint(Text(verbatim: hint))
-            .accessibilityIdentifier(identifier)
+                .focused(focus, equals: focusValue)
+                .accessibilityLabel(Text(verbatim: label + " " + prefix))
+                .accessibilityHint(Text(verbatim: hint))
+                .accessibilityIdentifier(identifier)
             if showsClear {
                 Button(action: onClear) {
                     CouliIconView(.close, size: CouliComponentMetric.iconMedium)

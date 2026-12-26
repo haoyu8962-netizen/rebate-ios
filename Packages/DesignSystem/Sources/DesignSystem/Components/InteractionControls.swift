@@ -101,6 +101,13 @@ public struct CouliTextField: View {
         Text(verbatim: title).foregroundColor(CouliColor.textSecondary)
     }
 
+    /// 登录、绑定和通用表单共用单行电话输入框。字号、边框和清除按钮留给外层布局。
+    public static func phoneInput(_ title: String, text: Binding<String>, prompt: Text) -> some View {
+        TextField(text: text, prompt: prompt) { Text(verbatim: title) }
+            .keyboardType(.phonePad)
+            .textContentType(.telephoneNumber)
+    }
+
     @ViewBuilder
     private var field: some View {
         switch kind {
@@ -110,9 +117,7 @@ public struct CouliTextField: View {
             TextField(text: $text, prompt: prompt, axis: .vertical) { Text(verbatim: title) }
                 .lineLimit(2...5)
         case .phone:
-            TextField(text: $text, prompt: prompt) { Text(verbatim: title) }
-                .keyboardType(.phonePad)
-                .textContentType(.telephoneNumber)
+            Self.phoneInput(title, text: $text, prompt: prompt)
         case .verificationCode:
             TextField(text: $text, prompt: prompt) { Text(verbatim: title) }
                 .keyboardType(.numberPad)
