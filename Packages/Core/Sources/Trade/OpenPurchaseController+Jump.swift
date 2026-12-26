@@ -9,25 +9,30 @@ public extension OpenPurchaseController {
     func confirm(_ ticket: PurchaseDialogTicket?) {
         guard isCurrentDialog(ticket), let dialog = state.dialog else { return }
         let jump = ready
+        defer { endConversionIfIdle() }
         switch dialog {
         case .confirmPrice, .confirmRebateGone, .compareNoRebate:
             hideDialog()
             // 先校验方案、来源与尝试，再有任何副作用（发许可、续执行；iOS RC-06）
             guard let jump = validPlan(jump) else { return }
-            if purchasable(latestCard(jump.attempt), notify: true) {
-                grantPermit(jump.attempt)
-                proceed(jump)
+            guard purchasable(latestCard(jump.attempt), notify: true) else {
+                ready = nil
+                return
             }
+            grantPermit(jump.attempt)
+            proceed(jump)
         case let .jumpTip(platform):
             hideDialog()
             // 先校验方案（同一平台）、来源与尝试，**之后**才记已读、排队 markTipRead（iOS RC-06：换账号后确认旧弹窗零请求、缓存不变）
             guard let jump = validPlan(jump), jump.attempt.platform == platform else { return }
             // 已读请求带获取方案时固定的请求归属，网络层发送前只比较（换代零发送）
             tips.markRead(platform, expected: jump.request)
-            if purchasable(latestCard(jump.attempt), notify: true) {
-                grantPermit(jump.attempt)
-                execute(jump)
+            guard purchasable(latestCard(jump.attempt), notify: true) else {
+                ready = nil
+                return
             }
+            grantPermit(jump.attempt)
+            execute(jump)
         default:
             hideDialog()
         }
@@ -61,6 +66,7 @@ public extension OpenPurchaseController {
         }
         ready = nil
         revokePermit()
+        endConversionIfIdle(.cancelled)
     }
 
     /// 「将通过浏览器打开」的【取消】。`ticket`：渲染时捕获的提示编号（r3g NEW-02）；不是当前这次提示就什么都不做。
@@ -86,7 +92,10 @@ extension OpenPurchaseController {
             guard let self else { return }
             let show = await tips.shouldShow(jump.attempt.platform, expected: jump.request)
             // 等待之后复核许可：期间进入后台、被覆盖、离开、再点了别的都不再继续（共性第 3 条）
-            guard allowed(granted), ready === jump else { return }
+            guard allowed(granted), ready === jump else {
+                conversion?.finish(.cancelled)
+                return
+            }
             // 等待期间来源变了：作废旧方案（iOS RC-06）
             guard originCurrent(jump.origin) else {
                 dropStalePlan()
@@ -95,6 +104,7 @@ extension OpenPurchaseController {
             // 续执行路径外跳前也查最新平台状态与下架（共性第 32 条）
             guard purchasable(latestCard(jump.attempt), notify: true) else {
                 ready = nil
+                conversion?.finish(.failed)
                 return
             }
             if show {
@@ -117,6 +127,7 @@ extension OpenPurchaseController {
         guard purchasable(latestCard(jump.attempt), notify: true) else { return }
         // 来源是获取这份方案时固定的那一份：完成事件原样带着它交付（持有者只比较），不在外跳或完成时重新取
         let origin = jump.origin
+        executingJump = jump
         Task { @MainActor [weak self] in
             guard let self else { return }
             let outcome = await executor.execute(
@@ -137,8 +148,12 @@ extension OpenPurchaseController {
                 },
                 confirmBrowser: { [weak self] in await self?.confirmBrowser(granted) ?? false }
             )
+            if executingJump === jump {
+                executingJump = nil
+            }
             guard !left else { return }
             afterJump(jump, outcome, origin: origin)
+            conversion?.finish(originCurrent(origin) ? .from(outcome) : .failed)
         }
     }
 
@@ -156,11 +171,12 @@ extension OpenPurchaseController {
 
     /// 来源仍是当前（只比较；没接持有者时两边都是 nil）。
     func originCurrent(_ origin: String?) -> Bool {
-        jumpOrigin?() == origin
+        jumpOrigin?() == origin && (conversion?.valid ?? true)
     }
 
     /// 作废来源已变的旧方案：撤销许可，提示重新点购买取新方案（与方案过期同一提示，iOS RC-06）。
     func dropStalePlan() {
+        conversion?.finish(.failed)
         ready = nil
         revokePermit()
         toast(PurchaseTextKeys.jumpExpired)

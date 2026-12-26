@@ -5,7 +5,8 @@ import Generated
 extension OpenPurchaseController {
     /// 03 §4.5：超时重试仍属这一次点击。已撤销的加载请求不再占住入口。
     public var transactionBusy: Bool {
-        !left && (busy || state.phase == .timeout || ready != nil || awaitingAuthReturn)
+        !left && (busy || state.phase == .timeout || executingJump != nil || (ready != nil && permit != nil)
+            || awaitingAuthReturn || authResume != nil || calls.count(group: Self.authGroup) > 0)
     }
 
     var busy: Bool {
@@ -43,12 +44,13 @@ extension OpenPurchaseController {
     /// 购买待办的参数。待办按发起页面与购买尝试归属（共性第 44 条）：`owner` 是本页执行器的标识，`attempt` 是登记它的那次点击编号
     /// （补同意的待办还没发请求，不带）。所有页面共用 Router 的同一份记录，清除、计时、消费前都先核对归属。
     func pendingParams(
-        _ target: TradeObject, linkId: String, key: String?, kind: String, attempt: PurchaseAttempt?
+        _ target: TradeObject, linkId: String?, key: String?, kind: String, attempt: PurchaseAttempt?
     ) -> TradeObject {
         var fields: TradeObject = [
-            "kind": kind, "link_id": linkId, "platform": TJSON.string(target["platform"]) ?? "",
+            "kind": kind, "platform": TJSON.string(target["platform"]) ?? "",
             PurchasePendingKeys.owner: pageToken,
         ]
+        fields["link_id"] = linkId
         if let attempt {
             fields[PurchasePendingKeys.attempt] = String(attempt.click)
         }
@@ -152,6 +154,7 @@ extension OpenPurchaseController {
 
     /// 旧弹窗作废（APP-08 iOS NEW-02）：只关弹窗、撤销许可、提示重新点购买；不清授权上下文与待办、不发任何请求。
     func dropStaleDialog() {
+        conversion?.finish(.failed)
         hideDialog()
         revokePermit()
         toast(PurchaseTextKeys.jumpExpired)

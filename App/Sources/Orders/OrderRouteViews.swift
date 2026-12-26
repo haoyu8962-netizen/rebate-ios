@@ -155,6 +155,7 @@ struct H5RouteView: View {
         H5RouteContainer(web: web, destination: destination) {
             router.close(destination)
         }
+        .modifier(WebTradeOverlay(presentation: web.pageTrade, id: destination.id))
         .modifier(WebImagePresentation(preview: web.imagePreview, id: destination.id))
         .background {
             if destination.route == "InviteShare" {
@@ -171,6 +172,11 @@ private struct H5RouteContainer: View {
 
     init(web: AppWeb, destination: RouteDestination, onClose: @escaping @MainActor () -> Void) {
         _controller = StateObject(wrappedValue: {
+            #if DEBUG && !STAGING
+            if let fixture = DebugWebTradeFixture.controller(web: web, destination: destination, onClose: onClose) {
+                return fixture
+            }
+            #endif
             let route = destination.route ?? ""
             let params = destination.params
             let controller = web.makeTrustedController(
@@ -189,6 +195,13 @@ private struct H5RouteContainer: View {
         TrustedWebScreen(controller: controller)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("h5.container")
-            .task { controller.start() }
+            .task {
+                #if DEBUG && !STAGING
+                if DebugWebTradeFixture.startIfNeeded(controller) {
+                    return
+                }
+                #endif
+                controller.start()
+            }
     }
 }

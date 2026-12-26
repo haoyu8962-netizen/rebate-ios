@@ -86,6 +86,8 @@ public final class OpenPurchaseController: ObservableObject {
     var permit: Permit?
     /// 最近一次成功响应（确认后外跳、比价弹窗用）。
     var ready: ReadyJump?
+    var executingJump: ReadyJump?
+    var conversion: PageConversionCall?
     /// 当前弹窗的固定来源（APP-08 iOS NEW-02）：产生它的购买尝试与那次尝试的固定来源 / 请求归属、无返利原因。弹窗上的【重试】
     /// 【仍去购买（无返利）】先与它核对，来源或尝试变了即作废弹窗，零请求。
     var dialogOrigin: DialogOrigin?
@@ -150,7 +152,7 @@ public final class OpenPurchaseController: ObservableObject {
 
     final class AuthContext {
         let code: Int
-        let linkId: String
+        let linkId: String?
         let data: TradeObject
         let attempt: PurchaseAttempt
         /// 拿到授权码的那次获取方案时固定的来源（iOS RC-06）：授权的每一步（去授权、重查、自动执行）都先与它比较。
@@ -160,7 +162,7 @@ public final class OpenPurchaseController: ObservableObject {
         let request: RequestOwnership?
 
         init(
-            code: Int, linkId: String, data: TradeObject, attempt: PurchaseAttempt, origin: String? = nil,
+            code: Int, linkId: String?, data: TradeObject, attempt: PurchaseAttempt, origin: String? = nil,
             request: RequestOwnership? = nil
         ) {
             self.code = code

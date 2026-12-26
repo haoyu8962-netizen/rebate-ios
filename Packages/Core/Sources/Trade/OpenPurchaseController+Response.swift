@@ -5,6 +5,7 @@ import Generated
 extension OpenPurchaseController {
     func settle(_ result: ApiResult, attempt: PurchaseAttempt, origin: String? = nil,
                 request: RequestOwnership? = nil) {
+        defer { endConversionIfIdle() }
         // 获取方案期间来源变了（换账号、切环境、换执行器）：旧方案作废，不更新卡片、不外跳、不弹确认（iOS RC-06）
         guard originCurrent(origin) else {
             ready = nil
@@ -55,7 +56,9 @@ extension OpenPurchaseController {
             attempt.card, noRebateConfirmed: attempt.noRebate
         ))
         patchCard(attempt, data)
-        guard let attemptId = TJSON.string(data["attempt_id"]), let plan = TJSON.object(data["jump"]) else {
+        guard let attemptId = TJSON.string(data["attempt_id"]), !attemptId.isEmpty,
+              let linkId = attempt.responseLink(data, replacement: outcome.replaceLinkId), !linkId.isEmpty,
+              let plan = TJSON.object(data["jump"]) else {
             // 契约必填字段缺失：保守不外跳
             toast(PurchaseTextKeys.generic, traceId: traceId)
             return
@@ -63,7 +66,7 @@ extension OpenPurchaseController {
         let jump = ReadyJump(
             plan: plan, identity: PurchaseIdentity(
                 attemptId: attemptId,
-                linkId: outcome.replaceLinkId ?? attempt.linkId,
+                linkId: linkId,
                 // link_jump 的账号归属固定为这次尝试的请求归属（r3g NEW-06）
                 owner: request
             ),
@@ -99,12 +102,7 @@ extension OpenPurchaseController {
         let outcome = OpenErrorAction.map(code: code, data: data)
         switch outcome.actionRaw {
         case OpenErrorActions.login:
-            // 1xxxx：登录后沿用原键重放（BR-ID-10 细则），登记 pending_action 后进登录页
-            pending.register(pendingParams(
-                attempt.card, linkId: attempt.linkId, key: attempt.key, kind: PurchasePendingKeys.kindLogin,
-                attempt: attempt
-            ))
-            env.open(route: PurchaseRoutes.login, params: [:])
+            requireLogin(attempt)
         case OpenErrorActions.authSheet, OpenErrorActions.authJump:
             authRequired(code: code, data: data, attempt: attempt, origin: origin)
         case OpenErrorActions.notice:
@@ -139,6 +137,19 @@ extension OpenPurchaseController {
     }
 
     /// 30101 / 30102 / 30111：记下授权上下文，弹 AuthSheet 或二选一（BR-ID-18）。
+    private func requireLogin(_ attempt: PurchaseAttempt) {
+        if let conversion {
+            conversion.finish(.loginRequired)
+            return
+        }
+        // 1xxxx：登录后沿用原键重放（BR-ID-10 细则），登记 pending_action 后进登录页
+        pending.register(pendingParams(
+            attempt.card, linkId: attempt.linkId, key: attempt.key, kind: PurchasePendingKeys.kindLogin,
+            attempt: attempt
+        ))
+        env.open(route: PurchaseRoutes.login, params: [:])
+    }
+
     private func authRequired(code: Int, data: TradeObject, attempt: PurchaseAttempt, origin: String?) {
         let platform = attempt.platform
         keys.authRequired(code: code)

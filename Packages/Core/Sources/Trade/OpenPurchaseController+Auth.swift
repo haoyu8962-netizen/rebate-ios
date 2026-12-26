@@ -244,6 +244,7 @@ extension OpenPurchaseController {
     /// 有效期内（BR-ID-10，10 分钟）且仍是本页这次尝试登记的（没被别的页面的新待办取代，共性第 44 条），通过后才消费一次；过期或被
     /// 取代即放弃（过期的由待办记录自己删除，被取代的是别人的不动）。恢复用原点击的卡（报价基准与 link_id，共性第 24 条）。
     func authorized(_ context: AuthContext, _ gen: Int) {
+        defer { endConversionIfIdle() }
         guard authCurrent(context, gen) else { return }
         authContext = nil
         authGen += 1
@@ -261,6 +262,7 @@ extension OpenPurchaseController {
         whenForeground(.auth) { [weak self] in
             guard let self, authResume === context else { return }
             authResume = nil
+            defer { endConversionIfIdle() }
             guard resumeStillMine(context, resumeGen) else {
                 dropAuthPending(context)
                 return
@@ -359,6 +361,7 @@ public extension OpenPurchaseController {
     func onBackground() {
         guard foreground else { return }
         foreground = false
+        pageEnteredBackground()
         backgroundCount += 1
         authPermit = false
         revokePermit()
@@ -374,6 +377,7 @@ public extension OpenPurchaseController {
     func leave() {
         guard !left else { return }
         left = true
+        conversion?.finish(.cancelled)
         interrupt = LateResponsePolicy.leave
         revokePermit()
         deferred.removeAll()

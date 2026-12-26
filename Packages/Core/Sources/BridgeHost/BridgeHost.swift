@@ -67,14 +67,14 @@ public final class BridgeHost {
         "ui.toast", "ui.showLoading", "ui.hideLoading", "ui.setNavBar", "nav.open", "nav.close",
         "clipboard.write", "clipboard.read", "clipboard.setAutoDetect", "perm.getPushStatus", "perm.request",
         "track.event", "share.open", "media.saveImage", "media.previewImage",
-        "trade.openProduct", "trade.authorize", "ext.openBrowser", "cs.open",
+        "trade.openProduct", "trade.authorize", "trade.convertAndOpen", "ext.openBrowser", "cs.open",
     ]
 
     /// 本任务不实现、准入通过后返回 90001 的方法与负责的任务（不臆造实现）：
-    /// TODO(APP-07) trade.convertAndOpen（TradeJump）；ext.openApp 当前所有目标均为 trade_only。
+    /// ext.openApp 当前所有目标均为 trade_only，协议层返回 90403。
     /// P1：trade.openUnionActivity、ext.openMiniProgram、media.scan、media.uploadImage（since 全为 null，不声明）。
     public static let notImplementedTasks: [String: String] = [
-        "trade.convertAndOpen": "APP-07", "ext.openApp": "APP-07",
+        "ext.openApp": "APP-07",
     ]
 
     /// 强更未知时照常执行的只读方法（03 §4.4「未知状态下的桥调用」第一类）。

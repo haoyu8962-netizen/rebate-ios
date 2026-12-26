@@ -85,7 +85,8 @@ extension PurchaseOverlay {
                 icon: failed ? .alert : nil
             ) {
                 bodyText(text.text(
-                    failed ? PurchaseKeys.authFailedBody : PurchaseKeys.authDeclinedBody,
+                    controller.isPageConversion ? PurchaseKeys.authReason :
+                        (failed ? PurchaseKeys.authFailedBody : PurchaseKeys.authDeclinedBody),
                     platform: platform
                 ))
             } buttons: {
@@ -93,11 +94,17 @@ extension PurchaseOverlay {
                     actions.retry()
                 }
                 .accessibilityIdentifier("purchase.auth.retry")
-                CouliButton(text.text(PurchaseKeys.buyNoRebate), kind: .secondary, isEnabled: !state.rateLimited,
-                            fillsWidth: true) {
-                    actions.noRebate()
+                if controller.isPageConversion {
+                    CouliButton(text.text(PurchaseKeys.cancel), kind: .secondary, fillsWidth: true) { actions.dismiss()
+                    }
+                    .accessibilityIdentifier("purchase.auth.cancel")
+                } else {
+                    CouliButton(text.text(PurchaseKeys.buyNoRebate), kind: .secondary, isEnabled: !state.rateLimited,
+                                fillsWidth: true) {
+                        actions.noRebate()
+                    }
+                    .accessibilityIdentifier("purchase.auth.noRebate")
                 }
-                .accessibilityIdentifier("purchase.auth.noRebate")
             }
             .accessibilityIdentifier(failed ? "purchase.authFailed" : "purchase.authDeclined")
         case let .authCheckFailed(platform, textKey, traceId, _):
@@ -132,7 +139,7 @@ extension PurchaseOverlay {
         case let .notice(textKey, traceId, noRebate, contact, retry):
             noticeCard(
                 title: text.withTrace(textKey ?? SearchErrorText.genericKey, platform: platform, traceId: traceId),
-                noRebate: noRebate, contact: contact, retry: retry, actions: actions
+                noRebate: noRebate && !controller.isPageConversion, contact: contact, retry: retry, actions: actions
             )
             .accessibilityIdentifier("purchase.notice")
         case .compareNoRebate:
@@ -316,5 +323,29 @@ struct CompareBody: View {
         } else {
             text
         }
+    }
+}
+
+extension PurchaseOverlay {
+    /// 原生列表在购买按钮原位提供超时重试。网页没有这个按钮，用同一张票据决定重试或取消。
+    var webTimeout: some View {
+        let ticket = state.loadingTicket
+        let cancel = {
+            if controller.state.loadingTicket == ticket {
+                controller.dismissTimeout()
+            }
+        }
+        return DialogCard(title: text.text(PurchaseKeys.timeout), icon: .alert) {
+            EmptyView()
+        } buttons: {
+            CouliButton(text.text(PurchaseKeys.retry), fillsWidth: true) {
+                controller.retryAfterTimeout(ticket)
+            }
+            .accessibilityIdentifier("purchase.timeout.retry")
+            CouliButton(text.text(PurchaseKeys.cancel), kind: .secondary, fillsWidth: true, action: cancel)
+                .accessibilityIdentifier("purchase.timeout.cancel")
+        }
+        .frame(maxWidth: PurchaseLayout.maxContentWidth)
+        .accessibilityAction(.escape, cancel)
     }
 }

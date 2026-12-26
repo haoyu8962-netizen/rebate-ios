@@ -155,7 +155,8 @@ public final class PurchaseAttempt {
     /// 点击时的卡片快照。
     public let card: TradeObject
     /// 请求路径里的 link_id。
-    public let linkId: String
+    /// 网页 convert 直到服务端登记后才有 link_id，不能用商品键代替。
+    public let linkId: String?
     /// 请求体（JSON 文本）。
     public let body: String
     public let key: String
@@ -170,7 +171,7 @@ public final class PurchaseAttempt {
     var source: JumpSource?
 
     init(
-        click: Int, card: TradeObject, linkId: String, body: String, key: String, noRebate: Bool,
+        click: Int, card: TradeObject, linkId: String?, body: String, key: String, noRebate: Bool,
         noRebateReason: String?, installed: String, userAuthRetry: Bool
     ) {
         self.click = click

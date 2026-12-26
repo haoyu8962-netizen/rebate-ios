@@ -112,6 +112,11 @@ enum DebugFakeTrade {
                 "items": items, "next_cursor": NSNull(), "has_more": false, "fallback_items": [],
             ]))
         }
+        #if !STAGING
+        if path == "/v1/links/convert", DebugWebTradeFixture.enabled {
+            return webPurchase(request, body)
+        }
+        #endif
         if path.hasPrefix("/v1/links/"), path.hasSuffix("/open") {
             let link = String(path.dropFirst("/v1/links/".count).dropLast("/open".count))
             guard request.value(forHTTPHeaderField: "Authorization") != nil else {
@@ -182,6 +187,22 @@ enum DebugFakeTrade {
     }
 
     // MARK: - open
+
+    #if !STAGING
+    private static func webPurchase(_ request: URLRequest, _ body: [String: Any]) -> Answer {
+        guard request.value(forHTTPHeaderField: "Authorization") != nil,
+              let key = request.value(forHTTPHeaderField: "Idempotency-Key"),
+              body["scene"] as? String == "h5", body["installed"] as? String == "unknown",
+              let product = body["product_key"] as? String, ["tb:t-price", "tb:t-slow"].contains(product)
+        else { return Answer(code: 20001, data: "{}") }
+        let scenario = String(product.dropFirst(3))
+        let result = open(link: scenario, key: key)
+        guard var fields = try? JSONSerialization.jsonObject(with: Data(result.data.utf8)) as? [String: Any]
+        else { return Answer(code: 50001, data: "{}") }
+        fields["link_id"] = scenario
+        return Answer(code: result.code, data: DebugFakeSearch.json(fields), delay: result.delay)
+    }
+    #endif
 
     private static func open(link: String, key: String) -> Answer {
         let replaced = link.hasSuffix("-r1")

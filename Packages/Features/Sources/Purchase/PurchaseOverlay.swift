@@ -69,6 +69,9 @@ public struct PurchaseOverlay: ViewModifier {
                 .accessibilityIdentifier("purchase.opening")
                 .accessibilityAction(.escape) { actions.cancelLoading() }
             }
+            .couliPanel(isPresented: controller.isPageConversion && state.phase == .timeout) {
+                webTimeout
+            }
             .couliPanel(isPresented: state.browserNotice) {
                 ProgressPanel(
                     title: text.text(PurchaseKeys.browserNotice, platform: platform),

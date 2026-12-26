@@ -4,6 +4,7 @@ import Foundation
 /// 契约 operationId（ApiOperations）。
 public enum TradeOperations {
     public static let openLink = "openLink"
+    public static let convertLink = "convertLink"
     public static let getUnionAuthUrl = "getUnionAuthUrl"
     public static let bindUnion = "bindUnion"
     public static let listUnionBindings = "listUnionBindings"

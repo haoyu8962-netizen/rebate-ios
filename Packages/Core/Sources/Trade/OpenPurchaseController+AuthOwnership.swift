@@ -22,6 +22,7 @@ extension OpenPurchaseController {
     /// 授权上下文的来源已不是当前（换账号、切环境、换执行器；iOS RC-06）：世代加 1 作废在途授权，收掉本页的授权会话，删本页这次尝试的待办，关弹层，
     /// 提示重新点购买取新方案；不发任何授权请求、不自动 open。
     func dropStaleAuth(_ context: AuthContext) {
+        conversion?.finish(.failed)
         authGen += 1
         authFlow?.cancelSession()
         if authContext === context {
@@ -63,6 +64,11 @@ extension OpenPurchaseController {
     /// 会话变化 / 切换环境（持有者通知，D10-3931 ③）：只在本页淘宝授权会话挂着、而授权上下文的归属已不是当前时作废这次授权
     /// （`dropStaleAuth`，与会话返回后才核对是同一处置，只是提前）；其余情形（没有授权、bindings 在途、归属没变）什么都不做。
     public func sessionChanged() {
+        if let conversion, !originCurrent(conversion.source.origin) {
+            conversion.finish(.failed)
+            leave()
+            return
+        }
         guard !left, authFlow?.sessionOpen == true, let context = authContext, !authRequestCurrent(context)
         else { return }
         dropStaleAuth(context)
@@ -102,6 +108,7 @@ public extension OpenPurchaseController {
     /// `ticket`：页面渲染时捕获的弹窗票据（r3f NEW-02）。票据不是当前弹窗（旧回调）时什么都不做、不碰新弹窗；是当前弹窗但来源 / 尝试
     /// 已变时作废它。
     func retryPurchase(_ ticket: PurchaseDialogTicket?) {
+        defer { endConversionIfIdle() }
         let dialog = state.dialog
         let owned: DialogOrigin
         switch checkDialog(ticket) {
@@ -127,6 +134,7 @@ public extension OpenPurchaseController {
     /// 先核对弹窗的固定来源与尝试（APP-08 iOS NEW-02），不一致即作废弹窗（不清上下文、零请求）；原因只取自产生弹窗的同一来源。
     /// `ticket`：同 `retryPurchase(_:)`（r3f NEW-02）。
     func buyWithoutRebate(_ ticket: PurchaseDialogTicket?) {
+        guard conversion == nil else { return }
         let owned: DialogOrigin
         switch checkDialog(ticket) {
         case .foreign:

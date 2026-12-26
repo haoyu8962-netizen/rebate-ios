@@ -9,7 +9,7 @@ import UIKit
 /// 仅受信页面的当前文档可启动图片操作。图片地址另按配置的自有域和已验签来源逐一核对。
 extension AppBridgeServices: BridgeImages {
     func previewImages(_ urls: [String], at index: Int) -> BridgeOutcome {
-        guard let web, let container, web.routing.router.path.last?.id == container else {
+        guard let web, let container, web.pageTrade.active == nil, web.routing.router.path.last?.id == container else {
             return .fail(BridgeCode.nativeError)
         }
         guard let targets = mediaTargets(urls) else { return .fail(BridgeCode.notAllowed) }
@@ -23,7 +23,7 @@ extension AppBridgeServices: BridgeImages {
     }
 
     func saveImages(_ urls: [String], isCurrent: @escaping @MainActor () -> Bool) async -> BridgeOutcome {
-        guard let web, let container, web.routing.router.path.last?.id == container,
+        guard let web, let container, web.pageTrade.active == nil, web.routing.router.path.last?.id == container,
               web.imagePreview.active == nil, isCurrent() else { return .fail(BridgeCode.nativeError) }
         guard let targets = mediaTargets(urls) else { return .fail(BridgeCode.notAllowed) }
         let valid = { @MainActor [weak self, weak web] in

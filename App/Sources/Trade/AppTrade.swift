@@ -50,6 +50,7 @@ final class AppTrade {
         weak var manage: AuthManageController?
         var visible: Bool
         var fromWeb = false
+        var observer: AnyCancellable?
     }
 
     /// 发起页回到前台（场景在前台且它是导航栈顶）：APP-08 待跟单卡在外跳回来后拉一次（G07）。
@@ -168,13 +169,14 @@ final class AppTrade {
 
     /// 发起页（详情、搜索）的购买执行器。`updateCard` / `refetchCard` 是这一页的卡片写回。
     func makePurchase(
-        for destination: RouteDestination,
+        for destination: RouteDestination, fromWeb: Bool = false,
         updateCard: @escaping @MainActor (TradeObject, @escaping (TradeObject) -> TradeObject) -> Void,
         refetchCard: @escaping AppPurchaseEnv.Refetch
     ) -> OpenPurchaseController {
         let env = AppPurchaseEnv(trade: self, updateCard: updateCard, refetchCard: refetchCard)
+        let record: PurchasePending = fromWeb ? MemoryPurchasePending() : pending
         let controller = OpenPurchaseController(
-            api: client, executor: executor, ports: ports, env: env, pending: pending, counter: counter, tips: tips,
+            api: client, executor: executor, ports: ports, env: env, pending: record, counter: counter, tips: tips,
             webCode: webCode, baichuan: AppTradeStartup.shared.baichuan
         )
         env.retain = controller
@@ -186,11 +188,13 @@ final class AppTrade {
             return JumpSource(origin: self?.ownershipKey(request), request: request)
         }
         controller.requestCurrent = Self.requestCurrent(client)
-        pages[destination.id] = Page(purchase: controller, manage: nil, visible: true)
+        var page = Page(purchase: controller, manage: nil, visible: true, fromWeb: fromWeb)
         // 弹层从无到有：同步通知剪贴板作废（APP-07 共性第 4 条）；是否在显示一律按此刻仍在栈里的页面现算（不留登记，F-HM-15 教训）
-        controller.$state.map(Self.showsOverlay).removeDuplicates().filter(\.self).sink { [weak self] _ in
-            MainActor.assumeIsolated { self?.onSensitiveOverlay?() }
-        }.store(in: &subscriptions)
+        page.observer = controller.$state.map(Self.showsOverlay).removeDuplicates().filter(\.self)
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated { self?.onSensitiveOverlay?() }
+            }
+        pages[destination.id] = page
         refreshVisibility(path: router.path)
         return controller
     }
@@ -367,6 +371,12 @@ extension AppTrade {
     var transactionBusy: Bool {
         pages.values.contains { page in
             page.fromWeb || page.purchase?.transactionBusy == true || page.manage?.state.busyPlatform != nil
+        }
+    }
+
+    func finishPageTransaction(_ id: UUID, controller: OpenPurchaseController) {
+        if pages[id]?.purchase === controller {
+            pageLeft(id)
         }
     }
 
