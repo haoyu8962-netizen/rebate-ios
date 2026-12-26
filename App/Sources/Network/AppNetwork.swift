@@ -31,6 +31,7 @@ final class AppNetwork {
     let deviceCleaner: DeviceRegistryCleaner
     let tokens: any SessionTokens
     let source: NetworkContextSource
+    var onRegisteredForVersionCheck: (@MainActor () -> Void)?
     private var subscriptions: Set<AnyCancellable> = []
 
     init(
@@ -127,7 +128,9 @@ final class AppNetwork {
             let consent = source.privacy?.pendingFirstConsent
             let outcome = await registry.registerIfNeeded()
             done(outcome.hasCredentials)
-            guard outcome.hasCredentials, let consent, epoch == client.invalidationTicket else { return }
+            guard outcome.hasCredentials, epoch == client.invalidationTicket else { return }
+            onRegisteredForVersionCheck?()
+            guard let consent else { return }
             await reportFirstConsent(consent)
         }
     }

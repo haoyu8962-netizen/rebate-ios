@@ -78,6 +78,7 @@ struct MeAppFixture {
         suiteName: String, defaults: UserDefaults, account: String? = "user-a", scope: String = "full",
         decision: String = "consented", pushToken: String? = nil, registered: Bool = true,
         update checker: StubUpdateChecker = StubUpdateChecker(.success(UpdateFixtures.ok)), phoneKnown: Bool = true,
+        device: (any DeviceCredentials)? = nil,
         configSignKeys: ConfigSignKeys = AppConfig.bundledSignKeys,
         configEnvironmentId: @escaping () -> String = { EnvironmentStore.runtimeEnvironmentId() }
     ) -> MeAppFixture {
@@ -88,7 +89,8 @@ struct MeAppFixture {
         let push = TestPushSource(token: pushToken)
         let store = CountingSessionTokens(tokens)
         let network = AppNetwork(
-            tokens: store, pendingBackend: MemoryPendingKeyBackend(), device: Device(), withdrawalRegistry: withdrawal,
+            tokens: store, pendingBackend: MemoryPendingKeyBackend(), device: device ?? Device(),
+            withdrawalRegistry: withdrawal,
             environmentRegistry: environmentSwitch, credentialsReadable: { runner.credentialsReadable },
             configuration: WalletStubProtocol.configuration()
         )

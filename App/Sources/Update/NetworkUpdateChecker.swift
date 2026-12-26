@@ -6,6 +6,17 @@ import Update
 @MainActor
 final class NetworkUpdateChecker: UpdateChecker {
     private let client: ApiClient
+    private var registrationSerial: UInt64 = 0
+    private var needsDevice = false
+    var retryAfterRegistration: (@MainActor () -> Void)?
+
+    func deviceRegistered() {
+        registrationSerial &+= 1
+        guard needsDevice else { return }
+        needsDevice = false
+        retryAfterRegistration?()
+    }
+
     private let configuration: () -> String?
 
     init(client: ApiClient, configuration: @escaping () -> String?) {
@@ -15,8 +26,20 @@ final class NetworkUpdateChecker: UpdateChecker {
 
     func check(completion: @escaping @MainActor (UpdateCheckOutcome) -> Void) {
         let owner = client.invalidationTicket
-        Task { @MainActor [client, configuration] in
+        let before = registrationSerial
+        needsDevice = false
+        Task { @MainActor [self] in
             let result = await client.send(ApiCall(operationId: "checkAppVersion"), ticket: owner)
+            if client.invalidationTicket == owner, result == .localReject(reason: LocalRejectReason.deviceNotReady) {
+                needsDevice = true
+                completion(.failure)
+                // 注册完成与本地拒绝的回调可能乱序，不能漏掉先到的一次通知。
+                if before != registrationSerial, needsDevice {
+                    needsDevice = false
+                    retryAfterRegistration?()
+                }
+                return
+            }
             guard client.invalidationTicket == owner,
                   case let .success(data?, _, _) = result,
                   let value = Self.parse(data, appUpdate: configuration()) else {

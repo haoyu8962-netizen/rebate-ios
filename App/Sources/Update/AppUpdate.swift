@@ -93,28 +93,6 @@ final class AppUpdate: ObservableObject {
     }
     #endif
 
-    static func makeDistribution(network: AppNetwork, config: AppConfig,
-                                 defaults: UserDefaults = .standard) -> AppUpdate {
-        let checker = NetworkUpdateChecker(client: network.client) { [weak config] in
-            config?.store.value(key: "app_update")
-        }
-        let stores = AppStoreAccess(productID: AppStoreAccess.bundledProductID)
-        return assemble(checker: checker, stores: stores, defaults: defaults)
-    }
-
-    private static func assemble(checker: any UpdateChecker, stores: AppStoreAccess,
-                                 defaults: UserDefaults) -> AppUpdate {
-        let gate = UpdateGate(
-            store: UserDefaultsUpdateStore(defaults: defaults, key: recordKey),
-            clock: PendingActionStore.wallClockMillis,
-            appVersion: AppRouting.appVersion,
-            platform: AppStoreAccess.platform,
-            channel: AppStoreAccess.channel,
-            installSource: stores.installSource
-        )
-        return AppUpdate(gate: gate, checker: checker, stores: stores, clock: PendingActionStore.wallClockMillis)
-    }
-
     // MARK: - 检查时机
 
     /// 环境闸门或隐私结论变化（AppRouting 在通知 Router 之前调用）。
@@ -371,5 +349,32 @@ extension AppUpdate {
         if gate.lastResult == nil, canCheck {
             request()
         }
+    }
+}
+
+extension AppUpdate {
+    static func makeDistribution(network: AppNetwork, config: AppConfig,
+                                 defaults: UserDefaults = .standard) -> AppUpdate {
+        let checker = NetworkUpdateChecker(client: network.client) { [weak config] in
+            config?.store.value(key: "app_update")
+        }
+        let stores = AppStoreAccess(productID: AppStoreAccess.bundledProductID)
+        let update = assemble(checker: checker, stores: stores, defaults: defaults)
+        checker.retryAfterRegistration = { [weak update] in update?.enteredForeground() }
+        network.onRegisteredForVersionCheck = { [weak checker] in checker?.deviceRegistered() }
+        return update
+    }
+
+    private static func assemble(checker: any UpdateChecker, stores: AppStoreAccess,
+                                 defaults: UserDefaults) -> AppUpdate {
+        let gate = UpdateGate(
+            store: UserDefaultsUpdateStore(defaults: defaults, key: recordKey),
+            clock: PendingActionStore.wallClockMillis,
+            appVersion: AppRouting.appVersion,
+            platform: AppStoreAccess.platform,
+            channel: AppStoreAccess.channel,
+            installSource: stores.installSource
+        )
+        return AppUpdate(gate: gate, checker: checker, stores: stores, clock: PendingActionStore.wallClockMillis)
     }
 }

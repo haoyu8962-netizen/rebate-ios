@@ -144,7 +144,8 @@ public enum RequestHeaderPolicy {
         }
         let credentials = privacy == PrivacyRaw.full
         let deviceId = credentials ? state.deviceId.flatMap { $0.isEmpty ? nil : $0 } : nil
-        if operation.signed, deviceId == nil {
+        // 版本检查不签名但 DeviceId 是必填请求头。首次启动由设备注册完成通知补查。
+        if operation.signed || operation.operationId == "checkAppVersion", deviceId == nil {
             return .reject(LocalRejectReason.deviceNotReady)
         }
         // D10-1940 ③（FU-IOS-WITHDRAW-REQUIRES-DEVICE-ID）：隐私撤回记录是设备级（BR-ID-13，以设备为主体；契约不签名、靠 X-Device-Id），

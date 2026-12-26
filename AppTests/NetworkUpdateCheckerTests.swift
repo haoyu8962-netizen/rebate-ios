@@ -38,6 +38,39 @@ final class NetworkUpdateCheckerTests: MeTestCase {
         XCTAssertEqual(requests("GET", path).count, 1)
     }
 
+    func testVersionCheckWaitsForInitialDeviceAndConsumesOneRegistrationNotification() async throws {
+        let device = WithdrawSwitchableDevice()
+        device.set(.missing)
+        let fixture = MeAppFixture.make(suiteName: suiteName, defaults: defaults, account: nil, device: device)
+        script.ok("GET " + path, payload)
+        let update = AppUpdate.makeDistribution(network: fixture.network, config: fixture.config, defaults: defaults)
+        update.conditionsChanged(environmentSettled: true, consented: true, basicMode: false)
+        await waitUntil("设备未就绪时应在本地结束") { !update.gate.isChecking }
+        XCTAssertTrue(requests("GET", path).isEmpty)
+        device.set(.readable)
+        fixture.network.onRegisteredForVersionCheck?()
+        fixture.network.onRegisteredForVersionCheck?()
+        await waitUntil("注册后未补查版本") { update.ui.status == .belowMin }
+        XCTAssertEqual(requests("GET", path).count, 1)
+        let sent = try XCTUnwrap(requests("GET", path).first)
+        XCTAssertEqual(sent.header("X-Device-Id"), "device-fixture-0001")
+        XCTAssertNil(sent.header("Authorization"))
+    }
+
+    func testRegistrationCallbackCannotRestartChecksInBasicMode() async {
+        let device = WithdrawSwitchableDevice()
+        device.set(.missing)
+        let fixture = MeAppFixture.make(suiteName: suiteName, defaults: defaults, account: nil, device: device)
+        let update = AppUpdate.makeDistribution(network: fixture.network, config: fixture.config, defaults: defaults)
+        update.conditionsChanged(environmentSettled: true, consented: true, basicMode: false)
+        await waitUntil("等待首次检查结束") { !update.gate.isChecking }
+        update.conditionsChanged(environmentSettled: true, consented: false, basicMode: true)
+        device.set(.readable)
+        fixture.network.onRegisteredForVersionCheck?()
+        await settle()
+        XCTAssertTrue(requests("GET", path).isEmpty)
+    }
+
     func testBadResponseDoesNotRemovePersistedMinimum() async {
         let fixture = make()
         script.ok("GET " + path, "{}")
