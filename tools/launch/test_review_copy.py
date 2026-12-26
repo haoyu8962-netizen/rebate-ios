@@ -85,6 +85,13 @@ class ReviewCopyTests(unittest.TestCase):
         linked = re.findall(r'href="index.html#note-([a-f0-9]+)"', html)
         self.assertGreater(len(linked), 20)
         self.assertTrue(set(linked).issubset({r["id"] for r in data["rows"]}))
+        items = {r["key"]: r for r in data["rows"] if r["id"] in linked}
+        self.assertEqual("契约对照", items["reverify.id.note"]["section"])
+        self.assertEqual("契约对照", items["appeal.form.desc.order"]["section"])
+        self.assertEqual("账号与副本", items["appeal.note.banned"]["section"])
+        self.assertIn("短信提取码", items["data_copy.detail"]["value"])
+        self.assertIn("risk_notice.data_copy_entry", items)
+        self.assertEqual(html.count('class="scene"'), len(review_policy.SCENES))
         self.assertEqual(len(linked), len(set(linked)))
         self.assertIn("7 天冷静期", html)
         self.assertIn("15 个工作日内办结", html)
@@ -98,6 +105,31 @@ class ReviewCopyTests(unittest.TestCase):
         for key in ("draftEdition", "status"):
             with self.assertRaises(ValueError):
                 review_policy.render({**bundle, key: None}, data)
+
+
+    def test_prior_review_keeps_only_unchanged_text_and_source(self):
+        original = review_copy.row("界面草稿", "data_copy.a", "查看", "A.swift", 5)
+        inventory = {"rows": [dict(original, section="账号与副本", source="A.swift#20")], "version": "new"}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "copy.json"
+
+            def save(rows):
+                raw = json.dumps([[], rows], ensure_ascii=False, sort_keys=True)
+                old = dict(files=[], rows=rows, version=review_copy.digest(raw))
+                path.write_text(json.dumps(old), encoding="utf-8")
+
+            save([original])
+            self.assertEqual([original["id"]], review_copy.compatible_notes(inventory, path)["ids"])
+            for changed in [dict(value="修改"), dict(key="data_copy.b"), dict(source="B.swift#5")]:
+                save([dict(original, **changed)])
+                self.assertEqual([], review_copy.compatible_notes(inventory, path)["ids"])
+            save([original, original])
+            with self.assertRaisesRegex(ValueError, "重复"):
+                review_copy.compatible_notes(inventory, path)
+            save([original])
+            path.write_text(path.read_text().replace("A.swift", "C.swift"))
+            with self.assertRaisesRegex(ValueError, "版本"):
+                review_copy.compatible_notes(inventory, path)
 
 
 if __name__ == "__main__":

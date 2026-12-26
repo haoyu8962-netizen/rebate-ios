@@ -25,6 +25,16 @@ SCENES = (
     ("首次提现与劳务协议", "送审包只有用户协议和隐私政策。这里只列出签署提示。劳务协议全文、适用版本和签署凭证仍须单独核实。", (
         ("用户协议第 5 条", "agreement-5"),
     ), ("labor.intro", "labor.check", "labor.unavailable")),
+    ("旧号身份核实", "与首次实名分开核对。请确认号码比对、失败次数限制及人工处理说明。第三方重新授权文案仅供核对，当前未开放相应渠道。", (
+        ("信息收集", "privacy-3"), ("信息保护", "privacy-9"), ("权利与注销", "privacy-10"),
+    ), ("reverify.desc", "reverify.id.note", "reverify.id.fail_limit", "reverify.manual.desc", "reverify.oauth.desc")),
+    ("下载个人信息副本", "核对副本生成时间、有效期和短信提取码。第二稿写明临时下载文件 24 小时后失效。界面按服务端返回的到期时间展示，正式服务仍需验证。", (
+        ("保存期限", "privacy-8"), ("权利与注销", "privacy-10"),
+    ), ("risk_notice.data_copy_entry", "data_copy.detail", "data_copy.generated", "data_copy.expires",
+        "data_copy.unavailable", "data_copy.failed")),
+    ("账号与订单申诉", "请核对申诉会收集哪些信息、如何查看进度、处理期间有哪些限制，以及材料的保存期限。", (
+        ("信息收集", "privacy-3"), ("保存期限", "privacy-8"), ("咨询与投诉", "privacy-12"),
+    ), ("appeal.content_label", "appeal.note.banned", "appeal.note.frozen", "appeal.form.desc.order")),
 )
 
 
@@ -42,7 +52,11 @@ def days():
 def scenes(inventory):
     inputs = defaultdict(list)
     for item in inventory["rows"]:
-        if item["section"] in ("首启与基本模式", "优先核对", "AI 助手"):
+        if item["section"] in ("首启与基本模式", "优先核对", "AI 助手", "账号与副本"):
+            inputs[item["key"]].append(item)
+        elif item["section"] == "契约对照" and item["key"].startswith(
+            ("reverify.", "risk_notice.data_copy_entry", "appeal.form.desc.order")
+        ):
             inputs[item["key"]].append(item)
     variables = days()
     for index, (title, note, refs, keys) in enumerate(SCENES, 1):
@@ -57,7 +71,8 @@ def scenes(inventory):
                 value = row["value"]
                 for var, number in variables.items():
                     value = value.replace(var, number)
-                yield (f'<div class="piece"><p>{escape(value)}</p>'
+                origin = "<small>共用文案字典</small>" if row["section"] == "契约对照" else ""
+                yield (f'<div class="piece">{origin}<p>{escape(value)}</p>'
                        f'<a target="couliNotes" href="index.html#note-{row["id"]}">批注此项 ↗</a></div>')
         yield '</details></section>'
 

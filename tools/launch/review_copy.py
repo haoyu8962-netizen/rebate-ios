@@ -18,9 +18,11 @@ STRING = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
 NAME = re.compile(r'\b(?:let|func)\s+([\w]+)')
 HAN = re.compile(r'[\u3400-\u9fff]')
 SENSITIVE = ("privacy.", "deletion.", "labor.", "realname.", "clipboard.consent.", "perm.")
+ACCOUNT = ("appeal.", "data_copy.", "reverify.", "risk_notice.data_copy_entry")
 CATEGORIES = {
     "privacy": "隐私与授权", "deletion": "注销账号", "realname": "实名认证", "labor": "劳务协议",
     "perm": "权限说明", "clipboard": "剪贴板",
+    "reverify": "身份核实", "data_copy": "个人信息副本", "appeal": "申诉", "risk_notice": "账号状态",
 }
 
 
@@ -57,6 +59,8 @@ def extract(path, text):
         section = "界面草稿"
         if key.startswith(SENSITIVE):
             section = "优先核对"
+        elif key.startswith(ACCOUNT):
+            section = "账号与副本"
         elif path.name == "AgentDraftTexts.swift":
             section = "AI 助手"
         elif path.name == "HomeTextDrafts.swift":
@@ -95,9 +99,9 @@ def inventory():
     raw = check.read(DICT)
     for index, line in enumerate(raw.splitlines(), 1):
         for match in KEY.finditer(line):
-            if match[1].startswith(SENSITIVE):
+            if match[1].startswith(SENSITIVE + ACCOUNT):
                 rows.append(row("契约对照", match[1], decode(match[2]), DICT, index))
-    priority = ["优先核对", "首启与基本模式", "AI 助手", "契约对照", "界面草稿", "首页补充"]
+    priority = ["优先核对", "首启与基本模式", "AI 助手", "账号与副本", "契约对照", "界面草稿", "首页补充"]
     rows.sort(key=lambda item: (priority.index(item["section"]), item["key"], item["source"]))
     seen = set()
     for item in rows:
@@ -110,7 +114,36 @@ def inventory():
     return {"version": version, "files": files, "priorityCount": len(required), "rows": rows}
 
 
-def make_html(data, include_policy=False):
+def compatible_notes(data, previous):
+    """Only carry over annotations for unchanged rows in a verified earlier inventory."""
+    if previous is None:
+        return {}
+    old = json.loads(previous.read_text(encoding="utf-8"))
+    if not isinstance(old, dict) or not all(isinstance(old.get(key), list) for key in ("files", "rows")):
+        raise ValueError("旧文案清单结构有误")
+    version = digest(json.dumps([old["files"], old["rows"]], ensure_ascii=False, sort_keys=True))
+    if version != old.get("version"):
+        raise ValueError("旧文案清单内容与版本不符")
+    if version == data["version"]:
+        return {}
+    current = {r["id"]: r for r in data["rows"]}
+    common, seen = [], set()
+    for row in old["rows"]:
+        if not isinstance(row, dict) or any(not isinstance(row.get(k), str) for k in ("id", "key", "value", "source")):
+            raise ValueError("旧文案清单有不完整的记录")
+        key = row["id"]
+        if key in seen:
+            raise ValueError("旧文案清单有重复记录")
+        seen.add(key)
+        now = current.get(key)
+        if now and row["key"] == now["key"] and row["value"] == now["value"] and (
+            row["source"].rsplit("#", 1)[0] == now["source"].rsplit("#", 1)[0]
+        ):
+            common.append(key)
+    return {"version": version, "ids": common}
+
+
+def make_html(data, include_policy=False, previous=None):
     template = Path(__file__).with_name("review_copy.html").read_text(encoding="utf-8")
     lines = []
     for item in data["rows"]:
@@ -128,16 +161,22 @@ def make_html(data, include_policy=False):
     groups = list(dict.fromkeys(item["section"] for item in data["rows"]))
     buttons = "".join(f'<option>{escape(group)}</option>' for group in groups)
     policy = '<a href="agreements.html">打开协议第二稿与界面文案对照 ↗</a>' if include_policy else ""
+    older = compatible_notes(data, previous)
+    hint = ""
+    if older:
+        hint = (f'<p>可导入上一版（{older["version"][:8]}）未改动的 {len(older["ids"])} 条文案的批注。'
+                '如有文案改变、意见冲突或未找到原文，整份文件都不会导入。导入后请再导出本版批注。</p>')
     return (template.replace("@@POLICY@@", policy)
+            .replace("@@OLDER@@", json.dumps(older)).replace("@@IMPORT_HINT@@", hint)
             .replace("@@VERSION@@", data["version"]).replace("@@FILES@@", files)
             .replace("@@FILECOUNT@@", str(len(data["files"]))).replace("@@PRIORITY@@", str(data["priorityCount"]))
             .replace("@@GROUPS@@", buttons).replace("@@CONTENTS@@", "\n".join(lines)))
 
 
-def export(destination):
+def export(destination, previous=None):
     data = inventory()
     destination.mkdir(parents=True, exist_ok=True)
-    html = make_html(data, review_policy.write(destination, data))
+    html = make_html(data, review_policy.write(destination, data), previous)
     (destination / "copy.json").write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     (destination / "index.html").write_text(html, encoding="utf-8")
     return data
@@ -146,8 +185,10 @@ def export(destination):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("destination", type=Path)
+    parser.add_argument("--previous", type=Path, help="上一份审阅包的 copy.json，仅接收原文未改变的批注")
     try:
-        index = export(parser.parse_args().destination)
+        args = parser.parse_args()
+        index = export(args.destination, args.previous)
         print(len(index["files"]), "个标记文件，", index["priorityCount"], "个优先核对键，",
               len(index["rows"]), "条文本和对照记录")
     except (ValueError, OSError) as error:
