@@ -13,14 +13,14 @@ import XCTest
 enum HomeVectors {
     typealias JSONObject = [String: Any]
 
-    static func root() throws -> JSONObject {
+    static func root(_ filename: String = "home-sdui-vectors.json") throws -> JSONObject {
         var directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent().standardizedFileURL
         while !FileManager.default.fileExists(atPath: directory.appendingPathComponent("contract.lock").path) {
             let parent = directory.deletingLastPathComponent()
             guard parent.path != directory.path else { throw failure("向上找不到 contract.lock") }
             directory = parent
         }
-        let url = directory.appendingPathComponent("specs/home-sdui-vectors.json")
+        let url = directory.appendingPathComponent("specs").appendingPathComponent(filename)
         return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? JSONObject, "向量根不是对象")
     }
 

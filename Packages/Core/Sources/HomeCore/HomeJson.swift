@@ -32,6 +32,11 @@ public enum HomeJson {
         guard let pageKey = HomeValue.text(json["page_key"]), let version = HomeValue.integer(json["version"]),
               version > 0,
               let raw = json["sections"] as? [Any] else { return nil }
+        let published = json["ttl_sec"] != nil
+        if published {
+            guard let ttl = HomeValue.integer(json["ttl_sec"]), (1...Int(Int32.max)).contains(ttl),
+                  version <= Int(Int32.max) else { return nil }
+        }
         var sections: [HomeSection] = []
         var dropped: [HomeDrop] = []
         var skipped: [HomeSkip] = []
@@ -45,18 +50,19 @@ public enum HomeJson {
             guard types.contains(type) else { skipped.append(HomeSkip(id: id, reason: "unknown_type"))
                 continue
             }
-            guard HomeSectionFilter.keep(
-                minAppVersionJsonOrNull: object["min_app_version"],
-                absent: object["min_app_version"] == nil,
-                platform: platform,
-                appVersion: appVersion
-            ) else {
+            guard !published || HomePublishedSection.acceptsVersion(object["min_app_version"], platform: platform),
+                  HomeSectionFilter.keep(
+                      minAppVersionJsonOrNull: object["min_app_version"],
+                      absent: object["min_app_version"] == nil,
+                      platform: platform,
+                      appVersion: appVersion
+                  ) else {
                 skipped.append(HomeSkip(id: id, reason: "min_app_version"))
                 continue
             }
             do {
                 try validateCard(object, id: id, version: cardVersion, ids: &ids)
-                let card = try section(object, id: id, type: type)
+                let card = try section(object, id: id, type: type, published: published)
                 if type == "popup" {
                     guard !hasPopup else { continue }
                     hasPopup = true
@@ -74,11 +80,13 @@ public enum HomeJson {
         guard !id.isEmpty else { throw DecodeFailure.reason("missing_field") }
         guard ids.insert(id).inserted else { throw DecodeFailure.reason("duplicate_id") }
         guard json["version"] != nil else { throw DecodeFailure.reason("missing_version") }
-        guard version == 1 else { throw DecodeFailure.reason("unsupported_version") }
+        guard version == 1 || (version == 2 && json["type"] as? String == "product_grid") else {
+            throw DecodeFailure.reason("unsupported_version")
+        }
     }
 
     enum DecodeFailure: Error { case reason(String) }
-    static func section(_ json: [String: Any], id: String, type: String) throws -> HomeSection {
+    static func section(_ json: [String: Any], id: String, type: String, published: Bool) throws -> HomeSection {
         guard let source = json["data_source"] as? [String: Any], let kind = source["kind"] as? String else {
             throw DecodeFailure.reason("missing_field")
         }
@@ -88,13 +96,19 @@ public enum HomeJson {
             "activity_entry": ["static"],
             "popup": ["static"],
             "notice_bar": ["static", "api"],
-            "product_scroll": ["product_pool"],
-            "product_grid": ["product_pool"],
+            "product_scroll": ["product_pool", "union_material"],
+            "product_grid": ["product_pool", "union_material"],
             "feed_infinite": ["union_material"],
         ]
         guard allowed[type]?.contains(kind) == true else { throw DecodeFailure.reason("bad_value") }
-        guard let props = json["props"] as? [String: Any] ?? (type == "feed_infinite" ? [:] : nil) else {
-            throw DecodeFailure.reason("missing_field")
+        let props: [String: Any]
+        if published {
+            props = try HomePublishedSection.properties(json, type: type, source: source)
+        } else {
+            guard let legacy = json["props"] as? [String: Any] ?? (type == "feed_infinite" ? [:] : nil) else {
+                throw DecodeFailure.reason("missing_field")
+            }
+            props = legacy
         }
         var card = HomeSection(id: id, type: type, source: kind)
         card.title = props["title"] as? String
@@ -106,7 +120,7 @@ public enum HomeJson {
         try configure(&card, props: props, source: source)
         if ["banner", "icon_grid", "activity_entry"].contains(type) {
             guard let items = source["items"] as? [Any] else { throw DecodeFailure.reason("missing_field") }
-            card.items = items.compactMap { item($0, type: type) }
+            card.items = items.compactMap { item($0, type: type, published: published) }
             if type == "activity_entry", card.items.count > 3 {
                 throw DecodeFailure.reason("bad_value")
             }
@@ -147,18 +161,18 @@ public enum HomeJson {
     private static func configureColumns(_ card: inout HomeSection, props: [String: Any]) throws {
         guard props["columns"] != nil else { throw DecodeFailure.reason("missing_field") }
         guard let columns = HomeValue.integer(props["columns"]) else { throw DecodeFailure.reason("bad_type") }
-        guard (card.type == "icon_grid" ? [4, 5] : [2]).contains(columns)
+        guard (card.type == "icon_grid" ? [4, 5] : [1, 2]).contains(columns)
         else { throw DecodeFailure.reason("bad_value") }
         card.columns = columns
     }
 
-    static func item(_ raw: Any, type: String) -> HomeItem? {
+    static func item(_ raw: Any, type: String, published: Bool) -> HomeItem? {
         guard let json = raw as? [String: Any], let action = RouteTargetCheck.target(json["action"]) else { return nil }
         let title = HomeValue.text(json["title"])
         let image = type == "icon_grid" ? HomeEntryValue.picture(json) : HomeValue.image(json["image"])
         switch type {
         case "banner": guard HomeValue.https(image) != nil else { return nil }
-        case "icon_grid": guard title != nil, image != nil else { return nil }
+        case "icon_grid": guard published || title != nil, image != nil else { return nil }
         default: guard title != nil || image != nil else { return nil }
         }
         // 徽标只在金刚区条目上（BR-TEXT-29）；不合法只丢徽标、保留条目（D10-2998 (a)）
@@ -203,6 +217,7 @@ public enum HomeJson {
             throw DecodeFailure.reason("bad_action")
         }
         return HomePopup(image: image, dailyMax: max, startMinute: start, endMinute: end, action: action,
-                         adLabel: HomeAdLabel.of(sectionLabel: adLabel, itemLabel: first?["ad_label"] as? String))
+                         adLabel: HomeAdLabel.of(sectionLabel: adLabel, itemLabel: first?["ad_label"] as? String),
+                         alt: HomePublishedSection.accessibleName(props["alt"]))
     }
 }

@@ -693,6 +693,7 @@ check_lock() {
     echo "rebate-platform：$rp_dir"
     echo "couli：$dt_dir"
     REBATE_PLATFORM_DIR="$rp_dir" COULI_DIR="$dt_dir" "$ROOT/tools/contracts/sync.sh" --check || return 1
+    REBATE_PLATFORM_DIR="$rp_dir" python3 "$ROOT/tools/testing/sync-home-goldens.py" --check || return 1
     echo "锁定提交 $(lock_field rebate_platform.commit | cut -c1-12) 重建逐字节相同、files 哈希相同"
 }
 

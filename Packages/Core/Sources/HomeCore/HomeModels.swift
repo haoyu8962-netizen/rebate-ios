@@ -173,6 +173,7 @@ public struct HomePopupUi: Identifiable, Sendable {
     public let image: String
     public let clickable: Bool
     public let adLabel: String?
+    public let alt: String?
 }
 
 public enum HomeRowKey {

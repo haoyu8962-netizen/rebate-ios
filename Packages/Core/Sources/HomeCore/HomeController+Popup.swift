@@ -38,7 +38,7 @@ public extension HomeController {
             sectionId: section.id,
             image: popup.image,
             clickable: popup.action != nil,
-            adLabel: popup.adLabel
+            adLabel: popup.adLabel, alt: popup.alt
         )
     }
 

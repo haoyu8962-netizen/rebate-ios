@@ -164,7 +164,7 @@ public struct HomePopupView: View {
                 }
                 .frame(width: size.width, height: size.height)
                 .accessibilityElement(children: .contain)
-                .accessibilityLabel(Text(verbatim: HomeVisualRules.popupAccessibilityName))
+                .accessibilityLabel(Text(verbatim: popup.alt ?? HomeVisualRules.popupAccessibilityName))
                 .accessibilityAddTraits(.isModal)
                 .accessibilityAction(.escape, onClose)
                 .accessibilityIdentifier("home.popup")
@@ -202,7 +202,7 @@ public struct HomePopupView: View {
             .overlay(ProductRemoteImage(url: ProductImageSource.url(popup.image)))
             .overlay(alignment: .topLeading) { HomeAdBadge(label: popup.adLabel).padding(CouliSpacing.s2) }
             .contentShape(Rectangle())
-            .accessibilityLabel(Text(verbatim: HomeText.text("home.popup.image")))
+            .accessibilityLabel(Text(verbatim: popup.alt ?? HomeText.text("home.popup.image")))
         if popup.clickable {
             Button(action: onTap) { picture }.buttonStyle(.plain)
         } else {

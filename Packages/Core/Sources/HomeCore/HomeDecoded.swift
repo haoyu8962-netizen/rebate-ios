@@ -1,7 +1,7 @@
 import Foundation
 import Router
 
-// TODO(N-35): SDUI 正式 schema 尚未进契约；仅接受任务书列出的静态结构，不解释额外字段。
+/// 契约发布页与包内保底页共用的展示模型。
 public struct HomePage: Sendable {
     let key: String
     public let version: Int
@@ -64,6 +64,7 @@ struct HomePopup: Sendable {
     let endMinute: Int
     let action: RouteTarget?
     let adLabel: String?
+    var alt: String?
     func inWindow(_ millis: Int64) -> Bool {
         let minute = Int(((millis / 1000 + 8 * 3600) % 86400) / 60)
         return startMinute <= minute && minute < endMinute
