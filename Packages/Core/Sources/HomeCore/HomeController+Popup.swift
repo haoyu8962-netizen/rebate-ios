@@ -2,9 +2,11 @@ import Foundation
 
 public extension HomeController {
     internal func preparePopup(_ section: HomeSection) {
-        guard let popup = section.popup else { return }
+        guard section.active(at: deps.clock()), let popup = section.popup else { return }
         candidate = section
         popupReady = false
+        rebuild()
+        guard candidate != nil else { return }
         let render = state.render
         tasks.begin()
         Task { [self] in
@@ -18,6 +20,21 @@ public extension HomeController {
         }
     }
 
+    /// 候选图可能正在加载、被其他弹层挡住，或界面已展示。到期统一撤掉，迟到的下载回调不能重新打开。
+    internal func updatePopupSchedule(now: Int64, transitions: inout [Int64]) {
+        guard let section = candidate, let popup = section.popup else { return }
+        guard section.active(at: now), preview || popup.inWindow(now) else {
+            state.popup = nil
+            candidate = nil
+            popupReady = false
+            return
+        }
+        if !preview {
+            let midnight = now - ((now + 28_800_000) % 86_400_000)
+            transitions.append(midnight + Int64(popup.endMinute) * 60_000)
+        }
+    }
+
     internal func reconsiderPopup() {
         guard lifetime.valid, deps.identityCheck() == .current else { state.popup = nil
             return
@@ -28,7 +45,7 @@ public extension HomeController {
             return
         }
         guard state.popup == nil, !coldStartShown, popupReady, identity.level != .basic,
-              let section = candidate, let popup = section.popup else { return }
+              let section = candidate, section.active(at: deps.clock()), let popup = section.popup else { return }
         guard preview || (popup.inWindow(deps.clock()) && deps.prefs.shownToday(
             sectionId: section.id,
             nowMs: deps.clock()
@@ -45,7 +62,8 @@ public extension HomeController {
     func popupShown(_ ticket: HomePopupTicket) {
         guard accepts(ticket.render), state.popup?.ticket == ticket, !coldStartShown,
               deps.signals.visible, deps.signals.blockers().isEmpty, let section = candidate else { return }
-        guard deps.identityCheck() == .current else { return }
+        guard deps.identityCheck() == .current, section.active(at: deps.clock()),
+              preview || section.popup?.inWindow(deps.clock()) == true else { return }
         coldStartShown = true
         if !preview, identity.level != .basic {
             _ = deps.prefs.recordShown(sectionId: section.id, nowMs: deps.clock(), ticket: prefsTicket)
@@ -61,6 +79,7 @@ public extension HomeController {
 
     func tapPopup(_ ticket: HomePopupTicket) {
         guard accepts(ticket.render), state.popup?.ticket == ticket, let section = candidate,
+              section.active(at: deps.clock()), preview || section.popup?.inWindow(deps.clock()) == true,
               let action = section.popup?.action else { return }
         let tap = tap(action, section: section.id, slot: 1)
         closePopup(ticket)

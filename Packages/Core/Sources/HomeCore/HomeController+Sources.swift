@@ -5,7 +5,7 @@ import Router
 extension HomeController {
     func loadSection(_ id: String) {
         guard lifetime.valid, let section = page?.sections.first(where: { $0.id == id }),
-              !loadingSections.contains(id) else { return }
+              section.active(at: deps.clock()), !loadingSections.contains(id) else { return }
         guard section.source == "api" || deps.port != nil else { return }
         let render = state.render
         let pageKey = page?.key ?? "home"
@@ -58,6 +58,10 @@ extension HomeController {
         effects(result)
         guard accepts(render) else { return }
         loadingSections.remove(id)
+        guard section.active(at: deps.clock()) else {
+            rebuild()
+            return
+        }
         if case let .success(data?, _, _) = result,
            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let items = json["items"] as? [Any] {
@@ -83,22 +87,27 @@ extension HomeController {
                 }
             }
         } else {
-            let localGate = probe.gated(result)
-            let error = failure(result)
-            state.sectionErrors[id] = error
-            if section.type == "feed_infinite" {
-                feeds[id] = HomeFeedUi(ticket: HomeFeedTicket(render: render, sectionId: id, cursor: cursor),
-                                       failure: localGate ? nil : error)
-                if localGate {
-                    pendingSections.insert(id)
-                }
-            } else if localGate || error.code == 42901 {
-                pendingSections.insert(id)
-            }
+            failSection(section, result: result, render: render, cursor: cursor, localGate: probe.gated(result))
         }
         rebuild()
         if continueSection {
             loadSection(id)
+        }
+    }
+
+    private func failSection(_ section: HomeSection, result: ApiResult, render: HomeRenderTicket,
+                             cursor: String?, localGate: Bool) {
+        let id = section.id
+        let error = failure(result)
+        state.sectionErrors[id] = error
+        if section.type == "feed_infinite" {
+            feeds[id] = HomeFeedUi(ticket: HomeFeedTicket(render: render, sectionId: id, cursor: cursor),
+                                   failure: localGate ? nil : error)
+            if localGate {
+                pendingSections.insert(id)
+            }
+        } else if localGate || error.code == 42901 {
+            pendingSections.insert(id)
         }
     }
 

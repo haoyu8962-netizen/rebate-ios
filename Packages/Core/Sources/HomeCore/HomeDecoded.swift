@@ -27,6 +27,7 @@ struct HomeSection: Sendable {
     var items: [HomeItem] = []
     var notices: [HomeNotice] = []
     var popup: HomePopup?
+    var schedule = HomeSchedule()
 }
 
 struct HomeItem: Sendable {
@@ -39,6 +40,7 @@ struct HomeItem: Sendable {
     var adLabel: String?
     var action: RouteTarget?
     var product: HomeProductUi?
+    var schedule = HomeSchedule()
 }
 
 struct HomeNotice: Sendable {
@@ -65,6 +67,7 @@ struct HomePopup: Sendable {
     let action: RouteTarget?
     let adLabel: String?
     var alt: String?
+    var schedule = HomeSchedule()
     func inWindow(_ millis: Int64) -> Bool {
         let minute = Int(((millis / 1000 + 8 * 3600) % 86400) / 60)
         return startMinute <= minute && minute < endMinute

@@ -84,7 +84,7 @@ public struct PlacementPage: Sendable {
               let props = (section["props"] ?? [String: Any]()) as? [String: Any],
               HomeSectionFilter.keep(minAppVersionJsonOrNull: section["min_app_version"],
                                      absent: section["min_app_version"] == nil, platform: "ios", appVersion: version),
-              let window = Window(section), window.contains(now) else { return nil }
+              let window = HomeSchedule(section), window.contains(now) else { return nil }
         var page = PlacementPage(slot: slot, version: pageVersion, kind: kind, end: window.end,
                                  label: HomeValue.text(section["ad_label"]))
         guard page.read(source, props: props, now: now) else { return nil }
@@ -142,29 +142,6 @@ public struct PlacementPage: Sendable {
 private extension PlacementPage {
     typealias Object = [String: Any]
 
-    struct Window {
-        let start: Int64?
-        let end: Int64?
-
-        init?(_ item: Object) {
-            start = HomeEntryValue.instant(item["start_at"])
-            end = HomeEntryValue.instant(item["end_at"])
-            if item["start_at"] != nil, start == nil {
-                return nil
-            }
-            if item["end_at"] != nil, end == nil {
-                return nil
-            }
-            if let start, let end, start >= end {
-                return nil
-            }
-        }
-
-        func contains(_ now: Int64) -> Bool {
-            (start.map { $0 <= now } ?? true) && (end.map { now < $0 } ?? true)
-        }
-    }
-
     mutating func readPool(_ source: Object, props: Object) -> Bool {
         guard source["kind"] as? String == "product_pool", HomeValue.text(source["pool_id"]) != nil,
               let limit = HomeValue.integer(source["limit"]),
@@ -194,7 +171,7 @@ private extension PlacementPage {
             autoplayMillis = interval
         }
         for (index, raw) in list.enumerated() {
-            guard let item = raw as? Object, let window = Window(item) else {
+            guard let item = raw as? Object, let window = HomeSchedule(item) else {
                 problems.insert("bad_type")
                 continue
             }

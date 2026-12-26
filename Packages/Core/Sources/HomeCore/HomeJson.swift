@@ -110,7 +110,8 @@ public enum HomeJson {
             }
             props = legacy
         }
-        var card = HomeSection(id: id, type: type, source: kind)
+        guard let schedule = HomeSchedule(json) else { throw DecodeFailure.reason("bad_value") }
+        var card = HomeSection(id: id, type: type, source: kind, schedule: schedule)
         card.title = props["title"] as? String
         card.adLabel = json["ad_label"] as? String
         if let more = props["more_action"] {
@@ -167,7 +168,8 @@ public enum HomeJson {
     }
 
     static func item(_ raw: Any, type: String, published: Bool) -> HomeItem? {
-        guard let json = raw as? [String: Any], let action = RouteTargetCheck.target(json["action"]) else { return nil }
+        guard let json = raw as? [String: Any], let schedule = HomeSchedule(json),
+              let action = RouteTargetCheck.target(json["action"]) else { return nil }
         let title = HomeValue.text(json["title"])
         let image = type == "icon_grid" ? HomeEntryValue.picture(json) : HomeValue.image(json["image"])
         switch type {
@@ -178,7 +180,7 @@ public enum HomeJson {
         // 徽标只在金刚区条目上（BR-TEXT-29）；不合法只丢徽标、保留条目（D10-2998 (a)）
         let badge = type == "icon_grid" ? HomeEntryValue.badge(json["badge"]) : nil
         return HomeItem(title: title, subtitle: json["subtitle"] as? String, image: image, alt: json["alt"] as? String,
-                        badge: badge, adLabel: json["ad_label"] as? String, action: action)
+                        badge: badge, adLabel: json["ad_label"] as? String, action: action, schedule: schedule)
     }
 
     static func notice(_ raw: Any) -> HomeNotice? {
@@ -212,12 +214,13 @@ public enum HomeJson {
             throw DecodeFailure.reason("bad_value")
         }
         let first = (source["items"] as? [[String: Any]])?.first
+        guard let schedule = HomeSchedule(first ?? [:]) else { throw DecodeFailure.reason("bad_value") }
         let action = RouteTargetCheck.target(first?["action"])
         if first?["action"] != nil, action == nil {
             throw DecodeFailure.reason("bad_action")
         }
         return HomePopup(image: image, dailyMax: max, startMinute: start, endMinute: end, action: action,
                          adLabel: HomeAdLabel.of(sectionLabel: adLabel, itemLabel: first?["ad_label"] as? String),
-                         alt: HomePublishedSection.accessibleName(props["alt"]))
+                         alt: HomePublishedSection.accessibleName(props["alt"]), schedule: schedule)
     }
 }
