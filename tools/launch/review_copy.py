@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""Export review copies with source locations. Never modifies Swift or approves a draft."""
+import argparse
+import hashlib
+from html import escape
+import json
+from pathlib import Path
+import re
+import sys
+
+import check
+
+EXTRA = ("App/Sources/Agent/AgentDraftTexts.swift", "Packages/Core/Sources/HomeCore/HomeTextDrafts.swift")
+DICT = "contracts/snapshot/contracts/texts.default.json"
+KEY = re.compile(r'"([\w.-]+)"\s*:\s*("(?:[^"\\\n]|\\.)*")')
+STRING = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
+NAME = re.compile(r'\b(?:let|func)\s+([\w]+)')
+HAN = re.compile(r'[\u3400-\u9fff]')
+SENSITIVE = ("privacy.", "deletion.", "labor.", "realname.", "clipboard.consent.", "perm.")
+CATEGORIES = {
+    "privacy": "隐私与授权", "deletion": "注销账号", "realname": "实名认证", "labor": "劳务协议",
+    "perm": "权限说明", "clipboard": "剪贴板",
+}
+
+
+def digest(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def decode(literal):
+    # Keep Swift interpolation visible for the reviewer.
+    return json.loads(literal.replace('\\(', '\\\\('))
+
+
+def row(section, key, value, source, line):
+    location = f"{source}#{line}"
+    fingerprint = digest(json.dumps([source, key, value], ensure_ascii=False))
+    return {"section": section, "key": key, "value": value, "source": location, "id": fingerprint}
+
+
+def extract(path, text):
+    relative = str(path.relative_to(check.ROOT))
+    code = "\n".join("" if line.lstrip().startswith("//") else line for line in text.splitlines())
+    seen = set()
+    for match in KEY.finditer(code):
+        key, value = match.groups()
+        line = code.count("\n", 0, match.start()) + 1
+        seen.add(line)
+        seen.add(code.count("\n", 0, match.end()) + 1)
+        section = "界面草稿"
+        if key.startswith(SENSITIVE):
+            section = "优先核对"
+        elif path.name == "AgentDraftTexts.swift":
+            section = "AI 助手"
+        elif path.name == "HomeTextDrafts.swift":
+            section = "首页补充"
+        yield row(section, key, decode(value), relative, line)
+    if path.name not in ("ShellDraftTexts.swift", "UpdateDraftTexts.swift"):
+        return
+    name = ""
+    for line, code_line in enumerate(code.splitlines(), start=1):
+        if line in seen:
+            continue
+        if found := NAME.search(code_line):
+            name = found[1]
+        for match in STRING.finditer(code_line):
+            if not HAN.search(match[1]):
+                continue
+            section = "首启与基本模式" if path.name.startswith("Shell") else "界面草稿"
+            yield row(section, path.stem + "." + name, decode(match[0]), relative, line)
+
+
+def inventory():
+    drafts = list(check.draft_sources())
+    required = {key for _, text in drafts for key in check.LEGAL_TEXT.findall(text)}
+    rows, files = [], []
+    for path, text in drafts:
+        found = list(extract(path, text))
+        files.append({"path": str(path.relative_to(check.ROOT)), "count": len(found), "sha256": digest(text)})
+        rows.extend(found)
+    extracted = {item["key"] for item in rows if item["section"] == "优先核对"}
+    if extracted != required:
+        raise ValueError(f"需要手动复核这些动态值 {sorted(required ^ extracted)}")
+    for source in EXTRA:
+        path = check.ROOT / source
+        if path.is_file() and path not in {item[0] for item in drafts}:
+            rows.extend(extract(path, check.read(source)))
+    raw = check.read(DICT)
+    for index, line in enumerate(raw.splitlines(), 1):
+        for match in KEY.finditer(line):
+            if match[1].startswith(SENSITIVE):
+                rows.append(row("契约对照", match[1], decode(match[2]), DICT, index))
+    priority = ["优先核对", "首启与基本模式", "AI 助手", "契约对照", "界面草稿", "首页补充"]
+    rows.sort(key=lambda item: (priority.index(item["section"]), item["key"], item["source"]))
+    seen = set()
+    for item in rows:
+        if item["id"] in seen:
+            item["id"] = digest(item["id"] + item["source"])
+        seen.add(item["id"])
+    if len(seen) != len(rows):
+        raise ValueError("存在无法区分的重复文案")
+    version = digest(json.dumps([files, rows], ensure_ascii=False, sort_keys=True))
+    return {"version": version, "files": files, "priorityCount": len(required), "rows": rows}
+
+
+def make_html(data):
+    template = Path(__file__).with_name("review_copy.html").read_text(encoding="utf-8")
+    lines = []
+    for item in data["rows"]:
+        kind = escape(item["section"])
+        path, number = item["source"].rsplit("#", 1)
+        group = CATEGORIES.get(item["key"].split(".")[0], Path(path).stem)
+        lines.append(
+            f'<article data-id="{item["id"]}" data-group="{kind}"><div><b>{escape(group)}</b> · {kind}'
+            f'<code>{escape(item["key"])}</code></div><p>{escape(item["value"])}</p>'
+            f'<details><summary>来源与审阅意见</summary><small>{escape(path)} · 第 {number} 行</small>'
+            f'<label>意见<textarea rows="2" aria-label="{escape(item["key"])} 审阅意见"></textarea></label>'
+            f'</details></article>'
+        )
+    files = "".join(f'<li>{escape(item["path"])} · {item["count"]} 项</li>' for item in data["files"])
+    groups = list(dict.fromkeys(item["section"] for item in data["rows"]))
+    buttons = "".join(f'<option>{escape(group)}</option>' for group in groups)
+    return (template.replace("@@VERSION@@", data["version"]).replace("@@FILES@@", files)
+            .replace("@@FILECOUNT@@", str(len(data["files"]))).replace("@@PRIORITY@@", str(data["priorityCount"]))
+            .replace("@@GROUPS@@", buttons).replace("@@CONTENTS@@", "\n".join(lines)))
+
+
+def export(destination):
+    data = inventory()
+    html = make_html(data)
+    destination.mkdir(parents=True, exist_ok=True)
+    (destination / "copy.json").write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    (destination / "index.html").write_text(html, encoding="utf-8")
+    return data
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    try:
+        index = export(parser.parse_args().destination)
+        print(len(index["files"]), "个标记文件，", index["priorityCount"], "个优先核对键，",
+              len(index["rows"]), "条文本和对照记录")
+    except (ValueError, OSError) as error:
+        print(str(error), file=sys.stderr)
+        sys.exit(1)

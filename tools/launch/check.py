@@ -69,6 +69,15 @@ def release_branch(swift):
     return "\n".join(out)
 
 
+def draft_sources():
+    """与审阅清单共用一份扫描范围。"""
+    for folder in [ROOT / "App/Sources", *sorted(ROOT.glob("Packages/*/Sources"))]:
+        for path in sorted(folder.rglob("*.swift")):
+            text = path.read_text(encoding="utf-8")
+            if DRAFT_MARK in text and "Draft" in path.name + text:
+                yield path, text
+
+
 def source_blockers():
     base = read("App/Config/Base.xcconfig")
     hosts = release_branch(read("App/Sources/Environment/AppEnvironment+Endpoints.swift"))
@@ -86,13 +95,8 @@ def source_blockers():
     gate = read("Packages/Core/Sources/MeCore/DeleteAccountEntry.swift")
     if re.search(r"sinceIOS: String\? = nil", gate):
         yield DEV, "注销账号入口关着，App Store 要求能注册的 App 必须能在 App 内注销"
-    drafts, legal = [], set()
-    for folder in ["App/Sources", *(str(p.relative_to(ROOT)) for p in ROOT.glob("Packages/*/Sources"))]:
-        for path in sorted((ROOT / folder).rglob("*.swift")):
-            text = path.read_text(encoding="utf-8")
-            if DRAFT_MARK in text and "Draft" in path.name + text:
-                drafts.append(path.name)
-                legal.update(LEGAL_TEXT.findall(text))
+    drafts = list(draft_sources())
+    legal = {key for _path, text in drafts for key in LEGAL_TEXT.findall(text)}
     if legal:
         yield LEGAL, f"隐私、注销、实名、劳务相关的草稿文案还有 {len(legal)} 条没定稿"
     if drafts:
