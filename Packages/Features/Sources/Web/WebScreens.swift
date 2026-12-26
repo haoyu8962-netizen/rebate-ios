@@ -235,7 +235,11 @@ public struct ExternalWebScreen: View {
             ZStack(alignment: .bottom) {
                 WebViewHost(webView: controller.webView)
                     .accessibilityIdentifier("web.external.webview")
-                if controller.loadFailed || controller.unavailable {
+                if controller.productTask != nil {
+                    ProgressView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .allowsHitTesting(false)
+                } else if controller.loadFailed || controller.unavailable {
                     WebErrorView(onRetry: controller.retry, onClose: controller.close)
                 }
                 if let notice = controller.notice, !controller.isFullscreen {

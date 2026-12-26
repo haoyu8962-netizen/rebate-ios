@@ -45,6 +45,8 @@ final class AppWeb: ObservableObject {
     var meReadGate: RetryAfterGate?
     /// 容器页随路由真正出栈 teardown（三端共性第 28 条）。
     let routeLifetimes: WebRouteLifetimes
+    let productGate = RetryAfterGate()
+    var productGateOwner: RequestOwnership?
     private let cleaner: BridgeHostsCleaner
     /// 切号时可信容器的通知、隔离、清理与重载（F-X-25）。
     let webAuth: TrustedWebAuthCoordinator
@@ -241,19 +243,15 @@ final class AppWeb: ObservableObject {
         return ExternalNavPolicy(bundledLinkPatterns: bundled ?? [:])
     }()
 
-    func makeExternalController(url: URL?, onClose: @escaping @MainActor () -> Void) -> ExternalWebController {
+    func makeExternalController(url: URL?, container: UUID? = nil,
+                                onClose: @escaping @MainActor () -> Void) -> ExternalWebController {
         let deps = ExternalWebDependencies(
             policy: externalPolicy,
             linkPatterns: { [weak self] in self?.linkPatternsJson },
             consented: { [weak self] in
                 self?.callerState(fromForceUpdatePage: false).privacy == BridgePrivacy.consented
             },
-            productIntercept: { [weak self] in
-                guard let self else { return false }
-                return WebConfigReader.flag(
-                    configJson: configJson, name: "external_page.product_intercept", defaultValue: false
-                )
-            },
+            productIntercept: { [weak self] in self?.interceptProducts == true },
             navHostSampleBp: { [weak self] in
                 self.map { WebConfigReader.navHostSampleBp(configJson: $0.configJson) } ?? 0
             },
@@ -261,7 +259,7 @@ final class AppWeb: ObservableObject {
                 self?.tracker.track(event)
             },
             onProductIntent: { [weak self] url, platform in
-                self?.productIntent(url: url, platform: platform) ?? false
+                self?.productIntent(url: url, platform: platform, container: container) ?? Task { .abandoned }
             },
             onSearch: { [weak self] in
                 self?.routing.router.open(RouteRequest(route: "Search", from: .inApp))
@@ -269,18 +267,6 @@ final class AppWeb: ObservableObject {
             searchLabel: WebDraftTexts.goSearch
         )
         return ExternalWebController(url: url, appVersion: Self.appVersion, deps: deps, onClose: onClose)
-    }
-
-    /// 商品回流（APP-04 三端共性第 8 条，03 §5.1）：取消原导航后向 Router 发出 ProductDetail 意图，item_ref 是去掉片段的商品页 URL
-    /// （BR-PROD-11 原样透传）。product_key 只能由服务端识别给出（TODO(APP-06)：先调识别接口再带上 product_key）；识别接入前 Router
-    /// 按参数不合 schema 拒绝，返回 false，由容器提示 external_page.product_unresolved（留在原页，不只写日志）。
-    func productIntent(url: String, platform: String) -> Bool {
-        let decision = routing.router.open(RouteRequest(
-            route: "ProductDetail",
-            values: ["platform": .string(platform), "item_ref": .string(String(url.prefix(1024)))],
-            from: .inApp
-        ))
-        return decision.kind == .open || decision.kind == .openReadonly
     }
 
     // MARK: - 工具

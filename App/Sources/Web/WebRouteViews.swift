@@ -63,7 +63,7 @@ struct ExternalWebContainer: View {
         let url = destination.params["url"]?.stringValue.flatMap(URL.init(string:))
         (subtitle, navStyle) = Self.chrome(destination)
         _controller = StateObject(wrappedValue: {
-            let controller = web.makeExternalController(url: url, onClose: onClose)
+            let controller = web.makeExternalController(url: url, container: destination.id, onClose: onClose)
             web.routeLifetimes.register(destination) { [weak controller] in controller?.teardown() }
             return controller
         }())

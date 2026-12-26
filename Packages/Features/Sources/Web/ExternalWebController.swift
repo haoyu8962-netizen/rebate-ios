@@ -16,8 +16,8 @@ public struct ExternalWebDependencies {
     /// external_page.nav_host_sample_bp（万分比）。
     public let navHostSampleBp: @MainActor () -> Int
     public let track: @MainActor (TrackEvent) -> Void
-    /// 商品回流：向 Router 发出商品意图（去片段 URL、平台）。Router 没有打开商品页时返回 false，容器提示「暂无法查返利」。
-    public let onProductIntent: @MainActor (_ url: String, _ platform: String) -> Bool
+    /// 商品回流：识别去片段的链接，成功后打开商品页。容器关闭或导航离开会取消该任务。
+    public let onProductIntent: @MainActor (_ url: String, _ platform: String) -> Task<ExternalProductOutcome, Never>
     /// 0..<10000 的随机数（抽样用；测试可注入）。
     public let roll: @MainActor () -> Int
     /// 平台页面被拦时提示里的「去搜索」（经 Router 打开搜索页；BR-ATTR-29 ②b，三端共性第 21 条）与按钮文字。
@@ -31,7 +31,10 @@ public struct ExternalWebDependencies {
         productIntercept: @escaping @MainActor () -> Bool,
         navHostSampleBp: @escaping @MainActor () -> Int,
         track: @escaping @MainActor (TrackEvent) -> Void,
-        onProductIntent: @escaping @MainActor (_ url: String, _ platform: String) -> Bool,
+        onProductIntent: @escaping @MainActor (_ url: String, _ platform: String) -> Task<
+            ExternalProductOutcome,
+            Never
+        >,
         onSearch: @escaping @MainActor () -> Void,
         searchLabel: String,
         roll: @escaping @MainActor () -> Int = { Int.random(in: 0..<NavHostSample.rollBound) }
@@ -87,7 +90,7 @@ public final class ExternalWebController: NSObject, ObservableObject {
     public static let page = "ExternalPage"
 
     @Published public internal(set) var host: String?
-    @Published public private(set) var notice: ExternalWebNotice?
+    @Published public internal(set) var notice: ExternalWebNotice?
     @Published public internal(set) var loadFailed = false
     /// 规则表为空或第一个 URL 不能在容器里打开：整个容器不加载页面。
     @Published public private(set) var unavailable = false
@@ -108,6 +111,7 @@ public final class ExternalWebController: NSObject, ObservableObject {
     private(set) var tornDown = false
     /// 容器以程序方式重新发起、还没轮到判定的那次导航的地址（见 `reissue`）。
     private var pendingReissue: URL?
+    @Published var productTask: Task<ExternalProductOutcome, Never>?
     /// 最近的导航判定（诊断与测试用：证明跨域点击是先取消、再由程序发起的；只留最近 50 条，只在内存）。
     private(set) var navigationTrace: [NavigationTrace] = []
 
@@ -151,7 +155,7 @@ public final class ExternalWebController: NSObject, ObservableObject {
 
     /// 打开第一个 URL：先过授权页与导航判定（与之后每一次导航同一套），规则表为空时整个容器不打开。
     public func start() {
-        guard !started else { return }
+        guard !tornDown, !started else { return }
         started = true
         guard let url = initialURL else {
             unavailable = true
@@ -165,11 +169,11 @@ public final class ExternalWebController: NSObject, ObservableObject {
         }
         guard decide(url: url.absoluteString, frame: .initial, isMainFrame: true, isNewWindow: false, table: table)
         else {
-            unavailable = notice == nil
+            unavailable = notice == nil || productTask != nil
             return
         }
         WebContainerSupport.httpsOnlyRules { [weak self] rules in
-            guard let self else { return }
+            guard let self, !tornDown else { return }
             guard let rules else {
                 loadFailed = true
                 return
@@ -182,13 +186,14 @@ public final class ExternalWebController: NSObject, ObservableObject {
 
     /// 路由真正出栈（关闭、清栈、被替换、强更替换导航栈）时调用：停止加载，之后不再放行任何导航（三端共性第 28 条）。
     public func teardown() {
+        cancelProduct()
         tornDown = true
         pendingReissue = nil
         webView.stopLoading()
     }
 
     public func retry() {
-        guard !tornDown else { return }
+        guard !tornDown, productTask == nil else { return }
         loadFailed = false
         unavailable = false
         if webView.url == nil {
@@ -205,6 +210,7 @@ public final class ExternalWebController: NSObject, ObservableObject {
 
     /// 返回：页面有历史时先后退网页，没有历史才关闭容器（三端共性第 11 条）。
     public func goBack() {
+        cancelProduct()
         if webView.canGoBack {
             webView.goBack()
         } else {
@@ -213,11 +219,13 @@ public final class ExternalWebController: NSObject, ObservableObject {
     }
 
     public func close() {
+        cancelProduct()
         onClose()
     }
 
     /// 被拦提示里的「去搜索」。页内被拦时原页面保持不动；初始地址被拦时同样给出这个去向。
     public func goSearch() {
+        cancelProduct()
         notice = nil
         deps.onSearch()
     }
@@ -252,10 +260,12 @@ public final class ExternalWebController: NSObject, ObservableObject {
         }
         switch decision.actionRaw {
         case ExternalNavAction.load:
+            if isMainFrame || isNewWindow {
+                cancelProduct()
+            }
             return true
         case ExternalNavAction.toNativeProduct:
-            let outcome = productReflow(url: url, decision: decision)
-            reportUnionHit(decision.match, frame: frame, outcome: outcome)
+            productReflow(url: url, decision: decision, frame: frame)
         case ExternalNavAction.cancelReport:
             reportCancelled(decision, frame: frame)
         default:
@@ -267,6 +277,7 @@ public final class ExternalWebController: NSObject, ObservableObject {
 
     /// 运行中生效规则表变空或损坏：停止加载，整个容器显示降级页（与首次打开时没有规则相同）。
     func degradeForMissingRules() {
+        cancelProduct()
         pendingReissue = nil
         webView.stopLoading()
         unavailable = true
@@ -315,7 +326,7 @@ public final class ExternalWebController: NSObject, ObservableObject {
     }
 
     /// external_page_union_host（BR-ATTR-29 ②，每次命中一条）：只记平台、类别、框架类型与结果。
-    private func reportUnionHit(
+    func reportUnionHit(
         _ match: LinkMatch?,
         frame: TrackerEvents.ExternalPageNavHost.FrameValue,
         outcome: TrackerEvents.ExternalPageUnionHost.OutcomeValue
@@ -328,23 +339,6 @@ public final class ExternalWebController: NSObject, ObservableObject {
         deps.track(TrackerEvents.externalPageUnionHost(
             page: Self.page, unionPlatform: platform, category: category, frame: hitFrame, outcome: outcome
         ))
-    }
-
-    /// 商品回流：前提是已同意隐私、product_intercept 开启（rule-gaps）；否则只拦下。向 Router 发出去片段的商品意图，
-    /// 打不开时提示「暂无法查返利」并留在原页（三端共性第 8 条）。
-    private func productReflow(
-        url: String,
-        decision: ExternalNavDecision
-    ) -> TrackerEvents.ExternalPageUnionHost.OutcomeValue {
-        guard deps.consented(), deps.productIntercept(), let platform = decision.match?.platform else {
-            notice = .blocked
-            return .block
-        }
-        guard deps.onProductIntent(ProductIntentURL.withoutFragment(url), platform) else {
-            notice = .productUnresolved
-            return .parseFailed
-        }
-        return .parseOk
     }
 
     /// 非 https、intent:// 等：取消并上报 external_page_blocked_nav（新窗口单独记为 new_window）。

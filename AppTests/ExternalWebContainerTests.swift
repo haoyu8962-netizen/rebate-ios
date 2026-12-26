@@ -300,7 +300,7 @@ final class ExternalWebContainerTests: WebViewTestCase {
                 track: { [unowned self] in tracked.append($0) },
                 onProductIntent: { [unowned self] url, platform in
                     products.append((url, platform))
-                    return true
+                    return Task { .opened }
                 },
                 onSearch: { [unowned self] in searches += 1 },
                 searchLabel: "search",

@@ -230,7 +230,7 @@ final class WebRouteLifetimeTests: WebViewTestCase {
             productIntercept: { true },
             navHostSampleBp: { 0 },
             track: { _ in },
-            onProductIntent: { _, _ in false },
+            onProductIntent: { _, _ in Task { .unresolved } },
             onSearch: {},
             searchLabel: "search"
         )

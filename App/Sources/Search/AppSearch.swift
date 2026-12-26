@@ -22,6 +22,13 @@ enum AppSearchRoutes {
 enum AppSearchSpm {
     static let productBottom = "ProductDetail.bottom.buy"
     static let searchList = "Search.list.buy"
+
+    // BR-ATTR-29：第三方页只能经原生识别到达商品页。来源在 App 内确定，不从外部参数读取。
+    static func detail(_ destination: RouteDestination, path: [RouteDestination]) -> String {
+        guard let index = path.firstIndex(where: { $0.id == destination.id }), index > 0,
+              path[index - 1].route == RoutePolicy.externalPage else { return productBottom }
+        return "external_page.bottom.buy"
+    }
 }
 
 /// App 侧的搜索与商品详情（APP-06a）：组合 SearchController / ProductDetailController（ApiClient、AppConfig），给页面配置，
@@ -212,7 +219,8 @@ final class AppSearch: ObservableObject {
         }
         wireAgentAndShare(page, destination: destination)
         // 购买（APP-06b）：open 流程、TradeJump、JumpTip、AuthSheet、link_jump 上报都在 OpenPurchaseController。
-        page.onBuyIntent = { [weak purchase] product in purchase?.buy(product, spm: AppSearchSpm.productBottom) }
+        let spm = AppSearchSpm.detail(destination, path: router.path)
+        page.onBuyIntent = { [weak purchase] product in purchase?.buy(product, spm: spm) }
         page.onSimilar = { [weak purchase] product in purchase?.similar(product) }
         return page
     }
