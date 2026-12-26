@@ -107,12 +107,13 @@ final class AppWallet: ObservableObject, WalletEnv {
         lifetimes = WebRouteLifetimes(router: routing.router)
         let router = routing.router
         customerService = { _ in router.open(RouteRequest(route: WalletRoutes.help, from: .inApp)) }
-        // 实名提交走契约（D10-856 ②）；劳务协议仍是 G02 待定接口（nil）。Debug 假登录模式与测试经 installBackends 替换
+        // 实名提交（D10-856 ②）与劳务协议（BR-WDR-31）都走契约。Debug 假登录模式与测试经 installBackends 替换
         let realname = ApiRealNameBackend(api: self.api, gate: gates.realname) { [weak self] in
             self?.idVerificationConsentVersion() ?? 1
         }
+        let labor = ApiLaborBackend(api: self.api, readGate: gates.read, signGate: gates.labor)
         deps = WalletDeps(
-            api: self.api, env: self, gates: gates, cache: cleaner.store, mask: mask, realname: realname, labor: nil
+            api: self.api, env: self, gates: gates, cache: cleaner.store, mask: mask, realname: realname, labor: labor
         )
         let binding = login.phone
         phoneBound = { generation in binding.bound(generation: generation) }
@@ -135,7 +136,8 @@ final class AppWallet: ObservableObject, WalletEnv {
         cleaner.onCleared = { [weak self] in self?.cacheCleared() }
     }
 
-    /// 换实名与劳务协议后端（Debug 假服务、测试替身；`realname: nil` = 实名「暂未开放」）。生产默认：实名为 ApiRealNameBackend，劳务为 nil（G02）。
+    /// 换实名与劳务协议后端（Debug 假服务、测试替身；`realname: nil` = 实名「暂未开放」）。生产默认：ApiRealNameBackend 与 ApiLaborBackend；
+    /// `labor: nil` = 「协议正文暂未提供」、不可签。
     func installBackends(realname: RealNameBackend?, labor: LaborBackend?) {
         let fresh = WalletDeps(
             api: api, env: self, gates: gates, cache: cache, mask: mask, realname: realname, labor: labor

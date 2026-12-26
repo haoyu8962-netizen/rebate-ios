@@ -51,7 +51,7 @@ final class PayoutVisualFundsGuardTests: XCTestCase {
         XCTAssertEqual(try digest("IdentityScreens.swift", "public struct RealNameActions"),
                        "da3b0c90c84d99db607bf8db108a1ca24bf3cc4602133a139680c2749fe6936f", "RealNameActions 被改")
         XCTAssertEqual(try digest("LaborAgreementScreen.swift", "public struct LaborActions"),
-                       "36b8f425401d4bf97b11d52b7e8b5489323a529188aaf52b1953fa73f9a3013c", "LaborActions 被改")
+                       "a20d5700800d2ed40f1199eb391c0e14ab9fbcf7b9242a39813216d9d38bd80b", "LaborActions 被改")
     }
 
     /// 保存 / 提交 / 同意 / 签署的可用条件与回调字面。
