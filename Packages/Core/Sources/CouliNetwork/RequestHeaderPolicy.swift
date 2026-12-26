@@ -111,6 +111,12 @@ public enum RequestHeaderPolicy {
         JSONFields.string(body, "type") == "privacy" && JSONFields.bool(body, "accepted") == false
     }
 
+    /// 首启同意必须带设备标识，避免注册完成后实际组包时凭据又不可读。
+    static func isFirstLaunchConsent(_ body: [String: Any]) -> Bool {
+        JSONFields.string(body, "type") == "privacy" && JSONFields.bool(body, "accepted") == true
+            && JSONFields.string(body, "channel") == "first_launch"
+    }
+
     static let restrictedBodyOperations: Set<String> = [
         "sendSmsCode", "createOauthAttempt", "stepUp", "abandonIdempotencyKey", "recordConsent",
     ]
@@ -144,7 +150,8 @@ public enum RequestHeaderPolicy {
         // D10-1940 ③（FU-IOS-WITHDRAW-REQUIRES-DEVICE-ID）：隐私撤回记录是设备级（BR-ID-13，以设备为主体；契约不签名、靠 X-Device-Id），
         // 组请求时读不出设备标识（确认后设备凭据变得读不出 / 设备屏障未决）→ 本地拒、零发送，不发不带 X-Device-Id 的撤回记录；
         // 调用点按「未发出」处理（本地撤回照常完成，G24）。
-        if deviceId == nil, operation.operationId == recordConsent, let body, isPrivacyWithdrawal(body) {
+        if deviceId == nil, operation.operationId == recordConsent, let body,
+           isPrivacyWithdrawal(body) || isFirstLaunchConsent(body) {
             return .reject(LocalRejectReason.deviceNotReady)
         }
         let authorization = credentials && state.hasAccessToken && operation.auth != ApiClient.authNone

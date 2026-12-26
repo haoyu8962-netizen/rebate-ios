@@ -15,6 +15,7 @@ public final class UserDefaultsPrivacyStore: PrivacyStore {
         static let decision = "decision"
         static let consentedVersion = "consented_version"
         static let consentedAt = "consented_at_ms"
+        static let firstLaunchPending = "first_launch_pending"
         static let basicMode = "basic_mode"
         static let cleanupPending = "withdrawal_cleanup_pending"
     }
@@ -68,6 +69,11 @@ public final class UserDefaultsPrivacyStore: PrivacyStore {
         set { update { $0[Field.consentedAt] = newValue.map { NSNumber(value: $0) } } }
     }
 
+    public var firstLaunchPending: Bool {
+        get { !withdrawn && record[Field.firstLaunchPending] as? Bool == true }
+        set { update { $0[Field.firstLaunchPending] = newValue ? true : nil } }
+    }
+
     public var basicMode: Bool {
         get { withdrawn || record[Field.basicMode] as? Bool ?? false }
         set { update { $0[Field.basicMode] = newValue } }
@@ -83,6 +89,7 @@ public final class UserDefaultsPrivacyStore: PrivacyStore {
             $0[Field.decision] = PrivacyDecision.consented.rawValue
             $0[Field.consentedVersion] = version
             $0[Field.consentedAt] = NSNumber(value: atMillis)
+            $0[Field.firstLaunchPending] = true
             $0[Field.basicMode] = false
         }
         try? marker.remove()
@@ -92,6 +99,7 @@ public final class UserDefaultsPrivacyStore: PrivacyStore {
         update {
             $0[Field.decision] = PrivacyDecision.basicMode.rawValue
             $0[Field.basicMode] = true
+            $0[Field.firstLaunchPending] = nil
         }
     }
 
@@ -129,6 +137,7 @@ public final class UserDefaultsPrivacyStore: PrivacyStore {
         update {
             $0[Field.decision] = PrivacyDecision.basicMode.rawValue
             $0[Field.basicMode] = true
+            $0[Field.firstLaunchPending] = nil
             $0[Field.consentedVersion] = nil
             $0[Field.consentedAt] = nil
             $0[Field.cleanupPending] = true
@@ -142,6 +151,7 @@ public final class MemoryPrivacyStore: PrivacyStore {
     public var consentedVersion: String?
     public var consentedAtMillis: Int64?
     public var basicMode = false
+    public var firstLaunchPending = false
     public var withdrawalCleanupPending = false
 
     public init() {}
@@ -149,6 +159,7 @@ public final class MemoryPrivacyStore: PrivacyStore {
     public func commitWithdrawal() {
         consentedVersion = nil
         consentedAtMillis = nil
+        firstLaunchPending = false
         decisionRaw = PrivacyDecision.basicMode.rawValue
         basicMode = true
         withdrawalCleanupPending = true

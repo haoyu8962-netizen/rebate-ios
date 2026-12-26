@@ -32,6 +32,18 @@ final class FuIosWithdrawRequiresDeviceIdPolicyTests: XCTestCase {
         "{\"accepted\":false,\"channel\":\"privacy_center\",\"client_at\":\"2026-11-18T09:30:00+08:00\","
             + "\"type\":\"ai_third_party\",\"version\":3}"
 
+    func testFirstLaunchConsentRequiresRegisteredDeviceEvenAfterInitialRegistration() throws {
+        let first = Self.privacyAccept.replacingOccurrences(of: "privacy_center", with: "first_launch")
+        for device: String? in [nil, ""] {
+            let decision = try decide(state(hasAccessToken: false, deviceId: device), first)
+            XCTAssertEqual(decision, .reject(LocalRejectReason.deviceNotReady))
+        }
+        let ready = try decide(state(hasAccessToken: false, deviceId: "device"), first)
+        XCTAssertTrue(ready.send)
+        XCTAssertTrue(ready.includeDeviceId)
+        XCTAssertFalse(ready.includeAuthorization)
+    }
+
     private func operation() throws -> ApiOperation {
         try XCTUnwrap(ApiOperations.byId("recordConsent"))
     }

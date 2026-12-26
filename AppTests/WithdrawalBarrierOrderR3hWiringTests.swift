@@ -21,6 +21,7 @@ final class WithdrawalBarrierOrderR3hWiringTests: XCTestCase {
 
     /// 隐私存储：写撤回记录（发布待清理标记）之后立即调 `onMarker`。
     private final class MarkerProbeStore: PrivacyStore {
+        var firstLaunchPending = false
         let inner = MemoryPrivacyStore()
         var onMarker: (() -> Void)?
 

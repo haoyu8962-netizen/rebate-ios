@@ -18,6 +18,7 @@ enum DebugPrivacyPreset {
         switch preset {
         case "consented":
             store.commitConsent(version: BundledLegal.privacyPolicyVersion, atMillis: 0)
+            store.firstLaunchPending = false
         case "basic":
             store.commitBasicMode()
         default:

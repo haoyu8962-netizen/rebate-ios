@@ -38,6 +38,7 @@ final class PrivacyController: ObservableObject {
     private let gate: PrivacyGate
     private let clock: () -> Int64
     private let store: any PrivacyStore
+    private(set) var firstLaunchPermit = ConsentReportPermit()
 
     /// - Parameters:
     ///   - deviceRetryHeld: 现在不能提前补设备注册（上一次注册被 42901 限流，BR-ID-11）。
@@ -86,7 +87,7 @@ final class PrivacyController: ObservableObject {
     private static func registerInitSteps(on gate: PrivacyGate, pushStart: @escaping @MainActor () -> Void) {
         // 设备注册（POST /v1/devices）由 init 的 deviceRegistration 登记（APP-03b，异步，失败按退避重试）；
         // 没有接线时（单测）是空步骤。
-        // TODO(APP-12): 设备注册成功后上报本地同意记录（client_at = 点击时间）与推送 token。
+        // 设备注册成功后 AppNetwork 补报首启同意，client_at 沿用实际点击时间。
         gate.registerInitStep(name: PrivacyInitStep.deviceRegister) {}
         // APP-12（G17）：推送步骤只启动 PushTokenSource（Release 为空操作；Debug 假来源此后才给测试令牌）。
         // TODO(N-33): MobPush 初始化与隐私授权接口（03 §3.5）随 SDK 接入任务，AppKey 等未提供。
@@ -166,8 +167,33 @@ final class PrivacyController: ObservableObject {
         store.consentedVersion.flatMap { Int($0) }
     }
 
+    /// 只取真实同意且无需再次弹窗的记录。清理期间及先前版本没有待报标记的记录不补报。
+    var pendingFirstConsent: FirstLaunchConsent? {
+        guard store.firstLaunchPending, routerPrivacy == .consented, !state.mustPrompt,
+              !store.withdrawalCleanupPending, let version = consentedVersion,
+              let at = store.consentedAtMillis, version > 0, version <= Int(Int32.max), at > 0 else { return nil }
+        return FirstLaunchConsent(version: version, at: at)
+    }
+
+    func cancelFirstConsent() {
+        firstLaunchPermit.invalidate()
+        firstLaunchPermit = ConsentReportPermit()
+        consumeFirstConsent()
+    }
+
+    func consumeFirstConsent() {
+        store.firstLaunchPending = false
+    }
+
+    func restoreIfUnsent(_ record: FirstLaunchConsent) {
+        guard routerPrivacy == .consented, !state.mustPrompt, store.consentedAtMillis == record.at,
+              consentedVersion == record.version, !store.withdrawalCleanupPending else { return }
+        store.firstLaunchPending = true
+    }
+
     /// 隐私中心【撤回同意】（APP-12 经应用级协调器 AppMe.withdrawConsent 调用）。
     func withdraw() {
+        cancelFirstConsent()
         gate.withdraw(now: clock())
         publish(.withdraw)
     }

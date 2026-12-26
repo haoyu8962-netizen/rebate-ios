@@ -127,8 +127,11 @@ final class DeviceEarlyRetryWiringTests: XCTestCase {
 
         let sent = await fixture.network.client.send(call)
         XCTAssertNil(sent.notSentReason, "\(sent)")
-        let paths = ["/v1/devices", "/v1/devices", "/v1/auth/sms-codes"]
-        XCTAssertEqual(AppStubProtocol.requests.map(\.path), paths, "失败的那次 + 补的那次 + 获取验证码")
+        // #24 test-change：注册成功还会补首启同意，业务请求无需等补报完成。
+        await wait("补报首启同意") { AppStubProtocol.requests.contains { $0.path == "/v1/consents" } }
+        let paths = AppStubProtocol.requests.map(\.path)
+        XCTAssertEqual(Array(paths.prefix(2)), ["/v1/devices", "/v1/devices"])
+        XCTAssertEqual(paths.dropFirst(2).sorted(), ["/v1/auth/sms-codes", "/v1/consents"])
     }
 
     func testNetworkRecoveryRegistersAndWithdrawalStopsMonitoring() async {
@@ -137,7 +140,12 @@ final class DeviceEarlyRetryWiringTests: XCTestCase {
         fixture.recovery.onRecovered?()
         XCTAssertEqual(fixture.heldChecks, 1)
         await wait("设备注册成功") { fixture.network.registry.deviceId == "device-1" }
-        XCTAssertEqual(AppStubProtocol.requests.map(\.path), ["/v1/devices", "/v1/devices"], "失败的那次 + 补的那次")
+        await wait("补报首启同意") { AppStubProtocol.requests.count >= 3 }
+        let requests = AppStubProtocol.requests
+        XCTAssertEqual(requests.map(\.path), ["/v1/devices", "/v1/devices", "/v1/consents"])
+        XCTAssertEqual(requests.last?.header("X-Device-Id"), "device-1")
+        XCTAssertNil(requests.last?.header("Authorization"))
+        XCTAssertNil(fixture.privacy.pendingFirstConsent)
 
         fixture.privacy.withdraw()
         XCTAssertEqual(fixture.recovery.stops, 1)

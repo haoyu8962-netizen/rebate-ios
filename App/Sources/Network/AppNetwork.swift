@@ -122,9 +122,13 @@ final class AppNetwork {
 
     /// PrivacyGate 的设备注册步骤（同意后第一步，03 §4.1）：完成时在主线程回调是否已有凭据；失败由闸门退避重试。
     func registerDevice(done: @escaping (Bool) -> Void) {
-        Task { @MainActor [registry] in
+        Task { @MainActor [self] in
+            let epoch = client.invalidationTicket
+            let consent = source.privacy?.pendingFirstConsent
             let outcome = await registry.registerIfNeeded()
             done(outcome.hasCredentials)
+            guard outcome.hasCredentials, let consent, epoch == client.invalidationTicket else { return }
+            await reportFirstConsent(consent)
         }
     }
 
