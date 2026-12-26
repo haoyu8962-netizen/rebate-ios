@@ -17,14 +17,14 @@ final class AppClientCoreWiringTests: XCTestCase {
     private var defaults: UserDefaults!
     private var directory: URL!
 
-    override func setUpWithError() throws {
+    override func setUp() async throws {
         suiteName = "AppClientCoreWiringTests.\(UUID().uuidString)"
         defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         directory = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(suiteName)
         AppStubProtocol.reset()
     }
 
-    override func tearDown() {
+    override func tearDown() async throws {
         defaults.removePersistentDomain(forName: suiteName)
         try? FileManager.default.removeItem(at: directory)
         AppStubProtocol.reset()
@@ -42,7 +42,7 @@ final class AppClientCoreWiringTests: XCTestCase {
         func stop() {}
     }
 
-    private struct Fixture {
+    struct Fixture {
         let network: AppNetwork
         let privacy: PrivacyController
         let secure: MemorySecureStore
@@ -58,7 +58,7 @@ final class AppClientCoreWiringTests: XCTestCase {
         var count = 0
     }
 
-    private func makeFixture(consented: Bool) -> Fixture {
+    func makeFixture(consented: Bool) -> Fixture {
         let tokens = MemorySessionTokens()
         let withdrawal = EnvironmentSwitchCleanerRegistry(cleaners: [SessionTokensCleaner(tokens: tokens)])
         let environmentSwitch = EnvironmentSwitchCleanerRegistry(cleaners: [SessionTokensCleaner(tokens: tokens)])
@@ -230,11 +230,12 @@ final class AppClientCoreWiringTests: XCTestCase {
         ])
         try file.write(String(bytes: old, encoding: .utf8) ?? "")
         let base = makeFixture(consented: true)
-        var ready = false
+        @MainActor final class Readiness { var settled = false }
+        let ready = Readiness()
         var uploaded: [String] = []
         let tracker = AppTracker(
             privacy: base.privacy, update: UpdateFixtures.makeUpdate(clock: { 1 }), network: base.network,
-            environmentReady: { ready }, credentialsReadable: { true }, file: file,
+            environmentReady: { ready.settled }, credentialsReadable: { true }, file: file,
             withdrawalRegistry: EnvironmentSwitchCleanerRegistry(),
             environmentRegistry: EnvironmentSwitchCleanerRegistry(),
             sink: { batch, _ in
@@ -245,7 +246,7 @@ final class AppClientCoreWiringTests: XCTestCase {
         )
         tracker.startIfReady()
         XCTAssertNil(tracker.queue, "环境未就绪：不创建队列、不读旧文件")
-        ready = true
+        ready.settled = true
         tracker.startIfReady()
         XCTAssertNotNil(tracker.queue)
         XCTAssertEqual((tracker.queue?.queueSize ?? 0) + uploaded.count, 1, "旧队列被读回（能上报时立即提交）")
@@ -287,12 +288,48 @@ final class AppClientCoreWiringTests: XCTestCase {
 }
 
 extension AppClientCoreWiringTests {
-    func testBlockedEntryRecordsOnlyContractNameAndEntryAfterConsent() throws {
-        let fixture = makeFixture(consented: true)
-        let router = Router(pendingStore: PendingActionStore(backend: MemoryPendingBackend())) {
+    private func trackingRouter() -> Router {
+        Router(pendingStore: PendingActionStore(backend: MemoryPendingBackend())) {
             GuardState(privacyState: .consented, updateState: .ok, sessionState: .loggedIn,
                        environmentSettled: true, appVersion: "1.0.0", isDebugBuild: false)
         }
+    }
+
+    func testColdLaunchBeginsOnlyOnceAfterFirstConsent() async throws {
+        installDeviceServer()
+        let fixture = makeFixture(consented: false)
+        let router = trackingRouter()
+        let file = ClientFile(name: AppTracker.fileName, baseDirectory: directory)
+        fixture.tracker.start(observing: router)
+        XCTAssertNil(fixture.tracker.queue)
+        XCTAssertNil(try file.read())
+        fixture.privacy.agree()
+        await waitForDevice(fixture.network)
+        fixture.tracker.start(observing: router)
+        fixture.tracker.startIfReady()
+        XCTAssertEqual(fixture.tracker.queue?.queueSize, 1)
+        XCTAssertTrue(try XCTUnwrap(file.read()).contains("app_launch"))
+    }
+
+    func testBasicModeNeverBackfillsLaunchAfterEnablingLater() async {
+        installDeviceServer()
+        let fixture = makeFixture(consented: false)
+        let router = trackingRouter()
+        fixture.tracker.start(observing: router)
+        fixture.privacy.disagree()
+        fixture.privacy.stillDisagree()
+        XCTAssertEqual(fixture.tracker.queue?.queueSize, 0)
+        fixture.privacy.agree()
+        await waitForDevice(fixture.network)
+        fixture.tracker.start(observing: router)
+        XCTAssertEqual(fixture.tracker.queue?.queueSize, 0)
+    }
+
+    // #24：组合根新登记一次启动事件。仍要求只有一条规范路由事件，并验证前一条正是启动事件。
+    func testBlockedEntryRecordsOnlyContractNameAndEntryAfterConsent() throws {
+        let fixture = makeFixture(consented: true)
+        let router = trackingRouter()
+        fixture.tracker.start(observing: router)
         fixture.tracker.start(observing: router)
         let request = RouteRequest(route: "Wallet", params: ["otp": "do-not-save"], source: "deeplink")
         router.open(request)
@@ -302,9 +339,13 @@ extension AppClientCoreWiringTests {
         XCTAssertFalse(content.contains("do-not-save"))
         let queue = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(content.utf8)) as? [String: Any])
         let records = try XCTUnwrap(queue["events"] as? [String])
-        XCTAssertEqual(records.count, 1)
+        XCTAssertEqual(records.count, 2)
         let first = try XCTUnwrap(records.first)
-        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(first.utf8)) as? [String: Any])
+        let launch = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(first.utf8)) as? [String: Any])
+        XCTAssertEqual(launch["name"] as? String, "app_launch")
+        XCTAssertEqual(launch["page"] as? String, "Home")
+        let last = try XCTUnwrap(records.last)
+        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(last.utf8)) as? [String: Any])
         XCTAssertEqual(fields["name"] as? String, "route_entry_blocked")
         XCTAssertEqual(fields["route"] as? String, "Wallet")
         XCTAssertEqual(fields["entry"] as? String, "deeplink")

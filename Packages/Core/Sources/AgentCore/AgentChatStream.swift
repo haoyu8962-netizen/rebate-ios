@@ -4,20 +4,34 @@ import Foundation
 private struct ReplyProgress {
     var sequence = 0
     var messageID: String?
+    var runID: String?
+    var unknownTypes: Set<String> = []
     var entry: AgentContext?
     var duplicate = false
     var scalars = 0
     var contentFrames = 0
     var raw = ""
 
-    mutating func withinLimits(_ frame: AgentFrame, _ data: [String: Any]) -> Bool {
+    mutating func exceeded(_ frame: AgentFrame, _ data: [String: Any]) -> AgentStreamDiagnostic.Limit? {
         if ["text.delta", "card", "suggestions"].contains(frame.event) {
             contentFrames += 1
         }
         if frame.event == "text.delta", let delta = data["delta"] as? String {
             scalars += delta.unicodeScalars.count
         }
-        return scalars <= 20_000 && contentFrames <= 400
+        if scalars > 20_000 {
+            return .text
+        }
+        return contentFrames > 400 ? .frames : nil
+    }
+
+    /// 只对协议声明了 seq 且实际发生跳号的帧记录数字。缺字段、重复帧单独按协议处理。
+    func gap(in frame: AgentFrame) -> AgentStreamDiagnostic.Issue? {
+        guard ["text.delta", "tool.status", "card"].contains(frame.event),
+              let object = try? JSONSerialization.jsonObject(with: frame.data) as? [String: Any],
+              let value = AgentCardValidation.integer(object["seq"]), let seq = Int(exactly: value),
+              seq > sequence + 1 else { return nil }
+        return .sequenceGap(expected: sequence + 1, received: seq)
     }
 }
 
@@ -30,26 +44,36 @@ extension AgentChatController {
         var reply = ReplyProgress()
         for await delivery in remote.replies(session: session, body: request.body) {
             guard current(epoch) else { return }
-            switch delivery {
-            case let .frame(frame):
-                switch consume(frame, request: request, session: session, reply: &reply) {
-                case .next: continue
-                case .finished: return
-                case .refresh: break
-                case .inProgress:
-                    await recover(session, epoch: epoch, messageID: reply.messageID, inProgress: true)
-                    return
-                }
-            case let .end(result):
-                if reply.sequence == 0, case .failure = result {
-                    rejected(result, interactive: true, afterConsent: afterConsent)
-                    return
-                }
-            case .malformed: break
+            let action = handle(delivery, request: request, session: session, reply: &reply, afterConsent: afterConsent)
+            switch action {
+            case .next: continue
+            case .finished: return
+            case .refresh: break
+            case .inProgress:
+                await recover(session, epoch: epoch, messageID: reply.messageID, inProgress: true)
+                return
             }
             break
         }
         await recover(session, epoch: epoch, messageID: reply.messageID)
+    }
+
+    private func handle(
+        _ delivery: AgentDelivery, request: Outgoing, session: String, reply: inout ReplyProgress, afterConsent: Bool
+    ) -> FrameAction {
+        switch delivery {
+        case let .frame(frame):
+            return consume(frame, request: request, session: session, reply: &reply)
+        case let .end(result):
+            if reply.sequence == 0, case .failure = result {
+                rejected(result, interactive: true, afterConsent: afterConsent)
+                return .finished
+            }
+        case .tooLarge:
+            diagnose(.frameTooLarge, reply)
+        case .malformed: break
+        }
+        return .refresh
     }
 
     private func consume(
@@ -58,7 +82,12 @@ extension AgentChatController {
         if frame.id <= reply.sequence {
             return .next
         }
-        guard frame.id == reply.sequence + 1 else { return .refresh }
+        guard frame.id == reply.sequence + 1 else {
+            if let issue = reply.gap(in: frame) {
+                diagnose(issue, reply)
+            }
+            return .refresh
+        }
         reply.sequence = frame.id
         if frame.id == 1 {
             guard frame.event == "meta", let value = Self.dictionary(frame.data),
@@ -70,7 +99,13 @@ extension AgentChatController {
             return Self.dictionary(frame.data)?["code"] as? Int == 30506 ? .inProgress : .refresh
         }
         guard ["card", "text.delta", "tool.status", "suggestions", "done", "error", "meta"]
-            .contains(frame.event) else { return .next }
+            .contains(frame.event) else {
+            let type = AgentStreamDiagnostic.typeName(frame.event)
+            if reply.unknownTypes.insert(type).inserted {
+                diagnose(.unknownEvent(type), reply)
+            }
+            return .next
+        }
         guard let value = Self.dictionary(frame.data) else { return .refresh }
         return applyFrame(frame, value, reply: &reply)
     }
@@ -96,20 +131,34 @@ extension AgentChatController {
             if seq < frame.id {
                 return .next
             }
-            guard seq == frame.id else { return .refresh }
+            guard seq == frame.id else {
+                if let received = Int(exactly: seq) {
+                    diagnose(.sequenceGap(expected: frame.id, received: received), reply)
+                }
+                return .refresh
+            }
         }
         return applyContent(frame, value, reply: &reply)
     }
 
     private func applyContent(_ frame: AgentFrame, _ value: [String: Any], reply: inout ReplyProgress) -> FrameAction {
-        guard reply.withinLimits(frame, value) else {
+        if let exceeded = reply.exceeded(frame, value) {
+            diagnose(.limit(exceeded), reply)
             problem = "agent.limited"
             return .finished
         }
         if append(frame.event, value, reply: &reply) {
             return .next
         }
-        return problem == "agent.limited" ? .finished : .refresh
+        if problem == "agent.limited" {
+            diagnose(.limit(.cards), reply)
+            return .finished
+        }
+        return .refresh
+    }
+
+    private func diagnose(_ issue: AgentStreamDiagnostic.Issue, _ reply: ReplyProgress) {
+        onStreamDiagnostic?(AgentStreamDiagnostic(runID: reply.runID, messageID: reply.messageID, issue: issue))
     }
 
     private func accept(
@@ -123,6 +172,7 @@ extension AgentChatController {
               let version = value["prompt_version"] as? String, !version.isEmpty,
               value["duplicate"] == nil || value["duplicate"] is Bool else { return false }
         reply.messageID = messageID
+        reply.runID = run
         reply.duplicate = value["duplicate"] as? Bool == true
         pending = nil
         draft = ""

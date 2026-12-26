@@ -34,6 +34,7 @@ public final class AgentChatController: ObservableObject {
     var inFlightActions = Set<String>()
     public weak var productSession: ProductSession?
     public var onBlockedGuide: (@MainActor (String) -> Void)?
+    public var onStreamDiagnostic: (@MainActor (AgentStreamDiagnostic) -> Void)?
     private var blockedGuides = Set<GuideID>()
     public private(set) var availability: AgentAvailability
 

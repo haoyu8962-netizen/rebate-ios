@@ -262,7 +262,7 @@ struct CouliApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView(routing: routing)
+            RootView(routing: routing, tracker: tracker)
                 .environmentObject(environment)
                 .environmentObject(router)
                 .environmentObject(privacy)

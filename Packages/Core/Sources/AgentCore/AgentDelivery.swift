@@ -4,7 +4,7 @@ import Foundation
 enum AgentDelivery: Sendable {
     case frame(AgentFrame)
     case end(ApiResult)
-    case malformed
+    case malformed, tooLarge
 }
 
 @MainActor
@@ -44,15 +44,11 @@ final class AgentRemote: AgentServing {
                 let result = await client.sendAgentMessage(
                     session: session, body: body, expected: owner, isValid: { receiver.active },
                     receive: { bytes in
-                        do {
-                            for frame in try receiver.read(bytes) {
-                                guard case .enqueued = continuation.yield(.frame(frame)) else { return false }
-                            }
-                            return true
-                        } catch {
-                            continuation.yield(.malformed)
-                            return false
+                        guard let deliveries = receiver.read(bytes) else { return false }
+                        for item in deliveries {
+                            guard case .enqueued = continuation.yield(item), case .frame = item else { return false }
                         }
+                        return true
                     }
                 )
                 continuation.yield(.end(result))
@@ -67,7 +63,7 @@ final class AgentRemote: AgentServing {
     }
 }
 
-private final class AgentFrameReceiver: @unchecked Sendable {
+final class AgentFrameReceiver: @unchecked Sendable {
     private let lock = NSLock()
     private var decoder = AgentStreamDecoder()
     private var valid = true
@@ -80,10 +76,17 @@ private final class AgentFrameReceiver: @unchecked Sendable {
         lock.withLock { valid = false }
     }
 
-    func read(_ data: Data) throws -> [AgentFrame] {
-        try lock.withLock {
-            guard valid else { throw CancellationError() }
-            return try decoder.feed(data)
+    func read(_ data: Data) -> [AgentDelivery]? {
+        lock.withLock {
+            guard valid else { return nil }
+            var items: [AgentDelivery] = []
+            do {
+                try decoder.feed(data) { items.append(.frame($0)) }
+            } catch {
+                valid = false
+                items.append(error as? AgentStreamDecoder.Failure == .tooLarge ? .tooLarge : .malformed)
+            }
+            return items
         }
     }
 }

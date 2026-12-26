@@ -27,11 +27,6 @@ struct RootView: View {
     @EnvironmentObject private var config: AppConfig
     @StateObject private var agent: AppAgentSession
 
-    init(routing: AppRouting) {
-        self.routing = routing
-        _agent = StateObject(wrappedValue: AppAgentSession(router: routing.router))
-    }
-
     #if DEBUG
     @State private var showsDebugPanel = false
     #endif
@@ -344,6 +339,15 @@ enum DebugStartTab {
     static var applied = false
 }
 #endif
+
+extension RootView {
+    init(routing: AppRouting, tracker: AppTracker? = nil) {
+        self.routing = routing
+        _agent = StateObject(wrappedValue: AppAgentSession(
+            router: routing.router, tracker: tracker, config: routing.webConfig
+        ))
+    }
+}
 
 private extension RootView {
     func checkAgent() {
