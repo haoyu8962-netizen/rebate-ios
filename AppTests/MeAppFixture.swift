@@ -225,7 +225,8 @@ enum MeSamples {
     static let kf = "https://kf.example.test/kfid/test?x=%2F&entry=config#help"
 
     static var config: String {
-        var object = (try? JSONSerialization.jsonObject(with: Data(DefaultConfig.json.utf8))) as? [String: Any] ?? [:]
+        var object = (try? JSONSerialization.jsonObject(with: Data(DebugConfigExample.json.utf8))) as? [String: Any] ??
+            [:]
         object["kf"] = ["url": kf]
         var agent = object["agent"] as? [String: Any] ?? [:]
         agent["filing_text"] = "测试模型名称\n测试登记编号：TEST-001"

@@ -281,6 +281,13 @@ class ProbeSnapshot(unittest.TestCase):
         self.assertGreater(len(gen.DEBUG_ONLY_ROUTE_MARKER.encode()), 15, "标记必须长于 15 字节，避免被内联")
         self.assertIn("public static func appLaunch(", files["TrackerEvents.swift"])
         self.assertNotRegex(files["DefaultConfig.swift"], r"https?://|example\\.test")
+        sample = files[gen.APP_PREFIX + "DebugConfigExample.swift"]
+        self.assertEqual(sample.splitlines()[3], "#if DEBUG")
+        self.assertTrue(sample.rstrip().endswith("#endif"))
+        self.assertNotRegex(sample, r"https?://|example\.test")
+        for name in ("bridge_origins", "help_links", "example-article-one", "aGVhZGVy.", "guest_daily_quota"):
+            self.assertIn(name, sample)
+            self.assertNotIn(name, files["DefaultConfig.swift"])
         self.typecheck(files)
 
 

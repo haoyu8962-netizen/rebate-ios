@@ -49,7 +49,7 @@ enum WithdrawVisualData {
     /// 带 `help_links.withdraw_rules` 与时效句的配置报文（包内 DefaultConfig 上只改这两处；`sla` 为 nil = 不下发，回落 BR-TEXT-07）。
     static func config(help: Bool, sla: String?) throws -> String {
         var object = try XCTUnwrap(
-            JSONSerialization.jsonObject(with: Data(DefaultConfig.json.utf8)) as? [String: Any]
+            JSONSerialization.jsonObject(with: Data(DebugConfigExample.json.utf8)) as? [String: Any]
         )
         var links = object["help_links"] as? [String: Any] ?? [:]
         if help {

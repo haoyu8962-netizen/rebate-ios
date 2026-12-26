@@ -11,7 +11,7 @@
 x-auth / x-signed / x-idempotent / x-step-up / x-error-codes / x-session-scopes / x-min-version-gate / x-implementation /
 x-sensitive-operation，及内置表给出的放弃 action abandonAction）。
 APP-03b 加：埋点事件构造函数 TrackerEvents（specs/events.yaml；字段名命中禁用规则即报错退出 2，构建失败）、
-无效设备哈希种子 DeviceHashSeeds（specs/device-hash.vectors.json）、包内默认配置 DefaultConfig（GET /v1/config 响应示例）。
+无效设备哈希种子 DeviceHashSeeds（specs/device-hash.vectors.json）、包内默认配置 DefaultConfig 和仅供 App 联调的 DebugConfigExample。
 APP-04 加：桥契约全文 BridgeSchema（contracts/bridge.schema.json）与外跳目标 BridgeAppTargets（contracts/apps.json 的 trade_only）。
 不生成：请求 / 响应模型（另立任务）、apps.json 的查询声明与入站片段（APP-06）。
 输出不含时间戳，同一快照重复生成逐字一致。只用 Python 3 标准库。
@@ -1721,6 +1721,13 @@ def gen_default_config(out: dict[str, str]):
     text = json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     if re.search(r"https?://|example\.test", text):
         raise GenError("包内默认配置里仍有地址：" + text)
+    # 发布包只取已锁定的链接表和 BR-TEXT-07 的默认时效句。其它示例开关、版本、文章 ID、JWS 一律移到 App Debug。
+    texts = data.get("texts") or {}
+    sla = texts.get("withdraw.sla_text") if isinstance(texts, dict) else None
+    safe = {"link_patterns": patterns}
+    if isinstance(sla, str) and sla.strip():
+        safe["texts"] = {"withdraw.sla_text": sla}
+    safe_text = json.dumps(safe, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     lines = [
         HEADER.rstrip("\n"),
         "// 链接规则来自锁定的 specs/link-patterns.yaml，替代契约示例中使用的占位域名。",
@@ -1728,11 +1735,22 @@ def gen_default_config(out: dict[str, str]):
         "",
         "public enum DefaultConfig {",
         f"    public static let linkPatternsJson: Swift.String = {swift_string(patterns_text)}",
-        f"    public static let json: Swift.String = {swift_string(text)}",
+        f"    public static let json: Swift.String = {swift_string(safe_text)}",
         "}",
         "",
     ]
     put(out, "DefaultConfig.swift", "\n".join(lines))
+    put(out, APP_PREFIX + "DebugConfigExample.swift", "\n".join([
+        HEADER.rstrip("\n"),
+        "// 契约示例只用于联调。App 的 Debug 和 Staging 定义 DEBUG。",
+        "",
+        "#if DEBUG",
+        "enum DebugConfigExample {",
+        f"    static let json: Swift.String = {swift_string(text)}",
+        "}",
+        "#endif",
+        "",
+    ]))
 
 
 def gen_system_permissions(out: dict[str, str]):

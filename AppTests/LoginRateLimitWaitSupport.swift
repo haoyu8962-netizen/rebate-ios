@@ -32,7 +32,12 @@ final class LoginRateLimitWaitRig {
         self.fixture = fixture
         let clock = clock
         // 与 AppLogin 同一个 ApiClient、同一个 RouterLoginHost；只换时钟
-        service = LoginService(client: fixture.client, host: fixture.login.host, clock: { clock.millis })
+        service = LoginService(
+            client: fixture.client,
+            host: fixture.login.host,
+            legal: BundledLegal.loginVersions,
+            clock: { clock.millis }
+        )
         texts = fixture.login.pageConfig(restricted: false).texts
     }
 

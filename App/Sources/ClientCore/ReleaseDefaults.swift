@@ -17,7 +17,7 @@ enum ReleaseDefaults {
     @MainActor
     static var bundled: String {
         #if DEBUG
-        DefaultConfig.json
+        DebugConfigExample.json
         #else
         let url = Bundle.main.url(forResource: name, withExtension: "json")
         let data = url.flatMap { try? Data(contentsOf: $0) }

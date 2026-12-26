@@ -27,8 +27,9 @@ enum DebugFakeSearch {
     }
 
     static func config() -> String {
-        guard var object = (try? JSONSerialization.jsonObject(with: Data(DefaultConfig.json.utf8))) as? [String: Any]
-        else { return DefaultConfig.json }
+        guard var object = (try? JSONSerialization
+            .jsonObject(with: Data(DebugConfigExample.json.utf8))) as? [String: Any]
+        else { return DebugConfigExample.json }
         var features = object["features"] as? [String: Any] ?? [:]
         var status = features["search_status"] as? [String: Any] ?? [:]
         // `-CouliFakeSearchAllOff`：三个平台都关（截「无可搜索平台」用，共性 26）。

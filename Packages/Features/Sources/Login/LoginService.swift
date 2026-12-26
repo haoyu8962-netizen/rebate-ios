@@ -44,7 +44,7 @@ public final class LoginService {
     public init(
         client: ApiClient,
         host: LoginHost,
-        legal: LegalVersions = .bundled,
+        legal: LegalVersions,
         clock: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
     ) {
         self.client = client

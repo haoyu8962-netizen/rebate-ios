@@ -132,28 +132,4 @@ public struct LegalVersions: Equatable, Sendable {
         self.privacy = privacy
         self.agreement = agreement
     }
-
-    /// 包内当前版本：生成的包内默认配置（DefaultConfig，legal.privacy.version、legal.agreement.version）。读不出时按 1。
-    /// TODO(N-26) LEGAL-01：法务定稿随包导出协议副本后，与首启弹窗的政策版本统一来源。
-    public static var bundled: LegalVersions {
-        parse(DefaultConfig.json)
-    }
-
-    public static func parse(_ json: String) -> LegalVersions {
-        guard let data = json.data(using: .utf8),
-              let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              let legal = root["legal"] as? [String: Any]
-        else {
-            return LegalVersions(privacy: 1, agreement: 1)
-        }
-        return LegalVersions(privacy: version(legal["privacy"]), agreement: version(legal["agreement"]))
-    }
-
-    private static func version(_ raw: Any?) -> Int {
-        guard let object = raw as? [String: Any], let value = (object["version"] as? NSNumber)?.intValue, value >= 1
-        else {
-            return 1
-        }
-        return value
-    }
 }
