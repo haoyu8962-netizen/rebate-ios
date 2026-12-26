@@ -69,6 +69,7 @@ final class AppWeb: ObservableObject {
         self.config = config
         self.network = network
         self.routing = routing
+        routing.webConfig = config
         self.privacy = privacy
         self.update = update
         self.tracker = tracker

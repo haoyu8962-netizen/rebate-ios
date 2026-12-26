@@ -175,6 +175,11 @@ public final class ConfigStore {
             .flatMap { ConfigDocument.encode($0) }
     }
 
+    /// BR-ID-10：深链第三方目标只从当前生效文档读取。缺键/类型错误按空名单处理，不与旧配置拼接。
+    public var externalHosts: [String] {
+        effectiveDocument?.object["external_hosts"] as? [String] ?? []
+    }
+
     private var layers: [ConfigDocument?] {
         [current?.document, lkg?.document, bundled]
     }

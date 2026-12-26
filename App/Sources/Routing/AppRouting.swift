@@ -8,7 +8,6 @@ import Router
 ///
 /// 冷启动顺序：环境闸门 → 隐私闸门有结论（APP-02b，`PrivacyController`）→ 强更检查有结果或等满 5 秒（APP-02c，
 /// `AppUpdate`）→ Tab 外壳就绪 → 恢复 pending_action、放行启动意图（`Router.launchConditionsChanged`，F-IOS-08）。
-/// 会话由 APP-05 接入；这里先用可注入的占位状态源。
 /// 强更（APP-02c）：below_min 时无论在哪个页面都进入 ForceUpdate（隐私闸门有结论之后）；解除后回到外壳。
 @MainActor
 final class AppRouting {
@@ -18,14 +17,20 @@ final class AppRouting {
         var session: SessionState = .guest
         // TODO(APP-05): 接实名结论；未知按未实名（auth=realname 进实名前置）。
         var realnameVerified = false
-        // TODO(APP-03): 接 /v1/config 的 external_hosts 与 bridge_origins；缺省空 = ExternalPage、WebPage 全拒。
-        var targets: RouteTargetAllowlist = .empty
     }
 
     let environment: EnvironmentStore
     let privacy: PrivacyController
     let update: AppUpdate
     var placeholders = Placeholders()
+    weak var webConfig: AppConfig?
+
+    /// 路由、站内 H5 和入站深链使用同一个生效配置。每次打开重读，撤销或切换环境后不留旧目标。
+    var allowedTargets: RouteTargetAllowlist {
+        guard let store = webConfig?.store, environment.gate == .settled, !environment.switching else { return .empty }
+        return RouteTargetAllowlist(externalHosts: store.externalHosts, bridgeOrigins: store.trustedOrigins)
+    }
+
     /// 守卫的会话状态源（APP-05a：AppLogin 按 ApiClient 的会话现算：游客 / 受限 / 已绑手机）。隐私未同意时一律按游客。
     var sessionSource: (@MainActor () -> SessionState)?
     /// 守卫的实名结论来源（APP-09：AppWallet 按 GET /v1/me 的 realname_status 给，只认本会话查到的 verified；未知按未实名，BR-ID-02）。
@@ -141,7 +146,7 @@ final class AppRouting {
             appVersion: Self.appVersion,
             isDebugBuild: Self.isDebugBuild,
             realnameVerified: realnameSource?() ?? placeholders.realnameVerified,
-            targets: placeholders.targets
+            targets: allowedTargets
         )
     }
 
