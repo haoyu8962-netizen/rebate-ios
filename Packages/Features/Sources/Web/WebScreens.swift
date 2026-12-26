@@ -56,6 +56,8 @@ struct WebErrorView: View {
 /// WebPage（可信容器）页面：原生标题栏（03 §8.3）+ WebView + 桥的界面能力（toast、loading、ui.setNavBar 的全部样式）。
 public struct TrustedWebScreen: View {
     @ObservedObject private var controller: TrustedWebController
+    @Environment(\.colorScheme) private var colorScheme
+    @ScaledMetric(relativeTo: .body) private var bodyScale: CGFloat = 1
     @State private var toastMessage: CouliToastMessage?
     private let fallbackTitle: String?
 
@@ -71,6 +73,7 @@ public struct TrustedWebScreen: View {
 
     public var body: some View {
         let style = controller.navStyle
+        let display = TrustedWebDisplay(dark: colorScheme == .dark, scaledBodyPercent: bodyScale * 100)
         // WebView 始终在同一个组合位置（VStack 的第二项）：切换 immersive 只改布局与覆盖层，不重建承载 WebView 的视图
         // （三端共性第 36 条）。沉浸式时页面延伸到标题栏与状态栏下面，标题栏作为覆盖层浮在页面上（背景只用页面给的，缺省透明）。
         VStack(spacing: 0) {
@@ -92,7 +95,11 @@ public struct TrustedWebScreen: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)
+        .onChange(of: display) { current in
+            controller.setDisplay(current)
+        }
         .onAppear {
+            controller.setDisplay(display)
             controller.pageVisible(true)
         }
         .onDisappear {
