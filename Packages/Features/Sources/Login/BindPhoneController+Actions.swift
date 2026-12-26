@@ -326,13 +326,27 @@ public extension BindPhoneController {
 
     // MARK: - 并号确认（BindPhoneMerge）
 
-    /// 【并入】：锁定契约没有 POST /v1/auth/merge（TODO(N-29) MERGE-SUCCESS）——不发请求、不并号、不保存会话，提示暂不可用；凭据作废。
+    /// 【并入】：仅接受当前页面、当前会话中该次弹窗的明确确认。先销毁凭据，再启动一次写入。
     func confirmMerge(dialogId: Int) {
-        guard alive, case let .merge(_, _, id) = dialog, id == dialogId else { return }
+        guard visibleNow, !submitting, case let .merge(mergeTicket, _, id) = dialog, id == dialogId,
+              let issued = mergeIssued else { return }
         dialog = nil
-        let result = MergeDecision.apply(decision: MergeDecision.confirm, response: nil)
-        if result.resultRaw == MergeDecision.unavailable {
-            toast = CouliToastMessage(text(BindPhoneKeys.mergeUnavailable))
+        guard service.isCurrent(owner) else { return }
+        let time = service.clock()
+        guard time >= issued, time - issued < 300_000 else {
+            code = ""
+            notice = show("error.30411", trace6: "")
+            return
+        }
+        let ticket = visibleTicket
+        submitting = true
+        notice = nil
+        code = ""
+        service.merge(owner, ticket: mergeTicket) { [weak self] action in
+            guard let self, alive else { return }
+            submitting = false
+            guard service.isCurrent(owner) else { return }
+            apply(action, ticket: ticket, phone: nil)
         }
     }
 

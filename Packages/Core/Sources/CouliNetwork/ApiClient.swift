@@ -41,7 +41,9 @@ import Session
 public final class ApiClient: @unchecked Sendable {
     static let refreshOperation = "refreshToken"
     static let abandonOperation = "abandonIdempotencyKey"
-    static let loginOperations: Set<String> = ["loginBySms", "loginByWechat", "loginByApple", "loginByHuawei"]
+    static let loginOperations: Set<String> = [
+        "loginBySms", "loginByWechat", "loginByApple", "loginByHuawei", mergeOperation,
+    ]
     static let maxSkewMillis: Int64 = 300_000
     /// 签名校验失败（BR-ID-09）：时钟偏差超过 300 秒时校时重签 1 次。
     static let invalidSignatureCode = 10401
@@ -290,6 +292,8 @@ public final class ApiClient: @unchecked Sendable {
         var guideOnlyPrerequisites = false
         /// 本次逻辑调用已用掉 10401 校时重签（至多 1 次；与前置动作重放的预算 isReplay 分开计，R2-05）。
         var resigned = false
+        /// 并号是用户确认后才可执行的会话切换。普通 send 和桥不能代发。
+        var confirmedMerge = false
         /// 调用方给的有效性（桥调用：页面关闭、导航后为假）；nil = 只看作废世代。
         var callValid: (@Sendable () -> Bool)?
         /// APP-08 ⑬㉗ 每次写出（含重试和重放）前核对，为假则 send_blocked。已写出请求照常接收结果，归属不变。

@@ -90,7 +90,7 @@ enum LoginDraftTexts {
         "bind_phone.merge.account": "手机号账号 {phone}",
         "bind_phone.merge.cancel": "取消",
         "bind_phone.merge.ok": "并入",
-        // 锁定契约没有并号接口（TODO(N-29) MERGE-SUCCESS），确认后不发请求，提示暂不可用（与 Android / 鸿蒙同句）
+        // 并号请求结果未知时，不重复并入，提示可改为手机号登录。
         "bind_phone.merge.unavailable": "暂时无法并入原账号，请稍后再试，或退出后用手机号登录",
         // ---- APP-05b：BindPhone 待确认卡（APP-13a G07：版式照 PhoneChangePendingConfirm；首次绑定没有「当前手机号」一行）
         "bind_phone.pending.phone_label": "提交的手机号",

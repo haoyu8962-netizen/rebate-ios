@@ -70,9 +70,41 @@ extension AppLogin {
             routing.sessionStateChanged(resumePending: false)
             onBoundRefresh?(owner)
         }
+        bind.onMergeChange = { [weak self] change in self?.accountMerged(change) }
         // 绑手机页出栈的同步出口：作废该实例（清空输入、倒计时、弹窗、并号凭据）；栈顶变化同步更新可见性
         pathWatch = routing.router.$path.sink { [weak self] next in
             MainActor.assumeIsolated { self?.pathChanged(next) }
+        }
+    }
+
+    /// 原账号已停用。只清原账号的待办、引导和绑定实例，不替另一账号执行正在等候的操作。
+    private func accountMerged(_ change: BindMergeChange) {
+        let router = routing.router
+        let source = change.source
+        router.sessionEnded(throughSession: source.request.generation)
+        guard change.generation == client.sessionGeneration else { return }
+        let ids = bindEntries.filter { $0.value.controller.owner == source }.map(\.key)
+        let wasVisible = sceneActive && router.path.last.map { ids.contains($0.id) } == true
+        pendingInvite.clear()
+        inviteFailedKey = nil
+        onPhoneBound?(source)
+        for id in ids {
+            removeBindPage(id)
+        }
+        routing.sessionStateChanged(resumePending: false)
+        guard change.saved, client.isolatedSessionScope == Session.SessionScope.full else {
+            if !change.saved, wasVisible, !routing.mustShowForceUpdate {
+                router.open(RouteRequest(route: RoutePolicy.login, from: .inApp))
+                toast = CouliToastMessage(LoginDraftTexts.text(BindPhoneKeys.mergeUnavailable))
+            }
+            return
+        }
+        let destination = bind.identity()
+        guard bind.isCurrent(destination), destination.request.generation == change.generation else { return }
+        onLoginCompleted?(change.generation)
+        onBoundRefresh?(destination)
+        if wasVisible {
+            toast = CouliToastMessage(LoginDraftTexts.text(BindPhoneKeys.done))
         }
     }
 

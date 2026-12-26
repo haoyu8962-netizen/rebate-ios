@@ -324,3 +324,31 @@ final class OAuthBindPhoneWiringTests: MeTestCase {
         XCTAssertNotEqual(fixture.me.deps.repo.state.identity?.request, ownerA.request, "A 的资料不写进 B")
     }
 }
+
+extension OAuthBindPhoneWiringTests {
+    /// 确认并入时，切换到手机号账号，不跨账号恢复第三方账号待办。
+    func testConfirmedMergeSwitchesIdentityAndDropsSourcePending() async throws {
+        script.fail("POST /v1/me/phone", 30411, data: #"{"reason":"mergeable","merge_ticket":"mt-demo"}"#)
+        script.ok("POST /v1/auth/merge", Self.login(isNew: false)
+            .replacingOccurrences(of: "user-oauth", with: "phone-user"))
+        script.install()
+        let fixture = make(account: nil)
+        _ = try await oauthNewUser(fixture, opening: "InviteShare")
+        fixture.login.goBindPhone(try XCTUnwrap(fixture.login.bindGuide).id)
+        let controller = try bindEntry(fixture).controller
+        controller.appeared()
+        controller.setPhone("13800138000")
+        controller.setCode("123456")
+        controller.submit()
+        await waitUntil("应收到并号确认") { controller.dialog != nil }
+        XCTAssertTrue(fixture.router.pendingHeld)
+        controller.confirmMerge(dialogId: try XCTUnwrap(controller.dialog?.id))
+        await waitUntil("原账号绑定页未清理") { !controller.alive }
+        XCTAssertEqual(fixture.login.client.isolatedAccount, "phone-user")
+        XCTAssertEqual(fixture.routing.guardState.session, .phoneBound)
+        XCTAssertFalse(fixture.router.pendingHeld)
+        XCTAssertFalse(fixture.router.hasPendingAction)
+        XCTAssertFalse(fixture.router.path.contains { $0.route == "InviteShare" || $0.route == RoutePolicy.bindPhone })
+        XCTAssertEqual(requests("POST", "/v1/auth/merge").count, 1)
+    }
+}

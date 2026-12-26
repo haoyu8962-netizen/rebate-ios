@@ -105,6 +105,22 @@ final class OAuthBindPhoneSmokeTests: XCTestCase {
         XCTAssertTrue(element(app, "bindPhone.page").waitForNonExistence(timeout: 10), "绑手机页已出栈")
     }
 
+    /// 跨账号不自动执行原账号的待办，新账号可主动打开订单。
+    func testSmokeMergePhoneAccountDoesNotResumeSourceOrder() {
+        let app = launch()
+        wechatToGuide(app)
+        toBindPhone(app)
+        fill(app, phone: "13800005678")
+        app.buttons["bindPhone.submit"].tap()
+        XCTAssertTrue(app.buttons["并入"].waitForExistence(timeout: 10))
+        app.buttons["并入"].tap()
+        XCTAssertTrue(element(app, "bindPhone.page").waitForNonExistence(timeout: 10))
+        XCTAssertFalse(element(app, "orders.findEntry").exists, "原账号的待办不能跨账号执行")
+        ShellTabBar.tap(app, "订单")
+        XCTAssertTrue(element(app, "orders.findEntry").waitForExistence(timeout: 10))
+        XCTAssertFalse(element(app, "login.page").exists)
+    }
+
     /// 第 1 轮 R1-07：320 宽 + 200% 字号，手机号未聚焦时清除按钮不占宽度、号码完整（输入框换行而不是省略）；聚焦且非空时才出现清除按钮。
     func testNarrowLargeTextPhoneClearOnlyWhenFocused() {
         let app = launch(["-CouliDebugLayoutWidth", "320",
@@ -130,7 +146,7 @@ final class OAuthBindPhoneSmokeTests: XCTestCase {
 
     func testShotsMainFlow() throws {
         try requireShots()
-        let app = launch()
+        let app = launch(["-CouliFakeOAuth", "merge=expired"])
         wechatToGuide(app, shots: true)
         save(app, "LoginBindPhoneGuide")
         toBindPhone(app)
@@ -147,7 +163,7 @@ final class OAuthBindPhoneSmokeTests: XCTestCase {
         app.buttons["bindPhone.submit"].tap()
         XCTAssertTrue(app.buttons["并入"].waitForExistence(timeout: 10))
         app.buttons["并入"].tap()
-        save(app, "BindPhoneMerge-confirm-unavailable")
+        save(app, "BindPhoneMerge-confirm-expired")
         sleep(2)
         fill(app, phone: "13800004444")
         app.buttons["bindPhone.submit"].tap()
