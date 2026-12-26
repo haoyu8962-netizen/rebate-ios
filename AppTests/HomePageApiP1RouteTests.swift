@@ -5,10 +5,7 @@ import Router
 import SwiftUI
 import XCTest
 
-/// FU-X-HOME-PAGE-API-ios P1（取 B，编排 11-04 11:24；D10-613 只钉 InviteBackfill / InviteLink）：新锁 00deded0ef6f 把两条路由登记为
-/// since.ios 1.0.0，但 iOS 没有页面。经 Router（App 内动作、`couli-debug://r/InviteLink?code=…` 深链）打开时一律落到升级提示
-/// （`route.upgradePrompt`），不得落到显示英文路由名的 `RoutePlaceholderView`（`route.placeholder.name`，Release 也编入）。
-/// 有页面的原生路由与 h5 照常。对应安卓 r01–r06、鸿蒙 r1 S2-01。
+/// #24 test-change：补填页已接入。链接由守卫分流，补填必须画出注册的页面，两者都不能落到占位页。
 final class HomePageApiP1RouteTests: HomeAppTestCase {
     /// 等 Router 栈出现新的一页（深链经启动队列，异步交给 Router）。
     private func newDestination(_ fixture: HomeAppFixture, after count: Int) async -> RouteDestination? {
@@ -55,20 +52,27 @@ final class HomePageApiP1RouteTests: HomeAppTestCase {
         }
     }
 
-    /// r02 App 内打开 InviteBackfill（已绑手机的会员）→ 升级提示，不进占位页。
-    func testInAppInviteBackfillShowsUpgradePrompt() async throws {
+    func testInAppInviteBackfillOpensRegisteredPage() async throws {
         let fixture = make()
         let before = fixture.router.path.count
         fixture.open("InviteBackfill", params: ["source": .string("me")])
-        try await assertUpgrade(newDestination(fixture, after: before), "InviteBackfill")
+        let opened = await newDestination(fixture, after: before)
+        let page = try XCTUnwrap(opened)
+        XCTAssertEqual(page.route, "InviteBackfill")
+        XCTAssertNotNil(RouteViewRegistry.builders["InviteBackfill"])
+        let shown = rendered(page)
+        XCTAssertFalse(shown.upgrade || shown.placeholder)
     }
 
-    /// r03 深链 couli-debug://r/InviteLink?code=AB12CD → 升级提示，不进占位页。
-    func testDeepLinkInviteLinkShowsUpgradePrompt() async throws {
+    func testDeepLinkDeliveredToDispatcherWithoutPlaceholder() async throws {
         let fixture = make()
-        let before = fixture.router.path.count
-        fixture.routing.handle(url: try XCTUnwrap(URL(string: "couli-debug://r/InviteLink?code=AB12CD")))
-        try await assertUpgrade(newDestination(fixture, after: before), "InviteLink 深链")
+        let before = fixture.router.path
+        var codes: [String] = []
+        fixture.router.onInviteLink = { codes.append($0) }
+        fixture.routing.handle(url: try XCTUnwrap(URL(string: "couli-debug://r/InviteLink?code=K7M2QX")))
+        await waitUntil("链接没有交给分流器") { !codes.isEmpty }
+        XCTAssertEqual(codes, ["K7M2QX"])
+        XCTAssertEqual(fixture.router.path, before)
     }
 
     /// r04 对照：有页面的原生路由 Search 照常打开（不被一起拦成升级提示）。

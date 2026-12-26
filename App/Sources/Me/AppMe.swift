@@ -48,6 +48,7 @@ final class AppMe: ObservableObject {
     let mask: AmountMaskStore
     let gates: MeGates
     let inviteBindGate = RetryAfterGate()
+    var invitePrefills: [UUID: InvitePrefill] = [:]
     let favoriteReadGate = RetryAfterGate()
     let rankReadGate = RetryAfterGate()
     @Published var promotionBlocked = false
@@ -155,6 +156,7 @@ final class AppMe: ObservableObject {
                 self?.on10006(ticket, owner: owner, stillValid: stillValid)
             }
         login.onLoginCompleted = { [weak self] generation in self?.pushTracker.loginCompleted(generation) }
+        router.onInviteLink = { [weak self] code in self?.receiveInviteLink(code) }
         login.customerService = { [weak self] route in self?.cs.open(from: route) }
         login.onBoundRefresh = { [weak self] owner in self?.refreshAfterBind(owner) }
         login.$sessionVersion.dropFirst().sink { [weak self] _ in
@@ -181,13 +183,6 @@ final class AppMe: ObservableObject {
         guard identity.member, sessionScope() == "full", isCurrent(identity), !gates.read.active,
               force || (deps.repo.inFlight == 0 && deps.repo.me(of: identity) == nil) else { return }
         deps.repo.refresh(identity, page: boundReader)
-    }
-
-    var canPromote: Bool {
-        guard !hidesPromotion, currentIdentity.member, sessionScope() == "full",
-              let profile = deps.repo.me(of: currentIdentity),
-              profile.riskState == "normal", let code = profile.inviteCode else { return false }
-        return code.range(of: "^[2-9A-HJ-NP-Z]{6}$", options: .regularExpression) != nil
     }
 
     // MARK: - 绑定手机号之后
@@ -230,6 +225,7 @@ final class AppMe: ObservableObject {
         let next = identity(from: snapshot)
         let previous = currentIdentity
         if next != previous {
+            invitePrefills.removeAll()
             currentIdentity = next
             // 10006 版式依据绑定触发时的身份（共性第 30 条）：身份任一部分变了（换账号、退出、撤回、切环境）同步清除
             if entered10006 != nil, entered10006 != next {

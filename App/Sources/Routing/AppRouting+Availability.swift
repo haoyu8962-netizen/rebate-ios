@@ -2,16 +2,13 @@ import Generated
 import MeCore
 
 extension AppRouting {
-    /// 契约已登记为已发布、本端还没有页面的路由（P1 取 B，编排 11-04 11:24；D10-613 只钉这两条）。
-    static let withoutPage = ["InviteLink", "InviteBackfill"]
-
-    /// 把 withoutPage 按 since.ios 为 null 处理：守卫给升级提示（与升锁 00deded0ef6f 前「路由不存在」的结论相同），
-    /// 不落到显示英文路由名的占位页。页面另立单实现后从 withoutPage 删掉。
-    static func markWithoutPage(_ table: inout [String: RouteSpec]) {
-        for name in withoutPage {
-            guard let spec = table[name] else { continue }
-            table[name] = spec.withSinceIOS(nil)
-        }
+    /// 本构建可用的路由表：Release 只有 Routes.all（本地发布闸关着的按未发布，见 markLocalGates）；
+    /// Debug / Staging 并入 debug_only 路由与路由可用性覆盖（见 mergeDebugTables；Staging 下包里看不到 DEBUG）。
+    static var routeTable: [String: RouteSpec] {
+        var table = Routes.all
+        markLocalGates(&table)
+        mergeDebugTables(&table)
+        return table
     }
 
     /// 本端发布闸（D10-2903 ②(b)）：契约 since.ios 已填、本端开门另归别的单的路由，按闸给出本端的 since.ios
@@ -21,12 +18,6 @@ extension AppRouting {
         guard name == DeleteAccountController.route else { return spec.sinceIOS }
         guard let since = spec.sinceIOS, let local = DeleteAccountEntry.sinceIOS else { return nil }
         return AppMe.versionAtLeast(since, local) ? since : local
-    }
-
-    /// routeTable 用：没有页面的（markWithoutPage）与本地发布闸关着的（markLocalGates）都按未发布。
-    static func markUnreleased(_ table: inout [String: RouteSpec]) {
-        markWithoutPage(&table)
-        markLocalGates(&table)
     }
 
     /// Debug / Staging：并入 debug_only 路由（Staging 下包里看不到 DEBUG），再按启动参数 `-CouliRouteAvailable <路由名,…>` 把本端已有页面、
@@ -49,7 +40,7 @@ extension AppRouting {
 }
 
 extension RouteSpec {
-    /// 换掉 since.ios、其余不变的副本（本地发布闸、没有页面的路由；Debug 的路由可用性覆盖 DebugRouteAvailability 也用它）。
+    /// 换掉 since.ios、其余不变的副本（本地发布闸；Debug 的路由可用性覆盖 DebugRouteAvailability 也用它）。
     func withSinceIOS(_ since: String?) -> RouteSpec {
         RouteSpec(
             name: name, kind: kind, auth: auth, sinceIOS: since, entries: entries,

@@ -94,15 +94,6 @@ final class AppRouting {
         )
     }
 
-    /// 本构建可用的路由表：Release 只有 Routes.all（没有页面的、本地发布闸关着的按未发布，见 markUnreleased）；
-    /// Debug / Staging 并入 debug_only 路由与路由可用性覆盖（见 mergeDebugTables；Staging 下包里看不到 DEBUG）。
-    static var routeTable: [String: RouteSpec] {
-        var table = Routes.all
-        markUnreleased(&table)
-        mergeDebugTables(&table)
-        return table
-    }
-
     static var isDebugBuild: Bool {
         #if DEBUG
         true
@@ -164,6 +155,10 @@ final class AppRouting {
             routes: router.routes
         )
         guard let request else { return }
+        // 邀请码在收到链接时就检查同意状态，不能留到首启同意之后再自动带入登录。
+        if request.route == "InviteLink", privacy.routerPrivacy != .consented {
+            return
+        }
         if isRunningOnPrivacyPrompt {
             return
         }

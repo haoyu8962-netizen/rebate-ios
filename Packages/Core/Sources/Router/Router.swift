@@ -65,6 +65,8 @@ public final class Router: ObservableObject {
     /// 启动队列新增或重新排队一条意图时调用（APP-02c R1-03）：App 的启动协调据此按检查起点安排 5 秒超时，
     /// 检查开始后才排进来的外部请求同样会在第 5 秒按 unknown 放行。
     public var onLaunchQueueChanged: (@MainActor () -> Void)?
+    /// 仅在入口守卫放行后分流。邀请码不是页面参数，不进入导航历史。
+    public var onInviteLink: (@MainActor (String) -> Void)?
     /// 从强更页次要入口发起、正在等隐私补同意的请求（APP-02c R1-01）：只在内存，不登记 pending_action；
     /// 同意后仍是强更状态时按强更来源继续（受限登录等），拒绝或强更已解除时丢弃。
     var forceUpdateConsentRequest: RouteRequest?

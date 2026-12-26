@@ -142,6 +142,10 @@ extension AppMe {
     /// Router 栈变了（@Published 在赋值前发出，`path` 是新值）：导航票据加一；离开「我的」Tab 根在同步出口立即生效；回到可见放到下一轮主线程
     /// （那时 Router 的两个发布值都已落定）。
     func pathChanged(_ path: [RouteDestination]) {
+        if !invitePrefills.isEmpty {
+            let remaining = Set(path.map(\.id))
+            invitePrefills = invitePrefills.filter { remaining.contains($0.key) }
+        }
         navigated()
         if !path.isEmpty {
             leaveTab()

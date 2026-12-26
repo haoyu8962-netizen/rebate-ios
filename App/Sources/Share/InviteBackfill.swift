@@ -110,7 +110,10 @@ struct InviteBackfillRouteView: View {
         .onAppear {
             guard owner == nil else { return }
             owner = me.currentIdentity
-            if eligible, destination.params["source"]?.stringValue == "login" {
+            guard eligible else { return }
+            if let code = me.consumeInvitePrefill(destination.id) {
+                edit(code)
+            } else if destination.params["source"]?.stringValue == "login" {
                 edit(login.pendingInvite.peek() ?? "")
             }
         }
