@@ -33,6 +33,14 @@ struct ClipboardResult {
 struct ParseRetry {
     let upload: String
     let title: String?
+    var source: ParseSource = .normal
+}
+
+enum ParseSource {
+    case automatic
+    case normal
+    case searchField
+    case disabledSearch
 }
 
 /// 主线程在每个变化出口整体替换的不可变归属快照（共性第 12 条）；网络线程的归属核对只读它，不碰界面状态与集合。

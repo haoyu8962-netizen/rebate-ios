@@ -63,6 +63,8 @@ struct SearchHistoryView: View {
     let canSearch: Bool
     let hotWords: SearchHotWords?
     let onPick: (String) -> Void
+    @State private var confirmClear = false
+    @State private var revision = 0
 
     var body: some View {
         ScrollView {
@@ -75,7 +77,8 @@ struct SearchHistoryView: View {
                             .accessibilityAddTraits(.isHeader)
                         Spacer()
                         CouliButton(texts.text(SearchKeys.historyClear), kind: .text, size: .compact) {
-                            history.clear()
+                            revision = history.revision
+                            confirmClear = true
                         }
                         .accessibilityIdentifier("search.history.clear")
                     }
@@ -88,6 +91,7 @@ struct SearchHistoryView: View {
                     }
                 }
                 .padding(CouliSpacing.s4)
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("search.history")
             }
             if canSearch, let words = hotWords, !words.keywords.isEmpty, words.isCurrent() {
@@ -112,5 +116,19 @@ struct SearchHistoryView: View {
                 .accessibilityIdentifier("search.hotWords")
             }
         }
+        .alert(Text(verbatim: texts.text("search.history.clear_confirm.title")), isPresented: $confirmClear) {
+            Button(role: .cancel) {} label: {
+                Text(verbatim: texts.text("common.cancel"))
+            }
+            Button(role: .destructive) {
+                guard revision == history.revision else { return }
+                history.clear()
+            } label: {
+                Text(verbatim: texts.text(SearchKeys.historyClear))
+            }
+        } message: {
+            Text(verbatim: texts.text("search.history.clear_confirm.desc"))
+        }
+        .onChange(of: history.revision) { _ in confirmClear = false }
     }
 }

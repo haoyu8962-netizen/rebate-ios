@@ -143,6 +143,21 @@ public struct ClipboardCandidate: Equatable, Sendable {
         return hits.sorted { $0.0 < $1.0 }.prefix(count).map(\.1)
     }
 
+    /// 用当前配置逐条复核已经提取的片段。只允许原来的链接、口令和最后一行的安全商品名。
+    /// 其中任一条已被停用时，不在用户不知情的情况下缩短或重组重试请求。
+    public static func allowsUpload(_ payload: String, rules: ClipboardRules, shareDomains: [String]) -> Bool {
+        guard ClipboardText.canScan(payload), ClipboardText.length(payload) <= rules.maxLength else { return false }
+        let rows = payload.components(separatedBy: "\n")
+        let candidates = extract(payload, rules: rules, shareDomains: shareDomains, capped: false)
+        guard !candidates.isEmpty, candidates.count <= rules.maxUploadLinks,
+              rows.starts(with: candidates.map(\.raw)) else { return false }
+        if rows.count == candidates.count {
+            return true
+        }
+        guard rows.count == candidates.count + 1, let last = rows.last else { return false }
+        return ClipboardText.productTitleHint(last, extracted: true) == last
+    }
+
     /// 主站域名也可能出现在账号登录页或授权回跳里，这些不是商品链接。
     private static func eligible(_ raw: String, host: String) -> Bool {
         let accountSites = ["login", "passport", "auth", "oauth", "account", "accounts"]

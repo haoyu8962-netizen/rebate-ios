@@ -23,6 +23,8 @@ public struct SearchView: View {
     @State var listOnScreen = false
     /// 滚动位置的记录与恢复（R3-01）：最近的卡片框、底层 UIScrollView、待校正的恢复目标。
     @State var scrollTracker = SearchScrollTracker()
+    @State var searchRowWidth: CGFloat = 0
+    @ScaledMetric(relativeTo: .body) var minimumInlineWidth = SearchLayout.narrowWidth + CouliSpacing.s4
     @State var resultsWidth: CGFloat = 0
     @State var resultsHeight: CGFloat = 0
     @ScaledMetric(relativeTo: .footnote) var minimumColumnWidth: CGFloat = 156
@@ -32,6 +34,7 @@ public struct SearchView: View {
     @AccessibilityFocusState var priceChipFocused: Bool
     @AccessibilityFocusState var loadMoreRetryFocused: Bool
     @FocusState var fieldFocused: Bool
+    @State var composition = SearchComposition()
     @Environment(\.dynamicTypeSize) var typeSize
     /// 等播报结束再移焦的那条翻页失败文案。
     @State var pendingAnnouncement: String?
@@ -102,17 +105,19 @@ public struct SearchView: View {
         )
     }
 
-    /// 剪贴板（APP-07）：粘贴结果固定在头部下方（不随 phase 隐藏，共性第 10 条）；粘贴入口在输入态、无可搜平台、有 search_disabled
-    /// 回落提示时显示（共性第 11 条）。
+    /// 结果跟发起页走。三家都关闭时，查返利入口跟着说明在内容区显示。
     @ViewBuilder private var pasteSlots: some View {
-        let showsEntry = snapshot.phase == .idle || snapshot.phase == .unavailable || snapshot.notice != nil
-        if page.pasteResult != nil || (showsEntry && page.pasteEntry != nil) || page.pendingTrack != nil {
+        if page.pasteResult != nil || page.pendingTrack != nil || page.recognizing {
             VStack(spacing: CouliSpacing.s3) {
-                // 待跟单卡（APP-08 G07）：没有卡时视图本身为空
-                page.pendingTrack
+                if snapshot.phase != .unavailable {
+                    page.pendingTrack
+                }
                 page.pasteResult
-                if showsEntry {
-                    page.pasteEntry
+                if page.recognizing {
+                    ProgressView {
+                        Text(verbatim: texts.text("state.loading"))
+                    }
+                    .accessibilityIdentifier("search.recognizing")
                 }
             }
             .padding(.horizontal, CouliSpacing.s4)
@@ -170,13 +175,22 @@ public struct SearchView: View {
     /// 第一次出现：有保存的页面状态就恢复（共性 20），否则按路由参数打开；没有关键词的新页面把焦点放到输入框。
     private func openOnce() {
         history.onOpen?()
-        if page.start() {
+        if page.start(), !snapshot.tabs.isEmpty {
             fieldFocused = true
         }
     }
 
     func submit() {
-        guard !snapshot.blocked else { return }
+        guard !snapshot.blocked, !page.recognizing, !snapshot.tabs.isEmpty, !composition.isComposing else { return }
+        guard page.allowsKeyword(page.input) else {
+            fieldFocused = false
+            if page.basicMode {
+                page.requestFullFunction()
+            } else {
+                page.submitExternal(page.input)
+            }
+            return
+        }
         if let target = currentWords?.shortcut(for: page.input), page.openShortcut(target) {
             fieldFocused = false
             return
@@ -191,7 +205,8 @@ public struct SearchView: View {
     }
 
     private func searchProducts() {
-        guard controller.submit(page.input) else { return }
+        guard !page.recognizing, page.allowsKeyword(page.input), controller.submit(page.input) else { return }
+        page.isPastedDraft = false
         page.input = controller.snapshot.keyword
         history.record(page.input)
         fieldFocused = false

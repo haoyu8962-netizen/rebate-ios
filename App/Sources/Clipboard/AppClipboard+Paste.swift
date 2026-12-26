@@ -4,7 +4,6 @@ import Config
 import CouliNetwork
 import DesignSystem
 import Foundation
-import Login
 import Privacy
 import Router
 
@@ -49,7 +48,7 @@ extension AppClipboard {
         let lookupRevision: Int?
     }
 
-    func startRead(entry: String, autoTask: Bool = false) -> PasteDelivery {
+    func startRead(entry: String, autoTask: Bool = false, fill: PasteDelivery? = nil) -> PasteDelivery {
         if !autoTask {
             cancelAutomatic(hideResult: true)
         }
@@ -75,12 +74,12 @@ extension AppClipboard {
             }
         }
         return { [weak self] text in
-            self?.delivered(ticket, text: text)
+            self?.delivered(ticket, text: text, fill: fill)
         }
     }
 
     /// 系统交付了文本：只认这次点击的那一次读取（作废出口已清掉的、重复交付的都丢弃），再复核点击时的票据。
-    func delivered(_ ticket: PasteTicket, text: String?) {
+    func delivered(_ ticket: PasteTicket, text: String?, fill: PasteDelivery? = nil) {
         guard reading == ticket.id else { return }
         reading = nil
         busy = !tasks.isEmpty
@@ -90,10 +89,23 @@ extension AppClipboard {
               deps.privacy() == .consented, deps.sessionGeneration() == ticket.session,
               deps.networkEpoch() == ticket.epoch, !blockActive
         else { return }
+        if let fill {
+            fill(text)
+            return
+        }
         if let lookup, lookup.origin == ticket.origin, !ticket.autoTask {
             if let text, !text.isEmpty {
                 lookup.edit(text)
             }
+            return
+        }
+        if ticket.entry == Self.searchDisabledLookup {
+            submitSearchText(text ?? "", origin: ticket.origin, source: .disabledSearch)
+            return
+        }
+        if ticket.entry == Self.agentLookup, let text,
+           SearchInput.disabledCandidate(text, rules: rules(), shareDomains: shareDomains()) {
+            notice(origin: ticket.origin, key: ParseResultAction.key(ParseResultAction.unsupported), traceId: nil)
             return
         }
         handlePaste(entry: ticket.entry, text: text, origin: ticket.origin, autoTask: ticket.autoTask)
@@ -134,7 +146,7 @@ extension AppClipboard {
         }
     }
 
-    func manualParse(_ upload: String, title: String?, origin: String,
+    func manualParse(_ upload: String, title: String?, origin: String, source: ParseSource = .normal,
                      receive: (@MainActor (ParseAction) -> Void)? = nil) {
         let gen = manualGen
         let screen = screenGen
@@ -150,81 +162,56 @@ extension AppClipboard {
         }
         counter += 1
         let key = counter
-        parseCount += 1
         busy = true
         let parser = parser
         tasks[key] = Task { @MainActor [weak self] in
-            // 网络线程的核对只读快照（共性第 12 条）
-            let outcome = await parser.parse(upload, title: title) {
-                box.owns(manual: gen, screen: screen, origin: origin)
+            let action: ParseAction?
+            if !Task.isCancelled, stillOwned(), self?.allowsUpload(upload) == true {
+                self?.parseCount += 1
+                // 网络线程的核对只读快照（共性第 12 条）
+                let outcome = await parser.parse(upload, title: title) {
+                    box.owns(manual: gen, screen: screen, origin: origin)
+                }
+                action = outcome.dropped ? nil : outcome.action
+            } else {
+                action = Self.disabledAction
             }
             guard let self else { return }
             tasks[key] = nil
             if tasks.isEmpty, reading == nil {
                 busy = false
             }
-            guard !Task.isCancelled, !outcome.dropped, stillOwned(), let action = outcome.action else { return }
+            guard !Task.isCancelled, stillOwned(), let action else { return }
+            // 强更与限流仍须执行。配置变化后不得展示被停用的平台结果或继续提供旧请求的重试。
+            let control = action.errorCode == ParseResultAction.forceUpdateCode ||
+                action.errorCode == ParseResultAction.rateLimited
+            let delivered = control || allowsUpload(upload) ? action : Self.disabledAction
             if let receive {
-                receive(action)
+                receive(delivered)
             } else {
-                act(action, origin: origin, retry: ParseRetry(upload: upload, title: title))
+                completeManualParse(
+                    delivered,
+                    origin: origin,
+                    retry: ParseRetry(upload: upload, title: title, source: source)
+                )
             }
         }
     }
 
-    /// 登录页的邀请码【粘贴】（每个登录页一份；限流时置灰）。点击时绑定这个登录页实例与前台轮次，交付时复核（共性第 28 条）。
-    func makeLoginInvitePaste() -> LoginInvitePaste {
-        let paste = LoginInvitePaste { [weak self] in
-            self?.beginLoginInvitePaste()
-        }
-        paste.enabled = !blocked
-        invitePastes.add(paste)
-        return paste
+    private static var disabledAction: ParseAction {
+        ParseResultAction.map(response: nil, errorCode: ParseResultAction.unsupported, retryAfter: nil, traceId: nil)
     }
 
-    /// 登录页邀请码【粘贴】被点了：捕获此刻的登录页实例、界面世代、前台轮次、会话、环境票据（共性第 2、28 条）；交付时全部复核，
-    /// 页面被覆盖过（即使返回同一登录页实例，界面世代已推进）、经过后台、隐私 / 会话 / 环境变化、出现敏感浮层都丢弃（.ignored），
-    /// 不覆盖返回后填写的邀请码，也不弹迟到的「未识别到邀请码」（R2-01）。
-    func beginLoginInvitePaste() -> ((String?) -> LoginInvitePasteOutcome)? {
-        guard let page = path.last, page.route == Self.loginRoute, deps.privacy() == .consented, overlayClear()
-        else { return nil }
-        counter += 1
-        let id = counter
-        let screen = screenGen
-        let round = watcher.round
-        let session = deps.sessionGeneration()
-        let epoch = deps.networkEpoch()
-        loginReading = id
-        return { [weak self] text in
-            guard let self, loginReading == id else { return .ignored }
-            loginReading = nil
-            guard path.last?.id == page.id, screenGen == screen, watcher.round == round,
-                  overlayClear(), deps.privacy() == .consented, deps.sessionGeneration() == session,
-                  deps.networkEpoch() == epoch
-            else { return .ignored }
-            return loginInvitePasted(text)
-        }
-    }
-
-    /// 登录验证码页邀请码行【粘贴】：只抽码（BR-INV-04）。42901 禁用期内执行层也拦（共性第 6 条），给限流提示，不误报「未识别到邀请码」。
-    func loginInvitePasted(_ text: String?) -> LoginInvitePasteOutcome {
-        guard deps.privacy() == .consented, path.last?.route == Self.loginRoute else { return .ignored }
-        guard !blockActive else {
-            return .message(ClipboardDraftTexts.text(ParseResultAction.key(ParseResultAction.rateLimited)))
-        }
-        let decision = ManualPasteAction.decide(entry: ManualPasteAction.entryLoginInvite, text: text, rules: rules())
-        guard let code = decision.code else {
-            return .message(ClipboardDraftTexts.text("clipboard.login_invite.not_found"))
-        }
-        return .code(code)
+    private func allowsUpload(_ upload: String) -> Bool {
+        ClipboardCandidate.allowsUpload(upload, rules: rules(), shareDomains: shareDomains())
     }
 
     // MARK: - 结果
 
     /// - Parameter retry: 本次已提取的上传片段与标题（网络失败时供【重试】原样再发一次，不再读剪贴板；只在结果里保存，结果作废即丢）。
-    func act(_ action: ParseAction, origin: String, retry: ParseRetry? = nil, automaticTask: Bool = false) {
+    func act(_ action: ParseAction, origin: String, retry: ParseRetry? = nil, preferSheet: Bool = false) {
         if let row = resultRow(action, title: retry?.title) {
-            if !automaticTask, let card = availableCard(row), origin != Self.agentOrigin, openDetail(card) {
+            if !preferSheet, let card = availableCard(row), origin != Self.agentOrigin, openDetail(card) {
                 return
             }
             show(origin, .cardList([row], traceId: action.traceId))
@@ -311,7 +298,7 @@ extension AppClipboard {
               !blockActive, !busy
         else { return }
         self.result = nil
-        manualParse(retry.upload, title: retry.title, origin: result.origin)
+        manualParse(retry.upload, title: retry.title, origin: result.origin, source: retry.source)
     }
 
     /// 30132 的【用商品名搜索】：发起页是 SearchTyping 时填进本页搜索框；否则经 Router 打开 Search（q 预填，提取不到留空）。

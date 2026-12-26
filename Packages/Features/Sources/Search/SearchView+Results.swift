@@ -39,10 +39,24 @@ extension SearchView {
                 .accessibilityIdentifier("search.error")
             }
         case .unavailable:
-            VStack(spacing: 0) {
-                noticeBanner.padding(CouliSpacing.s4)
-                EmptyState(title: texts.text(SearchKeys.unavailableTitle))
-                    .accessibilityIdentifier("search.unavailable")
+            ScrollView {
+                VStack(spacing: CouliSpacing.s4) {
+                    if snapshot.notice != nil {
+                        noticeBanner
+                    } else {
+                        Text(verbatim: texts.text(SearchKeys.unavailableTitle))
+                            .couliFont(.body)
+                            .foregroundColor(CouliColor.textPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if !page.basicMode {
+                        page.pasteEntry
+                    }
+                }
+                .frame(maxWidth: SearchLayout.maxContentWidth)
+                .padding(CouliSpacing.s4)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("search.unavailable")
             }
         }
     }

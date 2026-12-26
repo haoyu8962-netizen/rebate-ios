@@ -176,7 +176,7 @@ struct BasicModeHomeView: View {
 
     private var topBar: some View {
         HStack(spacing: CouliSpacing.s2) {
-            HomeSearchEntry(identifier: "basic.search", onSearch: onSearch)
+            HomeSearchEntry(identifier: "basic.search", onSearch: onSearch, basicMode: true)
                 .frame(maxWidth: .infinity)
             Button(action: onSettings) {
                 CouliIconView(.settings)

@@ -60,38 +60,6 @@ private struct ProductPromptBar: View {
     }
 }
 
-/// SearchTyping「粘贴查返利」：上方说明文字 12，下方整行系统粘贴控件（图标 + 系统文字，品牌浅底）。
-struct SearchPasteEntry: View {
-    @ObservedObject var clipboard: AppClipboard
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: CouliSpacing.s2) {
-            Text(verbatim: ClipboardDraftTexts.text("clipboard.paste_entry.hint"))
-                .couliFont(.caption)
-                .foregroundColor(CouliColor.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("clipboard.searchPaste.hint")
-            CouliFlowLayout(horizontalSpacing: CouliSpacing.s3, verticalSpacing: CouliSpacing.s1) {
-                SystemPasteControl(
-                    style: .tinted,
-                    isEnabled: clipboard.pasteEnabled,
-                    identifier: "clipboard.searchPaste"
-                ) {
-                    clipboard.beginPaste(entry: ManualPasteAction.entrySearchTyping)
-                }
-                RebateLookupEntry(clipboard: clipboard)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(CouliSpacing.s3)
-        .background(
-            RoundedRectangle(cornerRadius: CouliRadius.card, style: .continuous)
-                .fill(CouliColor.backgroundSurface)
-        )
-        .accessibilityElement(children: .contain)
-    }
-}
-
 /// 搜索页的粘贴结果（只显示本页发起的）。
 struct SearchPasteResult: View {
     @ObservedObject var clipboard: AppClipboard

@@ -31,6 +31,23 @@ final class SearchHistoryStorageTests: XCTestCase {
         return (history, storage)
     }
 
+    func testOldRecordsAndNewWritesExcludeExternalMaterial() throws {
+        let raw = """
+        {"scope":{"environment":"prod","epoch":"login-A"},
+        "words":["tea","https://e.tb.cn/item","￥a12345678￥","邀请码 ABCDEF"]}
+        """
+        try file.write(raw)
+        let (history, storage) = pair()
+        XCTAssertEqual(history.keywords, ["tea"])
+        let clean = try XCTUnwrap(file.read())
+        XCTAssertTrue(clean.contains("tea"))
+        XCTAssertFalse(clean.contains("tb.cn"))
+        XCTAssertFalse(clean.contains("邀请码"))
+        history.record("https://item.jd.com/example")
+        XCTAssertFalse(try XCTUnwrap(file.read()).contains("jd.com"))
+        withExtendedLifetime(storage) {}
+    }
+
     func testColdLaunchAndManualClearNeverRestoresRemovedWords() throws {
         let (history, storage) = pair()
         for index in 1...25 {

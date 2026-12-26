@@ -26,8 +26,12 @@ extension SearchView {
 
     @ViewBuilder var searchableContent: some View {
         let matches = suggestions
-        if !matches.isEmpty, snapshot.phase == .idle {
-            suggestionRows(matches)
+        if snapshot.phase == .idle, !page.input.isEmpty || page.recognizing {
+            if !matches.isEmpty, !page.recognizing {
+                suggestionRows(matches)
+            } else {
+                Color.clear.accessibilityHidden(true)
+            }
         } else {
             // 搜索结果保持在视图树中，清空输入后还原原来的滚动位置。
             content

@@ -150,10 +150,14 @@ struct HomeSearchEntry: View {
     /// 读屏焦点（首页弹窗关闭后还到这里）；nil = 不接（基本模式）。
     var focus: AccessibilityFocusState<Bool>.Binding?
     var focusRequests = 0
+    var basicMode = false
     /// 占位文字实际字号（与 `couliFont(.body)` 同一缩放曲线；受所在搜索行的字号上限约束）。
     @ScaledMetric(relativeTo: .footnote) private var fontSize = CouliTextStyle.footnote.baseSize
     private var placeholder: String {
-        HomeDraftTexts.text("home.search.placeholder", [:])
+        if basicMode {
+            return DefaultTexts.text("basic.search.placeholder") ?? ""
+        }
+        return HomeDraftTexts.text("home.search.placeholder", [:])
     }
 
     var body: some View {

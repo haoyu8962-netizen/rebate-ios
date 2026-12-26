@@ -6,7 +6,12 @@ import Foundation
 public final class SearchHistory: ObservableObject {
     public static let limit = 20
 
-    @Published public private(set) var keywords: [String] = []
+    @Published public private(set) var keywords: [String] = [] {
+        didSet { revision += 1 }
+    }
+
+    /// 确认框只能删除点击清空时的这份历史，换账号或期间写入的词不受旧确认影响。
+    public private(set) var revision = 0
     public var onEdit: (([String]) -> Void)?
     public var onOpen: (() -> Void)?
 

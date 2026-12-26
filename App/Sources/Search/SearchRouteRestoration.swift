@@ -1,6 +1,8 @@
+import Clipboard
 import Combine
 import Foundation
 import Router
+import Search
 
 /// 搜索与详情页的进程回收恢复（APP-06a 共性 20）：按路由身份（RouteDestination.id）保存页面状态，连同导航栈里从栈底起
 /// 连续的 Search / ProductDetail 目的地（路由名 + 字符串参数）一起编码，随时写进本机持久化（UserDefaults，与 SceneStorage
@@ -70,8 +72,20 @@ final class SearchRouteRestoration: ObservableObject, LaunchAutoAction {
 
     /// 页面状态变化时由页面配置调用。
     func save(_ data: Data?, for id: UUID) {
-        pageStates[id] = data
+        pageStates[id] = Self.validPage(data)
         recompute()
+    }
+
+    /// 链接、口令和邀请文字不能经曾保存的路由参数、旧版本草稿或查询条件进入恢复文件。
+    /// 已校验的正常场景保持原编码，不影响滚动恢复。
+    private static func validPage(_ data: Data?) -> Data? {
+        guard let page = SearchPageState.decode(data), SearchInput.isKeyword(page.input),
+              SearchInput.isKeyword(page.conditions.keyword) else { return nil }
+        return data
+    }
+
+    private static func validParams(_ params: [String: String]) -> [String: String] {
+        params.filter { key, text in key != "q" || SearchInput.isKeyword(text) }
     }
 
     /// 页面登记「立即保存最新状态」的入口（出栈时随页面状态一起丢掉）。
@@ -160,7 +174,8 @@ final class SearchRouteRestoration: ObservableObject, LaunchAutoAction {
             // 自动恢复不是用户在 App 内的操作：按 pending_action 来源过守卫（检查中等待、unknown 只开只读清单、
             // below_min 进强更页），不按 in_app 跳过检查等待（R2-03）。先只判定，不放行就停，不让守卫把它排进启动队列。
             let request = RouteRequest(
-                route: entry.route, values: entry.params.mapValues(JSONValue.string), from: .pendingAction
+                route: entry.route, values: Self.validParams(entry.params).mapValues(JSONValue.string),
+                from: .pendingAction
             )
             if let guardState {
                 let decision = EntryGuard.decide(request: request, state: guardState(), routes: router.routes)
@@ -171,7 +186,7 @@ final class SearchRouteRestoration: ObservableObject, LaunchAutoAction {
             guard router.path.count == before + 1, let destination = router.path.last,
                   destination.route == entry.route
             else { break }
-            if let page = entry.page {
+            if let page = Self.validPage(entry.page) {
                 pageStates[destination.id] = page
             }
         }
@@ -195,7 +210,7 @@ final class SearchRouteRestoration: ObservableObject, LaunchAutoAction {
                     params[key] = text
                 }
             }
-            entries.append(Entry(route: route, params: params, page: pageStates[destination.id]))
+            entries.append(Entry(route: route, params: Self.validParams(params), page: pageStates[destination.id]))
         }
         let data = entries.isEmpty ? Data() : (try? JSONEncoder().encode(Saved(entries: entries))) ?? Data()
         if force || data != encoded {

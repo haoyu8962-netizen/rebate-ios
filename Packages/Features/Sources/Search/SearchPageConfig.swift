@@ -113,7 +113,40 @@ public final class SearchPageConfig: ObservableObject {
     public let restored: SearchPageState?
     /// 输入框文字与价格区间面板未提交的草稿：放在随路由目的地存活的配置里，返回本页、界面重建后不丢（共性 17），
     /// 并随页面状态持久化（共性 20）。
-    @Published public var input = ""
+    @Published public var input = "" {
+        didSet {
+            guard oldValue != input else { return }
+            fieldRevision += 1
+            if input.isEmpty {
+                isPastedDraft = false
+            }
+            onInputEdited()
+        }
+    }
+
+    public private(set) var fieldRevision = 0
+    var isPastedDraft = false
+    @Published public private(set) var recognizing = false
+    public var allowsKeyword: (String) -> Bool = { _ in true }
+    public var submitExternal: (String) -> Void = { _ in }
+    public var onInputEdited: () -> Void = {}
+    @Published public var basicMode = false
+    public var requestFullFunction: () -> Void = {}
+    /// 搜索框的系统粘贴控件只负责填入，链接识别需要再点搜索。
+    public var fieldPaste: AnyView?
+
+    public func observeParsing(_ changes: AnyPublisher<Bool, Never>) {
+        changes.removeDuplicates().assign(to: &$recognizing)
+    }
+
+    /// 交付时仍是原输入框。粘贴的草稿不存盘，直到作为普通关键词提交。
+    public func acceptPaste(_ value: String?, revision: Int) {
+        guard let value, !value.isEmpty, !departed, revision == fieldRevision, input.isEmpty,
+              !recognizing, controller.snapshot.phase == .idle else { return }
+        isPastedDraft = true
+        input = value
+    }
+
     @Published var prefersGrid = false
     var layoutAnchor: SearchResultAnchor?
     var detailAnchor: SearchResultAnchor?
@@ -163,8 +196,7 @@ public final class SearchPageConfig: ObservableObject {
     }
 
     private var purchaseRelay: AnyCancellable?
-    /// 剪贴板粘贴入口（APP-07，SearchTyping「粘贴查返利」：系统粘贴控件 + 说明文字；App 给）。输入态、无可搜平台、search_disabled
-    /// 回落提示期间显示（共性第 11 条）。nil = 不显示。
+    /// 三家都关时的「粘贴链接查返利」。此时没有搜索输入框。
     public var pasteEntry: AnyView?
     /// 剪贴板粘贴结果（30132 与【用商品名搜索】、轻提示、邀请确认；App 给）：固定在头部下方，不随搜索 phase 隐藏（共性第 10 条）。
     public var pasteResult: AnyView?
@@ -172,8 +204,10 @@ public final class SearchPageConfig: ObservableObject {
     public var pendingTrack: AnyView?
     /// 30132【用商品名搜索】填进本页搜索框并搜索（A15）。
     public func searchByName(_ query: String) {
+        guard !recognizing, allowsKeyword(query) else { return }
         input = query
         guard !SearchQuery.normalizeKeyword(query).isEmpty, controller.submit(query) else { return }
+        isPastedDraft = false
         input = controller.snapshot.keyword
         history.record(input)
     }
@@ -226,8 +260,8 @@ public final class SearchPageConfig: ObservableObject {
     public func start() -> Bool {
         guard !started else { return false }
         started = true
-        if let restored {
-            input = restored.input
+        if let restored, allowsKeyword(restored.conditions.keyword) {
+            input = allowsKeyword(restored.input) ? restored.input : ""
             priceDraftMin = restored.priceSheetOpen ? restored.priceDraftMin : nil
             priceDraftMax = restored.priceSheetOpen ? restored.priceDraftMax : nil
             showsPriceSheet = restored.priceSheetOpen
@@ -242,6 +276,7 @@ public final class SearchPageConfig: ObservableObject {
             persist()
             return false
         }
+        let initialQuery = initialQuery.flatMap { allowsKeyword($0) ? $0 : nil }
         input = initialQuery ?? ""
         controller.open(query: initialQuery, platform: initialPlatform)
         persist()
@@ -256,7 +291,7 @@ public final class SearchPageConfig: ObservableObject {
     public func state() -> SearchPageState {
         SearchPageState(
             conditions: controller.snapshot.conditions,
-            input: input,
+            input: isPastedDraft || !allowsKeyword(input) ? "" : input,
             priceDraftMin: priceDraftMin,
             priceDraftMax: priceDraftMax,
             priceSheetOpen: showsPriceSheet,

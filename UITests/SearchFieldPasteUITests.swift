@@ -1,0 +1,183 @@
+import UIKit
+import XCTest
+
+/// 真正点系统粘贴控件，使用独立测试模拟器和本机样例响应。计数器不记录正文。
+@MainActor
+final class SearchFieldPasteUITests: XCTestCase {
+    private let app = XCUIApplication()
+    private let link = "https://e.tb.cn/h.Demo01"
+    private var field: XCUIElement {
+        app.textFields["search.field"]
+    }
+
+    override func setUp() async throws {
+        continueAfterFailure = false
+    }
+
+    override func tearDown() async throws {
+        app.terminate()
+        UIPasteboard.general.string = ""
+    }
+
+    private func open(_ flags: [String] = [], privacy: String = "consented") {
+        UIPasteboard.general.string = "sample"
+        app.launchArguments = [
+            "-CouliPrivacyPreset", privacy, "-CouliFakeLoginServer", "-CouliHideDebugInfo", "1",
+            "-CouliUpdateReset", "1", "-CouliHomeTestReset", "1", "-CouliClipboardDiagnostics",
+        ] + flags
+        app.launch()
+        let entry = item(privacy == "basic" ? "basic.search" : "home.search")
+        XCTAssertTrue(entry.waitForExistence(timeout: 20))
+        if privacy == "basic" {
+            XCTAssertEqual(entry.label, "搜索商品")
+        }
+        entry.tap()
+    }
+
+    private func item(_ id: String) -> XCUIElement {
+        app.descendants(matching: .any)[id].firstMatch
+    }
+
+    private func evidence(_ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    private func verifyParse(_ count: Int) {
+        let counters = item("clipboard.debug")
+        XCTAssertTrue(counters.waitForExistence(timeout: 5))
+        XCTAssertTrue(counters.label.contains("parse=\(count) writes=0"), counters.label)
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+        XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.exists)
+    }
+
+    private func fill(_ text: String) {
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertFalse(item("search.submit").exists)
+        UIPasteboard.general.string = text
+        let control = item("clipboard.searchPaste")
+        XCTAssertTrue(control.waitForExistence(timeout: 6))
+        XCTAssertTrue(control.isHittable)
+        let count = UIPasteboard.general.changeCount
+        control.tap()
+        UIWait.until("只填搜索框") { self.field.value as? String == text }
+        XCTAssertFalse(control.exists)
+        XCTAssertTrue(item("search.clear").exists)
+        XCTAssertTrue(item("search.submit").exists)
+        XCTAssertFalse(item("search.card.0").exists)
+        XCTAssertFalse(item("clipboard.cardList").exists)
+        XCTAssertFalse(item("product.buy").exists)
+        XCTAssertEqual(UIPasteboard.general.changeCount, count)
+        verifyParse(0)
+    }
+
+    func testLinkOnlyParsedOnSubmitAndOpensOneProduct() {
+        open()
+        XCTAssertTrue(item("clipboard.searchPaste").waitForExistence(timeout: 12))
+        evidence("search-paste-empty")
+        fill(link + "?tk=slow")
+        evidence("search-paste-filled")
+        item("search.submit").tap()
+        XCTAssertTrue(item("search.recognizing").waitForExistence(timeout: 3))
+        XCTAssertFalse(field.isEnabled)
+        XCTAssertFalse(item("search.submit").isEnabled)
+        evidence("search-paste-parsing")
+        XCTAssertTrue(item("product.buy").waitForExistence(timeout: 15))
+        verifyParse(1)
+    }
+
+    func testPlainTextSearchAndClearDoNotTriggerParser() {
+        open()
+        fill(link)
+        item("search.clear").tap()
+        fill("milk tea")
+        item("search.submit").tap()
+        XCTAssertTrue(item("search.card.0").waitForExistence(timeout: 12))
+        XCTAssertFalse(item("clipboard.searchPaste").exists)
+        verifyParse(0)
+    }
+
+    func testExternalServerRejectAndSearchByProductNameKeepLinkOutOfKeyword() {
+        open()
+        fill("「牛奶」 " + link + "?tk=unsupported")
+        item("search.submit").tap()
+        XCTAssertTrue(item("clipboard.searchByName").waitForExistence(timeout: 10))
+        evidence("search-paste-unsupported")
+        verifyParse(1)
+        item("clipboard.searchByName").tap()
+        XCTAssertTrue(item("search.card.0").waitForExistence(timeout: 12))
+        XCTAssertEqual(field.value as? String, "牛奶")
+        XCTAssertFalse(item("clipboard.unrecognized").exists)
+    }
+
+    func testClearHistoryCanCancelAndMustConfirmBeforeRemoving() {
+        open()
+        fill("mint latte")
+        item("search.submit").tap()
+        XCTAssertTrue(item("search.card.0").waitForExistence(timeout: 12))
+        item("search.back").tap()
+        XCTAssertTrue(item("home.search").waitForExistence(timeout: 10))
+        item("home.search").tap()
+        let word = app.buttons["mint latte"]
+        XCTAssertTrue(word.waitForExistence(timeout: 12))
+        let clear = item("search.history.clear")
+        clear.tap()
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        XCTAssertTrue(alert.staticTexts["清空搜索历史？"].exists)
+        XCTAssertTrue(alert.staticTexts["清空后不能恢复"].exists)
+        evidence("search-history-confirm")
+        alert.buttons["取消"].tap()
+        XCTAssertTrue(word.waitForExistence(timeout: 6))
+        clear.tap()
+        alert.buttons["清空"].tap()
+        XCTAssertTrue(clear.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(word.exists)
+    }
+
+    func testLargeTypePasteAndClearRetainReachableControls() {
+        open(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        let paste = item("clipboard.searchPaste")
+        XCTAssertTrue(paste.waitForExistence(timeout: 6))
+        XCTAssertGreaterThanOrEqual(paste.frame.minY, field.frame.maxY)
+        evidence("search-large-empty")
+        fill("milk")
+        XCTAssertTrue(item("search.clear").isHittable)
+        XCTAssertTrue(item("search.submit").isHittable)
+        evidence("search-large-filled")
+    }
+
+    func testBasicModeOnlyOffersPlainSearchAndNoClipboardEntry() {
+        open(privacy: "basic")
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertFalse(item("clipboard.searchPaste").exists)
+        XCTAssertTrue(field.placeholderValue == "搜索商品" || (field.value as? String) == "搜索商品")
+        evidence("search-basic")
+        field.tap()
+        field.typeText("milk")
+        item("search.submit").tap()
+        XCTAssertTrue(item("search.card.0").waitForExistence(timeout: 12))
+        verifyParse(0)
+    }
+
+    func testNoSearchProviderHasBackAndLookupWithoutFieldOrFilters() {
+        open(["-CouliFakeSearchAllOff"])
+        XCTAssertTrue(item("search.unavailable").waitForExistence(timeout: 15))
+        XCTAssertFalse(field.exists)
+        XCTAssertFalse(item("search.submit").exists)
+        XCTAssertFalse(item("search.tabs").exists)
+        XCTAssertFalse(item("search.sort.menu").exists)
+        XCTAssertTrue(item("search.back").isHittable)
+        XCTAssertTrue(app.staticTexts["粘贴链接查返利"].exists)
+        UIPasteboard.general.string = link
+        evidence("search-all-disabled")
+        verifyParse(0)
+        item("clipboard.searchLookup").tap()
+        XCTAssertTrue(item("clipboard.card.0").waitForExistence(timeout: 10))
+        XCTAssertFalse(item("product.buy").exists)
+        evidence("search-disabled-sheet")
+    }
+}

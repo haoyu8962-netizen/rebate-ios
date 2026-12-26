@@ -1,4 +1,5 @@
 import ClientCore
+import Clipboard
 import Combine
 import Config
 import CouliNetwork
@@ -104,10 +105,15 @@ final class SearchHistoryStorage: EnvironmentSwitchCleaning {
             try? file.write(nil)
             return
         }
-        history?.replace(with: saved.words)
+        let safe = saved.words.filter(SearchInput.isKeyword)
+        history?.replace(with: safe)
+        if safe != saved.words {
+            save(safe)
+        }
     }
 
-    private func save(_ words: [String]) {
+    private func save(_ input: [String]) {
+        let words = input.filter(SearchInput.isKeyword)
         guard !words.isEmpty else {
             try? file.write(nil)
             return

@@ -150,7 +150,12 @@ extension AppClipboard {
             defer { finishAutomatic(ticket) }
             guard allowed, !result.dropped, let action = result.action else { return }
             // 已命中商品的响应与手动识别共用无返利、下架、限流与显式重试。只弹结果，不自动跳页。
-            act(action, origin: origin, retry: ParseRetry(upload: upload, title: title), automaticTask: true)
+            act(
+                action,
+                origin: origin,
+                retry: ParseRetry(upload: upload, title: title, source: .automatic),
+                preferSheet: true
+            )
             automatic.resultID = self.result?.id
         }
     }

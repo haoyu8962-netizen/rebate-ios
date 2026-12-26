@@ -1,3 +1,5 @@
+import Clipboard
+import Combine
 import CouliNetwork
 import DesignSystem
 import Foundation
@@ -113,12 +115,10 @@ final class AppSearch: ObservableObject {
         }
         restoration.registerFlush(for: id) { [weak page] in page?.flushState() }
         page.onBack = { router.close(destination) }
-        if let clipboard {
-            // SearchTyping「粘贴查返利」与粘贴结果（APP-07）；30132【用商品名搜索】填进本页搜索框（A15）
-            page.pasteEntry = AnyView(SearchPasteEntry(clipboard: clipboard))
-            page.pasteResult = AnyView(SearchPasteResult(clipboard: clipboard, origin: id.uuidString))
-            clipboard.bindSearchFill(id) { [weak page] query in page?.searchByName(query) }
-        }
+        privacy.$state.map { $0.decision != .consented }.removeDuplicates().assign(to: &page.$basicMode)
+        page.requestFullFunction = { [weak privacy] in privacy?.requestFullFunction() }
+        page.allowsKeyword = SearchInput.isKeyword
+        clipboard?.connectSearch(page, id: id)
         page.onOpenProduct = { platform, key, ref in
             var values: [String: JSONValue] = ["platform": .string(platform), "product_key": .string(key)]
             if let ref, !ref.isEmpty {

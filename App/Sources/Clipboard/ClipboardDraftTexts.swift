@@ -37,6 +37,7 @@ enum ClipboardDraftTexts {
         "clipboard.paste_hint": "粘贴查返利",
         // 系统粘贴控件旁边的说明文字（BR-ID-16「粘贴查返利」；SearchTyping）
         "clipboard.paste_entry": "粘贴查返利",
+        "clipboard.search_disabled": "粘贴链接查返利",
         "clipboard.paste_entry.hint": "复制了商品链接？点下方按钮识别并查返利",
         // 30132 的【用商品名搜索】（BR-TEXT-14 表 A；ShareHubInvalid 的提示样式）
         "clipboard.search_by_name": "用商品名搜索",
