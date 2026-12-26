@@ -109,7 +109,11 @@ public struct PurchaseOverlay: ViewModifier {
                     ? AnyView(PlatformIcon(platformCode: platform, size: .sheet)) : nil,
                 onClose: actions.dismiss
             ) {
-                BulletBox(lines: authLines(platform))
+                BulletBox(
+                    reason: text.text(PurchaseKeys.authReason, platform: platform),
+                    privacy: text.text(PurchaseKeys.authPrivacy, platform: platform),
+                    note: platform == "taobao" ? text.text(PurchaseKeys.authRebindNote) : nil
+                )
             } actions: {
                 CouliButton(text.text(PurchaseKeys.authGo), isLoading: busy, isEnabled: !busy, fillsWidth: true) {
                     actions.authorize()
@@ -126,9 +130,10 @@ public struct PurchaseOverlay: ViewModifier {
                 showsClose: false,
                 onClose: actions.dismiss
             ) {
-                BulletList(
-                    lines: [text.text(PurchaseKeys.jumpTipLine1), text.text(PurchaseKeys.jumpTipLine2)], style: .body
-                )
+                VStack(alignment: .leading, spacing: CouliSpacing.s2) {
+                    PurchaseBullet(line: text.text(PurchaseKeys.jumpTipLine1), style: .body)
+                    PurchaseBullet(line: text.text(PurchaseKeys.jumpTipLine2), style: .body)
+                }
             } actions: {
                 CouliButton(text.text(PurchaseKeys.jumpTipGo, platform: platform), fillsWidth: true) {
                     actions.confirm()
@@ -146,17 +151,6 @@ public struct PurchaseOverlay: ViewModifier {
             return "error.\(code)"
         }
         return platform == "pdd" ? "error.30111" : "error.30101"
-    }
-
-    private func authLines(_ platform: String) -> [String] {
-        var lines = [
-            text.text(PurchaseKeys.authReason, platform: platform),
-            text.text(PurchaseKeys.authPrivacy, platform: platform),
-        ]
-        if platform == "taobao" {
-            lines.append(text.text(PurchaseKeys.authRebindNote))
-        }
-        return lines
     }
 }
 
@@ -343,40 +337,45 @@ struct PriceRow: View {
     }
 }
 
-/// 灰底要点框（ProductAuthSheet）。
+/// 授权说明只有两个必选项和一个淘宝补充项。固定视图避免半屏过渡时 SwiftUI 异步求值
+/// ForEach 行闭包，触发 Swift 6 主线程隔离断言。每条仍单独朗读。
 struct BulletBox: View {
-    let lines: [String]
-
-    var body: some View {
-        BulletList(lines: lines)
-            .padding(CouliSpacing.s3)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: CouliRadius.card, style: .continuous).fill(CouliColor.backgroundMuted)
-            )
-    }
-}
-
-/// 圆点要点列表（每条单独一个读屏元素）。`style`：授权说明 14（缺省）、下单须知 17。
-struct BulletList: View {
-    let lines: [String]
-    var style: CouliTextStyle = .footnote
+    let reason: String
+    let privacy: String
+    let note: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: CouliSpacing.s2) {
-            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                HStack(alignment: .firstTextBaseline, spacing: CouliSpacing.s2) {
-                    Circle()
-                        .fill(CouliColor.textSecondary)
-                        .frame(width: 5, height: 5)
-                        .accessibilityHidden(true)
-                    Text(verbatim: line)
-                        .couliFont(style)
-                        .foregroundColor(CouliColor.textPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .accessibilityElement(children: .combine)
+            PurchaseBullet(line: reason)
+            PurchaseBullet(line: privacy)
+            if let note {
+                PurchaseBullet(line: note)
             }
         }
+        .padding(CouliSpacing.s3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: CouliRadius.card, style: .continuous).fill(CouliColor.backgroundMuted)
+        )
+    }
+}
+
+/// 圆点说明行，授权说明 14、下单须知 17。
+private struct PurchaseBullet: View {
+    let line: String
+    var style: CouliTextStyle = .footnote
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: CouliSpacing.s2) {
+            Circle()
+                .fill(CouliColor.textSecondary)
+                .frame(width: CouliPendingTokenMetric.purchaseBullet, height: CouliPendingTokenMetric.purchaseBullet)
+                .accessibilityHidden(true)
+            Text(verbatim: line)
+                .couliFont(style)
+                .foregroundColor(CouliColor.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
