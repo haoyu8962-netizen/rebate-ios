@@ -33,7 +33,18 @@ final class RouteAppearanceTests: XCTestCase, WalletUITest {
             add(view)
             continueAfterFailure = true
             defer { continueAfterFailure = false }
-            try app.performAccessibilityAudit(for: [.contrast])
+            try app.performAccessibilityAudit(for: [.contrast]) { issue in
+                // 一些系统裁图只有背景。记录夹具控件的标识、坐标和系统说明，便于区分相邻的元素。
+                // 始终返回 false，由 XCTest 原样报告每一项失败。
+                let element = issue.element
+                let box = element?.frame ?? .null
+                let detail = [scene, element?.identifier ?? "", String(describing: box), issue.detailedDescription]
+                let node = XCTAttachment(string: detail.joined(separator: "\n"))
+                node.name = "contrast-node-" + scene
+                node.lifetime = .keepAlways
+                self.add(node)
+                return false
+            }
         }
     }
 
