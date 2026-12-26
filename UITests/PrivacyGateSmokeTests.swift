@@ -115,6 +115,35 @@ final class PrivacyGateSmokeTests: XCTestCase {
         XCTAssertTrue(agree.isHittable)
     }
 
+    func testOfflineChapterNavigationAndReturnToTop() {
+        let app = launch(["-CouliPrivacyPreset", "reset"])
+        let privacy = app.descendants(matching: .any)["privacy.link.privacy"]
+        XCTAssertTrue(privacy.waitForExistence(timeout: 20))
+        privacy.tap()
+        let menu = app.buttons["agreement.outline"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 10))
+        let header = app.staticTexts["agreement.version"]
+        XCTAssertTrue(header.isHittable)
+        menu.tap()
+        let choices = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "agreement.jump."))
+        XCTAssertTrue(choices.firstMatch.waitForExistence(timeout: 6))
+        let choice = choices.element(boundBy: min(2, choices.count - 1))
+        let chapter = choice.label
+        XCTAssertFalse(chapter.isEmpty)
+        choice.tap()
+        let heading = app.staticTexts.matching(NSPredicate(format: "label == %@", chapter)).firstMatch
+        XCTAssertTrue(heading.waitForExistence(timeout: 5))
+        XCTAssertTrue(heading.isHittable)
+        XCTAssertFalse(header.isHittable)
+        save(app, "Agreement-chapter")
+        menu.tap()
+        let top = app.buttons["agreement.top"]
+        XCTAssertTrue(top.waitForExistence(timeout: 5))
+        top.tap()
+        XCTAssertTrue(header.isHittable)
+        XCTAssertFalse(app.descendants(matching: .any)["h5.container"].exists)
+    }
+
     private func save(_ app: XCUIApplication, _ name: String) {
         let shot = app.screenshot()
         let attachment = XCTAttachment(screenshot: shot)

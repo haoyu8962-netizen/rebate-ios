@@ -30,6 +30,9 @@ enum ShellDraftTexts {
     /// TODO(N-16) 待法务定稿，不得提审。
     static let linkSdkList = "《第三方 SDK 共享清单》"
 
+    static let documentOutline = "章节目录"
+    static let documentTop = "回到顶部"
+
     static func documentVersion(_ version: Int32, draft: Bool) -> String {
         draft ? "内部审阅稿 · 尚未生效" : "离线副本 · 第 \(version) 版"
     }

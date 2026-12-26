@@ -22,39 +22,87 @@ struct BundledAgreementView: View {
     let document: BundledAgreement
     let draft: Bool
 
+    @AccessibilityFocusState private var focused: Int?
+    private static let top = -1
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: CouliSpacing.s4) {
-                Text(verbatim: ShellDraftTexts.documentVersion(document.version, draft: draft))
-                    .couliFont(.footnote)
-                    .foregroundColor(draft ? CouliColor.brandEmphasis : CouliColor.textSecondary)
-                    .accessibilityIdentifier("agreement.version")
-                ForEach(document.blocks.indices, id: \.self) { index in
-                    block(document.blocks[index])
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: CouliSpacing.s4) {
+                    Text(verbatim: ShellDraftTexts.documentVersion(document.version, draft: draft))
+                        .couliFont(.footnote)
+                        .foregroundColor(draft ? CouliColor.brandEmphasis : CouliColor.textSecondary)
+                        .accessibilityIdentifier("agreement.version")
+                        .accessibilityFocused($focused, equals: Self.top)
+                        .id(Self.top)
+                    ForEach(document.blocks.indices, id: \.self) { index in
+                        block(document.blocks[index])
+                            .accessibilityFocused($focused, equals: index)
+                            .id(index)
+                    }
+                }
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(CouliSpacing.s4)
+            }
+            .background(CouliColor.backgroundCanvas.ignoresSafeArea())
+            .navigationTitle(document.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.visible, for: .navigationBar)
+            .toolbar {
+                if !document.chapterIndices.isEmpty {
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        outline(proxy)
+                    }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(CouliSpacing.s4)
+            .accessibilityIdentifier("agreement.offline." + document.type)
         }
-        .background(CouliColor.backgroundCanvas.ignoresSafeArea())
-        .navigationTitle(document.title)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
-        .accessibilityIdentifier("agreement.offline." + document.type)
+    }
+
+    private func outline(_ proxy: ScrollViewProxy) -> some View {
+        Menu {
+            Button(ShellDraftTexts.documentTop) {
+                proxy.scrollTo(Self.top, anchor: .top)
+                focused = Self.top
+            }
+            .accessibilityIdentifier("agreement.top")
+            ForEach(document.chapterIndices, id: \.self) { index in
+                Button(document.blocks[index].text) {
+                    proxy.scrollTo(index, anchor: .top)
+                    focused = index
+                }
+                .accessibilityIdentifier("agreement.jump.\(index)")
+            }
+        } label: {
+            Label(ShellDraftTexts.documentOutline, systemImage: "list.bullet")
+        }
+        .accessibilityIdentifier("agreement.outline")
     }
 
     @ViewBuilder
     private func block(_ value: BundledAgreement.Block) -> some View {
-        switch value.style {
-        case .heading:
+        if value.style == .heading {
             Text(verbatim: value.text)
-                .couliFont(.body, weight: .couliBold)
+                .couliFont(value.role == .topic ? .body : .title, weight: .couliBold)
                 .foregroundColor(CouliColor.textPrimary)
+                .padding(.top, value.role == .title ? 0 : CouliSpacing.s2)
                 .accessibilityAddTraits(.isHeader)
-        case .paragraph, .item:
+        } else if value.role == .field, let split = value.text.firstIndex(of: "\n") {
+            VStack(alignment: .leading, spacing: CouliSpacing.s1) {
+                Text(verbatim: String(value.text[..<split]))
+                    .couliFont(.footnote)
+                    .foregroundColor(CouliColor.textSecondary)
+                Text(verbatim: String(value.text[value.text.index(after: split)...]))
+                    .couliFont(.body)
+                    .foregroundColor(CouliColor.textPrimary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .combine)
+        } else {
             Text(verbatim: value.text)
-                .couliFont(.body)
-                .foregroundColor(CouliColor.textPrimary)
+                .couliFont(value.role == .metadata ? .footnote : .body)
+                .foregroundColor(value.role == .metadata ? CouliColor.textSecondary : CouliColor.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

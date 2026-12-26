@@ -7,6 +7,13 @@ import Router
 /// 包内协议副本的版本（BR-ID-11 细则「包内协议副本」、BR-ID-12：整数版本号）。
 /// 与包内实际文档绑定。正式文档导入与完整性校验见 tools/launch/agreements.py。
 enum BundledLegal {
+    static func store(defaults: UserDefaults = .standard) -> UserDefaultsPrivacyStore {
+        let bundle = BundledAgreements.current
+        let context: UserDefaultsPrivacyStore.DocumentContext = bundle?.status == .published
+            ? .published : .review(bundle?.draftEdition ?? 0)
+        return UserDefaultsPrivacyStore(defaults: defaults, context: context)
+    }
+
     static let privacyPolicyVersion = BundledAgreements.current?.document(type: "privacy")
         .map { String($0.version) } ?? "1"
 }
@@ -46,7 +53,7 @@ final class PrivacyController: ObservableObject {
     ///   - networkRecovery: 网络恢复监听（BR-ID-11），由闸门在第一次注册失败后启动、撤回同意时停止。
     ///   - pushStart: 推送初始化步骤（APP-12 G17：只启动 PushTokenSource，Release 为空操作）；不改初始化顺序。
     init(
-        store: any PrivacyStore = UserDefaultsPrivacyStore(),
+        store: any PrivacyStore = BundledLegal.store(),
         clock: @escaping () -> Int64 = PendingActionStore.wallClockMillis,
         bundledPolicyVersion: String = BundledLegal.privacyPolicyVersion,
         withdrawalRunner: WithdrawalCleanupRunner = PrivacyWithdrawalCleanup.runner,

@@ -7,7 +7,12 @@ struct BundledAgreement: Decodable, Sendable {
         case heading, paragraph, item
     }
 
+    enum BlockRole: String, Decodable, Sendable {
+        case title, metadata, chapter, topic, field
+    }
+
     struct Block: Decodable, Sendable {
+        let role: BlockRole?
         let style: BlockStyle
         let text: String
     }
@@ -19,6 +24,15 @@ struct BundledAgreement: Decodable, Sendable {
     let textSHA256: String?
     let articleID: String?
     let articleVersion: Int32?
+
+    /// 长文按章，只有一章的共享清单按接收方，发布接口未指定层级时沿用所有标题。
+    var chapterIndices: [Int] {
+        let chapters = blocks.indices.filter { blocks[$0].role == .chapter }
+        if chapters.count > 1 {
+            return chapters
+        }
+        return blocks.indices.filter { blocks[$0].style == .heading && blocks[$0].role != .title }
+    }
 
     func isValid(published: Bool) -> Bool {
         guard version > 0, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -46,6 +60,7 @@ struct BundledAgreements: Decodable, Sendable {
 
     let format: Int
     let status: Status
+    let draftEdition: Int?
     let documents: [BundledAgreement]
 
     static func decode(_ data: Data) -> Self? {
