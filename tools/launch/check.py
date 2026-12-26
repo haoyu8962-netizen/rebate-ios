@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """提审预检：列出正式包离能提交 App Store 还差什么。
 
-  python3 tools/launch/check.py [Couli.app]
+  python3 tools/launch/check.py [--online] [Couli.app]
+  --online 还会从生产服务读取当前配置及四份现行协议，不写文件。
 
 只读仓库；给了 Release 包时另核对包里的实际声明。有「拦住」的项退出 1，读不到文件或解析失败退出 2。
 它是发布前的门槛，不进 verify.sh：资料没给齐时日常开发不该变红。
@@ -14,6 +15,7 @@ import sys
 from pathlib import Path
 
 import agreements
+import production
 
 ROOT = Path(__file__).resolve().parents[2]
 OWNER, DEV, LEGAL = "负责人", "开发", "法务"
@@ -90,6 +92,10 @@ def source_blockers():
         yield OWNER, "生产配置验签公钥缺失或与已核对的两把公钥不一致"
     if not re.fullmatch(r"[1-9][0-9]+", setting(base, "COULI_APP_STORE_ID")):
         yield DEV, "缺少 App Store 数字 ID，无法打开更新目标"
+    try:
+        production.read(production.RESOURCE)
+    except (ValueError, OSError, TypeError, RecursionError):
+        yield DEV, "缺少当前构建的生产搜索配置或配置无效，请从正式服务导出后重新打包"
     if agreements.check() != "published":
         yield LEGAL, "包内隐私政策、用户协议和两份清单是内部审阅稿，需导入正式生效版本"
     gate = read("Packages/Core/Sources/MeCore/DeleteAccountEntry.swift")
@@ -121,6 +127,10 @@ def bundle_blockers(app):
             yield DEV, f"{field} 与正式版本配置不一致"
     if not trusted_keys(info.get("CouliConfigSignKeys")):
         yield DEV, "安装包未正确包含生产环境的当前和备用验签公钥"
+    snapshot = app / production.RESOURCE.name
+    if production.RESOURCE.is_file() and (
+            not snapshot.is_file() or snapshot.read_bytes() != production.RESOURCE.read_bytes()):
+        yield DEV, "安装包内的搜索配置缺失或与当前生产快照不一致"
     installed = app / agreements.RESOURCE.name
     if not installed.is_file() or installed.read_bytes() != agreements.RESOURCE.read_bytes():
         yield DEV, "安装包内协议缺失或与当前审核版本不一致"
@@ -141,13 +151,20 @@ def bundle_blockers(app):
 
 
 def main(args):
-    if len(args) > 1:
+    online = "--online" in args
+    args = [arg for arg in args if arg != "--online"]
+    if len(args) > 1 or any(arg.startswith("-") for arg in args):
         print(__doc__, file=sys.stderr)
         return 2
     try:
         found = list(source_blockers())
         if args:
             found += bundle_blockers(Path(args[0]))
+        if online:
+            try:
+                production.verify()
+            except (OSError, KeyError, ValueError, TypeError, RecursionError) as error:
+                found.append((DEV, f"线上配置和已发布协议尚未通过核对。{error}"))
     except (OSError, KeyError, ValueError, plistlib.InvalidFileException) as error:
         print(f"预检出错：{error}", file=sys.stderr)
         return 2

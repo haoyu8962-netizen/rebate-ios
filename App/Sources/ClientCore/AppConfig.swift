@@ -15,7 +15,7 @@ import Router
 /// - 环境闸门通过后才冷启动（读 LKG、后台拉取）：blocked 时任何模块都不得读缓存（EnvironmentStore）。
 /// - 回前台带 ETag 拉取（304 不变）；拉取经 ApiClient（getConfig 在基本模式与隐私未决的白名单里）。
 /// - LKG 文件放 Application Support（「清除缓存」不清）；切换环境时清掉（`ConfigLKGCleaner` 登记在切换环境的注册表）。
-/// - 包内默认配置：`DefaultConfig.json`（gen.py 从 openapi 示例生成，TODO(N-21)：发布时改为生产配置）。
+/// - 包内只读配置由 ReleaseDefaults 提供。生产包只用构建时导出的平台搜索开关与锁定的链接表。
 /// - bridge_origins 验签（N-22）：随包公钥表 `signKeys`（构建配置 `CouliConfigSignKeys`）+ 本应用 appId（与 X-App-Id 同源）+
 ///   每次现取的运行环境 id，经 BridgeHost 的 `BridgeOriginsVerifier` 验；ConfigStore 只拿到验过的 {version, origins}。
 @MainActor
@@ -68,7 +68,7 @@ final class AppConfig: ObservableObject {
             writeFile: file.write,
             fetcher: ConfigFetcher.make(client: client),
             clock: clock,
-            bundled: DefaultConfig.json,
+            bundled: ReleaseDefaults.bundled,
             verifyBridgeOrigins: Self.bridgeOriginsVerifier(
                 appId: AppNetwork.identity.appId, signKeys: signKeys, environmentId: environmentId
             )
