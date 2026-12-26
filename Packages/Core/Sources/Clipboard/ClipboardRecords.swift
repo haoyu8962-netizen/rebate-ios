@@ -107,13 +107,26 @@ public struct ClipboardWriteLedger {
 /// 出过提示条的内容（G08）：出了提示条就记录（点了或关了都算），同一 hash 严格小于 24 小时不再提示。只存 hash 与时间；时钟可注入。
 /// 只按 24 小时到期清理，不设条数上限（共性第 7 条：容量淘汰会让仍在 24 小时内的内容再次提示）。撤回同意时 `clear`。三端同名。
 public final class PromptHistory {
-    static let key = "prompted"
+    /// 邀请提示只在实际出提示时记一次，与商品分类历史各自到期。
+    public enum Category: String {
+        case product = "prompted"
+        case invite = "invite_prompted"
+    }
+
+    private let key: String
     private let clock: () -> Int64
     private let store: ClipboardHashStore
 
-    public init(clock: @escaping () -> Int64, store: ClipboardHashStore = MemoryClipboardHashStore()) {
+    public init(clock: @escaping () -> Int64, store: ClipboardHashStore = MemoryClipboardHashStore(),
+                category: Category = .product) {
         self.clock = clock
         self.store = store
+        key = category.rawValue
+    }
+
+    public func recentlyPrompted(_ hash: String) -> Bool {
+        let now = clock()
+        return stamps().contains { $0.hash == hash && ClipboardClassifier.withinWindow(now - $0.atMs) }
     }
 
     @discardableResult
@@ -121,11 +134,11 @@ public final class PromptHistory {
         let now = clock()
         let kept = stamps().filter { $0.hash != hash && ClipboardClassifier.withinWindow(now - $0.atMs) }
         let next = kept + [ClipboardPromptStamp(hash: hash, atMs: now)]
-        return (try? store.write(Self.key, next.map { "\($0.hash)@\($0.atMs)" }.joined(separator: ","))) != nil
+        return (try? store.write(key, next.map { "\($0.hash)@\($0.atMs)" }.joined(separator: ","))) != nil
     }
 
     public func stamps() -> [ClipboardPromptStamp] {
-        (store.read(Self.key) ?? "").split(separator: ",").compactMap { entry in
+        (store.read(key) ?? "").split(separator: ",").compactMap { entry in
             let parts = entry.split(separator: "@", maxSplits: 1)
             guard parts.count == 2, !parts[0].isEmpty, let at = Int64(parts[1]) else { return nil }
             return ClipboardPromptStamp(hash: String(parts[0]), atMs: at)
@@ -133,7 +146,7 @@ public final class PromptHistory {
     }
 
     public func clear() throws {
-        try store.write(Self.key, nil)
+        try store.write(key, nil)
     }
 }
 

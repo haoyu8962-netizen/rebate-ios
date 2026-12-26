@@ -48,6 +48,8 @@ final class AppMe: ObservableObject {
     let mask: AmountMaskStore
     let gates: MeGates
     let inviteBindGate = RetryAfterGate()
+    var inviteBindingOwner: MeIdentity?
+    @Published var inviteBound = false
     var invitePrefills: [UUID: InvitePrefill] = [:]
     let favoriteReadGate = RetryAfterGate()
     let rankReadGate = RetryAfterGate()
@@ -200,23 +202,6 @@ final class AppMe: ObservableObject {
 
     // MARK: - 身份
 
-    /// 此刻的身份（现算，一次读取）。
-    func computeIdentity() -> MeIdentity {
-        identity(from: client.identitySnapshot(credentialsReadable: credentialsReadable()))
-    }
-
-    func identity(from snapshot: IdentitySnapshot) -> MeIdentity {
-        // 未知时继续保留上一次已确认的身份档；是否可执行必须另走 check 三态。
-        if !snapshot.known, snapshot.readable, privacy.routerPrivacy == .consented {
-            return currentIdentity
-        }
-        let level = privacy.routerPrivacy != .consented || !snapshot.readable
-            ? MeLevel.basic : (snapshot.member ? MeLevel.member : MeLevel.guest)
-        let account = level == MeLevel.member ? snapshot.account : nil
-        let key = "\(level)|\(account ?? "-")|\(snapshot.generation)|\(snapshot.epoch)|\(clearedCount)"
-        return MeIdentity(level: level, account: account, request: snapshot.request, key: key)
-    }
-
     /// 会话、隐私、环境、版本状态变化后同步：身份变了 → 账号或会话世代变了就清空 Me 快照、重置禁用期、移出只能登录访问的页面；页面按新身份
     /// 重建执行器；推送会话跟踪同步。
     func syncIdentity() {
@@ -235,6 +220,8 @@ final class AppMe: ObservableObject {
                 || next.level != previous.level
             if sessionChanged {
                 inviteBindGate.reset()
+                inviteBindingOwner = nil
+                inviteBound = false
                 favoriteReadGate.reset()
                 rankReadGate.reset()
                 promotionBlocked = false

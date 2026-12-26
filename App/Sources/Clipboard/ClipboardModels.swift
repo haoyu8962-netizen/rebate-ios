@@ -19,13 +19,14 @@ struct ClipboardResult {
         case cardList([ParseRow], traceId: String?)
         /// 网络失败（可重试的传输失败：timeout / disconnect / no_envelope）：提示 +【重试】（HomeClipboardResults-v3 ⑤），重试用本次已提取的片段。
         case networkFailed(String, retry: ParseRetry)
-        /// 只有邀请内容（游客）：本地抽出的码，确认后记为待绑定码（不跳登录，APP-17c），不发请求、不持久化（G07、共性第 15 条）。
+        /// 只有邀请内容：游客确认后只在本机暂存，符合补填条件的会员确认后提交。
         case inviteConfirm(code: String)
     }
 
     let id: Int64
     let origin: String
     let kind: Kind
+    var inviteContext: InviteConfirmation?
 }
 
 /// 一次 parse 的上传片段（本地抽出的最小候选，不是剪贴板原文）与「」标题：只随网络失败结果留在内存，供【重试】。

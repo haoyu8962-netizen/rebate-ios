@@ -95,6 +95,8 @@ final class AppClipboard: ObservableObject {
     /// 最近判定过的 changeCount（ios_change_seen，连同本次开机标识；取不到开机标识只放内存，D10-1753 ①）。
     let changeSeen: ClipboardBootScopedRecord
     let history: PromptHistory
+    let inviteHistory: PromptHistory
+    weak var inviteAccount: AppMe?
     let writer: ClipboardWriter
     let seeds = ProductSeeds()
     /// 游客邀请确认后的待绑定码（APP-17c）：生产用 AppLogin 的那一份（G21，`make` 传入）；离开登录页不丢，撤回同意、基本模式、
@@ -183,6 +185,7 @@ final class AppClipboard: ObservableObject {
         ledger = ClipboardWriteLedger(store: store, boot: boot)
         changeSeen = ClipboardBootScopedRecord(key: Self.lastChangeKey, store: store, boot: boot)
         history = PromptHistory(clock: clock, store: store)
+        inviteHistory = PromptHistory(clock: clock, store: store, category: .invite)
         writer = ClipboardWriter(system: system, ledger: ledger)
         parser = ParseInputService(api: api)
         path = router.path

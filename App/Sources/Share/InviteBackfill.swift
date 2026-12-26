@@ -144,43 +144,22 @@ struct InviteBackfillRouteView: View {
     }
 
     private func submit() {
-        guard !busy, let owner, let request = owner.request, let code,
-              me.sceneActive, eligible, !me.inviteBindGate.active,
-              let data = try? JSONEncoder().encode(["invite_code": code]),
-              let body = String(data: data, encoding: .utf8) else { return }
+        guard !busy, let owner, let code, me.sceneActive, eligible, !me.inviteBindGate.active else { return }
         revision = UUID()
         busy = true
         message = ""
-        let call = ApiCall(operationId: "bindInviter", body: body, idempotencyKey: key)
         Task { @MainActor in
             defer { busy = false }
             guard me.sceneActive, eligible else { return }
-            let result = await me.client.send(
-                call,
-                isValid: { true },
-                sendAllowed: me.inviteBindGate.sendAllowed,
-                expected: request
-            )
-            guard me.isCurrent(owner) else { return }
+            let result = await me.bindInviter(code, key: key, owner: owner)
+            guard me.isCurrent(owner), me.router.path.last?.id == destination.id else { return }
             switch result {
-            case .success:
-                me.ensurePromotionStatus(force: true)
-                if login.pendingInvite.peek() == code {
-                    login.pendingInvite.remove()
-                }
+            case .bound:
                 if me.close(page: destination.id) {
                     login.toast = CouliToastMessage(texts.text("invite.bound_toast"))
                 }
-            case let .failure(error, _, _, _, effect, _):
-                if error == 42901 {
-                    me.inviteBindGate.start(effect.disableMillis ?? 5000)
-                }
-                if [30402, 30404, 30409].contains(error) {
-                    me.ensurePromotionStatus(force: true)
-                }
-                let reason = texts.text("error.\(error)")
-                message = reason.isEmpty ? texts.text("login.network_retry") : reason
-            default: message = texts.text("login.network_retry")
+            case let .failure(reason): message = reason
+            case .discarded: break
             }
         }
     }

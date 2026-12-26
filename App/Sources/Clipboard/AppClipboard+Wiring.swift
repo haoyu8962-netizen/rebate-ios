@@ -172,6 +172,7 @@ extension AppClipboard {
         invalidateAll()
         try? ledger.clear()
         try? history.clear()
+        try? inviteHistory.clear()
         try? changeSeen.clear()
     }
 

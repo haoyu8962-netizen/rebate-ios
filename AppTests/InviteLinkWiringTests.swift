@@ -15,7 +15,7 @@ final class InviteLinkWiringTests: MeTestCase {
         XCTAssertFalse(fixture.router.path.contains { $0.route == "InviteLink" || $0.route == nil })
     }
 
-    private func eligibleMember(until deadline: String = "2099-01-01T00:00:00+08:00") async throws -> MeAppFixture {
+    func eligibleMember(until deadline: String = "2099-01-01T00:00:00+08:00") async throws -> MeAppFixture {
         let data = Data(MeSamples.me(inviter: false).utf8)
         var me = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         me["invite_backfill"] = ["eligible": true, "deadline_at": deadline] as [String: Any]
