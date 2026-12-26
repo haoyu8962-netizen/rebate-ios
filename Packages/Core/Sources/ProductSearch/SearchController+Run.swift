@@ -160,6 +160,7 @@ extension SearchController {
     }
 
     func resetResults(phase: SearchPhase) {
+        filteredCursors.removeAll()
         snapshot.phase = phase
         snapshot.items = []
         snapshot.fallbackItems = []
@@ -171,16 +172,18 @@ extension SearchController {
     }
 
     func applyPager(_ seq: Int64) {
-        snapshot.items = pager.items
-        snapshot.fallbackItems = pager.fallbackItems
+        snapshot.items = pager.items.compactMap { products.visible($0) }
+        snapshot.fallbackItems = pager.fallbackItems.compactMap { products.visible($0) }
         snapshot.endReached = pager.endReached
-        snapshot.phase = pager.stateRaw == SearchStateRaw.content ? .content : .empty
+        snapshot.phase = snapshot.items.isEmpty ? .empty : .content
         snapshot.stale = (snapshot.items + snapshot.fallbackItems).contains(where: ProductDetailState.stale)
         snapshot.error = nil
         snapshot.loadMoreError = nil
         snapshot.shownSeq = seq
         publish()
-        continueRestore()
+        if !advancePastFilteredPage() {
+            continueRestore()
+        }
     }
 
     /// 恢复页面时（共性 20）：滚动锚点所在的卡片还没加载到、还有下一页就接着翻；够数或到底就结束。
@@ -232,5 +235,31 @@ extension SearchController {
         // 整体赋值触发 @Published（结构体内部修改已经触发过，这里保证每次结算后页面一定刷新）。
         let current = snapshot
         snapshot = current
+    }
+}
+
+extension SearchController {
+    /// 详情、热销榜等入口的复核结论即时同步到已打开的列表，不改服务端分页游标。
+    func refreshVisibleProducts(_ key: String?) {
+        guard !left, let key, snapshot.phase == .content || snapshot.phase == .empty else { return }
+        let all = snapshot.items + snapshot.fallbackItems
+        guard all.contains(where: { $0["product_key"] as? String == key }) else { return }
+        snapshot.items = snapshot.items.compactMap { products.visible($0) }
+        snapshot.fallbackItems = snapshot.fallbackItems.compactMap { products.visible($0) }
+        snapshot.phase = snapshot.items.isEmpty ? .empty : .content
+        snapshot.stale = (snapshot.items + snapshot.fallbackItems).contains(where: ProductDetailState.stale)
+        publish()
+        _ = advancePastFilteredPage()
+    }
+
+    /// 服务端这一页有货、但全部是本次已知买不了的商品。自动取下一页，重复游标不会循环。
+    func advancePastFilteredPage() -> Bool {
+        guard snapshot.items.isEmpty, !pager.items.isEmpty, !snapshot.endReached, !snapshot.loadingMore,
+              !block.active, let cursor = pager.nextCursor else { return false }
+        guard filteredCursors.count < 10, filteredCursors.insert(cursor).inserted else {
+            restoreTarget = nil
+            return false
+        }
+        return loadMore()
     }
 }

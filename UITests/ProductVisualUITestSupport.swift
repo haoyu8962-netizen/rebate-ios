@@ -82,6 +82,10 @@ extension ProductVisualUITest {
             XCTAssertTrue(node(app, "product.loading").waitForExistence(timeout: 10), "没有停在详情加载态")
             return app
         }
+        if extra.contains("-CouliFakeDetailStop") {
+            XCTAssertTrue(node(app, "product.stopped.similar").waitForExistence(timeout: 10), app.debugDescription)
+            return app
+        }
         XCTAssertTrue(node(app, "product.buy").waitForExistence(timeout: 10), "没有进详情")
         _ = node(app, "product.image.loaded").waitForExistence(timeout: 5)
         return app

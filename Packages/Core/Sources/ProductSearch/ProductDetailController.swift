@@ -15,6 +15,7 @@ public struct ProductSnapshot {
     /// getProduct 的 data（ProductCard）。
     public var product: [String: Any]?
     public var view: ProductDetailView?
+    public var stop: ProductStop?
     /// 错误态：30141 下架、30143 信息失效等的码与文案键（没有外壳 code 为 -1）。
     public var error: SearchResultView?
     public var shownSeq: Int64?
@@ -37,6 +38,8 @@ public final class ProductDetailController: ObservableObject {
     private let context: @MainActor () -> [String: Any]
     private let purchaseSource: PurchaseStatusSource?
     private var purchaseObservation: SearchObservation?
+    private var productObservation: SearchObservation?
+    private let products: ProductSession
     private var session = SearchSession()
     private let block: RetryBlock
     private let requests = InFlightRequests()
@@ -57,6 +60,7 @@ public final class ProductDetailController: ObservableObject {
         productKey: String,
         itemRef: String?,
         purchase: PurchaseStatusSource? = nil,
+        products: ProductSession = ProductSession(),
         context: @escaping @MainActor () -> [String: Any],
         clock: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
     ) {
@@ -65,9 +69,13 @@ public final class ProductDetailController: ObservableObject {
         self.productKey = productKey
         self.itemRef = itemRef
         self.context = context
+        self.products = products
         purchaseSource = purchase
         block = RetryBlock(clock: clock)
         snapshot.purchase = purchase?.purchase(platform: platform) ?? .on
+        productObservation = products.observe { [weak self] key in
+            self?.productChanged(key)
+        }
         purchaseObservation = purchase?.observePurchaseStatus { [weak self] in
             self?.purchaseChanged()
         }
@@ -81,6 +89,10 @@ public final class ProductDetailController: ObservableObject {
     public func start() {
         guard !started, !left else { return }
         started = true
+        if let stop = products.stop(platform: platform, productKey: productKey) {
+            show(stop)
+            return
+        }
         fetch()
     }
 
@@ -89,6 +101,38 @@ public final class ProductDetailController: ObservableObject {
     public func startSeeded(_ product: [String: Any]) {
         guard !started, !left else { return }
         started = true
+        accept(product)
+    }
+
+    /// 联盟只有状态、没有商品卡时，仍按本页的商品身份收起旧报价。不得给其他商品写入状态。
+    private func stopped(_ raw: [String: Any]) -> ProductStop? {
+        if let known = products.stop(platform: platform, productKey: productKey) {
+            return known
+        }
+        guard let reason = ProductStop.initialReason(raw),
+              let result = ProductStop(reason: reason, platform: platform, productKey: productKey,
+                                       title: raw["title"] as? String, duringPurchase: false) else { return nil }
+        return products.record(result)
+    }
+
+    private func matches(_ raw: [String: Any]) -> Bool {
+        (raw["platform"] == nil || raw["platform"] as? String == platform)
+            && (raw["product_key"] == nil || raw["product_key"] as? String == productKey)
+    }
+
+    private func accept(_ raw: [String: Any]) {
+        guard matches(raw) else {
+            snapshot.phase = .error
+            snapshot.error = SearchResultView(stateRaw: SearchStateRaw.error, textKey: SearchErrorText.genericKey,
+                                              code: -1)
+            return
+        }
+        if let stop = stopped(raw) {
+            show(stop)
+            return
+        }
+        products.rememberTitle(raw)
+        let product = products.displayed(raw)
         snapshot.product = product
         snapshot.view = ProductDetailState.map(product, context: context())
         snapshot.phase = .content
@@ -98,7 +142,7 @@ public final class ProductDetailController: ObservableObject {
     /// 【重试】：只在错误态、限流期外生效。
     @discardableResult
     public func retry() -> Bool {
-        guard snapshot.phase == .error, !block.active, !left else { return false }
+        guard snapshot.phase == .error, snapshot.stop == nil, !block.active, !left else { return false }
         fetch()
         return true
     }
@@ -112,6 +156,8 @@ public final class ProductDetailController: ObservableObject {
         block.cancelTimer()
         purchaseObservation?.cancel()
         purchaseObservation = nil
+        productObservation?.cancel()
+        productObservation = nil
     }
 
     /// 此刻能否购买：详情映射允许（有按钮文案键、不是下架或价格不可用），且平台购买状态为 on。
@@ -132,6 +178,11 @@ public final class ProductDetailController: ObservableObject {
     public func updateProduct(_ transform: ([String: Any]) -> [String: Any]) {
         guard !left, snapshot.phase == .content, let product = snapshot.product else { return }
         let next = transform(product)
+        guard matches(next) else { return }
+        if let stop = stopped(next) {
+            show(stop)
+            return
+        }
         snapshot.product = next
         snapshot.view = ProductDetailState.map(next, context: context())
     }
@@ -150,6 +201,7 @@ public final class ProductDetailController: ObservableObject {
         let call = ApiCall(operationId: "getProduct", pathParams: ["product_key": productKey], query: query)
         patchRequests.send(api, call, seq: seq, expected: expected) { [weak self] result in
             guard let self, !left, case let .success(data, _, _) = result, let fresh = JSON.parse(data) else { return }
+            guard matches(fresh) else { return }
             updateProduct { merge($0, fresh) }
         }
     }
@@ -160,6 +212,31 @@ public final class ProductDetailController: ObservableObject {
         let current = source.purchase(platform: platform)
         if snapshot.purchase != current {
             snapshot.purchase = current
+        }
+    }
+
+    private func show(_ stop: ProductStop) {
+        guard !left, snapshot.stop != stop else { return }
+        requests.cancelAll()
+        patchRequests.cancelAll()
+        block.cancelTimer()
+        var next = ProductSnapshot()
+        next.purchase = snapshot.purchase
+        next.shownSeq = snapshot.shownSeq
+        next.phase = .error
+        next.stop = stop
+        next.error = SearchResultView(stateRaw: SearchStateRaw.error, textKey: stop.reason.messageKey,
+                                      code: stop.reason.rawValue)
+        snapshot = next
+    }
+
+    private func productChanged(_ key: String?) {
+        guard started, !left, key == productKey else { return }
+        if let stop = products.stop(platform: platform, productKey: productKey) {
+            show(stop)
+        } else if let item = snapshot.product {
+            let projected = products.displayed(item)
+            updateProduct { _ in projected }
         }
     }
 
@@ -177,13 +254,15 @@ public final class ProductDetailController: ObservableObject {
     }
 
     private func settled(_ result: ApiResult, seq: Int64) {
-        guard !left, session.accept(seq) else { return }
+        guard !left, snapshot.stop == nil, session.accept(seq) else { return }
         snapshot.shownSeq = seq
         if case let .success(data, _, _) = result, let product = JSON.parse(data) {
-            snapshot.product = product
-            snapshot.view = ProductDetailState.map(product, context: context())
-            snapshot.phase = .content
-            snapshot.error = nil
+            accept(product)
+        } else if case let .failure(code, _, data, _, _, _) = result,
+                  let reason = ProductStop.Reason(rawValue: code),
+                  let stop = ProductStop(reason: reason, platform: platform, productKey: productKey,
+                                         title: JSON.parse(data)?["title"] as? String, duringPurchase: false) {
+            show(products.record(stop))
         } else {
             let envelope = SearchResults.envelope(result)
             snapshot.error = envelope.map(SearchResultState.map) ?? SearchResults.transportError(result)

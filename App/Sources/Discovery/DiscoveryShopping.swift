@@ -10,6 +10,7 @@ import Trade
 /// 榜单和收藏夹共用搜索列表的下单执行器。挂在路由上，登录、授权覆盖页面不销毁本次点击。
 @MainActor
 final class DiscoveryShopping: ObservableObject {
+    @Published var stop: ProductStop?
     private(set) var purchase: OpenPurchaseController?
     private(set) var pending: AnyView?
     private var tasks: [UUID: Task<Void, Never>] = [:]
@@ -24,6 +25,7 @@ final class DiscoveryShopping: ObservableObject {
         guard let trade = search.trade, !destination.readonly else { return }
         let controller = trade.makePurchase(
             for: destination,
+            stopped: { [weak self] state in self?.stop = state },
             updateCard: { [weak self] item, transform in self?.binding?.wrappedValue.patch(item, transform) },
             refetchCard: { [weak self] item, owner, merge in self?.refetch(item, owner, merge) }
         )
@@ -96,6 +98,20 @@ struct DiscoveryShoppingPage: View {
         .id(me.currentIdentity.key + "|" + platforms.joined(separator: ","))
         if let purchase = shopping.purchase {
             content
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if let stop = shopping.stop {
+                        let texts = AppSearchTexts()
+                        ProductStopBanner(message: texts.text(stop.reason.messageKey),
+                                          button: texts.text(stop.searchKey),
+                                          close: texts.text("search.filter.sheet.close")) {
+                            shopping.stop = nil
+                            purchase.similar(stop.searchProduct)
+                        } dismiss: {
+                            shopping.stop = nil
+                        }
+                        .onAppear { CouliStatusAnnouncer.polite(texts.text(stop.reason.messageKey)) }
+                    }
+                }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if let pending = shopping.pending {
                         pending

@@ -264,6 +264,7 @@ enum DebugFakeTrade {
         "t-unavail": (30101, "{\"reason\":\"auth_unavailable\"}"),
         "t-maint": (50301, "{\"reason\":\"maintenance\",\"platform\":\"taobao\"}"),
         "t-notlaunched": (50301, "{\"reason\":\"not_launched\",\"platform\":\"taobao\"}"),
+        "t-jd-denied": (30121, "{}"), "t-unpromoted": (30148, "{}"),
         "t-blocked": (30153, "{}"), "t-503": (50303, "{}"), "t-offshelf": (30141, "{}"), "t-expired": (30144, "{}"),
         "t-norebate": (30103, "{}"), "t-rebind": (30151, "{}"),
     ]

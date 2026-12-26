@@ -136,7 +136,9 @@ final class PurchaseVisualScreenSnapshotTests: XCTestCase, ProductVisualUITest {
             Board(name: "ProductJumpNotInstalled-v2-light", link: "visual-link",
                   extra: ["-CouliFakeInstalled", "taobao=false"], waitFor: "purchase.notInstalled", wait: 0.3,
                   texts: ["安装淘宝后下单才有返利", "复制淘口令", "已复制淘口令"]),
-            Board(name: "ProductOffShelf-v3-light", link: "t-offshelf", wait: 1.5),
+            // #24 test-change：D-35 c，复核时下架保留标题与搜相似，旧报价及按钮全部收起。
+            Board(name: "ProductOffShelf-v3-light", link: "t-offshelf", waitFor: "product.stopped.similar",
+                  texts: ["商品已下架", "搜相似商品"]),
         ], testName: Self.loading)
     }
 

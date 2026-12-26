@@ -16,9 +16,6 @@ public enum ProductKeys {
     public static let retry = "external_page.retry"
     /// 购买超时条（ProductBuyTimeout，契约 buy.timeout）。
     public static let buyTimeout = "buy.timeout"
-    /// 比价原因行与相似商品入口（ProductPriceCompareCancelled，BR-PRICE-08；契约 no_rebate.price_compare*）。
-    public static let compareReason = "no_rebate.price_compare"
-    public static let similar = "no_rebate.price_compare.similar"
     /// 明确未安装、全部路径失败后的按钮（ProductJumpNotInstalled，BR-ATTR-27 ②；草稿 TODO(N-28)）。
     public static let notInstalled = "trade.not_installed"
     /// 淘宝未安装、本次走了口令复制步骤后的主按钮字【复制淘口令】（ProductJumpNotInstalled-v2，G-D11 草稿键，CT-16f）。
@@ -27,10 +24,6 @@ public enum ProductKeys {
     public static let share = "product.share"
     /// 30143（商品信息已失效，请重新搜索，error-codes navigate → Search）。
     static let refExpiredCode = 30143
-    /// 30141（商品已下架，置灰；BR-PRICE-21）。
-    static let offShelfCode = 30141
-    /// 卡片 availability=off_shelf（下架原位置灰，BR-PRICE-14）。
-    static let offShelfAvailability = "off_shelf"
 }
 
 /// 详情页配置（App 组合：执行器、文案、跳转出口）。
@@ -46,7 +39,7 @@ public final class ProductPageConfig: ObservableObject {
     public var onAskAI: () -> Void = {}
     /// 购买意图（APP-06b：App 交给 OpenPurchaseController.buy）。
     public var onBuyIntent: (_ product: [String: Any]) -> Void = { _ in }
-    /// 【看看相似商品】（BR-PRICE-08：同平台、原样标题；详情首次进入、没点过购买也可用，共性第 15 条）。
+    /// 【搜相似商品】（BR-PRICE-08：同平台、原样标题；详情首次进入、没点过购买也可用，共性第 15 条）。
     public var onSimilar: (_ product: [String: Any]) -> Void = { _ in }
     /// 【分享赚】（APP-13s：经 Router 打开 ProductShare）。nil = 本构建的 Router 打不开 ProductShare（since 未发布：内测 / Release 包），
     /// 底栏不画这一段。
@@ -103,6 +96,11 @@ public struct ProductDetailScreen: View {
         }
         .background(CouliColor.backgroundCanvas.ignoresSafeArea())
         .task { controller.start() }
+        .onChange(of: controller.snapshot.stop) { stop in
+            if let stop, stop.duringPurchase {
+                CouliStatusAnnouncer.polite(texts.text(stop.reason.messageKey))
+            }
+        }
     }
 
     @ViewBuilder private func content(viewport: CGFloat) -> some View {
@@ -112,7 +110,11 @@ public struct ProductDetailScreen: View {
             ProductDetailSkeleton(accessibilityLabel: texts.text("search.loading"))
                 .accessibilityIdentifier("product.loading")
         case .error:
-            errorView(snapshot)
+            if let stop = snapshot.stop {
+                ProductStoppedDetail(stop: stop, config: config)
+            } else {
+                errorView(snapshot)
+            }
         case .content:
             if let product = snapshot.product, let view = snapshot.view {
                 loaded(product, view: view, viewport: viewport)
@@ -128,10 +130,6 @@ public struct ProductDetailScreen: View {
                 icon: .alert, title: message, actionTitle: texts.text(ProductKeys.research), action: config.onResearch
             )
             .accessibilityIdentifier("product.refExpired")
-        } else if error?.code == ProductKeys.offShelfCode {
-            // 已下架：不给购买、不给重试（BR-PRICE-21；按钮文案键未规定，TODO(N-27)）。
-            EmptyState(icon: .alert, title: message)
-                .accessibilityIdentifier("product.offShelf")
         } else {
             ErrorState(title: message, retryTitle: texts.text(ProductKeys.retry)) {
                 controller.retry()
@@ -150,13 +148,11 @@ public struct ProductDetailScreen: View {
         if config.showJDPlus, product["platform"] as? String == "jd" {
             mapping.data.notes.append(texts.text("jd.plus_note"))
         }
-        let offShelf = product["availability"] as? String == ProductKeys.offShelfAvailability
         return VStack(spacing: 0) {
             ScrollView {
                 column(product, mapping: mapping, view: view, viewport: viewport)
             }
             // 下架不出轻提示（G-D07）：卡片原位置灰，状态变成下架时礼貌播报一次「商品已下架」。
-            .modifier(PoliteStatusAnnouncer(active: offShelf, text: texts.text("error.\(ProductKeys.offShelfCode)")))
             if let pendingTrack = config.pendingTrack {
                 pendingTrack
                     .frame(maxWidth: ProductLayout.maxContentWidth)
@@ -179,24 +175,18 @@ public struct ProductDetailScreen: View {
         // 价格大卡外框宽：视口宽 − 页边距 16 × 2，限宽 600（不受内容撑宽，供超长金额退档判断；评审 r1 S1-1）
         let cardWidth = min(viewport - CouliSpacing.s4 * 2, ProductLayout.maxContentWidth)
         let title = product["title"] as? String ?? ""
-        // 下架原位置灰（ProductOffShelf-v3；availability=off_shelf，含 open 返回 30141 写进卡片的）：映射与按钮置灰不变，只改版式。
-        let offShelf = product["availability"] as? String == ProductKeys.offShelfAvailability
         // BR-TEXT-17：ad_label 非 null 原样角标（G-D04；空串按无，不 trim）。
         let adLabel = (product["ad_label"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-        let compare = !offShelf && product["no_rebate_cause"] as? String == "price_compare"
         let lines = ProductDisclaimers.details(mapping, priceUnavailable: view.priceUnavailable,
                                                settle: texts.text(ProductKeys.settleNote))
         return VStack(alignment: .leading, spacing: CouliSpacing.s3) {
             // 契约 image（共性 22）：完整显示（contain），加载中、为空、失败时显示占位底。
-            ProductGallery(product: product, title: title, adLabel: adLabel, disabled: offShelf, config: config)
+            ProductGallery(product: product, title: title, adLabel: adLabel, config: config)
             ProductDetailCard(
                 ProductSeller.badge(mapping.data, product: product, texts: texts),
                 fetchedAt: mapping.quotedAt,
-                shopName: offShelf ? mapping.shopName : nil,
-                salesText: offShelf ? nil : ProductSeller.sales(product, texts: texts),
+                salesText: ProductSeller.sales(product, texts: texts),
                 staleNote: view.stale ? texts.text(ProductKeys.priceStale) : nil,
-                offShelfLabel: offShelf ? texts.text("error.\(ProductKeys.offShelfCode)") : nil,
-                rebateOverride: compare ? AnyView(compareReason(product)) : nil,
                 coupon: ProductCoupon(product).map {
                     AnyView(ProductCouponEntry(coupon: $0, data: mapping.data, texts: texts))
                 },
@@ -211,11 +201,11 @@ public struct ProductDetailScreen: View {
                 PriceTrendPanel(controller: trend, quote: TrendQuote(product: product, platform: trend.platform),
                                 texts: texts)
             }
-            if !offShelf, let shop = ProductShop(product) {
+            if let shop = ProductShop(product) {
                 ProductSeller(shop: shop, brand: ProductSeller.brand(product), texts: texts,
                               purchase: controller.snapshot.purchase.allowsBuy ? config.purchase : nil)
             }
-            if !offShelf, let feedback = config.feedback {
+            if let feedback = config.feedback {
                 ProductFeedbackEntry(controller: feedback, texts: texts)
             }
         }
@@ -227,20 +217,6 @@ public struct ProductDetailScreen: View {
         .frame(maxWidth: .infinity)
     }
 
-    /// 比价原因行（ProductPriceCompareCancelled-v2；APP-06b 共性第 15 条：卡片上有 no_rebate_cause=price_compare 就显示，首次进入也有）：
-    /// 放在价格大卡内返利标签的位置（§2.3），回调不变。
-    private func compareReason(_ product: [String: Any]) -> some View {
-        ProductCompareReasonRow(
-            reason: texts.text(ProductKeys.compareReason),
-            similarTitle: texts.text(ProductKeys.similar)
-        ) {
-            config.onSimilar(product)
-        }
-    }
-
-    /// 底栏（§2.6）。购买按钮按平台购买状态（features.platform_status，R2-01；已由 applyPurchaseStatus 并入 mapping）：维护中置灰
-    /// 「稍后再试」，未开放置灰「{平台}返利即将开放」；配置变化时随执行器发布刷新，点击时执行器再核对一次。
-    /// 【收藏】属 APP-16（G-D01）、【分享赚】属公开版（G-D02），本任务不绘制。
     private func bottomBar(
         _ product: [String: Any], mapping: ProductCardMapping, purchase: PurchaseState?
     ) -> some View {

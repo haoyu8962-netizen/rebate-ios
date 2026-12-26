@@ -1,6 +1,7 @@
 @testable import Couli
 import CouliNetwork
 import Foundation
+import ProductSearch
 import XCTest
 
 @MainActor
@@ -164,5 +165,69 @@ final class FavoriteSelectionTests: XCTestCase {
         XCTAssertEqual(events.saved(target, since: start, expected: owner), false)
         events.reset(ifDifferent: other)
         XCTAssertNil(events.saved(target, since: 0, expected: owner))
+    }
+}
+
+extension FavoriteSelectionTests {
+    func testStoppedFavoriteDropsOutOfSelectionWithoutJoiningDeletion() throws {
+        let products = ProductSession()
+        var feed = DiscoveryFeed()
+        let items: [[String: Any]] = [row(1), row(2), row(3, invalid: true)].map { row in
+            ["platform": row.platform, "product_key": row.key, "product_card": row.card, "invalid": row.invalid]
+        }
+        let data = try JSONSerialization.data(withJSONObject: ["items": items, "next_cursor": "still-more"])
+        XCTAssertTrue(feed.append(data))
+        var state = FavoriteSelection()
+        state.toggleMode()
+        state.toggleAll(feed.rows)
+        XCTAssertEqual(state.selected.count, 2)
+        products.record(try XCTUnwrap(ProductStop(item: row(1).card, reason: .noRebate, duringPurchase: true)))
+        feed.refresh(using: products)
+        state.reconcile(feed.rows.filter { !$0.unavailable })
+        XCTAssertEqual(feed.cursor, "still-more")
+        XCTAssertEqual(state.selected, [row(2).id])
+        state.ask(.unavailable, in: feed.rows)
+        XCTAssertEqual(state.count, 1)
+        XCTAssertEqual(state.confirmation.first?.items.first?.key, row(3).key)
+    }
+
+    func testStoppedRankingKeepsPlatformRanksAndOtherCardsKeepTheirOwnLink() throws {
+        let products = ProductSession()
+        var feed = DiscoveryFeed(platform: "taobao")
+        let items: [[String: Any]] = [1, 2, 3].map { index in
+            ["rank": index, "product_card": row(index).card]
+        }
+        let data = try JSONSerialization.data(withJSONObject: [
+            "items": items, "next_cursor": "next", "channel": "source", "categories": [], "notice_key": "rank.notice",
+        ])
+        XCTAssertTrue(feed.append(data))
+        products.record(try XCTUnwrap(ProductStop(item: row(2).card, reason: .offShelf, duringPurchase: true)))
+        var changed = row(3).card
+        changed["link_id"] = "not-the-ranking-link"
+        changed["final_price_fen"] = 2500
+        products.reprice(changed)
+        feed.refresh(using: products)
+        XCTAssertEqual(feed.rows.compactMap(\.rank), [1, 3])
+        XCTAssertEqual(feed.rows.last?.card["link_id"] as? String, "do-not-send")
+        XCTAssertEqual(feed.rows.last?.card["final_price_fen"] as? Int, 2500)
+        XCTAssertEqual(feed.cursor, "next")
+    }
+
+    func testStoppingLastRankStillRejectsRepeatedRankAndAllowsNext() throws {
+        let products = ProductSession()
+        var feed = DiscoveryFeed(platform: "taobao")
+        func page(_ rank: Int, _ next: String) throws -> Data {
+            try JSONSerialization.data(withJSONObject: [
+                "items": [["rank": rank, "product_card": row(rank).card]],
+                "next_cursor": next, "channel": "source", "categories": [], "notice_key": "rank.notice",
+            ])
+        }
+        XCTAssertTrue(try feed.append(page(2, "next")))
+        products.record(try XCTUnwrap(ProductStop(item: row(2).card, reason: .offShelf, duringPurchase: true)))
+        feed.refresh(using: products)
+        XCTAssertTrue(feed.rows.isEmpty)
+        XCTAssertFalse(try feed.append(page(2, "other")))
+        XCTAssertTrue(try feed.append(page(3, "other")))
+        XCTAssertEqual(feed.rows.compactMap(\.rank), [3])
     }
 }

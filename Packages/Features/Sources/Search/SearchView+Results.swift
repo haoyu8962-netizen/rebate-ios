@@ -254,9 +254,7 @@ extension SearchView {
 
     func card(_ item: [String: Any], index: Int, prefix: String) -> some View {
         let platform = item["platform"] as? String ?? ""
-        // 下架（30141 / availability=off_shelf，只绑定这张卡）：购买按钮立即置灰（APP-06b 共性第 5、28 条）
-        let offShelf = item["availability"] as? String == "off_shelf"
-        let mapping = cardMapping(item, platform: platform, offShelf: offShelf)
+        let mapping = cardMapping(item, platform: platform)
         let key = item["product_key"] as? String ?? ""
         let ref = item["item_ref"] as? String
         let open = {
@@ -269,7 +267,7 @@ extension SearchView {
             mapping.data,
             onBuy: {
                 // 列表上的购买直接走 open 流程（APP-06b）。点击前按此刻的配置再核对一次平台购买状态（R2-01）。
-                if page.buyAllowed(platform: platform), !offShelf {
+                if page.buyAllowed(platform: platform) {
                     config.onBuy(item)
                 }
             },
@@ -278,9 +276,9 @@ extension SearchView {
                 disclaimer = DisclaimerNote(lines: mapping.disclaimerLines)
             },
             disclaimerFocus: disclaimerIndex == index ? $infoFocused : nil,
-            // 整卡读屏一项、按钮角色、双击进详情（FU-IOS-A11Y-04）；卡上方的下架胶囊、卡下的比价原因句并进这一项
+            // 整卡读屏一项、按钮角色、双击进详情（FU-IOS-A11Y-04）
             onOpen: open,
-            spokenLabel: SearchCardSpeech.label(mapping.data, item, texts, offShelf: offShelf, summary: style.summary),
+            spokenLabel: style.summary,
             search: style,
             // 契约 image（共性 22）：加载中、为空、失败时显示占位底。
             image: { ProductRemoteImage(url: ProductImageSource.url(item["image"])) }
@@ -288,8 +286,6 @@ extension SearchView {
         .contentShape(Rectangle())
         // 点卡片进详情（读屏另由整卡一项双击）；卡内 i 按钮与购买按钮各自独立聚焦。
         .onTapGesture(perform: open)
-        // 卡下的比价原因行；下架灰胶囊（APP-06v G-D07：下架不出轻提示，卡下可读「商品已下架」，Android b r1 S2-1 同口径）
-        .modifier(SearchCardRows(item: item, texts: texts, offShelf: offShelf, onOpen: open) { config.onSimilar(item) })
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("\(prefix).\(index)")
         // 两列及推荐卡都上报真实视口坐标。
@@ -301,96 +297,5 @@ extension SearchView {
                 )
             }
         )
-    }
-}
-
-/// 比价无返利原因行（ProductPriceCompareCancelled 的卡片原因行；APP-06b 共性第 15 条：搜索卡关闭比价无返利弹窗后也要渲染原因行与
-/// 【看看相似商品】）：卡片上 no_rebate_cause=price_compare 时接在卡片下方。
-struct SearchCompareReason: ViewModifier {
-    let item: [String: Any]
-    let texts: SearchTexts
-    let onSimilar: () -> Void
-
-    func body(content: Content) -> some View {
-        if item["no_rebate_cause"] as? String == "price_compare" {
-            VStack(alignment: .leading, spacing: CouliSpacing.s1) {
-                content
-                CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: CouliSpacing.s1) {
-                    Text(verbatim: texts.text(SearchKeys.compareReason))
-                        .couliFont(.footnote)
-                        .foregroundColor(CouliColor.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        // 原因句由整卡一项读出（SearchCardSpeech），这里不再单独停留
-                        .accessibilityHidden(true)
-                    CouliButton(texts.text(SearchKeys.similar), kind: .text, size: .compact, action: onSimilar)
-                        .accessibilityIdentifier("search.similar")
-                }
-                .padding(.horizontal, CouliSpacing.s3)
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("search.compareReason")
-            }
-        } else {
-            content
-        }
-    }
-}
-
-/// 卡片下方的附加行：比价无返利原因行、下架状态（APP-06v-b）。
-struct SearchCardRows: ViewModifier {
-    let item: [String: Any]
-    let texts: SearchTexts
-    let offShelf: Bool
-    let onOpen: () -> Void
-    let onSimilar: () -> Void
-
-    func body(content: Content) -> some View {
-        content
-            .modifier(SearchCompareReason(item: item, texts: texts, onSimilar: onSimilar))
-            .modifier(SearchOffShelfState(offShelf: offShelf, label: texts.text("error.30141"), onOpen: onOpen))
-    }
-}
-
-/// 搜索卡下架状态（APP-06v G-D07）：30141 / open 返回 off_shelf 都由执行器写进这张卡；卡片上方接一行灰胶囊「商品已下架」（读屏可读），
-/// 状态变成下架时排队播报一次。按钮仍由映射置灰，不依赖执行器轻提示。
-struct SearchOffShelfState: ViewModifier {
-    let offShelf: Bool
-    let label: String
-    /// 点胶囊同点卡片：进详情（胶囊在卡片上方，属于这张卡）。
-    let onOpen: () -> Void
-
-    func body(content: Content) -> some View {
-        VStack(alignment: .leading, spacing: CouliSpacing.s1) {
-            // 放在卡片上方（同 Android 卡顶状态）：读屏也就排在卡片第一项、购买按钮之前（评审 r1 S2-5）
-            if offShelf {
-                ProductStatusCapsule(label)
-                    .padding(.horizontal, CouliSpacing.s3)
-                    .contentShape(Rectangle())
-                    .onTapGesture(perform: onOpen)
-                    // 「商品已下架」由整卡一项最先读出（SearchCardSpeech），胶囊不再单独停留
-                    .accessibilityHidden(true)
-                    .accessibilityIdentifier("search.offShelf")
-            }
-            content
-        }
-        .onChange(of: offShelf) { now in
-            guard CouliStatusAnnouncer.shouldAnnounce(was: !now, now: now) else { return }
-            CouliStatusAnnouncer.polite(label)
-        }
-    }
-}
-
-/// 搜索结果卡的整卡读屏名（FU-IOS-A11Y-04）：下架胶囊（卡上方）→ 卡片本身（DS `ProductCardSpeech.list`）→ 比价原因句（卡下方），
-/// 与眼睛看到的顺序一致；【看看相似商品】仍是独立按钮。
-enum SearchCardSpeech {
-    static func label(_ data: ProductCardData, _ item: [String: Any], _ texts: SearchTexts, offShelf: Bool,
-                      summary: String? = nil) -> String {
-        var parts = [summary ?? ProductCardSpeech.list(data)]
-        if offShelf {
-            parts.insert(texts.text("error.30141"), at: 0)
-        }
-        if item["no_rebate_cause"] as? String == "price_compare" {
-            parts.append(texts.text(SearchKeys.compareReason))
-        }
-        return parts.filter { !$0.isEmpty }.joined(separator: PriceTerms.spokenPause)
     }
 }

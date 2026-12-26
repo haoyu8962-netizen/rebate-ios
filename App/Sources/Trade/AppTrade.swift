@@ -23,6 +23,7 @@ enum AppTradeRoutes {
 /// APP-06b。为各发起页装配购买、授权与跳转服务；按导航栈和场景前后台控制购买待办的恢复（03 §4.5）。
 @MainActor
 final class AppTrade {
+    let products = ProductSession()
     let counter = AuthSheetCounter()
     let overrides: PlatformStatusOverrides
     /// 外跳端口：Release 只有系统实现 `AppJumpPorts`；Debug / Staging 在假服务打开时包一层 `DebugJumpPorts`（共性第 42 条）。
@@ -107,7 +108,7 @@ final class AppTrade {
         }.store(in: &subscriptions)
         // 补同意完成：本页登记的购买待办恢复一次（原点击的卡与报价基准，共性第 24 条）
         privacy.observeState { [weak self] state in
-            guard state.decision == .consented else { return }
+            guard state.decision == .consented else { self?.products.clear(); return }
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 for page in pages.values {
@@ -145,6 +146,7 @@ final class AppTrade {
     /// 会话变化（退出、换号、重新登录）、切换环境：授权管理页比较构造时的归属，不是当前的就清空 A 的状态并作废（r3f NEW-04）；购买页
     /// 授权会话挂着时比较授权上下文固定的请求归属，不是当前的就作废这次授权（D10-3931 ③）。
     private func ownershipMayHaveChanged() {
+        products.clear()
         for page in pages.values {
             page.manage?.sessionChanged()
             page.purchase?.sessionChanged()
@@ -168,6 +170,7 @@ final class AppTrade {
     /// 发起页（详情、搜索）的购买执行器。`updateCard` / `refetchCard` 是这一页的卡片写回。
     func makePurchase(
         for destination: RouteDestination, fromWeb: Bool = false,
+        stopped: (@MainActor (ProductStop) -> Void)? = nil,
         updateCard: @escaping @MainActor (TradeObject, @escaping (TradeObject) -> TradeObject) -> Void,
         refetchCard: @escaping AppPurchaseEnv.Refetch
     ) -> OpenPurchaseController {
@@ -178,6 +181,9 @@ final class AppTrade {
             webCode: webCode, baichuan: AppTradeStartup.shared.baichuan
         )
         env.retain = controller
+        if !fromWeb {
+            bindProducts(controller, stopped: stopped)
+        }
         // 缺省的来源与请求归属（APP-08 iOS 第五次修复）：没接待跟单卡的页面也在新尝试第一次发送时固定一次，open、授权请求带着它交
         // 网络层比较；来源键由同一份归属组成（账号、会话世代、作废世代），之后只比较。有待跟单卡时 AppOrders 换成带 slot 世代的那一份。
         controller.jumpOrigin = { [weak self] in self?.ownershipKey(self?.requestOwnership()) }
@@ -327,11 +333,6 @@ extension AppTrade {
     /// 此刻的请求归属（网络层同一把锁里一次读出；不可读时只取内存世代、不读令牌）。只在固定来源时调用，之后只比较。
     func requestOwnership() -> RequestOwnership {
         client.currentOwnership(credentialsReadable: credentialsReadable())
-    }
-
-    /// 由请求归属组成的来源键（只比较）。
-    func ownershipKey(_ request: RequestOwnership?) -> String? {
-        request.map { "\($0.account ?? "-")#\($0.generation)#\($0.epoch)" }
     }
 
     var basicMode: Bool {

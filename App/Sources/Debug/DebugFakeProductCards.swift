@@ -110,19 +110,34 @@ enum DebugFakeProductCards {
             ]
             return DebugFakeTrade.Answer(code: 0, data: DebugFakeSearch.json(data), delay: 0.3)
         }
-        if path.hasPrefix("/v1/products/") {
-            let key = String(path.dropFirst("/v1/products/".count)).removingPercentEncoding ?? ""
-            guard var card = cards.first(where: { ($0["product_key"] as? String) == key }) else { return nil }
-            if let link = card["link_id"] as? String, lock.withLock({ repriced.contains(link) }),
-               let fresh = repricedFields[link] {
-                card.merge(fresh) { $1 }
-                card["quoted_at"] = purchaseQuotedAt(card["quoted_at"]) ?? card["quoted_at"]
+        return path.hasPrefix("/v1/products/") ? detail(path) : nil
+    }
+
+    private static func detail(_ path: String) -> DebugFakeTrade.Answer? {
+        let key = String(path.dropFirst("/v1/products/".count)).removingPercentEncoding ?? ""
+        guard var card = cards.first(where: { ($0["product_key"] as? String) == key }) else { return nil }
+        let args = ProcessInfo.processInfo.arguments
+        if let marker = args.firstIndex(of: "-CouliFakeDetailStop"), let value = args.dropFirst(marker + 1).first {
+            if let code = Int(value) {
+                return DebugFakeTrade.Answer(code: code, data: "{}", delay: 0.3)
             }
-            // `COULI_FAKE_PRODUCT_HOLD=<product_key>`：这张卡的 getProduct 挂住不回答（停在详情加载态；搜索照常）
-            let hold = ProcessInfo.processInfo.environment[holdKey] == key
-            return DebugFakeTrade.Answer(code: 0, data: DebugFakeSearch.json(card), delay: hold ? 86400 : 0.3)
+            if value == "off_shelf" {
+                card["availability"] = value
+            } else {
+                card["rebate_basis"] = "no_rebate"
+                if value == "untitled" {
+                    card.removeValue(forKey: "title")
+                }
+            }
         }
-        return nil
+        if let link = card["link_id"] as? String, lock.withLock({ repriced.contains(link) }),
+           let fresh = repricedFields[link] {
+            card.merge(fresh) { $1 }
+            card["quoted_at"] = purchaseQuotedAt(card["quoted_at"]) ?? card["quoted_at"]
+        }
+        // `COULI_FAKE_PRODUCT_HOLD=<product_key>`：这张卡的 getProduct 挂住不回答（停在详情加载态；搜索照常）
+        let hold = ProcessInfo.processInfo.environment[holdKey] == key
+        return DebugFakeTrade.Answer(code: 0, data: DebugFakeSearch.json(card), delay: hold ? 86400 : 0.3)
     }
 }
 

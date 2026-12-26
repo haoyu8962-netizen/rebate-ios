@@ -41,9 +41,6 @@ public enum SearchKeys {
     public static let disclaimerTitle = "card.disclaimer_title"
     public static let disclaimerClose = "card.disclaimer_close"
     public static let retry = "external_page.retry"
-    /// 比价原因行与相似商品入口（APP-06b，契约 no_rebate.price_compare*）。
-    public static let compareReason = "no_rebate.price_compare"
-    public static let similar = "no_rebate.price_compare.similar"
     /// 购买超时条（ProductBuyTimeout，契约 buy.timeout；APP-06b 共性第 29 条）。
     public static let buyTimeout = "buy.timeout"
 
@@ -143,6 +140,7 @@ public final class SearchPageConfig: ObservableObject {
     /// 列表卡的【购买】（APP-06b：App 交给本页的 OpenPurchaseController.buy；点击前已核对平台购买状态）。
     public var onBuy: (_ item: [String: Any]) -> Void = { _ in }
     /// 【看看相似商品】（BR-PRICE-08；比价无返利弹窗关闭后卡片原因行上的入口，共性第 15 条）。
+    @Published public var stopped: ProductStop?
     public var onSimilar: (_ item: [String: Any]) -> Void = { _ in }
     /// 本页的购买执行器（APP-06b）：卡片按钮的加载 / 限流、超时条（共性第 29 条）；浮层由 App 盖在页面之上。
     /// 它的每次发布都转成本页的发布，让卡片按钮跟着重画。

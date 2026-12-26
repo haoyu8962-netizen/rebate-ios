@@ -7,7 +7,7 @@ import Generated
 extension OpenPurchaseController {
     /// 用户点了【购买】。`spm` 为按钮的 页面.模块.坑位（03 §4.7）。
     public func buy(_ card: TradeObject, spm: String?) {
-        guard conversion == nil, !enteringShop || !transactionBusy else { return }
+        guard canStartPurchase?() != false, conversion == nil, !enteringShop || !transactionBusy else { return }
         buy(card, spm: spm, userAuthRetry: false)
     }
 
@@ -34,7 +34,7 @@ extension OpenPurchaseController {
     /// 此刻能否为这张卡发 open（共性第 5、27、28 条）：卡片已下架（30141 / availability=off_shelf，绑定这张卡）不发；平台购买状态
     /// maintenance 提示、not_launched 静默不发（点击结果确认的 50301 优先，其次配置）。
     func purchasable(_ card: TradeObject, notify: Bool) -> Bool {
-        if TJSON.string(card["availability"]) == Availability.offShelf.rawValue {
+        if TJSON.string(card["availability"]) == Availability.offShelf.rawValue || productCurrent?(card) == false {
             return false
         }
         let platform = TJSON.string(card["platform"]) ?? ""
@@ -185,7 +185,7 @@ extension OpenPurchaseController {
             guard let self else { return }
             // open 首发与超时重试都带固定的请求归属：排队到网络层之前换号，网络层比较拒绝、零发送（第五次修复 RC-06 残余）
             guard !left, current === attempt, myRequest == request else { return }
-            guard queuedShopAllowed(attempt, origin: origin) else { return }
+            guard queuedRequestAllowed(attempt, origin: origin) else { return }
             if let conversion, !conversion.valid {
                 timer?.cancel()
                 state.phase = .idle

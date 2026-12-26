@@ -65,27 +65,37 @@ final class ProductVisualAccessibilityUITests: XCTestCase, ProductVisualUITest {
         XCTAssertEqual(items.filter { $0.label.contains("广告 · 平台原文") }.count, 1, "角标只读一次")
     }
 
-    /// §2.3：下架卡读「商品已下架，{平台} {标题}」；不读任何金额；购买按钮不可用（G-D06 置灰、不出现【搜相似商品】）。
+    /// #24 test-change：BR-PRICE-08/14 D-31。进页下架只留提示与搜索，旧报价、标题、底栏都不读。
     func testOffShelfCardReadsStatusAndNoAmounts() throws {
-        let app = try launchProduct(visualCard("tb_off_shelf"))
+        let app = try launchProduct(visualCard("tb_coupon_range"), extra: ["-CouliFakeDetailStop", "off_shelf"])
         let items = try readingOrder(app)
         keep(items, "product-off-shelf-order")
-        let card = try XCTUnwrap(items.first { $0.label.contains("商品已下架") }, "下架卡要读出「商品已下架」")
-        XCTAssertTrue(card.label.contains("淘宝") && card.label.contains("全脂纯牛奶"), "读「商品已下架，淘宝 标题」：\(card.label)")
-        for amount in ["46.78", "56.78", "1.23", "2.34", "45.55", "有券"] {
-            XCTAssertFalse(items.contains { $0.label.contains(amount) && $0.id != "product.buy" },
-                           "下架不读「\(amount)」")
+        let status = try XCTUnwrap(items.firstIndex { $0.label == "商品已下架" })
+        let action = try XCTUnwrap(items.firstIndex { $0.id == "product.stopped.similar" })
+        XCTAssertLessThan(status, action)
+        XCTAssertEqual(items[action].label, "搜相似商品")
+        for hidden in ["46.78", "56.78", "1.23", "2.34", "45.55", "有券", "全脂纯牛奶", "问问 AI"] {
+            XCTAssertFalse(items.contains { $0.label.contains(hidden) }, hidden)
         }
-        XCTAssertFalse(node(app, "product.buy").isEnabled, "下架购买按钮置灰")
-        XCTAssertFalse(app.buttons["搜相似商品"].exists, "【搜相似商品】等 APP-SIM")
+        XCTAssertFalse(node(app, "product.buy").exists)
+        XCTAssertFalse(node(app, "product.title").exists)
+        XCTAssertFalse(node(app, "product.gallery").exists)
     }
 
-    /// §4.3：返回、问问 AI、主按钮、【看看相似商品】命中区 ≥ 44pt、互不重叠；相似商品的上下扩展边真能点到（原卡平台 + 原样标题去搜索）。
+    /// §4.3：用真实购买前后两种页面验证返回、问 AI、购买、搜相似的 44pt 命中区。
     func testHitTargetsAre44AndSimilarExtendedEdgesWork() throws {
         for edge in [CGFloat(0.06), 0.94] {
-            let app = try launchProduct(visualCard("pdd_price_compare"), extra: ["-CouliFakePlatformStatus", "pdd=on"])
+            let app = try launchProduct(visualCard("pdd_coupon", overrides: ["link_id": "t-unpromoted"]),
+                                        extra: ["-CouliFakePlatformStatus", "pdd=on"])
+            let buy = node(app, "product.buy")
+            XCTAssertGreaterThanOrEqual(buy.frame.height, 44 - 0.01)
+            XCTAssertGreaterThanOrEqual(buy.frame.width, 44 - 0.01)
+            XCTAssertFalse(buy.frame.intersects(node(app, "product.askAI").frame))
+            buy.tap()
+            XCTAssertTrue(node(app, "product.stopped.similar").waitForExistence(timeout: 10), app.debugDescription)
+            XCTAssertEqual(node(app, "product.stopped.reason").label, "这件商品暂无返利")
             let targets = ["返回": app.buttons["返回"].firstMatch, "问问 AI": node(app, "product.askAI"),
-                           "主按钮": node(app, "product.buy"), "看看相似商品": node(app, "product.similar")]
+                           "搜相似商品": node(app, "product.stopped.similar")]
             for (name, element) in targets {
                 XCTAssertTrue(element.exists, "缺「\(name)」")
                 XCTAssertGreaterThanOrEqual(element.frame.width, 44 - 0.01, "「\(name)」命中宽 ≥ 44")
@@ -98,10 +108,10 @@ final class ProductVisualAccessibilityUITests: XCTestCase, ProductVisualUITest {
                                    "「\(lhs)」与「\(rhs)」命中区重叠")
                 }
             }
-            let similar = node(app, "product.similar")
+            let similar = node(app, "product.stopped.similar")
             similar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: edge)).tap()
             let field = app.textFields["search.field"]
-            XCTAssertTrue(field.waitForExistence(timeout: 10), "点【看看相似商品】边缘（\(edge)）没有去搜索")
+            XCTAssertTrue(field.waitForExistence(timeout: 10), "点【搜相似商品】边缘（\(edge)）没有去搜索")
             XCTAssertEqual(field.value as? String, "云朵柔 抽纸 3 层 × 120 抽 24 包 家用整箱", "原样标题去搜索")
             app.terminate()
         }

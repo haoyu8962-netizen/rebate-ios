@@ -57,6 +57,16 @@ public struct SearchView: View {
     public var body: some View {
         VStack(spacing: 0) {
             header
+            if let stop = page.stopped {
+                ProductStopBanner(message: texts.text(stop.reason.messageKey), button: texts.text(stop.searchKey),
+                                  close: texts.text(SearchKeys.sheetClose)) {
+                    page.stopped = nil
+                    page.onSimilar(stop.searchProduct)
+                } dismiss: {
+                    page.stopped = nil
+                }
+                .onAppear { CouliStatusAnnouncer.polite(texts.text(stop.reason.messageKey)) }
+            }
             pasteSlots
             searchableContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

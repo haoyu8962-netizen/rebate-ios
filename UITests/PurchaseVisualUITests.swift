@@ -100,16 +100,22 @@ final class PurchaseVisualUITests: XCTestCase, ProductVisualUITest {
         XCTAssertFalse(node(app, "product.compareReason").exists)
     }
 
-    // MARK: - G-D07（下架：详情与搜索列表都不出 toast，卡上可读「商品已下架」）
+    // #24 test-change：D-35 c。详情保留标题，搜索移除下架卡，提示与搜相似只出现一次。
 
-    func testOffShelfAfterOpenHasNoToastOnDetailAndSearchList() throws {
+    func testOffShelfAfterOpenReplacesDetailAndRemovesSearchResult() throws {
         var app = try launchProduct(card("t-offshelf"))
         buy(app)
         let capsule = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "商品已下架"))
-        XCTAssertTrue(capsule.firstMatch.waitForExistence(timeout: 10), "详情卡原位置灰，可读「商品已下架」")
+        XCTAssertTrue(capsule.firstMatch.waitForExistence(timeout: 10), "详情可读「商品已下架」")
         Thread.sleep(forTimeInterval: 1.0)
         XCTAssertEqual(capsule.count, 1, "只有卡上的状态，没有另一条「商品已下架」轻提示")
-        XCTAssertFalse(node(app, "product.buy").isEnabled, "按钮置灰")
+        XCTAssertFalse(node(app, "product.buy").exists)
+        XCTAssertTrue(node(app, "product.stopped.title").label.contains("全脂纯牛奶"))
+        XCTAssertTrue(node(app, "product.stopped.similar").isHittable)
+        XCTAssertFalse(node(app, "product.header").exists)
+        app.buttons["返回"].firstMatch.tap()
+        XCTAssertTrue(app.textFields["search.field"].waitForExistence(timeout: 8))
+        XCTAssertFalse(node(app, "search.card.0").exists)
         app.terminate()
 
         app = try launchProduct(card("t-offshelf"))
@@ -119,8 +125,16 @@ final class PurchaseVisualUITests: XCTestCase, ProductVisualUITest {
         let listBuy = listCard.buttons.matching(NSPredicate(format: "NOT (label CONTAINS %@)", "说明"))
         listBuy.element(boundBy: max(0, listBuy.count - 1)).tap()
         let state = app.descendants(matching: .any).containing(NSPredicate(format: "label CONTAINS %@", "商品已下架"))
-        XCTAssertTrue(state.firstMatch.waitForExistence(timeout: 10), "搜索列表卡下架后也要可读「商品已下架」（Android 评审 b r1 S2-1）")
+        XCTAssertTrue(state.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(listCard.exists)
         XCTAssertFalse(node(app, "purchase.opening").exists)
+        XCTAssertTrue(node(app, "product.stop.similar").isHittable)
+        node(app, "product.stop.similar").tap()
+        let field = app.textFields["search.field"]
+        XCTAssertTrue(UIWait.until("搜索框使用原商品名", ceiling: 7) {
+            (field.value as? String)?.contains("全脂纯牛奶") == true
+        })
+        XCTAssertFalse(node(app, "product.stop.banner").exists)
     }
 
     // MARK: - G-D11（未安装淘宝）

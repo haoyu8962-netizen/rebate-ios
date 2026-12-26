@@ -8,36 +8,25 @@ import XCTest
 /// APP-06v-a 测试 v2：独立评审 r1 S2-4 提的用例缺口（比价行 200%、头图加载失败、有价格 + 金额未知）。判据沿用 v1，不放宽。
 @MainActor
 final class ProductVisualReviewR1Tests: ProductVisualTestCase {
-    // MARK: - S2-4-1 比价原因行在 200% 下不撑高；命中区不压胶囊、不压取价行
-
-    func testCompareReasonAtLargeTextKeepsVisualRowAndHitClearOfCapsuleAndFetchedRow() async throws {
+    // #24 test-change：BR-PRICE-08、D-31 取代旧的比价原因行。正常与 200% 都只能出现原因和可达的唯一动作。
+    func testInitialNoRebateAtLargeTextKeepsStatusAndSearchOnScreen() async throws {
         let cases: [ProductVisualHost.Canvas] = [
             .init(), .init(width: 320, size: .accessibility3), .init(width: 390, size: .accessibility3),
         ]
         for canvas in cases {
-            let name = "比价行@\(Int(canvas.width))/\(canvas.size)"
-            // #24 test-change：BR-PRICE-11 仅降级态有取价时间。用带时效提示的卡保持原来的碰撞检查。
             var card = try ProductVisualCards.screenshotCard("pdd_price_compare")
             card["stale"] = true
-            let page = try await open(card: card, statuses: ["pdd": "on"], canvas: canvas).0
-            let row = try page.probes.rect("product.compareReason")
-            let capsule = try page.probes.rect("product.compareReason.capsule")
-            let label = try page.probes.rect("product.similar.label")
-            let hit = try page.probes.rect("product.similar")
-            let fetched = try page.probes.rect("product.fetchedAt")
-            let visual = capsule.union(label)
-            assertNear(row.minY, visual.minY, 1, "\(name)：原因行上缘 = 胶囊与按钮字的上缘（命中区不撑高）")
-            assertNear(row.maxY, visual.maxY, 1, "\(name)：原因行下缘 = 胶囊与按钮字的下缘（命中区不撑高）")
-            if canvas.size == .large {
-                assertNear(row.height, 32, 2, "\(name)：默认字号视觉行 32")
-            }
-            XCTAssertGreaterThanOrEqual(hit.width, 44 - 0.01, "\(name)：命中宽 ≥ 44")
-            XCTAssertGreaterThanOrEqual(hit.height, 44 - 0.01, "\(name)：命中高 ≥ 44")
-            assertNear(hit.midY, label.midY, 1, "\(name)：命中区以按钮字为中心上下对称扩展")
-            assertInside(label, hit, "\(name)：按钮字在命中区内")
-            assertDisjoint(hit, capsule, "\(name)：命中区不压到胶囊（折行后按钮单独一行时也不行）")
-            assertDisjoint(hit, fetched, "\(name)：命中区不压到取价行")
-            XCTAssertLessThanOrEqual(row.maxY, fetched.minY + 0.5, "\(name)：取价行在原因行之下")
+            let page = try await open(card: card, statuses: ["pdd": "on"], canvas: canvas, expectImage: false).0
+            let reason = try page.probes.rect("product.stopped.reason")
+            let hit = try page.probes.rect("product.stopped.similar")
+            assertDisjoint(hit, reason, "搜相似不压住原因")
+            XCTAssertGreaterThanOrEqual(hit.height, 44 - 0.5)
+            XCTAssertGreaterThanOrEqual(hit.minX, 0)
+            XCTAssertLessThanOrEqual(hit.maxX, canvas.width)
+            XCTAssertLessThanOrEqual(hit.maxY, canvas.height - canvas.bottom)
+            XCTAssertNil(page.probes["product.fetchedAt"])
+            XCTAssertNil(page.probes["product.rebateTag"])
+            XCTAssertNil(page.probes["product.buy"])
         }
     }
 

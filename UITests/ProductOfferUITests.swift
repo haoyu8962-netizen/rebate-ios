@@ -216,3 +216,60 @@ extension ProductOfferUITests {
         save(app, "shop-blocked")
     }
 }
+
+extension ProductOfferUITests {
+    func testUnknownTitleOffersBlankSearchAndNoPurchase() throws {
+        let app = try launchProduct(visualCard("tb_coupon_range"),
+                                    extra: ["-CouliFakeDetailStop", "untitled", "-CouliDebugLayoutWidth", "320",
+                                            "-UIPreferredContentSizeCategoryName",
+                                            "UICTContentSizeCategoryAccessibilityL"])
+        XCTAssertEqual(node(app, "product.stopped.reason").label, "这件商品暂无返利")
+        let search = node(app, "product.stopped.similar")
+        XCTAssertEqual(search.label, "用商品名搜索")
+        XCTAssertFalse(node(app, "product.buy").exists)
+        XCTAssertFalse(node(app, "product.askAI").exists)
+        XCTAssertFalse(node(app, "product.header").exists)
+        save(app, "no-title-search")
+        XCTAssertTrue(try PurchaseVisualLog.read(app).opens.isEmpty)
+        search.tap()
+        let field = app.textFields["search.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 7))
+        XCTAssertFalse((field.value as? String)?.contains("visual") == true)
+        XCTAssertFalse(node(app, "purchase.opening").exists)
+    }
+
+    func testJDDeniedKeepsTitleAndSearchButNeverOpensExternalLink() throws {
+        let app = try launchProduct(visualCard("jd_no_coupon_single", overrides: ["link_id": "t-jd-denied"]),
+                                    extra: ["-CouliFakePlatformStatus", "jd=on"])
+        node(app, "product.buy").tap()
+        let search = node(app, "product.stopped.similar")
+        XCTAssertTrue(search.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(node(app, "product.stopped.title").label.contains("保温杯"))
+        XCTAssertEqual(node(app, "product.stopped.reason").label, "京东这个商品暂不支持返利")
+        XCTAssertFalse(node(app, "purchase.notice.noRebate").exists)
+        XCTAssertFalse(node(app, "purchase.notice").exists)
+        XCTAssertFalse(node(app, "product.buy").exists)
+        XCTAssertFalse(node(app, "product.shop").exists)
+        XCTAssertTrue(search.isHittable)
+        save(app, "jd-unsupported")
+        let log = try PurchaseVisualLog.read(app)
+        XCTAssertEqual(log.opens.count, 1)
+        XCTAssertTrue(log.jumps.isEmpty)
+        search.tap()
+        let field = app.textFields["search.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 8))
+        XCTAssertTrue((field.value as? String)?.contains("保温杯") == true)
+        XCTAssertFalse(node(app, "purchase.opening").exists)
+        XCTAssertFalse(node(app, "purchase.notice").exists)
+    }
+
+    func testInitialUnpromotedWithoutItemDoesNotGuessTitle() throws {
+        let app = try launchProduct(visualCard("tb_coupon_range"), extra: ["-CouliFakeDetailStop", "30148"])
+        XCTAssertEqual(node(app, "product.stopped.reason").label, "这件商品暂无返利")
+        XCTAssertEqual(node(app, "product.stopped.similar").label, "用商品名搜索")
+        XCTAssertFalse(node(app, "product.stopped.title").exists)
+        XCTAssertFalse(node(app, "product.buy").exists)
+        XCTAssertTrue(try PurchaseVisualLog.read(app).opens.isEmpty)
+        save(app, "initial-unsupported")
+    }
+}

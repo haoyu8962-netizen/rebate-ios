@@ -39,6 +39,7 @@ final class AppSearch: ObservableObject {
     @Published var toast: CouliToastMessage?
 
     let history = SearchHistory()
+    let products: ProductSession
     let favorites = FavoriteUpdates()
     let texts = AppSearchTexts()
     private let client: ApiClient
@@ -79,6 +80,7 @@ final class AppSearch: ObservableObject {
         self.config = config
         self.privacy = privacy
         self.trade = trade
+        products = trade?.products ?? ProductSession()
         purchaseStatus = trade.map { TradePurchaseStatusSource(config: config, overrides: $0.overrides) } ?? config
         router = routing.router
         lifetimes = WebRouteLifetimes(router: router)
@@ -89,7 +91,7 @@ final class AppSearch: ObservableObject {
     }
 
     func searchPage(_ destination: RouteDestination) -> SearchPageConfig {
-        let controller = SearchController(api: client, config: config)
+        let controller = SearchController(api: client, config: config, products: products)
         let page = SearchPageConfig(
             controller: controller, history: history, texts: texts,
             initialQuery: destination.params["q"]?.stringValue,
@@ -127,9 +129,10 @@ final class AppSearch: ObservableObject {
         if let trade {
             let purchase = trade.makePurchase(
                 for: destination,
+                stopped: { [weak page] stop in page?.stopped = stop },
                 updateCard: { [weak controller] target, transform in
                     guard let key = target["product_key"] as? String else { return }
-                    controller?.updateItem(productKey: key, transform)
+                    controller?.updateItem(productKey: key, platform: target["platform"] as? String, transform)
                 },
                 refetchCard: { [weak controller] in Self.refetch(controller, $0, $1, $2) }
             )
@@ -171,7 +174,8 @@ final class AppSearch: ObservableObject {
     ) {
         guard let key = target["product_key"] as? String else { return }
         let ref = target["item_ref"] as? String
-        controller?.refetchItem(productKey: key, itemRef: ref, expected: request, merge: merge)
+        controller?.refetchItem(productKey: key, itemRef: ref, platform: target["platform"] as? String,
+                                expected: request, merge: merge)
     }
 
     /// 商品卡映射的上下文（是否登录、隐私模式）。基本模式或撤回清理未完成（凭据不可读）时按未登录，**不读令牌**
@@ -195,7 +199,7 @@ final class AppSearch: ObservableObject {
             platform: destination.params["platform"]?.stringValue ?? "",
             productKey: destination.params["product_key"]?.stringValue ?? "",
             itemRef: destination.params["item_ref"]?.stringValue,
-            purchase: purchaseStatus
+            purchase: purchaseStatus, products: products
         ) {
             Self.productContext(client: client, privacy: privacy, readable: readable)
         }
@@ -236,7 +240,6 @@ final class AppSearch: ObservableObject {
         // 购买（APP-06b）：open 流程、TradeJump、JumpTip、AuthSheet、link_jump 上报都在 OpenPurchaseController。
         let spm = AppSearchSpm.detail(destination, path: router.path)
         page.onBuyIntent = { [weak purchase] product in purchase?.buy(product, spm: spm) }
-        page.onSimilar = { [weak purchase] product in purchase?.similar(product) }
         return page
     }
 
@@ -244,6 +247,10 @@ final class AppSearch: ObservableObject {
     private func wireProductActions(_ page: ProductPageConfig, destination: RouteDestination) {
         let router = router
         page.onBack = { router.close(destination) }
+        page.onSimilar = { [weak router] product in
+            let params = OpenPurchaseController.similarParams(product).mapValues { JSONValue.string($0) }
+            router?.open(RouteRequest(route: AppSearchRoutes.search, values: params, from: .inApp))
+        }
         page.onResearch = {
             router.close(destination)
             if router.path.last?.route != AppSearchRoutes.search {

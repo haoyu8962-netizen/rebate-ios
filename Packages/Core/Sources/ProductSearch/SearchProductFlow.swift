@@ -257,6 +257,21 @@ public struct SearchPager {
         items.isEmpty ? SearchStateRaw.empty : SearchStateRaw.content
     }
 
+    /// 复核后链接只对发起它的列表有效。后续追加页不能把这一页的链接换回旧值。
+    mutating func retainUpdates(key: String, matches: [[String: Any]], fallback: [[String: Any]]) {
+        func retain(_ rows: inout [[String: Any]], from projected: [[String: Any]]) {
+            var candidates = projected.filter { $0["product_key"] as? String == key }
+            for index in rows.indices where rows[index]["product_key"] as? String == key {
+                guard let next = candidates.firstIndex(where: {
+                    $0["platform"] as? String == rows[index]["platform"] as? String
+                }) else { continue }
+                rows[index] = candidates.remove(at: next)
+            }
+        }
+        retain(&items, from: matches)
+        retain(&fallbackItems, from: fallback)
+    }
+
     /// 追加一页（完整成功 envelope）。
     public mutating func append(_ envelope: [String: Any]) {
         let data = JSON.object(envelope["data"]) ?? [:]

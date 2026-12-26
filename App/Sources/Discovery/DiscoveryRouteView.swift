@@ -147,7 +147,12 @@ struct DiscoveryList: View {
         .modifier(FavoriteDeleteAlert(show: $confirming, selection: $selection))
         .couliToast($toast)
         .task(id: selection.deleting.first?.id) { await deleteFirst() }
+        .onReceive(search.products.changes) { _ in
+            feed.refresh(using: search.products)
+            selection.reconcile(visible)
+        }
         .onAppear {
+            feed.refresh(using: search.products)
             shopping?.binding = $feed
             refreshFavorites()
         }
@@ -279,6 +284,7 @@ struct DiscoveryList: View {
         switch result {
         case let .success(data, _, _):
             if feed.append(data) {
+                feed.refresh(using: search.products)
                 if feed.platform == nil {
                     revision = search.favorites.revision
                 }

@@ -26,7 +26,7 @@ public final class OpenPurchaseController: ObservableObject {
     /// 「将通过浏览器打开」的提示停留时长（可取消；TODO(N-28) 未规定，A09 同口径 1.2 秒）。
     public static let browserNoticeMillis: Int64 = 1200
     static let spmMax = 128
-    static let titleMax = 60
+    static let titleMax = 100
     static let openGroup = "open"
     static let authGroup = "auth"
     static let pageGroup = "page"
@@ -45,6 +45,12 @@ public final class OpenPurchaseController: ObservableObject {
     /// 固定的请求归属仍是当前的（持有者给；只比内存里的会话世代与作废世代，不读令牌，D10-4007）：会话变化通知时用它判授权上下文，
     /// 凭据瞬时读失败不误判。nil = 没接，退回比较来源。
     public var requestCurrent: (@MainActor (RequestOwnership) -> Bool)?
+    /// 03 §4.5。只判断新点击，确认、原键重试和授权完成继续属于正在进行的操作。
+    public var canStartPurchase: (@MainActor () -> Bool)?
+    /// 原生各入口共享的本次使用结论。只传原商品与确认的业务错误，不传转链方案。
+    public var productCurrent: (@MainActor (TradeObject) -> Bool)?
+    public var onProductStop: (@MainActor (TradeObject, Int) -> Void)?
+    public var onRecheck: (@MainActor (TradeObject) -> Void)?
     /// 进入店铺需仍在原详情，且最新报价仍允许该店铺转链。默认不可用。
     public var shopCurrent: (@MainActor (ProductShop.Entry) -> Bool)?
 

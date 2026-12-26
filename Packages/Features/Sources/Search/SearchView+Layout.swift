@@ -97,8 +97,8 @@ extension SearchView {
         }
     }
 
-    func cardMapping(_ item: [String: Any], platform: String, offShelf: Bool) -> ProductCardMapping {
-        var mapping = ProductCardMapper.map(item, texts: texts.text, buyEnabled: !offShelf)
+    func cardMapping(_ item: [String: Any], platform: String) -> ProductCardMapping {
+        var mapping = ProductCardMapper.map(item, texts: texts.text, buyEnabled: true)
         // 平台购买状态（features.platform_status，R2-01）：维护中置灰「稍后再试」，未开放置灰「{平台}返利即将开放」，
         // 未开放还隐藏返利金额与预估返后（R3-02，设计稿 ProductCardDegrade ①）。
         mapping.data = ProductCardMapper.applyPurchaseStatus(

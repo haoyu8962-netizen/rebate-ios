@@ -192,7 +192,9 @@ final class OpenPurchaseControllerTests: XCTestCase {
         product["title"] = String(repeating: "长", count: 80)
         rig.controller.similar(product)
         XCTAssertEqual(rig.env.opened.last?.1["platform"], "jd")
-        XCTAssertEqual(rig.env.opened.last?.1["q"]?.count, 60, "标题截前 60 字")
+        // #24 test-change：BR-PRICE-08 按原文传标题，Search.q 已允许 100 个码点。
+        XCTAssertEqual(rig.env.opened.last?.1["q"], product["title"] as? String)
+        XCTAssertTrue(rig.opens().isEmpty)
     }
 
     /// 共性第 12 条：跳转方案过了 expire_at → 不外跳、不上报、提示重新购买。

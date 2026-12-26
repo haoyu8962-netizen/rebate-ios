@@ -19,12 +19,11 @@ struct ProductGallery: View {
     let product: [String: Any]
     let title: String
     let adLabel: String?
-    let disabled: Bool
     let config: ProductPageConfig
 
     var body: some View {
         let urls = ProductPhotos.sources(product)
-        ProductGalleryPages(urls: urls, title: title, adLabel: adLabel, disabled: disabled, config: config)
+        ProductGalleryPages(urls: urls, title: title, adLabel: adLabel, config: config)
             .id(urls)
     }
 }
@@ -33,7 +32,6 @@ private struct ProductGalleryPages: View {
     let urls: [URL]
     let title: String
     let adLabel: String?
-    let disabled: Bool
     let config: ProductPageConfig
     @State private var current = 0
     @State private var presented = false
@@ -87,7 +85,7 @@ private struct ProductGalleryPages: View {
         let label = urls.count > 1 ? name + PriceTerms.spokenPause + position(index, spoken: true) : name
         return ProductGalleryImage(
             url: urls.indices.contains(index) ? urls[index] : nil,
-            label: label, adLabel: adLabel, disabled: disabled, texts: texts,
+            label: label, adLabel: adLabel, texts: texts,
             open: config.gallery == nil ? nil : { current = index; presented = true }
         )
         .accessibilityFocused($focused, equals: index)
@@ -109,7 +107,6 @@ private struct ProductGalleryImage: View {
     let url: URL?
     let label: String
     let adLabel: String?
-    let disabled: Bool
     let texts: SearchTexts
     let open: (() -> Void)?
     @State private var phase: ProductImagePhase = .none
@@ -120,11 +117,11 @@ private struct ProductGalleryImage: View {
     }
 
     var body: some View {
-        let image = ProductDetailHero(url: url, accessibilityLabel: label, adLabel: adLabel, grayscale: disabled) {
+        let image = ProductDetailHero(url: url, accessibilityLabel: label, adLabel: adLabel) {
             phase = $0
         }
         .id(attempt)
-        if disabled || url == nil || open == nil {
+        if url == nil || open == nil {
             image
         } else {
             image

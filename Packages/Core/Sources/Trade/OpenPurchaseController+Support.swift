@@ -177,11 +177,18 @@ extension OpenPurchaseController {
         }
     }
 
-    /// 相似商品的搜索参数：同平台、原样标题（截前 60 字；排除同 product_key 待契约补参数，TODO(N-28) A04 同口径）。
+    /// BR-PRICE-08：原平台和标题，遵守 Search.q 的 100 码点上限，不拆分字符簇。原商品由会话过滤。
     public static func similarParams(_ product: TradeObject) -> [String: String] {
         var params: [String: String] = [:]
         if let title = TJSON.string(product["title"]), !title.isEmpty {
-            params["q"] = String(title.prefix(titleMax))
+            var count = 0
+            let prefix = title.prefix { character in
+                count += character.unicodeScalars.count
+                return count <= titleMax
+            }
+            if !prefix.isEmpty {
+                params["q"] = String(prefix)
+            }
         }
         if let platform = TJSON.string(product["platform"]), !platform.isEmpty {
             params["platform"] = platform

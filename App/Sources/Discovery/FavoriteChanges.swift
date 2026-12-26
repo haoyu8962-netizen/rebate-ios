@@ -93,6 +93,11 @@ struct FavoriteSelection {
         confirmation.reduce(0) { $0 + $1.items.count }
     }
 
+    mutating func reconcile(_ visible: [DiscoveryFeed.Row]) {
+        guard !busy, confirmation.isEmpty else { return }
+        selected.formIntersection(visible.map(\.id))
+    }
+
     mutating func toggleMode() {
         guard !busy else { return }
         managing.toggle()

@@ -38,9 +38,9 @@ final class ProductVisualLayoutTests: ProductVisualTestCase {
                        "单图（G-D03）：只请求契约 image 一张，不做轮播")
     }
 
-    // MARK: - 下架原位置灰（§2.3，ProductOffShelf-v3；G-D06）
+    // #24 test-change：D-31、D-35 c。初查下架只留提示与搜相似，复核时才下架另测标题与问 AI。
 
-    func testOffShelfHidesEveryAmountBenefitAndDisclaimerButKeepsTitle() async throws {
+    func testInitialOffShelfHidesEveryAmountBenefitAndTitle() async throws {
         let normal = try await open("tb_coupon_range").0
         // #24 test-change：BR-PRICE-04/09、B4-02。券前价移入明细，正常正文不再出现预估返后价或重复标签。
         for id in ["product.card", "product.amount.price", "product.coupon",
@@ -58,7 +58,7 @@ final class ProductVisualLayoutTests: ProductVisualTestCase {
         let source = try ProductVisualCards.card("tb_off_shelf")
         XCTAssertEqual(source["final_price_fen"] as? Int, 4678, "前提：下架 fixture 保留旧金额，不能靠空数据通过")
         XCTAssertEqual(source["benefit_tags"] as? [String], ["有券"], "前提：下架 fixture 保留优惠标签")
-        let page = try await open("tb_off_shelf").0
+        let page = try await open(card: source, expectImage: false).0
         for id in [
             "product.amount.price",
             "product.amount.before",
@@ -75,29 +75,32 @@ final class ProductVisualLayoutTests: ProductVisualTestCase {
         ] {
             XCTAssertNil(page.probes[id], "下架不显示 \(id)（金额、返利、预估返后、优惠标签、口径块整块不显示）")
         }
-        let card = try page.probes.rect("product.card")
-        let capsule = try page.probes.rect("product.offShelf")
-        let title = try page.probes.rect("product.title")
-        assertInside(capsule, card, "「商品已下架」胶囊在价格大卡内")
-        XCTAssertLessThanOrEqual(capsule.minY - card.minY, 16.5, "胶囊在卡片顶部（内边距 16）")
-        XCTAssertLessThan(capsule.maxY, title.minY, "胶囊在来源 + 标题之上")
-        XCTAssertNil(page.probes["product.offShelf.searchSimilar"], "【搜相似商品】等 APP-SIM（G-D06），本任务不画")
+        try assertInitialStop(page)
     }
 
-    func testOffShelfHeroIsDesaturatedLightAndDark() async throws {
+    private func assertInitialStop(_ page: ProductVisualHost) throws {
+        for id in ["product.card", "product.hero", "product.title", "product.stopped.title", "product.offShelf",
+                   "product.amount.price", "product.amount.rebate.min", "product.amount.rebate.max", "product.info",
+                   "product.compareReason", "product.coupon", "product.buy", "product.askAI",
+                   "product.bottomBar.content"] {
+            XCTAssertNil(page.probes[id], id)
+        }
+        let reason = try page.probes.rect("product.stopped.reason")
+        let action = try page.probes.rect("product.stopped.similar")
+        XCTAssertLessThan(reason.maxY, action.minY)
+        XCTAssertGreaterThanOrEqual(action.height, 44 - 0.5)
+        XCTAssertGreaterThanOrEqual(action.width, 44 - 0.5)
+    }
+
+    func testOffShelfDoesNotLoadOrShowHeroInLightAndDark() async throws {
         for dark in [false, true] {
             let (normal, normalImage) = try await open("tb_coupon_range", canvas: .init(dark: dark))
             let normalHero = try normal.probes.rect("product.hero").insetBy(dx: 2, dy: 2)
-            XCTAssertGreaterThan(ProductVisualPixels(normalImage).count(in: normalHero) { $0.saturation > 0.5 }, 5000,
-                                 "前提：正常态头图有彩色（dark=\(dark)）")
-            let (page, image) = try await open("tb_off_shelf", canvas: .init(dark: dark))
-            let hero = try page.probes.rect("product.hero").insetBy(dx: 2, dy: 2)
-            let pixels = ProductVisualPixels(image)
-            let placeholder = pixels.color(at: CGPoint(x: hero.midX, y: hero.minY + 3))
-            XCTAssertGreaterThan(pixels.count(in: hero) { !$0.near(placeholder, tolerance: 24) }, 2000,
-                                 "下架头图仍画出商品图（只是去色，dark=\(dark)）")
-            XCTAssertLessThanOrEqual(ProductVisualJudge.saturatedCount(pixels, in: hero), 30,
-                                     "下架头图饱和度 0（不是加半透明蒙层，dark=\(dark)）")
+            XCTAssertGreaterThan(ProductVisualPixels(normalImage).count(in: normalHero) { $0.saturation > 0.5 }, 5000)
+            let card = try ProductVisualCards.screenshotCard("tb_off_shelf")
+            let (page, _) = try await open(card: card, canvas: .init(dark: dark), expectImage: false)
+            try assertInitialStop(page)
+            XCTAssertNil(page.probes["product.hero"])
         }
     }
 
@@ -117,34 +120,13 @@ final class ProductVisualLayoutTests: ProductVisualTestCase {
         assertInside(label.rect, hero, "角标在头图内")
     }
 
-    // MARK: - 比价无返利原因行（§2.3，ProductPriceCompareCancelled-v2）
-
-    func testCompareReasonSitsInCardAtRebatePositionWith32VisualRowAnd44Hit() async throws {
-        let gone = try await open("tb_rebate_gone").0
-        XCTAssertNotNil(gone.probes["product.rebateTag"], "前提：零返利卡显示「暂无返利」灰标签")
-        XCTAssertNil(gone.probes["product.compareReason"], "非比价卡没有原因行")
-
-        let page = try await open("pdd_price_compare", statuses: ["pdd": "on"]).0
-        let card = try page.probes.rect("product.card")
-        let row = try page.probes.rect("product.compareReason")
-        let capsule = try page.probes.rect("product.compareReason.capsule")
-        let similar = try page.probes.rect("product.similar")
-        let price = try page.probes.rect("product.amount.price")
-        let title = try page.probes.rect("product.title")
-        assertInside(row, card, "原因行在价格大卡内（去掉卡外独立行）")
-        XCTAssertLessThanOrEqual(price.maxY, row.minY + 0.5, "原因行在主价之下（返利标签的位置）")
-        XCTAssertLessThanOrEqual(row.maxY, title.minY + 0.5, "原因行在来源 + 标题之上")
-        XCTAssertNil(page.probes["product.rebateTag"], "原因行替代返利标签，不再另画「暂无返利」")
-        assertNear(capsule.height, 32, 2, "灰胶囊高 32（画板 height: 32px）")
-        assertNear(row.height, 32, 2, "视觉行高 32：44 命中区不得撑高行（Android 评审 r1 S2-1）")
-        XCTAssertGreaterThanOrEqual(similar.width, 44 - 0.01, "【看看相似商品】命中宽 ≥ 44")
-        XCTAssertGreaterThanOrEqual(similar.height, 44 - 0.01, "【看看相似商品】命中高 ≥ 44")
-        assertNear(similar.midY, row.midY, 2, "命中区上下对称扩展，文字与胶囊同一行居中")
-        XCTAssertGreaterThanOrEqual(similar.minX, capsule.maxX - 0.5, "命中区不压在胶囊上")
-        for other in ["product.askAI", "product.buy"] {
-            if let rect = page.probes[other]?.rect {
-                assertDisjoint(similar, rect, "【看看相似商品】命中区与 \(other) 不重叠")
-            }
+    /// 旧卡带 price_compare 或改价后的旧字段也不能让用户购买初次查询已无返利的商品。
+    func testInitialNoRebateWithOrWithoutLegacyCauseOffersOnlySimilar() async throws {
+        for id in ["pdd_price_compare", "tb_rebate_gone", "tb_price_changed_rebate_gone"] {
+            let card = try ProductVisualCards.screenshotCard(id)
+            XCTAssertEqual(card["rebate_basis"] as? String, "no_rebate")
+            let page = try await open(card: card, statuses: ["pdd": "on"], expectImage: false).0
+            try assertInitialStop(page)
         }
     }
 
@@ -181,7 +163,9 @@ final class ProductVisualLayoutTests: ProductVisualTestCase {
     }
 
     func testZeroRebateKeepsPriceBasisLineButNoCreditLine() async throws {
-        let page = try await open("tb_rebate_gone").0
+        let card = try ProductVisualCards.screenshotCard("tb_rebate_gone")
+        let page = try await open(card: card, expectImage: false).0
+        try assertInitialStop(page)
         XCTAssertNil(page.probes["product.disclaimer"])
         let (_, probes) = try await disclosure("tb_rebate_gone", dark: false)
         XCTAssertEqual(probes.ids(prefix: "product.disclaimer.icon.").count, 1,

@@ -126,7 +126,10 @@ enum SearchDraftTexts {
 /// 文案来源：契约字典 → 草稿表 → 契约 fallback；缺键返回空串。
 struct AppSearchTexts: SearchTexts {
     func text(_ key: String) -> String {
-        DefaultTexts.text(key) ?? SearchDraftTexts.drafts[key] ?? TradeDraftTexts.drafts[key] ?? DefaultTexts
+        if key == "clipboard.search_by_name" {
+            return ClipboardDraftTexts.drafts[key] ?? ""
+        }
+        return DefaultTexts.text(key) ?? SearchDraftTexts.drafts[key] ?? TradeDraftTexts.drafts[key] ?? DefaultTexts
             .fallback(key) ?? ""
     }
 

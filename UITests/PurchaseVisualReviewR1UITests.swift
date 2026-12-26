@@ -154,7 +154,7 @@ final class PurchaseVisualReviewR1UITests: XCTestCase, ProductVisualUITest {
         XCTAssertTrue(tip.buttons["知道了，去淘宝"].exists, "通栏【知道了，去淘宝】")
     }
 
-    // MARK: - S2-5 / S2-8 下架：搜索卡状态读在购买按钮之前；礼貌播报只一次
+    // #24 test-change：D-35 c 搜索卡收起，礼貌播报只一次，状态读在搜相似之前。
 
     func testSearchOffShelfStatusIsReadBeforeBuyAndAnnouncedOnce() throws {
         let app = try launch("t-offshelf")
@@ -168,9 +168,10 @@ final class PurchaseVisualReviewR1UITests: XCTestCase, ProductVisualUITest {
         let items = try readingOrder(app)
         keep(items, "search-off-shelf-order")
         let statusIndex = try XCTUnwrap(items.firstIndex { $0.label.contains("商品已下架") })
-        let buyIndex = try XCTUnwrap(items.firstIndex { $0.type == .button && $0.label.hasPrefix("领券购买") },
-                                     "找不到列表卡购买按钮")
-        XCTAssertLessThan(statusIndex, buyIndex, "「商品已下架」读在购买按钮之前")
+        let similarIndex = try XCTUnwrap(items.firstIndex { $0.id == "product.stop.similar" })
+        XCTAssertLessThan(statusIndex, similarIndex)
+        XCTAssertFalse(card.exists)
+        XCTAssertFalse(items.contains { $0.label.hasPrefix("领券购买") })
         Thread.sleep(forTimeInterval: 2)
         let log = try PurchaseVisualLog.read(app)
         XCTAssertEqual(log.announcements.filter { $0.contains("商品已下架") }.count, 1, "下架礼貌播报只播一次")
@@ -180,11 +181,12 @@ final class PurchaseVisualReviewR1UITests: XCTestCase, ProductVisualUITest {
         let app = try launch("t-offshelf")
         buy(app)
         let capsule = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "商品已下架"))
-        XCTAssertTrue(capsule.firstMatch.waitForExistence(timeout: 10), "详情卡原位置灰")
+        XCTAssertTrue(capsule.firstMatch.waitForExistence(timeout: 10), "详情显示下架提示")
         Thread.sleep(forTimeInterval: 2)
         var log = try PurchaseVisualLog.read(app)
         XCTAssertEqual(log.announcements.filter { $0.contains("商品已下架") }.count, 1, "变成下架时礼貌播报恰好一次")
-        node(app, "product.buy").tap()
+        XCTAssertFalse(node(app, "product.buy").exists)
+        node(app, "product.stopped.reason").tap()
         Thread.sleep(forTimeInterval: 1.5)
         log = try PurchaseVisualLog.read(app)
         XCTAssertEqual(log.announcements.filter { $0.contains("商品已下架") }.count, 1, "已是下架时不再播")

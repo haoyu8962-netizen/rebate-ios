@@ -61,6 +61,7 @@ struct DiscoveryFeed {
     private(set) var cursor: String?
     private(set) var channel: String?
     private var cursors = Set<String>()
+    private var lastRank = 0
 
     init(platform: String? = nil) {
         self.platform = platform
@@ -132,11 +133,12 @@ struct DiscoveryFeed {
         }
         for item in items {
             guard let rank = item["rank"] as? NSNumber, CFGetTypeID(rank) != CFBooleanGetTypeID(),
-                  !CFNumberIsFloatType(rank), rank.int64Value > Int64(rows.last?.rank ?? 0),
+                  !CFNumberIsFloatType(rank), rank.int64Value > Int64(lastRank),
                   rank.int64Value <= Int32.max, let card = item["product_card"] as? Object,
                   card["platform"] as? String == platform, let key = card["product_key"] as? String,
                   (3...128).contains(key.unicodeScalars.count), let title = card["title"] as? String,
                   !title.isEmpty else { return false }
+            lastRank = rank.intValue
             rows.append(Row(
                 platform: platform,
                 key: key,
@@ -159,6 +161,14 @@ struct DiscoveryFeed {
             let updated = transform(live)
             guard FavoriteTarget(card: updated) == ref else { continue }
             rows[index].card = updated
+        }
+    }
+
+    /// 只收起本次明确买不了的卡，不递补榜单名次，也不把已收藏商品标成可批量删除。
+    @MainActor mutating func refresh(using products: ProductSession) {
+        rows.removeAll { products.stop($0.card) != nil }
+        for index in rows.indices where !rows[index].unavailable {
+            rows[index].card = products.displayed(rows[index].card)
         }
     }
 

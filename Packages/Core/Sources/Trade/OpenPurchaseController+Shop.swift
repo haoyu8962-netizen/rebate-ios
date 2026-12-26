@@ -12,7 +12,7 @@ extension OpenPurchaseController {
     }
 
     public func enterShop(_ shop: ProductShop.Entry) {
-        guard !transactionBusy else { return }
+        guard canStartPurchase?() != false, !transactionBusy else { return }
         enterShop(shop, userAuthRetry: false, source: nil)
     }
 
@@ -43,9 +43,10 @@ extension OpenPurchaseController {
     }
 
     // 点击后排到主线程再发送，期间账号、在栈页面或商品状态都可能变化。
-    func queuedShopAllowed(_ attempt: PurchaseAttempt, origin: String?) -> Bool {
-        guard attempt.shop != nil else { return true }
-        guard permitted(attempt), mayExecute(attempt), originCurrent(origin) else {
+    func queuedRequestAllowed(_ attempt: PurchaseAttempt, origin: String?) -> Bool {
+        // 原生购买排队期间也可能在别处确认该商品已下架。转链页不绑定商品会话。
+        let allowed = attempt.shop == nil || (permitted(attempt) && originCurrent(origin))
+        guard allowed, mayExecute(attempt) else {
             timer?.cancel()
             revokePermit()
             if state.phase == .loading {
@@ -57,7 +58,7 @@ extension OpenPurchaseController {
     }
 
     func mayExecute(_ attempt: PurchaseAttempt) -> Bool {
-        guard let shop = attempt.shop else { return true }
+        guard let shop = attempt.shop else { return productCurrent?(attempt.card) != false }
         return env.loggedIn() && validShop(shop)
     }
 

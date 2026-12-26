@@ -69,6 +69,10 @@ extension OpenPurchaseController {
             shopSuccess(data, attempt: attempt, origin: origin, request: request)
             return
         }
+        if data["availability"] as? String == Availability.offShelf.rawValue {
+            stopProduct(attempt, code: 30141)
+            return
+        }
         // 判断基准是尝试的原卡快照：迟到响应更新过的展示卡片不能消除改价、券失效的确认（共性第 1 条，BR-PRICE-13）
         let outcome = OpenResponseAction.map(response: ["code": 0, "data": data], context: openContext(
             attempt.card, noRebateConfirmed: attempt.noRebate
@@ -118,6 +122,10 @@ extension OpenPurchaseController {
         origin: String? = nil
     ) {
         guard !handledShopError(code, attempt: attempt, trace: traceId) else { return }
+        if code == 30141 || code == 30148 || code == 30121 {
+            stopProduct(attempt, code: code)
+            return
+        }
         routeFailure((code, data), traceId: traceId, effect: effect, attempt: attempt, origin: origin)
     }
 
@@ -220,16 +228,25 @@ extension OpenPurchaseController {
         }
     }
 
-    /// 受阻类：30141 下架绑定这张卡（共性第 5、28 条：卡片置灰，按钮立即不可点）；50303 重试 / 无返利；其余错误提示带 trace6。
-    private func blocked(code: Int, outcome: OpenErrorOutcome, traceId: String?, attempt: PurchaseAttempt) {
+    /// D-31、D-35、D-36。不可推广和京东权限不足都不能把商品改成下架，更不能改跳无归因链接。
+    private func stopProduct(_ attempt: PurchaseAttempt, code: Int) {
+        ready = nil
+        revokePermit()
+        let target = latestCard(attempt)
+        onProductStop?(target, code)
         if code == 30141 {
             updateCard(attempt) { card in
                 var out = card
                 out["availability"] = Availability.offShelf.rawValue
                 return out
             }
-            // 不再出轻提示：卡片原位置灰 + 页面按卡片状态 polite 播报（APP-06v G-D07）
-        } else if code == 50303 {
+        } else if onProductStop == nil || attempt.platform != "jd" && code == 30121 {
+            toast(code == 30148 ? "no_rebate.notice" : "error.30121")
+        }
+    }
+
+    private func blocked(code: Int, outcome: OpenErrorOutcome, traceId: String?, attempt: PurchaseAttempt) {
+        if code == 50303 {
             showDialog(
                 .notice(textKey: outcome.textKey, traceId: traceId, noRebate: true, contact: false, retry: true),
                 from: attempt
@@ -270,6 +287,9 @@ extension OpenPurchaseController {
         }
         let after = CardPatch.bump(CardPatch.apply(before, data))
         updateCard(attempt) { CardPatch.apply($0, data) }
+        if attempt.shop == nil, conversion == nil {
+            onRecheck?(after)
+        }
         // 只补齐价格 / 口径字段，不整卡替换；补齐带卡片版本，旧的补齐响应不得填入新一次购买结果（共性第 17、26 条）
         if CardPatch.needsRefetch(before, data) {
             let fill = CardPatch.fill(expected: CardPatch.revision(after))
@@ -293,6 +313,9 @@ extension OpenPurchaseController {
     func adoptRefreshed(_ merged: TradeObject) {
         guard CardPatch.sameCard(card, merged), CardPatch.revision(card) == CardPatch.revision(merged) else { return }
         card = merged
+        if conversion == nil {
+            onRecheck?(merged)
+        }
         if let shown = state.card, CardPatch.sameCard(shown, merged) {
             state.card = merged
         }
