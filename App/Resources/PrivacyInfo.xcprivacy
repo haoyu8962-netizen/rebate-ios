@@ -19,16 +19,18 @@
     PhoneNumber        登录、绑定与更换手机号
     Name               实名认证的姓名、收款人姓名
     PaymentInfo        支付宝账号、银行卡号（提现收款）
+    OtherFinancialInfo 提现金额、返利和钱包收支明细（与收款账号分列）
     UserID             账号标识、昵称；统计
     DeviceID           设备注册的 IDFV 哈希、服务端签发的设备编号；统计
     PurchaseHistory    返利订单
     SearchHistory      搜索词（不进埋点）
     BrowsingHistory    只用于统计：第三方页容器里打开的网站主域名，按比例抽样，不带路径与参数（external_page_nav_host，BR-ATTR-29）
     ProductInteraction 收藏、分享、购买跳转、页面浏览与点击；统计
-    OtherUserContent   粘贴查询的链接或口令、申诉与商品反馈
-    OtherDataTypes     身份证号（实名认证）
+    CustomerSupport    账号或订单申诉说明，供人工核对、处理和反馈
+    OtherUserContent   粘贴查询的链接或口令、商品反馈、开启 AI 后的对话与举报
+    OtherDataTypes     身份证号（实名认证与本人核实）、邀请关系与协议签署记录
   这张表要与 App Store Connect 的「App 隐私」标签、隐私政策的个人信息收集清单一致（规划 03 §3.5，05 QA-07）。
-  接上崩溃上报、推送、AI 助手或任何第三方 SDK 时，同一个改动里更新本表。
+  开放个性化排序、接入崩溃上报、推送、正式 AI 服务或第三方 SDK 时，同步复核用途和接收方。
   后续任务引入新 API 或第三方 SDK 时在此补登记。
 -->
 <plist version="1.0">
@@ -66,6 +68,18 @@
 		<dict>
 			<key>NSPrivacyCollectedDataType</key>
 			<string>NSPrivacyCollectedDataTypePaymentInfo</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<true/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypeOtherFinancialInfo</string>
 			<key>NSPrivacyCollectedDataTypeLinked</key>
 			<true/>
 			<key>NSPrivacyCollectedDataTypeTracking</key>
@@ -148,6 +162,18 @@
 			<array>
 				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
 				<string>NSPrivacyCollectedDataTypePurposeAnalytics</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypeCustomerSupport</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<true/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
 			</array>
 		</dict>
 		<dict>

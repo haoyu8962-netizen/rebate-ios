@@ -31,6 +31,8 @@ final class LaunchDeclarationsTests: XCTestCase {
     }
 
     /// 隐私清单如实列出收集的数据：不得为空，全部关联用户、不追踪；随埋点上报的标统计用途。
+    /// #24 test-change：QA-07。提现申请的金额和账号申诉正文入库，按 Apple 定义另列财务信息与客户支持。
+    /// 仍逐一检查全量类型、用户关联、用途和追踪状态。
     func testPrivacyManifestListsCollectedData() throws {
         let url = try XCTUnwrap(Bundle.main.url(forResource: "PrivacyInfo", withExtension: "xcprivacy"))
         let plist = try XCTUnwrap(
@@ -40,8 +42,9 @@ final class LaunchDeclarationsTests: XCTestCase {
         let prefix = "NSPrivacyCollectedDataType"
         let names = items.compactMap { ($0[prefix] as? String).map { String($0.dropFirst(prefix.count)) } }
         XCTAssertEqual(names, [
-            "PhoneNumber", "Name", "PaymentInfo", "UserID", "DeviceID", "PurchaseHistory", "SearchHistory",
-            "BrowsingHistory", "ProductInteraction", "OtherUserContent", "OtherDataTypes",
+            "PhoneNumber", "Name", "PaymentInfo", "OtherFinancialInfo", "UserID", "DeviceID", "PurchaseHistory",
+            "SearchHistory", "BrowsingHistory", "ProductInteraction", "CustomerSupport", "OtherUserContent",
+            "OtherDataTypes",
         ])
         for item in items {
             XCTAssertEqual(item[prefix + "Linked"] as? Bool, true)
