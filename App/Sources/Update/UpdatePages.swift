@@ -166,13 +166,8 @@ struct ForceUpdateScreen: View {
     }
 
     /// 「注销账号 / 撤销注销」：经 Router 从强更页次要入口打开；游客先进受限登录（03 §4.1）。
-    /// DeleteAccount 的 since.ios 还是 null（未发布，rule-gaps G02 / N-14）：已登录时守卫给升级提示（与别处点到未发布路由相同，
-    /// 强更页留在下面，D10-1562 过渡）；N-14 上线后守卫自然放行进 DeleteAccount（注销页已在 RouteViewRegistry 登记）。
-    /// TODO(N-14): 过渡期保留「游客 → Login」的写法（守卫在 since=null 时先给升级提示、不会先要求登录；过渡用例 UpdateSmokeTests 断言
-    /// 游客进受限登录），since 填上后改为一律请求 DeleteAccount、由守卫按 login 要求先进受限登录（13a-3）。
     private func openDeleteAccount() {
-        let route = router.currentGuardState.session == .guest ? RoutePolicy.login : "DeleteAccount"
-        router.openFromForceUpdatePage(RouteRequest(route: route, from: .inApp))
+        router.openFromForceUpdatePage(RouteRequest(route: "DeleteAccount", from: .inApp))
     }
 }
 

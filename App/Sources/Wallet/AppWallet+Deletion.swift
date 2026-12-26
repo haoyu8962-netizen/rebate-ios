@@ -12,7 +12,7 @@ import WalletCore
 /// - 固定身份 = WalletOwner + 会话作用域 + 入口来源，构造时一次取得；会话换代（登录、退出、换账号、撤回同意、切环境）随钱包页面同步重建；
 ///   作用域变化（受限 → full）在会话同步出口按新作用域重建，并清空内存 step-up token（brief 第 15 行）；
 /// - 入口来源不走路由参数（DeleteAccount 丢参）：从强更页进入看目的地标记，其余按导航栈下面一层交接一次（共性第 4 条）；
-/// - 入口仍被 EntryGuard 过渡守卫挡着（DeleteAccount since.ios=null，D10-1562）：这里只登记页面，不改守卫。
+/// - 路由守卫负责校验登录和来源，强制更新时只允许从强更页进入。
 extension AppWallet: DeleteAccountPorts {
     static let settingsRoute = "Settings"
     static let riskSources: Set<String> = ["RiskNotice", "Appeal"]
@@ -211,6 +211,7 @@ final class ForceUpdateDeletionLabel: ObservableObject {
     private var serial = 0
     private var flag: RequestFlag?
     private var ownerKey: String?
+    private var ownerScope: String?
 
     /// 强更页在显示（只在这时读；不在强更时不为标签发请求）。
     private var showing = false
@@ -233,7 +234,7 @@ final class ForceUpdateDeletionLabel: ObservableObject {
 
     /// 会话可能变了：固定身份变了才重取（同一会话不重复读）。
     func sessionMaybeChanged() {
-        guard showing, wallet.currentOwner().key != ownerKey else { return }
+        guard showing, wallet.currentOwner().key != ownerKey || wallet.deletionScopeNow() != ownerScope else { return }
         reload()
     }
 
@@ -246,7 +247,11 @@ final class ForceUpdateDeletionLabel: ObservableObject {
         let owner = wallet.currentOwner()
         // 发起时的完整身份：账号 + 会话世代 + 持久化登录世代（WalletOwner）+ 作用域（共性第 49 条）
         let scope = wallet.deletionScopeNow()
+        if ownerKey != owner.key || ownerScope != scope {
+            key = Self.deleteKey
+        }
         ownerKey = owner.key
+        ownerScope = scope
         guard owner.account != nil, owner.identityKnown else {
             key = Self.deleteKey
             return

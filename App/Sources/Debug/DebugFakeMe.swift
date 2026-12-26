@@ -26,6 +26,7 @@ final class DebugFakeMe: @unchecked Sendable {
     var appeals: [[String: Any]]?
     var service = true
     private var backfilled = false
+    private var deletionCancelled = false
     var serial = 0
 
     var options: [String: String] {
@@ -35,6 +36,19 @@ final class DebugFakeMe: @unchecked Sendable {
             out[pair[0]] = pair.count == 2 ? pair[1] : "1"
         }
         return out
+    }
+
+    private static func deletionFixture(cancelled: Bool) -> String {
+        let iso = ISO8601DateFormatter()
+        let today = Date()
+        return json([
+            "status": cancelled ? "cancelled" : "cooling",
+            "apply_at": iso.string(from: today.addingTimeInterval(-86400)),
+            "cooling_until": iso.string(from: today.addingTimeInterval(6 * 86400)),
+            "can_cancel": !cancelled, "processed_at": NSNull(),
+            "cancelled_at": cancelled ? iso.string(from: today) as Any : NSNull(),
+            "cancel_reason": cancelled ? "user" as Any : NSNull(),
+        ])
     }
 
     /// BR-ID-31 细则：封禁期间只能调的接口（白名单）；其余回 10006。
@@ -67,7 +81,24 @@ final class DebugFakeMe: @unchecked Sendable {
         case ("GET", "/v1/config"):
             return (0, config(state))
         default:
-            return nil
+            return deletionReply(method, path, state)
+        }
+    }
+
+    private func deletionReply(_ method: String, _ path: String, _ state: [String: String]) -> (Int, String)? {
+        switch (method, path) {
+        case ("GET", "/v1/me/deletion"):
+            lock.withLock {
+                guard state["deletion"] == "cooling", !deletionCancelled else { return (0, "null") }
+                return (0, Self.deletionFixture(cancelled: false))
+            }
+        case ("POST", "/v1/me/deletion/cancel") where state["deletion"] == "cooling":
+            lock.withLock {
+                deletionCancelled = true
+                return (0, Self.deletionFixture(cancelled: true))
+            }
+        default:
+            nil
         }
     }
 

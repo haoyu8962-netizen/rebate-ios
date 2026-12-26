@@ -96,6 +96,7 @@ public final class DeleteAccountController: ObservableObject, FlowHost, Identity
     let deps: WalletDeps
     weak var ports: DeleteAccountPorts?
     let life: DeletionLife
+    let scopeStill: (@Sendable () -> Bool)?
     var serial = 0
     var readSerials: [String: Int] = [:]
     var readFlags: [String: RequestFlag] = [:]
@@ -110,7 +111,7 @@ public final class DeleteAccountController: ObservableObject, FlowHost, Identity
     var started = false
 
     /// `scopeNow`：此刻的会话作用域（`DeletionScope.normalized` 后的值；线程安全、任意线程可调，App 捕获 ApiClient 读
-    /// `isolatedSessionScope`）。给了就和固定身份的作用域比较，并进申请 / 确认 / 放弃的发送前闸门与 42901 结算
+    /// `isolatedSessionScope`）。给了就和固定身份的作用域比较，并进申请 / 确认 / 放弃 / 撤回的发送前闸门与 42901 结算
     /// （FU-IOS-WALLETSETTLEMENT-SCOPE）；nil = 不核对。
     public init(
         deps: WalletDeps, identity: DeletionIdentity, page: UUID, ports: DeleteAccountPorts,
@@ -127,6 +128,7 @@ public final class DeleteAccountController: ObservableObject, FlowHost, Identity
         if let scopeNow {
             scopeStill = { scopeNow() == fixed }
         }
+        self.scopeStill = scopeStill
         flow = SensitiveFlow.accountDeletion(
             deps: deps, owner: identity.owner, alive: { life.alive }, scopeStill: scopeStill
         )

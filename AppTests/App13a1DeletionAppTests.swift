@@ -150,6 +150,24 @@ final class App13a1DeletionAppTests: WalletFlowTestCase {
         label.disappeared()
     }
 
+    func testForceUpdateLabelRechecksWhenOnlyScopeChanges() async throws {
+        script.on(Self.deletionPath, .envelope(code: 0, data: cooling(true), headers: [:]), .hold)
+        let fixture = fixture()
+        let label = fixture.wallet.forceUpdateDeletion
+        label.appeared()
+        await waitUntil("未显示可撤回标签") { label.key == "app_update.cancel_deletion" }
+        try fixture.tokens.save(
+            access: "at", refresh: "rt", scope: "deletion_only", account: "user-a", loginEpoch: "fixture-login-user-a"
+        )
+        label.sessionMaybeChanged()
+        XCTAssertEqual(label.key, "app_update.delete_account")
+        await waitUntil("作用域变化应重新读取进度") { WalletStubProtocol.heldIds.count == 1 }
+        let held = try XCTUnwrap(WalletStubProtocol.heldIds.first)
+        WalletStubProtocol.release(held, with: .envelope(code: 0, data: cooling(true), headers: [:]))
+        await waitUntil("新作用域读取成功后才显示可撤回") { label.key == "app_update.cancel_deletion" }
+        label.disappeared()
+    }
+
     // MARK: - 受限 → full
 
     /// 受限会话下打开注销页；会话刷新成 full（同账号、同登录世代）后在会话同步出口：内存 step_up_token 清空，注销页按新作用域重建（旧执行器作废），

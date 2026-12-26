@@ -15,11 +15,12 @@ extension AppRouting {
     }
 
     /// 本端发布闸（D10-2903 ②(b)）：契约 since.ios 已填、本端开门另归别的单的路由，按闸给出本端的 since.ios
-    /// （闸为 nil = 本端未发布；契约本身为 nil 时仍是 nil）。DeleteAccount：契约 6c97062 起 1.0.0，开门归 APP-13a-3。
+    /// （闸为 nil = 本端未发布；契约本身为 nil 时仍是 nil）。DeleteAccount 随 1.0.0 发布，仍须满足契约最低版本。
     /// 设置页判据 `AppMe.availableRoutes` 与路由表 `routeTable` 共用这一处。
     static func gatedSinceIOS(_ name: String, _ spec: RouteSpec) -> String? {
         guard name == DeleteAccountController.route else { return spec.sinceIOS }
-        return spec.sinceIOS == nil ? nil : DeleteAccountEntry.sinceIOS
+        guard let since = spec.sinceIOS, let local = DeleteAccountEntry.sinceIOS else { return nil }
+        return AppMe.versionAtLeast(since, local) ? since : local
     }
 
     /// routeTable 用：没有页面的（markWithoutPage）与本地发布闸关着的（markLocalGates）都按未发布。

@@ -79,11 +79,8 @@ final class UpdateSmokeTests: XCTestCase {
         save(app, "ForceUpdateUnavailable-force")
     }
 
-    /// 已登录时强更页【注销账号】（D10-1562 过渡）：契约 6c97062 起 DeleteAccount 的 since.ios = 1.0.0（CT-17k），但 iOS 本地闸
-    /// （MeCore.DeleteAccountEntry.sinceIOS = nil，AppRouting.routeTable 闸成 nil，D10-2903 ②(b)）仍按未发布处理，
-    /// 在强更页上面推入内置升级提示页，强更页留在下面，返回回到强更页（不再点了静默无效）。
-    /// TODO(APP-13a-3): 注销开门后改成断言「进 DeleteAccount」，去掉升级提示过渡。
-    func testForceUpdateDeleteAccountWhenLoggedInShowsUpgradePrompt() {
+    /// 强更时已登录账号可进入冷静期进度并撤回，操作完成回到强更页。
+    func testForceUpdateDeleteAccountWhenLoggedInCanWithdraw() {
         // 收尾（无论成败）：冷启动一次只开假服务，清掉 `-CouliFakeTradeLoggedIn` 写入的假登录，不留给之后按游客走的用例。
         addTeardownBlock { @MainActor in
             let reset = XCUIApplication()
@@ -94,14 +91,25 @@ final class UpdateSmokeTests: XCTestCase {
             _ = ShellTabBar.bar(reset).waitForExistence(timeout: 30)
             reset.terminate()
         }
-        let app = launch("force", extra: ["-CouliFakeLoginServer", "-CouliFakeTradeLoggedIn"])
+        let app = launch("force", extra: [
+            "-CouliFakeLoginServer", "-CouliFakeTradeLoggedIn", "-CouliFakeMe", "deletion=cooling",
+        ])
         XCTAssertTrue(element(app, "update.force.goStore").waitForExistence(timeout: 30), "没有进入强更页")
 
         app.buttons["update.force.deleteAccount"].tap()
-        XCTAssertTrue(element(app, "route.upgradePrompt").waitForExistence(timeout: 10), "已登录点【注销账号】应出现升级提示页")
-        XCTAssertFalse(ShellTabBar.bar(app).isHittable, "强更状态下 Tab 外壳仍不可点")
-        save(app, "ForceUpdate-delete-loggedin-upgrade")
-
+        let cancel = element(app, "deletion.cancel")
+        XCTAssertTrue(cancel.waitForExistence(timeout: 15), "冷静期提供撤回入口")
+        XCTAssertFalse(ShellTabBar.bar(app).isHittable)
+        XCTAssertFalse(element(app, "route.upgradePrompt").exists)
+        save(app, "ForceUpdate-delete-cooling")
+        if !cancel.isHittable {
+            app.swipeUp()
+        }
+        cancel.tap()
+        XCTAssertTrue(element(app, "update.force.goStore").waitForExistence(timeout: 10), "撤回后返回强更页")
+        app.buttons["update.force.deleteAccount"].tap()
+        XCTAssertTrue(element(app, "deletion.waiver").waitForExistence(timeout: 15), "撤回后再进入可以重新申请")
+        XCTAssertFalse(cancel.exists)
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(element(app, "update.force.goStore").waitForExistence(timeout: 10), "返回回到强更页")
         XCTAssertTrue(element(app, "update.force").exists, "强更页还在")
