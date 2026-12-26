@@ -167,10 +167,30 @@ struct H5RouteView: View {
     }
 }
 
+/// APP-04。只按已登记页面名取字典里的标题，不采用查询串、URL 或网页自报的 document.title。
+enum H5NavigationTitle {
+    private static let keys = [
+        "FindOrder": "find_order.title", "Ledger": "ledger.title", "Messages": "messages.title",
+        "InviteShare": "invite.title", "Rules": "rules.title", "Help": "help.title",
+        "Notice": "notice.title", "Agreement": "agreement.title", "Earnings": "earnings.title",
+    ]
+
+    static func fallback(route: String?, params: [String: JSONValue]) -> String? {
+        guard let route, let spec = Routes.all[route], spec.kind == .h5, let key = keys[route] else { return nil }
+        if route == "Agreement", let type = params["type"]?.stringValue,
+           let document = BundledAgreements.current?.document(type: type) {
+            return document.title
+        }
+        return DefaultTexts.text(key)
+    }
+}
+
 private struct H5RouteContainer: View {
     @StateObject private var controller: TrustedWebController
+    private let fallbackTitle: String?
 
     init(web: AppWeb, destination: RouteDestination, onClose: @escaping @MainActor () -> Void) {
+        fallbackTitle = H5NavigationTitle.fallback(route: destination.route, params: destination.params)
         _controller = StateObject(wrappedValue: {
             #if DEBUG && !STAGING
             if let fixture = DebugWebTradeFixture.controller(web: web, destination: destination, onClose: onClose) {
@@ -192,7 +212,7 @@ private struct H5RouteContainer: View {
     }
 
     var body: some View {
-        TrustedWebScreen(controller: controller)
+        TrustedWebScreen(controller: controller, fallbackTitle: fallbackTitle)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("h5.container")
             .task {

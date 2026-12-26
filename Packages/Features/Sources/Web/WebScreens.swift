@@ -57,9 +57,16 @@ struct WebErrorView: View {
 public struct TrustedWebScreen: View {
     @ObservedObject private var controller: TrustedWebController
     @State private var toastMessage: CouliToastMessage?
+    private let fallbackTitle: String?
 
-    public init(controller: TrustedWebController) {
+    public init(controller: TrustedWebController, fallbackTitle: String? = nil) {
         self.controller = controller
+        self.fallbackTitle = fallbackTitle
+    }
+
+    /// 白名单 H5 页面可在加载前提供契约标题。页面主动传空串时按桥契约清空。
+    var navigationTitle: String {
+        controller.navTitle ?? fallbackTitle ?? ""
     }
 
     public var body: some View {
@@ -97,7 +104,7 @@ public struct TrustedWebScreen: View {
         if controller.navBarVisible {
             let foreground = style.text.map(Color.init(bridge:)) ?? CouliColor.textPrimary
             NavBar(
-                title: controller.navTitle ?? "", backLabel: backLabel, foreground: foreground,
+                title: navigationTitle, backLabel: backLabel, foreground: foreground,
                 onBack: controller.goBack
             ) {
                 if !controller.hideClose {

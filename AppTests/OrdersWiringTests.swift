@@ -136,6 +136,25 @@ final class OrdersWiringTests: XCTestCase {
         XCTAssertEqual(router.lastDecision?.route.map { ["Withdraw", "BindPhone", "RealName"].contains($0) }, true)
     }
 
+    func testEveryH5RouteGetsATitleBeforeLoadAndNeverEchoesURLParameters() throws {
+        let input: [String: JSONValue] = ["title": .string("不应显示"), "url": .string("https://example.test")]
+        for route in Routes.all.values where route.kind == .h5 {
+            let title = try XCTUnwrap(H5NavigationTitle.fallback(route: route.name, params: input), route.name)
+            XCTAssertFalse(title.isEmpty, route.name)
+            XCTAssertFalse(title.contains("不应显示"))
+            XCTAssertFalse(title.contains("example.test"))
+        }
+        for route in [nil, "ExternalPage", "WebPage", "Unknown", "Home"] {
+            XCTAssertNil(H5NavigationTitle.fallback(route: route, params: input))
+        }
+        XCTAssertEqual(H5NavigationTitle.fallback(route: "Ledger", params: [:]), DefaultTexts.text("ledger.title"))
+        for type in BundledAgreements.types {
+            let document = try XCTUnwrap(BundledAgreements.current?.document(type: type))
+            XCTAssertEqual(H5NavigationTitle.fallback(route: "Agreement", params: ["type": .string(type)]),
+                           document.title)
+        }
+    }
+
     func testH5RouteAddressFromConfigBaseAndPath() {
         let config = "{\"h5_base_url\":\"https://h5.example.invalid/app/\"}"
         XCTAssertEqual(

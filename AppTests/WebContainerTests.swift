@@ -135,6 +135,9 @@ final class WebContainerTests: WebViewTestCase {
     func testSetNavBarAppliesEveryParameter() async throws {
         let fixture = try makeTrusted()
         let controller = fixture.controller
+        let screen = TrustedWebScreen(controller: controller, fallbackTitle: "帮助中心")
+        XCTAssertEqual(screen.navigationTitle, "帮助中心")
+        XCTAssertEqual(TrustedWebScreen(controller: controller).navigationTitle, "")
         let webView = controller.webView
         try await load(webView, html: "bridge-frames", base: Self.trusted + "/page")
         let params = #"{title:'T',visible:true,bg_color:'#112233',text_color:'#FFFFFF80',immersive:true,"#
@@ -144,6 +147,7 @@ final class WebContainerTests: WebViewTestCase {
         let nav1Codes = try await resultCodes(webView)
         XCTAssertEqual(nav1Codes["nav1"], BridgeCode.ok)
         XCTAssertEqual(controller.navTitle, "T")
+        XCTAssertEqual(screen.navigationTitle, "T")
         XCTAssertTrue(controller.hideClose)
         XCTAssertFalse(webView.scrollView.bounces, "bounce=false 生效")
         XCTAssertEqual(
@@ -237,9 +241,11 @@ final class WebContainerTests: WebViewTestCase {
         let marker = try await evaluate(webView, "window.__marker") as? String
         XCTAssertEqual(marker, "kept", "页面没有重载")
     }
+}
 
-    // MARK: - 夹具
+// MARK: - 夹具
 
+extension WebContainerTests {
     private final class Box<Value> {
         var value: Value
 
