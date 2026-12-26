@@ -43,7 +43,7 @@ struct CouliApp: App {
         let environment = launch.environment
         // 同意后的第一步：设备注册（APP-03b，DeviceRegistry；失败按闸门的退避重试）；推送步骤只启动 PushTokenSource（APP-12 G17）。
         let (privacy, pushSource) = Self.makePrivacy(network)
-        let update = Self.makeUpdate()
+        let update = Self.makeUpdate(network: network, config: config)
         let routing = AppRouting(environment: environment, privacy: privacy, update: update)
         // 短信登录（APP-05a）：守卫的会话状态源、会话 Effect 与刷新通知的接收方、登录页配置、登出。在 attach 之前接上：
         // attach 之后 ApiClient 可能立即发起受限会话刷新，它的通知要有人接。
@@ -252,11 +252,13 @@ struct CouliApp: App {
         return AppNetwork()
     }
 
-    private static func makeUpdate() -> AppUpdate {
+    private static func makeUpdate(network: AppNetwork, config: AppConfig) -> AppUpdate {
         #if DEBUG
         DebugUpdateScenario.applyResetArgument()
-        #endif
         return AppUpdate.makeForBuild()
+        #else
+        return AppUpdate.makeDistribution(network: network, config: config)
+        #endif
     }
 
     var body: some Scene {

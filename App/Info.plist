@@ -20,6 +20,8 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(COULI_BUNDLE_VERSION)</string>
+	<key>CouliAppStoreID</key>
+	<string>$(COULI_APP_STORE_ID)</string>
 	<key>CouliBuildConfiguration</key>
 	<string>$(CONFIGURATION)</string>
 	<key>CouliConfigSignKeys</key>

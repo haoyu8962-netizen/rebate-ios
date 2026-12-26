@@ -12,7 +12,7 @@ import Update
 /// - 检查时机：冷启动必查、回前台按间隔复查；只在「环境 settled 且已同意隐私政策」时发——同意前只允许请求协议文本与
 ///   /v1/config（BR-ID-11），基本模式不发 check（`GET /v1/app-versions/check` 不在匿名白名单）。冷启动时还不能查的，
 ///   等能查了（同意后）再补这次冷启动检查；离开基本模式后照常检查。
-/// - 检查失败不拦用户自己的操作（Gate 保持上次已知结论或 unknown）。Release 的检查器永远失败（TODO(APP-03)）。
+/// - 检查失败不拦用户自己的操作（Gate 保持上次已知结论或 unknown）。网络失败时不清除已有的强更要求。
 /// - 10405 入口 `on10405` 给网络层（APP-03）调用：直接进 below_min。
 /// - 【去更新】按 Gate 选店；一家都不行 → 强更页显示 `app_update.unavailable` 与【重试】；【重试】重新检查再选。
 @MainActor
@@ -83,18 +83,27 @@ final class AppUpdate: ObservableObject {
         #endif
     }
 
-    /// 本构建的检查器：Debug / Staging 用调试面板的假数据（契约 openapi 示例），Release 用永远失败的占位
-    /// （TODO(APP-03)），所以 Release 一直按 unknown 处理、不会误拦用户。
+    #if DEBUG
     static func makeChecker() -> any UpdateChecker {
-        #if DEBUG
         DebugUpdateChecker()
-        #else
-        FailingUpdateChecker()
-        #endif
     }
 
     static func makeForBuild(defaults: UserDefaults = .standard) -> AppUpdate {
-        let stores = AppStoreAccess()
+        assemble(checker: makeChecker(), stores: AppStoreAccess(), defaults: defaults)
+    }
+    #endif
+
+    static func makeDistribution(network: AppNetwork, config: AppConfig,
+                                 defaults: UserDefaults = .standard) -> AppUpdate {
+        let checker = NetworkUpdateChecker(client: network.client) { [weak config] in
+            config?.store.value(key: "app_update")
+        }
+        let stores = AppStoreAccess(productID: AppStoreAccess.bundledProductID)
+        return assemble(checker: checker, stores: stores, defaults: defaults)
+    }
+
+    private static func assemble(checker: any UpdateChecker, stores: AppStoreAccess,
+                                 defaults: UserDefaults) -> AppUpdate {
         let gate = UpdateGate(
             store: UserDefaultsUpdateStore(defaults: defaults, key: recordKey),
             clock: PendingActionStore.wallClockMillis,
@@ -103,7 +112,7 @@ final class AppUpdate: ObservableObject {
             channel: AppStoreAccess.channel,
             installSource: stores.installSource
         )
-        return AppUpdate(gate: gate, checker: makeChecker(), stores: stores, clock: PendingActionStore.wallClockMillis)
+        return AppUpdate(gate: gate, checker: checker, stores: stores, clock: PendingActionStore.wallClockMillis)
     }
 
     // MARK: - 检查时机
