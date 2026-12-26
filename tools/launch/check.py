@@ -126,6 +126,42 @@ def privacy_blockers(app):
         yield DEV, "隐私清单缺失或无法读取，请核对源码和已签名的安装包"
 
 
+LOTTIE_PRIVACY = {
+    "NSPrivacyTracking": False,
+    "NSPrivacyTrackingDomains": [],
+    "NSPrivacyCollectedDataTypes": [],
+    "NSPrivacyAccessedAPITypes": [{
+        "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryFileTimestamp",
+        "NSPrivacyAccessedAPITypeReasons": ["C617.1"],
+    }],
+}
+
+
+def framework_blockers(app):
+    """Check the shipped SDK and declarations separately from the app's own disclosure."""
+    framework = app / "Frameworks/Lottie.framework"
+    license_name = "Lottie-LICENSE.txt"
+    try:
+        permitted = {app / "PrivacyInfo.xcprivacy", framework / "PrivacyInfo.xcprivacy"}
+        if set(app.rglob("*.xcprivacy")) - permitted:
+            yield DEV, "安装包发现未经核对的隐私清单，请对照第三方清单"
+        if set(app.rglob("*.framework")) - {framework}:
+            yield DEV, "安装包发现未经核对的框架，请核对 SDK 用途和隐私清单"
+        info = plistlib.loads((framework / "Info.plist").read_bytes())
+        if (not isinstance(info, dict) or info.get("CFBundleIdentifier") != "com.airbnb.Lottie"
+                or info.get("CFBundleShortVersionString") != "4.6.1"
+                or not (framework / "Lottie").stat().st_size):
+            yield DEV, "Lottie 版本、标识或二进制与审核记录不符"
+        sdk = plistlib.loads((framework / "PrivacyInfo.xcprivacy").read_bytes())
+        if plistlib.dumps(sdk) != plistlib.dumps(LOTTIE_PRIVACY):
+            yield DEV, "Lottie 的采集、跟踪或系统 API 声明与审核记录不符"
+        notice = ROOT / "App/Resources/Notices" / license_name
+        if (app / license_name).read_bytes() != notice.read_bytes():
+            yield DEV, "安装包内的 Lottie 许可证与源码不一致"
+    except (OSError, ValueError, TypeError, OverflowError, plistlib.InvalidFileException, ExpatError):
+        yield DEV, "无法核对 Lottie 框架、隐私清单或许可证，请检查完整安装包"
+
+
 def bundle_blockers(app):
     with open(app / "Info.plist", "rb") as file:
         info = plistlib.load(file)
@@ -159,7 +195,10 @@ def bundle_blockers(app):
         yield DEV, "没有相册用途说明"
     if info.get("ITSAppUsesNonExemptEncryption") is not False:
         yield DEV, "没有声明加密出口合规"
+    if any(key.endswith("UsageDescription") and key != "NSPhotoLibraryAddUsageDescription" for key in info):
+        yield DEV, "安装包新增了未经核对的系统权限用途说明"
     yield from privacy_blockers(app)
+    yield from framework_blockers(app)
     if not info.get("CFBundleIcons", {}).get("CFBundlePrimaryIcon"):
         yield DEV, "没有 App 图标"
 
