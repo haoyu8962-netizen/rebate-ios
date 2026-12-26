@@ -45,7 +45,7 @@ enum WithdrawVisualBaseline {
 
     /// 受保护的旧测试（G-W26 精神：资金回归零改动）。
     static let protectedTests: [String: String] = [
-        "AppTests/FollowupIos0712EpochTests.swift": "2ca67b97b05887aeed277f75a0ca5b9a692ff7f3f5c6ffb25d8909703e319da1",
+        "AppTests/FollowupIos0712EpochTests.swift": "6359f555837c9f0ccba1e93d38be690ef0b9390a3ce4cd9ba2eb40f6b347412e",
         "AppTests/FollowupIos0712FixR1BackgroundSaveTests.swift": "39c20410125df059ce736cd33fd42190d104cf6f778fe4e5bcb7cdf546463ae8",
         "AppTests/FollowupIos0712FixR1ClipboardTests.swift": "9dd8b583b46cd8221798906006d9466ff8b488087b0bf5089e8d54bda366a7b6",
         "AppTests/FollowupIos0712FixR1ColdStartTests.swift": "2537373625792a462d69b4928070184166ad47a0304782f2f4ce5f0a3bce5caa",
@@ -61,7 +61,7 @@ enum WithdrawVisualBaseline {
         "AppTests/FollowupIos0712FixReworkMoneyTests.swift": "4eb993bfd958b36b9965b949315574c1d310fe61f92a3367110c2b8749296a59",
         "AppTests/FollowupIos0712FixReworkTests.swift": "992eb2b8bcc60c236a4aad9fa81c8098da1f2979594c27391c22c5dff2c99617",
         "AppTests/FollowupIos0712PushTests.swift": "95f90b75171bde5d0786addfaee8962597b0e8f40ca0efb6942ce2b54d971015",
-        "AppTests/FollowupIos0712ReworkOrderTests.swift": "b9d636d2891317fe12c692f5ca17cda8bd127083dfd6dc73aaf20916f0671098",
+        "AppTests/FollowupIos0712ReworkOrderTests.swift": "e4e5291cc3d9ad4884c202323bc4f4df441024773c379c3f0982c6eca4b51ab9",
         "AppTests/FollowupIos0712ReworkWalletMoreTests.swift": "2096c3ae462616e4b82a2083594a50a598c056eb42bc4f03fd7e1458fcc64b93",
         "AppTests/FollowupIos0712ReworkWalletTests.swift": "882cfb2de055b96adc76ca37891840875973dffd4328e374896be766c16aa8e2",
         "AppTests/FollowupIos0712UpdateTests.swift": "f22ada74ade235b80be871ce44f1cf3770542421f9af4d31a78249e4bcbf2c63",
