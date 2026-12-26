@@ -304,6 +304,7 @@ final class RecordingServices: BridgeServices {
     var rejected: [(String, Int)] = []
     var imageGate: Gate?
     var loginGate: Gate?
+    var signatureGate: Gate?
     var pushGate: Gate?
     var userGate: Gate?
     var validities: [BridgeCallValidity] = []
@@ -349,7 +350,9 @@ final class RecordingServices: BridgeServices {
         bodyJson _: String?,
         validity _: BridgeCallValidity
     ) async -> BridgeOutcome {
-        .ok()
+        calls.append("signed")
+        await signatureGate?.wait()
+        return .ok(["status": 200, "body": ["index": calls.count]])
     }
 
     func navOpen(route _: String, paramsJson _: String, readOnlyPagesOnly _: Bool) async -> BridgeOutcome {
