@@ -84,6 +84,10 @@ final class PurchaseVisualUITests: XCTestCase, ProductVisualUITest {
         buy(app)
         let dialog = node(app, "purchase.priceChanged")
         XCTAssertTrue(dialog.waitForExistence(timeout: 10), app.debugDescription)
+        // #24 test-change：弹窗挡住下层两项操作。旁白可达性由 PurchaseModalAccessibilityTests 单独遍历。
+        UIWait.until("变价弹窗先获得前景") { self.node(app, "purchase.dialog.cancel").isHittable }
+        XCTAssertFalse(node(app, "product.askAI").isHittable, app.debugDescription)
+        XCTAssertFalse(node(app, "product.buy").isHittable)
         XCTAssertFalse(dialog.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "无返利")).firstMatch.exists)
         XCTAssertFalse(dialog.buttons["仍去购买（无返利）"].exists)
         XCTAssertFalse(node(app, "purchase.rebateGone").exists)
@@ -95,6 +99,7 @@ final class PurchaseVisualUITests: XCTestCase, ProductVisualUITest {
         let after = try PurchaseVisualLog.read(app)
         XCTAssertEqual(after.opens.count, 1)
         XCTAssertTrue(after.jumps.isEmpty)
+        UIWait.until("取消后恢复详情入口") { self.node(app, "product.askAI").isHittable }
         XCTAssertTrue(node(app, "product.buy").label.contains("1.23"))
         XCTAssertTrue(node(app, "product.info").label.contains("2.34"))
         XCTAssertFalse(node(app, "product.compareReason").exists)

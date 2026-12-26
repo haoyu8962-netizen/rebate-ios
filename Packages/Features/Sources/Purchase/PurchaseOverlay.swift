@@ -45,11 +45,8 @@ public struct PurchaseOverlay: ViewModifier {
     public func body(content: Content) -> some View {
         // 渲染时一次取出全部按钮回调（r3g NEW-02）：每个回调只带这次渲染的票据，执行时不读当前状态。
         let actions = overlayActions()
+        let showingSheet = state.dialog?.isSheet == true
         return content
-            .sheet(item: sheetBinding(actions)) { item in
-                PurchaseSheet(controller: controller, text: text, item: item)
-                    .frame(maxWidth: PurchaseLayout.maxContentWidth)
-            }
             // 居中弹窗：遮罩不关闭（要用户明确选择）；读屏双指擦除等同【取消】
             .couliPanel(isPresented: state.dialog.map { !$0.isSheet } ?? false) {
                 dialog.frame(maxWidth: PurchaseLayout.maxContentWidth)
@@ -77,6 +74,14 @@ public struct PurchaseOverlay: ViewModifier {
                 .accessibilityAction(.escape) { actions.cancelBrowser() }
             }
             .couliToast($toast, topInset: toastTopInset)
+            // 过渡到系统半屏时也要隔离下方商品。修饰符放在 sheet 之内，不能挡住授权和关闭键。
+            .allowsHitTesting(!showingSheet)
+            .accessibilityElement(children: .contain)
+            .accessibilityHidden(showingSheet)
+            .sheet(item: sheetBinding(actions)) { item in
+                PurchaseSheet(controller: controller, text: text, item: item)
+                    .frame(maxWidth: PurchaseLayout.maxContentWidth)
+            }
             .onChange(of: state.toast) { value in
                 guard let value else { return }
                 let key = host.displayKey(value.key)

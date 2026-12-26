@@ -63,7 +63,9 @@ final class PurchaseModalAccessibilityTests: ProductVisualTestCase {
 
     private func assertProductHidden(in window: UIWindow, line: UInt = #line) {
         let nodes = A11yTree.elements(window)
+        // #24 test-change：顶栏标题和返回键没有 product 前缀，也不得与购买弹窗同时朗读。
         XCTAssertFalse(nodes.contains { $0.id.hasPrefix("product.") }, A11yTree.dump(nodes), line: line)
+        XCTAssertFalse(nodes.contains { ["商品详情", "返回"].contains($0.label) }, A11yTree.dump(nodes), line: line)
     }
 
     private func find(_ id: String, in window: UIWindow) async throws -> A11yNode {
