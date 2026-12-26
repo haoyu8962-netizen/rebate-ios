@@ -15,6 +15,43 @@ final class TradeSmokeTests: XCTestCase, TradeUITest {
 
     // MARK: - 冒烟（verify.sh 每次都跑）
 
+    func testPurchasePanelSeparatesBackgroundAndRestoresPurchaseOnCancel() {
+        let app = launch(["-CouliFakeTipsRead"])
+        product(app, "tb:t-price")
+        let buy = element(app, "product.buy")
+        buy.tap()
+        let cancel = element(app, "purchase.dialog.cancel")
+        XCTAssertTrue(cancel.waitForExistence(timeout: 10))
+        UIWait.until("改价弹窗只保留当前操作", ceiling: 4) {
+            cancel.isHittable && (!buy.exists || !buy.isHittable)
+        }
+        cancel.tap()
+        UIWait.until("改价弹窗关闭后重新提供购买入口", ceiling: 6) {
+            !cancel.exists && buy.exists && buy.isHittable && buy.isEnabled
+        }
+    }
+
+    func testAuthorizationBlocksBackgroundUntilExplicitChoice() {
+        let app = launch(["-CouliFakeTipsRead"])
+        product(app, "tb:t-auth")
+        let buy = element(app, "product.buy")
+        buy.tap()
+        let go = element(app, "purchase.auth.go")
+        XCTAssertTrue(go.waitForExistence(timeout: 10))
+        UIWait.until("授权弹层挡住详情购买按钮", ceiling: 4) {
+            go.isHittable && (!buy.exists || !buy.isHittable)
+        }
+        let close = app.buttons["关闭"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 6))
+        close.tap()
+        let retry = element(app, "purchase.auth.retry")
+        let plain = element(app, "purchase.auth.noRebate")
+        XCTAssertTrue(retry.waitForExistence(timeout: 6))
+        UIWait.until("未授权的选择框继续挡住商品详情", ceiling: 6) {
+            !go.exists && retry.isHittable && plain.exists && plain.isHittable && (!buy.exists || !buy.isHittable)
+        }
+    }
+
     func testSmokePriceChangedCancelAndAuthManageEntry() {
         let app = launch(["-CouliFakeTipsRead"])
         product(app, "tb:t-price")

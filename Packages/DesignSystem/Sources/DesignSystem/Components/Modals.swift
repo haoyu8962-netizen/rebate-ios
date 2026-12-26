@@ -298,7 +298,8 @@ private struct ModalOverlayModifier<Panel: View>: ViewModifier {
 
     func body(content: Content) -> some View {
         ZStack(alignment: alignment) {
-            content
+            content.allowsHitTesting(!isPresented)
+                .accessibilityElement(children: .contain)
                 .accessibilityHidden(isPresented)
             if isPresented {
                 scrim

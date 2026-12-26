@@ -1,0 +1,80 @@
+@testable import Couli
+import Foundation
+import UIKit
+import XCTest
+
+/// 系统自动化能列出部分非读屏元素。用真实商品页面和真实购买流程单独检查旁白的停留项。
+@MainActor
+final class PurchaseModalAccessibilityTests: ProductVisualTestCase {
+    func testPurchaseAuthorizationIsolatesUnderlyingProductAndResetsOnClose() async throws {
+        try A11yTree.enable(self)
+        let page = try await open("tb_coupon_range", statuses: ["taobao": "on"]).0
+        let window = try XCTUnwrap(page.window)
+        let buy = try XCTUnwrap(A11yTree.node("product.buy", in: window))
+        AppStubProtocol.install { request in
+            if request.path.hasSuffix("/open") {
+                return .json(status: 200, body: #"""
+                {"code":30101,"msg":"","trace_id":"t","data":{
+                "auth_methods":["web_code"],"state":"demo","auth_url":"https://oauth.example.invalid/?state=demo"}}
+                """#)
+            }
+            return .json(status: 200, body: #"{"code":0,"msg":"","trace_id":"t","data":{}}"#)
+        }
+        XCTAssertTrue(A11yTree.activate(buy))
+        let go = try await find("purchase.auth.go", in: window)
+        let foreground = A11yTree.elements(window)
+        XCTAssertTrue(go.isButton)
+        assertProductHidden(in: window)
+        let close = try XCTUnwrap(foreground.first { $0.label == "关闭" && $0.isButton })
+        XCTAssertTrue(A11yTree.activate(close))
+        let retry = try await find("purchase.auth.retry", in: window)
+        assertProductHidden(in: window)
+        XCTAssertTrue(A11yTree.escape(from: retry.object))
+        _ = try await find("product.buy", in: window)
+        XCTAssertFalse(A11yTree.elements(window).contains { $0.id == "purchase.auth.go" })
+    }
+
+    func testPriceConfirmationIsolatesProductAndRestoresOnCancel() async throws {
+        try A11yTree.enable(self)
+        let page = try await open("tb_coupon_range", statuses: ["taobao": "on"]).0
+        let window = try XCTUnwrap(page.window)
+        let buy = try XCTUnwrap(A11yTree.node("product.buy", in: window))
+        AppStubProtocol.install { request in
+            if request.path.hasSuffix("/open") {
+                return .json(status: 200, body: #"""
+                {"code":0,"msg":"","trace_id":"t","data":{
+                "attempt_id":"0199a3b4-5c6d-7e8f-9a0b-000000000001",
+                "jump":{"primary":{"type":"h5","value":"https://shop.example.invalid/show"},
+                "fallbacks":[],"expire_at":"2099-05-06T08:00:00Z"},
+                "price_changed":true,"old_final_price_fen":4678,"new_final_price_fen":4990,
+                "new_link_id":"t-price-r1","requote_failed":false,"new_rebate_min_fen":131,
+                "new_rebate_max_fen":250,"availability":"ok"}}
+                """#)
+            }
+            return .json(status: 200, body: #"{"code":0,"msg":"","trace_id":"t","data":{}}"#)
+        }
+        XCTAssertTrue(A11yTree.activate(buy))
+        let cancel = try await find("purchase.dialog.cancel", in: window)
+        assertProductHidden(in: window)
+        XCTAssertTrue(A11yTree.activate(cancel))
+        _ = try await find("product.buy", in: window)
+        XCTAssertNil(A11yTree.node("purchase.dialog.cancel", in: window))
+    }
+
+    private func assertProductHidden(in window: UIWindow, line: UInt = #line) {
+        let nodes = A11yTree.elements(window)
+        XCTAssertFalse(nodes.contains { $0.id.hasPrefix("product.") }, A11yTree.dump(nodes), line: line)
+    }
+
+    private func find(_ id: String, in window: UIWindow) async throws -> A11yNode {
+        for _ in 0..<70 {
+            try await Task.sleep(nanoseconds: 100_000_000)
+            if A11yTree.elements(window).contains(where: { $0.id == id }) {
+                break
+            }
+        }
+        try await Task.sleep(nanoseconds: 450_000_000)
+        let nodes = A11yTree.elements(window)
+        return try XCTUnwrap(nodes.first { $0.id == id }, id + " 未出现。 " + A11yTree.dump(nodes))
+    }
+}
