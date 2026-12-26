@@ -111,7 +111,7 @@ extension AppTrade {
         request.map { "\($0.account ?? "-")#\($0.generation)#\($0.epoch)" }
     }
 
-    func bindProducts(_ controller: OpenPurchaseController, stopped: (@MainActor (ProductStop) -> Void)?) {
+    func bindProducts(_ controller: OpenPurchaseController, stopped: (@MainActor (ProductStop, TradeObject) -> Void)?) {
         controller.canStartPurchase = { [weak self] in self?.transactionBusy == false }
         controller.productCurrent = { [weak products] item in
             products?.stop(item) == nil && ProductStop.initialReason(item) == nil
@@ -121,7 +121,7 @@ extension AppTrade {
                   let state = ProductStop(item: item, reason: reason, duringPurchase: true) else { return }
             // 详情订阅会话，只有列表另外传入提示回调。即使没有回调，也必须先写入停购结论。
             let recorded = products.record(state)
-            stopped?(recorded)
+            stopped?(recorded, item)
         }
         controller.onRecheck = { [weak products] product in products?.reprice(product) }
     }

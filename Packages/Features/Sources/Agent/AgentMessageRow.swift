@@ -38,7 +38,11 @@ struct AgentMessageRow: View {
                         .padding(.trailing, CouliSpacing.s4)
                 }
                 ForEach(message.cards) { card in
-                    if let content = card.info.flatMap(actions.card) {
+                    if let status = card.productNotice {
+                        AgentUnavailableProduct(chat: chat, actions: actions, notice: status)
+                    } else if card.filtered {
+                        EmptyView()
+                    } else if let content = card.info.flatMap(actions.card) {
                         AgentInfoCardView(content: content)
                     } else if card.products.isEmpty {
                         notice(card)

@@ -25,7 +25,7 @@ final class DiscoveryShopping: ObservableObject {
         guard let trade = search.trade, !destination.readonly else { return }
         let controller = trade.makePurchase(
             for: destination,
-            stopped: { [weak self] state in self?.stop = state },
+            stopped: { [weak self] state, _ in self?.stop = state },
             updateCard: { [weak self] item, transform in self?.binding?.wrappedValue.patch(item, transform) },
             refetchCard: { [weak self] item, owner, merge in self?.refetch(item, owner, merge) }
         )

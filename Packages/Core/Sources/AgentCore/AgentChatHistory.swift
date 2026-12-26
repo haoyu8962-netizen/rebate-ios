@@ -106,7 +106,14 @@ public extension AgentChatController {
             let present = Set(messages.map(\.id))
             messages.insert(contentsOf: page.filter { !present.contains($0.id) }, at: 0)
         } else if !page.isEmpty || messages.isEmpty {
-            messages = page
+            // 同一会话断流重连：只把已有提示挂回相同消息，不追加伪造的助手消息。
+            let retained = Dictionary(messages.map { ($0.id, $0.purchaseNotices) },
+                                      uniquingKeysWith: { _, last in last })
+            messages = page.map { message in
+                var next = message
+                next.purchaseNotices = retained[message.id] ?? []
+                return next
+            }
             suggestions = []
         }
         earlier = history["next_cursor"] as? String

@@ -112,7 +112,7 @@ private struct AgentRouteContent: View {
             consent: AgentDraftTexts.consent,
             paste: AnyView(AgentPasteEntry(clipboard: clipboard)),
             pasteResult: AnyView(SearchPasteResult(clipboard: clipboard, origin: AppClipboard.agentOrigin)),
-            shortcuts: shortcuts, heroArt: heroArt, card: cards(hidden: hidden).content
+            shortcuts: shortcuts, heroArt: heroArt, card: cards(hidden: hidden).content, similar: page.similar
         ))
     }
 

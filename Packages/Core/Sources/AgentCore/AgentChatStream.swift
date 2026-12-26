@@ -170,7 +170,7 @@ extension AgentChatController {
             return false
         }
         guard let card = ChatCard(value) else { return false }
-        messages[index].cards.append(card)
+        messages[index].cards.append(liveCard(card))
         toolStatus = nil
         return true
     }

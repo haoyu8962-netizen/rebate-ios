@@ -129,7 +129,7 @@ final class AppSearch: ObservableObject {
         if let trade {
             let purchase = trade.makePurchase(
                 for: destination,
-                stopped: { [weak page] stop in page?.stopped = stop },
+                stopped: { [weak page] stop, _ in page?.stopped = stop },
                 updateCard: { [weak controller] target, transform in
                     guard let key = target["product_key"] as? String else { return }
                     controller?.updateItem(productKey: key, platform: target["platform"] as? String, transform)

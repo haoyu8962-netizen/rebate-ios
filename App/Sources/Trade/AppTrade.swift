@@ -170,7 +170,7 @@ final class AppTrade {
     /// 发起页（详情、搜索）的购买执行器。`updateCard` / `refetchCard` 是这一页的卡片写回。
     func makePurchase(
         for destination: RouteDestination, fromWeb: Bool = false,
-        stopped: (@MainActor (ProductStop) -> Void)? = nil,
+        stopped: (@MainActor (ProductStop, TradeObject) -> Void)? = nil,
         updateCard: @escaping @MainActor (TradeObject, @escaping (TradeObject) -> TradeObject) -> Void,
         refetchCard: @escaping AppPurchaseEnv.Refetch
     ) -> OpenPurchaseController {

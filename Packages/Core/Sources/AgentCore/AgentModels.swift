@@ -1,4 +1,5 @@
 import Foundation
+import ProductSearch
 
 public struct AgentAvailability: Hashable, Sendable {
     public let available: Bool
@@ -83,6 +84,9 @@ public struct ChatProduct: Identifiable, Sendable {
 public struct ChatCard: Identifiable, Sendable {
     public let id: String
     public internal(set) var products: [ChatProduct]
+    let isQuote: Bool
+    public internal(set) var productNotice: AgentProductNotice?
+    public internal(set) var filtered = false
     public let fallback: String
     public let noticeKey: String?
     public let actions: [ChatSuggestion]
@@ -106,7 +110,13 @@ public struct ChatCard: Identifiable, Sendable {
             actions = []
         }
         info = AgentInfoCard(type: type, data: value)
-        let items = AgentCardValidation.products(type, value)
+        isQuote = type == "rebate_quote"
+        let raw = AgentCardValidation.products(type, value)
+        let items = raw.filter { ProductStop.initialReason($0) == nil }
+        filtered = !raw.isEmpty && items.isEmpty
+        if isQuote, let item = raw.first, let reason = ProductStop.initialReason(item) {
+            productNotice = AgentProductNotice(initial: reason, item: item)
+        }
         // 历史 grid 与新 list 共用一列。缺字段或编号重复就整卡显示服务端降级文案，不混淆序号。
         let mapped = items.compactMap { AgentCardValidation.product($0) ? ChatProduct($0) : nil }
         products = mapped.count == items.count && !mapped.contains { $0.id == id } &&
@@ -135,6 +145,8 @@ public struct ChatMessage: Identifiable, Sendable {
     public internal(set) var cards: [ChatCard] = []
     public internal(set) var aiLabel = ""
     public internal(set) var stopped = false
+    /// 只挂在本机消息下方，不进服务端会话正文、上下文、反馈或举报。
+    public internal(set) var purchaseNotices: [AgentProductNotice] = []
 
     init(id: String, fromUser: Bool, text: String) {
         self.id = id

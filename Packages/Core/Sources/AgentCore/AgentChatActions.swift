@@ -10,6 +10,7 @@ public extension AgentChatController {
                 let items = messages[message].cards[card].products
                 guard let index = items.firstIndex(where: { $0.instance == instance }) else { continue }
                 let original = items[index].fields
+                guard productSession?.stop(original) == nil else { return }
                 var value = transform(original)
                 guard let key = original["product_key"] as? String, value["product_key"] as? String == key,
                       let platform = original["platform"] as? String,

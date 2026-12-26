@@ -1,6 +1,7 @@
 import Combine
 import CouliNetwork
 import Foundation
+import ProductSearch
 
 @MainActor
 public final class AgentChatController: ObservableObject {
@@ -31,6 +32,7 @@ public final class AgentChatController: ObservableObject {
     @Published public internal(set) var reported = Set<String>()
     @Published public internal(set) var feedbackStatus: [String: Bool] = [:]
     var inFlightActions = Set<String>()
+    public weak var productSession: ProductSession?
     public private(set) var availability: AgentAvailability
 
     // 展示文案只随配置更新，不改变这次请求的身份或同意版本。

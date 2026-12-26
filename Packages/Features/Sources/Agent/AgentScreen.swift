@@ -137,6 +137,10 @@ public struct AgentScreen: View {
                     }
                     ForEach(chat.messages) { message in
                         AgentMessageRow(chat: chat, actions: actions, message: message) { report = message }
+                        ForEach(message.purchaseNotices) { notice in
+                            AgentUnavailableProduct(chat: chat, actions: actions, notice: notice)
+                                .id(notice.id)
+                        }
                     }
                     if chat.busy {
                         HStack(spacing: CouliSpacing.s2) {
@@ -182,6 +186,11 @@ public struct AgentScreen: View {
                     .padding(CouliSpacing.s3)
                 }
             }
+            .onChange(of: chat.messages.last?.purchaseNotices.last?.id) { id in
+                guard let notice = chat.messages.last?.purchaseNotices.last, id == notice.id else { return }
+                proxy.scrollTo(notice.id, anchor: .bottom)
+                CouliStatusAnnouncer.polite(text(notice.messageKey))
+            }
             .onChange(of: chat.messages.count) { _ in
                 if follow {
                     proxy.scrollTo("end", anchor: .bottom)
@@ -206,6 +215,9 @@ public struct AgentScreen: View {
     }
 
     /// 出错、改去搜索、次数用完：一张说明卡，按钮跟在说明后面。
+}
+
+extension AgentScreen {
     @ViewBuilder private var states: some View {
         let problem = chat.problem
         if problem != nil || chat.offerSearch || chat.quotaAction != nil {

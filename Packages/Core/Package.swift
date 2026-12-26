@@ -16,10 +16,10 @@ let placeholderModules: [String] = []
 let generated: Target.Dependency = .product(name: "Generated", package: "Generated")
 
 let coreTargets: [Target] = [
-    .target(name: "AgentCore", dependencies: ["CouliNetwork", generated]),
+    .target(name: "AgentCore", dependencies: ["CouliNetwork", "ProductSearch", generated]),
     .testTarget(
         name: "AgentCoreTests",
-        dependencies: ["AgentCore", "CouliNetwork", generated],
+        dependencies: ["AgentCore", "CouliNetwork", "ProductSearch", generated],
         resources: [.copy("Fixtures")]
     ),
     .target(
