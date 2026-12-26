@@ -92,7 +92,10 @@ private struct ProductCouponPanel: View {
             if coupon.pdd {
                 Text(verbatim: texts.text("coupon.detail.verify.pdd"))
             } else if !data.platformName.isEmpty {
-                Text(verbatim: texts.format("coupon.detail.verify", ["platform_name": data.platformName]))
+                Text(verbatim: texts.format(
+                    "coupon.detail.verify",
+                    ["platform_name": data.purchasePlatformName(texts: texts.text)]
+                ))
             }
         }
         .couliFont(.footnote)

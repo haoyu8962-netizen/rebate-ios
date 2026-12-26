@@ -172,7 +172,7 @@ public enum ProductCardMapper {
     ) -> ProductCardData {
         var data = data
         data.buyState = purchaseButtonState(
-            data.buyState, statusRaw: statusRaw, platformName: data.platformName, texts: texts
+            data.buyState, statusRaw: statusRaw, platformName: data.purchasePlatformName(texts: texts), texts: texts
         )
         if statusRaw == "not_launched" {
             data.rebateNotLaunched = true
