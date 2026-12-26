@@ -15,7 +15,7 @@ struct AgentConsentSheet: View {
                    let agree = copy["agree"], let decline = copy["decline"] {
                     Text(verbatim: title).couliFont(.title, weight: .couliSemibold).accessibilityAddTraits(.isHeader)
                     Text(verbatim: notice).fixedSize(horizontal: false, vertical: true)
-                    Toggle(check, isOn: $checked).accessibilityIdentifier("agent.consent.checked")
+                    CouliCheckbox(check, isOn: $checked).accessibilityIdentifier("agent.consent.checked")
                     CouliButton(agree, isEnabled: checked, fillsWidth: true) {
                         guard checked else { return }
                         Task { await chat.answerConsent(true) }
@@ -70,7 +70,8 @@ struct AgentReportSheet: View {
                     }
                     .accessibilityAddTraits(selected == title ? .isSelected : [])
                 }
-                TextField(text("agent.report.supplement"), text: $detail, axis: .vertical).lineLimit(2...5)
+                CouliTextField(text("agent.report.supplement"), text: $detail, kind: .note)
+                    .accessibilityIdentifier("agent.report.supplement")
                 if reason.unicodeScalars.count > 200 {
                     Text(verbatim: text("agent.report.too_long"))
                 }

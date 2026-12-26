@@ -233,9 +233,8 @@ struct MeSwitchRow: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Toggle(isOn: binding) { Text(verbatim: title) }
+            CouliSwitch(isOn: binding) { Text(verbatim: title) }
                 .labelsHidden()
-                .tint(CouliColor.brandPrimary)
                 .disabled(!enabled)
                 .fixedSize()
                 .meProbe(controlProbe, role: "switch")
@@ -246,7 +245,7 @@ struct MeSwitchRow: View {
     }
 
     private var standardRow: some View {
-        Toggle(isOn: binding) {
+        CouliSwitch(isOn: binding) {
             VStack(alignment: .leading, spacing: CouliSpacing.s1) {
                 Text(verbatim: title)
                     .couliFont(.body)
@@ -260,7 +259,6 @@ struct MeSwitchRow: View {
                 }
             }
         }
-        .tint(CouliColor.brandPrimary)
         .disabled(!enabled)
         .padding(.horizontal, CouliSpacing.s4)
         .padding(.vertical, CouliSpacing.s3)
