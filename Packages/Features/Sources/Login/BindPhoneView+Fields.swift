@@ -15,7 +15,6 @@ extension BindPhoneView {
             }
             phoneField
                 .couliCard()
-                .keyboardPrimaryAnchor(Self.fieldAnchor, extends: KeyboardPrimary.margin)
             if controller.resendRemaining > 0 {
                 Text(verbatim: countdown)
                     .couliFont(.footnote, monospacedDigits: true)
@@ -86,6 +85,8 @@ extension BindPhoneView {
                 showsClear: focus == .phone && !controller.phone.isEmpty && !locked,
                 onClear: controller.clearPhone
             )
+            // 定位含 +86 的整个输入框，避免大字时整张卡片的标签、留白或错误行挤掉输入区。
+            .keyboardPrimaryAnchor(Self.fieldAnchor, extends: KeyboardPrimary.margin)
             if let error = controller.phoneError {
                 Text(verbatim: error)
                     .couliFont(.footnote)

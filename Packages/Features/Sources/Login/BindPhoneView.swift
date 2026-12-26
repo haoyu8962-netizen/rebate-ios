@@ -102,10 +102,9 @@ struct BindPhoneView: View {
                     .frame(maxWidth: .infinity)
                     .keyboardContentTop(Self.topAnchor)
                 }
-                // 拖动内容即可收起键盘（照钱包各页先例，r4）
-                .scrollDismissesKeyboard(.interactively)
-                // FU-LOGIN-KEYBOARD-AVOID-ios（D10-2458 r4）：聚焦手机号框、键盘弹起后【获取验证码】不在钉底栏实测上沿以上
-                // 16pt 时才滚；键盘收起滚回顶部
+                // 大字号的双行操作栏会压缩短屏的拖动距离，交互式收起可能把数字键盘卡在半途。
+                .scrollDismissesKeyboard(dynamicTypeSize.isAccessibilitySize ? .immediately : .interactively)
+                // 获取验证码已在底栏。键盘弹起时仅在手机号框超出可用区域时滚动，收起时按原位置复位。
                 .keyboardPrimaryScroll(
                     proxy, target: Self.fieldAnchor, top: Self.topAnchor,
                     active: focus == .phone || codeFocused, barTop: controller.enteringCode ? nil : barTop
@@ -164,6 +163,10 @@ struct BindPhoneView: View {
 
     // MARK: - 顶栏
 
+    private var showsBack: Bool {
+        !guided || controller.enteringCode
+    }
+
     private var topBar: some View {
         ZStack {
             Text(verbatim: text(controller.enteringCode ? LoginKeys.codeTitle : BindPhoneKeys.title))
@@ -171,11 +174,12 @@ struct BindPhoneView: View {
                 .foregroundColor(CouliColor.textPrimary)
                 .lineLimit(2)
                 .multilineTextAlignment(.center)
-                .padding(.horizontal, CouliHitTarget.minimum + CouliSpacing.s2)
+                // 首次绑定引导没有返回键，窄屏大字下也把两侧空位让给标题。
+                .padding(.horizontal, showsBack ? CouliHitTarget.minimum + CouliSpacing.s2 : CouliSpacing.s2)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityFocused($a11y, equals: .title)
                 .accessibilityIdentifier("bindPhone.title")
-            if !guided || controller.enteringCode {
+            if showsBack {
                 HStack {
                     Button(action: stepBack) {
                         CouliIconView(.back)
