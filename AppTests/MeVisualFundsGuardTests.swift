@@ -56,11 +56,12 @@ final class MeVisualFundsGuardTests: XCTestCase {
         // #24 test-change：BR-ID-04 增加登录方式枚举与本机读写，保留通知、资产和个性化设置原有逻辑。
         // #24 test-change：网页客服入口增加并发与归属核对，退出后旧回调不再弹窗。链接、资金和隐私页面不变，见 WebSupportLifetimeTests。
         // #24 test-change：分开持久化切换时刻与内存中的有效时刻，磁盘失败时分别测试，资产展示未改。
+        // #24 test-change：仅首次进入复用相同登录身份的冷启动读取。序号、金额、手动刷新和离开撤销规则保留，见 StartupProfileReadTests。
         let pinned: [String: String] = [
             "Packages/Core/Sources/MeCore/MeView.swift":
                 "6be108e275b39b7bc61e875e7adc4f3ad496a31f5eb6becb18fa8f6f84bb9ef9",
             "Packages/Core/Sources/MeCore/MeRepository.swift":
-                "55711ac215088cd3dbe71c11c0e3add2d2c9d988284397d70b1ab206b1b75c5b",
+                "41d57097a99e02291f410a1217bc1d45f43e126bddc7e55ae68517561c3c8181",
             "Packages/Core/Sources/MeCore/MePresentation.swift":
                 "3e51563efb9e7aee25f7ed5c0d4fc3883110b080c96d8f3172cc0fc223ae0609",
             "Packages/Core/Sources/MeCore/MeLocalStore.swift":

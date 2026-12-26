@@ -137,6 +137,9 @@ final class AppMe: ObservableObject {
             api: api ?? network.client, env: self, gates: gates, texts: AppMeTexts(), local: local, mask: mask,
             nickname: nickname, notify: notify
         )
+        deps.repo.takeStartupRead = { [weak login] owner in
+            login?.phoneSync.takeStartupRead(owner)
+        }
         cs = CustomerServiceEntry(ports: self)
         push = PushTokenReporter(source: pushSource, state: self, api: network.client)
         let client = network.client
@@ -187,7 +190,7 @@ final class AppMe: ObservableObject {
         let identity = currentIdentity
         guard identity.member, sessionScope() == "full", isCurrent(identity), !gates.read.active,
               force || (deps.repo.inFlight == 0 && deps.repo.me(of: identity) == nil) else { return }
-        deps.repo.refresh(identity, page: boundReader)
+        deps.repo.refresh(identity, page: boundReader, startupEligible: !force)
     }
 
     // MARK: - 绑定手机号之后

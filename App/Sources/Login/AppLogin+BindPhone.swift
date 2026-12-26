@@ -309,7 +309,7 @@ extension AppLogin {
         guard phoneSyncAttempted != generation, phoneSyncAllowed(generation: generation), phoneQueryFailed != generation
         else { return }
         phoneSyncAttempted = generation
-        phoneSync.query { [weak self] outcome in
+        phoneSync.query(startup: true) { [weak self] outcome in
             guard let self, case .bound = outcome else { return }
             // 失败不重试、不写 phoneQueryFailed；换代回包是 .stale，不做事
             guard phonePendingWaiting else { return }

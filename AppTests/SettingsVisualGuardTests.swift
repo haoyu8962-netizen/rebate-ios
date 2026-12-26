@@ -47,6 +47,7 @@ final class SettingsVisualGuardTests: XCTestCase {
         // #24 test-change：接入登录时的个性化偏好提供器，保留原设置页与账号状态清理。
         // #24 test-change：登录补填资格查询和出栈恢复由会话统一处理；设置项、读取和资金页面未改。
         // #24 test-change：仅更新换号版本覆盖的注释，读取条件不变，真实配置与版本见 App13a2EntryTests。
+        // #24 test-change：冷启动绑定状态查询和首屏共用一次读取，原有页面作废、身份校验、设置刷新和金额口径不变。见 StartupProfileReadTests。
         let pinned: [String: String] = [
             "Packages/Core/Sources/MeCore/SettingsController.swift":
                 "b44ec705274ea024a157f9aad274ad29eea7cbe79a8f44176921a208b0771bd4",
@@ -57,10 +58,10 @@ final class SettingsVisualGuardTests: XCTestCase {
             "Packages/Core/Sources/MeCore/MeDeps.swift":
                 "904c77c8221b5185a0d3d3f537aa33eee1683c8c47a89eded3fea8b5b1fb9b47",
             "Packages/Core/Sources/MeCore/MeSupport.swift":
-                "5ac5f71f68c7450b7e3c0aca9d129186334a0ff47e0b6f7de9d6ab6b266773d1",
+                "01e865ef37dfe30339140572caa2963feab35936c297ab8facbeb180c1b6a703",
             "Packages/Core/Sources/MeCore/MePageHost.swift":
                 "6fde193124dc276c23ebb436a26eae5fc2e90e7f0b8b5639361b51632351f843",
-            "App/Sources/Me/AppMe.swift": "d1ebda4ce464d52fc53d1a9c95daed942d00196f7d2b60c4b67af4e2e41bfaa7",
+            "App/Sources/Me/AppMe.swift": "57e00aa59391c05ec2388bbcaeb89c3ef3aaac7f06aa9e7d84cdf6f4cfafb726",
             "App/Sources/Me/AppMe+Pages.swift": "e12d45796ad3977ec225d16884798b914c74d93bd6807cc667893e6aec7621a9",
         ]
         for (path, expected) in pinned.sorted(by: { $0.key < $1.key }) {

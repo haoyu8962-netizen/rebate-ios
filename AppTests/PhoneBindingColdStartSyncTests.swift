@@ -303,3 +303,57 @@ final class PhoneBindingColdStartSyncTests: PhoneBindingColdStartSyncTestCase {
         XCTAssertEqual(queries(fixture), 1, "\(name) 全程一次查询。\(describe(fixture))")
     }
 }
+
+/// 启动时 getMe 同时承担绑定状态查询和资料读取。只向同一身份首次打开的资料页交接一次。
+final class StartupProfileReadTests: PhoneBindingColdStartSyncTestCase {
+    func testCompletedStartupReadHandedOffOnceAndPullStillRefreshes() async {
+        let fixture = coldStart(Self.boundTrue)
+        await waitQueriesSettled(fixture, 1, "冷启动查询应完成")
+        let tab = await loadedTab(fixture)
+        XCTAssertEqual(meHttp, 1)
+        XCTAssertEqual(fixture.me.deps.repo.state.me?.phoneBound, true)
+        script.ok("GET /v1/me", MeSamples.me(phoneBound: false))
+        XCTAssertTrue(tab.refresh(pull: true))
+        await waitUntil("主动下拉应得到新资料") { fixture.me.deps.repo.state.me?.phoneBound == false }
+        XCTAssertEqual(meHttp, 2)
+    }
+
+    func testLeaveBeforeResponseDiscardsPageSettlementOnly() async throws {
+        let fixture = coldStart(.hold)
+        await waitUntil("冷启动查询未挂起") { self.heldMe.count == 1 }
+        let held = try XCTUnwrap(heldMe.first)
+        let tab = await fixture.enterMeTab()
+        await settle()
+        XCTAssertEqual(fixture.me.deps.repo.inFlight, 1)
+        XCTAssertEqual(meHttp, 1)
+        tab.leave()
+        release(held, with: Self.boundTrue)
+        await waitQueriesSettled(fixture, 1, "离开不能打断手机号查询")
+        await settle()
+        XCTAssertEqual(phoneBound(fixture), true)
+        XCTAssertNil(fixture.me.deps.repo.state.me)
+        XCTAssertEqual(fixture.me.deps.repo.inFlight, 0)
+    }
+
+    func testUnexpectedOwnerOrEpochDiscardsHandoff() async {
+        for changeAccount in [false, true] {
+            let fixture = coldStart(Self.boundTrue)
+            await waitQueriesSettled(fixture, 1, "启动同步应完成")
+            let sync = fixture.login.phoneSync
+            let owner = sync.ownership()
+            let other = RequestOwnership(account: changeAccount ? "other" : owner.account,
+                                         generation: owner.generation,
+                                         epoch: changeAccount ? owner.epoch : owner.epoch &+ 1)
+            XCTAssertNil(sync.takeStartupRead(other))
+            XCTAssertNil(sync.takeStartupRead(owner))
+        }
+    }
+
+    func testConsentCleanupDiscardsEvenCompletedRead() async {
+        let fixture = coldStart(Self.boundTrue)
+        await waitQueriesSettled(fixture, 1, "启动同步应完成")
+        fixture.me.clearForConsentRevoked()
+        let sync = fixture.login.phoneSync
+        XCTAssertNil(sync.takeStartupRead(sync.ownership()))
+    }
+}
