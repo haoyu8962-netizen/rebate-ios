@@ -80,6 +80,11 @@ enum ShareDraftTexts {
         // 口令 / 链接卡
         "share.tpwd.caption": "淘口令 · 好友复制后打开淘宝下单",
         "share.link.caption": "下单链接 · 好友打开链接下单",
+        // BR-TEXT-14 表 C，首次和部分保存使用契约中的 share.saved / share.save_images.*。
+        "share.save_images.dedup_all": "所选图片已保存到相册，没有重复保存",
+        "share.save_images.dedup_one": "这张图片已保存到相册，没有重复保存",
+        "share.saving": "保存中",
+        "image_viewer.save_one": "保存这张",
         // 大图预览
         "share.preview.close": "关闭",
         "share.preview.position": "{k} / {n}",

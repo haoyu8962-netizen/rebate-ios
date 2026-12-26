@@ -236,6 +236,7 @@ private struct ShareImagesSection: View {
                     ShareMaterialCell(texts: texts, controller: controller, store: store, material: material)
                 }
             }
+            ProductShareSave(config: config)
             Text(verbatim: texts.text(ProductShareKeys.imagesNote))
                 .couliFont(.caption)
                 .foregroundColor(CouliColor.textSecondary)

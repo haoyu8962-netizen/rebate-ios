@@ -10,7 +10,7 @@ import UIKit
 /// 图片取自本页图片缓存（与网格、系统分享同一份字节）；只看大图不发任何请求、不新建分享、不交接。关闭回到原页面原滚动位置，
 /// 选择、序号、已编辑文案都在执行器里，不随预览变化。
 struct ProductSharePreview: View {
-    let config: ProductSharePageConfig
+    @ObservedObject var config: ProductSharePageConfig
     @ObservedObject var controller: ShareController
     /// 序号圈的可选状态跟着这一格的加载结果变。
     @ObservedObject var store: ShareImageStore
@@ -44,6 +44,13 @@ struct ProductSharePreview: View {
         .overlay(alignment: .top) {
             topBar(current: current, total: materials.count)
         }
+        .safeAreaInset(edge: .bottom) {
+            ProductShareSave(config: config, preview: current)
+                .frame(maxWidth: ProductLayout.maxContentWidth)
+                .padding(.horizontal, CouliSpacing.s4)
+                .padding(.bottom, CouliSpacing.s2)
+        }
+        .couliToast($config.toast)
         .accessibilityElement(children: .contain)
         // 读屏双指 Z 字（escape）同样关闭。
         .accessibilityAction(.escape) {

@@ -1,6 +1,5 @@
 import BridgeHost
 import Foundation
-import ImageIO
 import SwiftUI
 import UIKit
 
@@ -57,41 +56,11 @@ enum InviteShareURL {
     }
 }
 
-/// 单张海报。短生命周期、无 cookie、禁止重定向、限制字节与像素，不落盘、不触碰相册。
-private final class InvitePosterLoader: NSObject, URLSessionTaskDelegate {
+/// 邀请海报保持原有 8 MiB 上限，与多图保存共用下载和解码检查。
+private enum InvitePosterLoader {
     static func image(_ url: URL) async -> UIImage? {
-        let config = URLSessionConfiguration.ephemeral
-        config.httpCookieStorage = nil
-        config.urlCredentialStorage = nil
-        config.urlCache = nil
-        config.timeoutIntervalForResource = 15
-        let session = URLSession(configuration: config, delegate: InvitePosterLoader(), delegateQueue: nil)
-        defer { session.invalidateAndCancel() }
-        let limit = 8 * 1024 * 1024
-        do {
-            let (bytes, response) = try await session.bytes(from: url)
-            guard response.url == url, (response as? HTTPURLResponse)?.statusCode == 200,
-                  response.expectedContentLength <= limit,
-                  ["image/png", "image/jpeg", "image/webp"].contains(response.mimeType ?? "") else { return nil }
-            var data = Data()
-            for try await byte in bytes {
-                guard !Task.isCancelled, data.count < limit else { return nil }
-                data.append(byte)
-            }
-            guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-                  let details = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-                  let width = details[kCGImagePropertyPixelWidth] as? Int, (1...4096).contains(width),
-                  let height = details[kCGImagePropertyPixelHeight] as? Int, (1...4096).contains(height),
-                  CGImageSourceGetCount(source) == 1 else { return nil }
-            return UIImage(data: data)
-        } catch {
-            return nil
-        }
-    }
-
-    func urlSession(_: URLSession, task _: URLSessionTask, willPerformHTTPRedirection _: HTTPURLResponse,
-                    newRequest _: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
-        completionHandler(nil)
+        guard let data = try? await ShareImageDownload.fetch(url, limit: 8 * 1024 * 1024) else { return nil }
+        return UIImage(data: data)
     }
 }
 

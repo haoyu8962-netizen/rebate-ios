@@ -211,6 +211,7 @@ struct CouliApp: App {
         DebugPurchaseLog.install()
         #endif
         search.clipboard = clipboard
+        search.share.web = web
         return (clipboard, search)
     }
 

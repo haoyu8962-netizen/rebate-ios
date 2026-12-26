@@ -72,6 +72,7 @@ public final class ShareController: ObservableObject {
     public private(set) var lastHandoffOutcome: ShareHandoffOutcome?
 
     public let images: ShareImageStore
+    public let album = ShareAlbum()
     public let request: Request
     /// 本页此刻的幂等键。
     public private(set) var idempotencyKey: String
@@ -144,6 +145,7 @@ public final class ShareController: ObservableObject {
         left = true
         calls.cancel()
         images.cancel()
+        album.leave()
         if let lastBatch {
             files.remove(batch: lastBatch)
         }

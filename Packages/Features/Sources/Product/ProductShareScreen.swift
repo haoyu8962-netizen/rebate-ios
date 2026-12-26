@@ -99,13 +99,15 @@ public final class ProductSharePageConfig: ObservableObject {
 /// 分享商品页（ProductShare-v2 / Jd / Edit / Edited / EditOverwriteConfirm / NoImage；APP-13s）：系统导航栏（标题 + 系统返回，可侧滑）→
 /// 可滚内容（预估推广收益提示 → 商品摘要 → 商品图网格 → 分享文案 → 口令 / 链接卡）→ 固定底栏（只复制口令 / 链接、复制文案、主按钮【分享】）。
 /// 生成中按本端整页加载（转圈 + 说明 +【取消】）；生成失败用系统弹窗【知道了】【重试】（ProductShareUnavailable-v2 的按钮）。
-/// 本切片不画：微信好友 / 朋友圈（未接微信 SDK，按本机没有微信处理）、保存图片 / 保存到手机（相册权限另单）、查看分享订单。
-public struct ProductShareScreen: View {
+/// 本切片不画：微信好友 / 朋友圈（未接微信 SDK，按本机没有微信处理）、查看分享订单。
+public struct ProductShareScreen<PreviewModifier: ViewModifier>: View {
+    private let previewModifier: PreviewModifier
     private let config: ProductSharePageConfig
     @ObservedObject private var controller: ShareController
     @State private var failure: ShareController.ShareFailure?
 
-    public init(config: ProductSharePageConfig) {
+    public init(config: ProductSharePageConfig, previewModifier: PreviewModifier) {
+        self.previewModifier = previewModifier
         self.config = config
         controller = config.controller
     }
@@ -159,6 +161,7 @@ public struct ProductShareScreen: View {
                 }
             )) {
                 ProductSharePreview(config: config, controller: controller)
+                    .modifier(previewModifier)
             }
             .background(
                 SystemShareSheetHost(request: controller.handoff) { [controller] id, outcome in

@@ -1,3 +1,4 @@
+import BridgeHost
 import CouliNetwork
 import Foundation
 import Generated
@@ -19,6 +20,7 @@ final class AppShare {
     /// 剪贴板唯一写入口（APP-07）；nil = 不接（单测组合），复制不做事。
     weak var clipboard: AppClipboard?
     weak var me: AppMe?
+    weak var web: AppWeb?
     private let network: AppNetwork
     private let router: Router
     private let lifetimes: WebRouteLifetimes
@@ -40,9 +42,9 @@ final class AppShare {
         return true
     }
 
-    /// 图片取数（生产走 URLSession.shared；Debug 本机假服务在它上面登记了测试图主机）。
+    /// 网格、大图与相册用同一次受限下载的字节。
     var fetchImage: ShareImageStore.Fetch = { url in
-        try await URLSession.shared.data(from: url).0
+        try await ShareImageDownload.fetch(url)
     }
 
     init(network: AppNetwork, router: Router, lifetimes: WebRouteLifetimes) {
@@ -85,6 +87,25 @@ final class AppShare {
         return true
     }
 
+    private func wireAlbum(_ controller: ShareController, _ id: UUID) {
+        guard let web else { return }
+        controller.album.save = { [weak web] data, valid in
+            guard let web else { return ShareImageReport(Array(repeating: .cancelled, count: data.count)) }
+            return await web.photoWriter.save(data.map(SharePhotoWriter.Input.displayed)) { [weak web] in
+                guard valid(), let web, web.routing.router.path.last?.id == id else { return false }
+                let state = web.callerState(fromForceUpdatePage: false)
+                return state.loggedIn && state.privacy == BridgePrivacy.consented && state.update == BridgeUpdateState
+                    .supported
+            }
+        }
+        controller.album.onReport = { [weak web] report in
+            web?.tracker.track(TrackerEvents.shareSaveImages(
+                page: Self.route, total: report.total, succeeded: report.succeeded,
+                failed: report.failed, cancelled: report.cancelled
+            ))
+        }
+    }
+
     /// 一个路由目的地一份页面配置（页面实例 = 一个执行器 = 一个幂等键；退出再进是新目的地、新键）。
     func page(_ destination: RouteDestination) -> ProductSharePageConfig {
         let key = destination.params["product_key"]?.stringValue ?? ""
@@ -112,6 +133,7 @@ final class AppShare {
             ownershipNow: { network.ownershipNow() },
             fallbackBasis: { coupon in texts.text(coupon ? "price_basis" : "price_basis.general") }
         )
+        wireAlbum(controller, destination.id)
         controller.onMinor = { [weak self] in self?.me?.promotionBlocked = true }
         lifetimes.register(destination) { [weak controller] in
             controller?.leave()

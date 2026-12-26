@@ -29,6 +29,7 @@ final class AppWeb: ObservableObject {
     let permissions: AppPermissions
     let hosts = BridgeHostRegistry()
     let invitePanel = InviteSharePanel()
+    lazy var photoWriter = SharePhotoWriter(permissions: permissions)
     /// 短信登录（APP-05a）：桥 auth.login 据它认定本次登录保存的会话（CouliApp 创建后接上）。
     weak var login: AppLogin?
     /// 剪贴板识别（APP-07）：桥 clipboard.write 经它的写入口、setAutoDetect 按容器实例抑制（CouliApp 创建后接上）。

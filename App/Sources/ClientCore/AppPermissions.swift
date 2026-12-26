@@ -33,17 +33,22 @@ final class AppPermissions: ObservableObject {
     /// 系统状态的只读查询（测试替身注入）。
     var statusReader: (String) async -> String = PermissionSystem.status
 
-    init(file: ClientFile = ClientFile(name: AppPermissions.fileName)) {
+    private var requesting = false
+
+    init(file: ClientFile = ClientFile(name: AppPermissions.fileName),
+         status: @escaping (String) async -> String = PermissionSystem.status,
+         systemRequest: @escaping (String) async -> String = PermissionSystem.request) {
+        statusReader = status
         requester = PermissionRequester(
             readFile: file.read,
             writeFile: file.write,
             clock: { Int64(Date().timeIntervalSince1970 * 1000) },
             platform: ClientPlatform.ios.rawValue,
-            status: PermissionSystem.status,
+            status: status,
             showRationale: { [weak self] purpose, continueKey in
                 await self?.presentRationale(purpose: purpose, continueKey: continueKey)
             },
-            systemRequest: PermissionSystem.request,
+            systemRequest: systemRequest,
             showSettingsGuide: { [weak self] message, button in
                 self?.settingsGuide = SettingsGuide(messageKey: message, buttonKey: button)
             }
@@ -60,9 +65,15 @@ final class AppPermissions: ObservableObject {
         guard let requester else {
             return PermissionResult.unavailable(permission)
         }
+        // 同一时间只能有一张用途说明。后到的操作不得替用户点掉前一张说明。
+        guard !requesting, settingsGuide == nil, !Task.isCancelled else {
+            return PermissionResult(permission: permission, resultRaw: PermissionResultRaw.cancelled)
+        }
+        requesting = true
+        defer { requesting = false }
         return await requester.request(
             permission: permission, fromSettingsEntry: fromSettingsEntry, purposeShown: purposeShown,
-            isValid: isValid
+            isValid: { !Task.isCancelled && isValid() }
         )
     }
 
@@ -96,10 +107,17 @@ final class AppPermissions: ObservableObject {
     }
 
     private func presentRationale(purpose: String, continueKey: String?) async {
-        rationaleContinuation?.resume()
-        await withCheckedContinuation { continuation in
-            rationaleContinuation = continuation
-            rationale = Rationale(purposeKey: purpose, continueKey: continueKey ?? PermissionTextKeys.continueButton)
+        let prompt = Rationale(purposeKey: purpose, continueKey: continueKey ?? PermissionTextKeys.continueButton)
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                rationaleContinuation = continuation
+                rationale = prompt
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                guard self?.rationale?.id == prompt.id else { return }
+                self?.continueFromRationale()
+            }
         }
     }
 
