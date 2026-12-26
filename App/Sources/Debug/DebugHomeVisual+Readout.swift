@@ -196,12 +196,12 @@ extension DebugHomeVisual {
     /// 实际 UIKit 粘贴控件的类型名（从窗口里按可访问标识找到的那个实例）。找到后记住该实例，仍在窗口里就不再每 0.2 秒遍历整棵
     /// 视图树（减轻读数轮询占用的主线程，UI 测试取快照 / 等空闲不被拖慢）。
     private func pasteControlClass() -> String {
-        if let view = pasteControl, view.window != nil, view.accessibilityIdentifier == "clipboard.homeCard.paste" {
+        if let view = pasteControl, view.window != nil, view.accessibilityIdentifier == "lookup.paste" {
             return String(describing: type(of: view))
         }
         let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
         for window in windows {
-            if let view = Self.find(window, "clipboard.homeCard.paste") {
+            if let view = Self.find(window, "lookup.paste") {
                 pasteControl = view
                 return String(describing: type(of: view))
             }

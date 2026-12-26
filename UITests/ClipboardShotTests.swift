@@ -44,11 +44,11 @@ final class ClipboardShotTests: XCTestCase {
         }
     }
 
-    /// 冷启动后再往系统剪贴板写样例（不触发回前台，不出自动提示条），点首页「去粘贴」卡的系统粘贴控件，等结果出现。
+    /// 冷启动后再往系统剪贴板写样例（不触发回前台，不出自动提示条），点首页查返利，在半屏用系统控件粘贴并点查询，等结果出现。
     private func pasteFromHomeCard(_ text: String, expect id: String, _ extra: [String] = []) -> XCUIApplication {
         let app = launch(extra, clip: nil)
         UIPasteboard.general.string = text
-        element(app, "clipboard.homeCard.paste").tap()
+        HomeLookupAction.submitPaste(app)
         XCTAssertTrue(element(app, id).waitForExistence(timeout: 15), id)
         return app
     }
@@ -78,7 +78,7 @@ final class ClipboardShotTests: XCTestCase {
         // APP-17c G19：确认只保留待绑定码，游客自己决定何时进入登录页。
         XCTAssertTrue(element(app, "clipboard.invitePrompt").waitForNonExistence(timeout: 10))
         XCTAssertFalse(element(app, "login.page").waitForExistence(timeout: 2), "确认后不自动进登录页")
-        XCTAssertTrue(element(app, "clipboard.homeCard.paste").isHittable)
+        XCTAssertTrue(element(app, "lookup.open").isHittable)
         ShellTabBar.tap(app, "订单")
         XCTAssertTrue(element(app, "login.page").waitForExistence(timeout: 10))
         let pending = element(app, "login.pendingInvite")
@@ -107,16 +107,16 @@ final class ClipboardShotTests: XCTestCase {
         element(app, "home.search").tap()
         XCTAssertTrue(element(app, "clipboard.searchPaste").waitForExistence(timeout: 10))
         save(app, "SearchTyping")
-        app = pasteFromHomeCard("「全脂纯牛奶 250ml」 好喝又便宜", expect: "clipboard.unrecognized")
+        app = pasteFromHomeCard("「全脂纯牛奶 250ml」 好喝又便宜", expect: "lookup.notice")
         save(app, "HomePaste-30132")
-        element(app, "clipboard.searchByName").tap()
+        element(app, "lookup.searchByName").tap()
         XCTAssertTrue(app.textFields["search.field"].waitForExistence(timeout: 10))
         save(app, "HomePaste-30132-searchByName")
-        app = pasteFromHomeCard("https://e.tb.cn/h.Demo02?tk=multi", expect: "clipboard.cardList")
+        app = pasteFromHomeCard("https://e.tb.cn/h.Demo02?tk=multi", expect: "lookup.result.0")
         save(app, "HomeClipboard-multiCards")
-        app = pasteFromHomeCard("https://e.tb.cn/h.Demo03?tk=fail", expect: "clipboard.notice")
+        app = pasteFromHomeCard("https://e.tb.cn/h.Demo03?tk=fail", expect: "lookup.notice")
         save(app, "HomeClipboard-50001")
-        app = pasteFromHomeCard("https://e.tb.cn/h.Demo04?tk=busy", expect: "clipboard.notice")
+        app = pasteFromHomeCard("https://e.tb.cn/h.Demo04?tk=busy", expect: "lookup.notice")
         save(app, "HomeClipboard-42901")
     }
 }

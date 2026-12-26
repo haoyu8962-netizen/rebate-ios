@@ -99,6 +99,7 @@ struct HomeSearchRow: View {
                     .buttonStyle(HomeCapsuleButtonStyle.primary)
                     .disabled(!lookupEnabled)
                     .fixedSize().accessibilityIdentifier("home.lookup")
+                    .accessibilityShowsLargeContentViewer()
                 }
             }
             .padding(CouliSpacing.s1)

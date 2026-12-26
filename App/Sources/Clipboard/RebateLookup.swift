@@ -112,8 +112,20 @@ extension AppClipboard {
     }
 
     func queryLookup(_ draft: RebateLookup) {
-        guard lookup === draft, draft.origin == currentOrigin(), pasteEnabled, !blockActive,
-              let upload = draft.prepare(rules: rules(), domains: shareDomains()) else { return }
+        guard lookup === draft, draft.origin == currentOrigin(), pasteEnabled, !blockActive else { return }
+        let policy = rules()
+        let domains = shareDomains()
+        if !draft.selectingShare, ClipboardText.length(draft.input) <= policy.maxLength,
+           ClipboardClassifier.inviteTriggered(draft.input, shareDomains: domains, rules: policy) {
+            let decision = ManualPasteAction.decide(entry: ManualPasteAction.entryHome, text: draft.input,
+                                                    rules: policy, shareDomains: domains)
+            if decision.actionRaw == ManualPasteAction.invite, let code = decision.code {
+                closeLookup(draft)
+                offerInvite(code, text: draft.input, origin: draft.origin, autoTask: false)
+                return
+            }
+        }
+        guard let upload = draft.prepare(rules: policy, domains: domains) else { return }
         let revision = draft.revision
         let title = ClipboardText.productTitleHint(draft.input)
         manualParse(upload, title: title, origin: draft.origin) { [weak self, weak draft] action in

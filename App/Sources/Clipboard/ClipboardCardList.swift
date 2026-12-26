@@ -87,8 +87,8 @@ struct ClipboardCardList: View {
 
     private func errorRow(_ row: ParseRow, index: Int) -> some View {
         VStack(alignment: .leading, spacing: CouliSpacing.s1) {
-            if let raw = row.hitRaw {
-                Text(verbatim: raw)
+            if let source = row.sourceCaption {
+                Text(verbatim: source)
                     .couliFont(.footnote)
                     .foregroundColor(CouliColor.textSecondary)
                     .lineLimit(1)

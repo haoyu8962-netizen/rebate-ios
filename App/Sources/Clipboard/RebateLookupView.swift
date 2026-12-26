@@ -235,6 +235,7 @@ struct RebateLookupView: View {
                     isEnabled: clipboard.pasteEnabled) {
             clipboard.lookupSearch(draft)
         }
+        .accessibilityIdentifier("lookup.searchByName")
     }
 
     @ViewBuilder
@@ -260,8 +261,8 @@ struct RebateLookupView: View {
             .accessibilityIdentifier("lookup.result.\(index)")
         } else {
             VStack(alignment: .leading, spacing: CouliSpacing.s1) {
-                if let raw = row.hitRaw {
-                    Text(verbatim: raw).lineLimit(1).truncationMode(.middle)
+                if let source = row.sourceCaption {
+                    Text(verbatim: source).lineLimit(1).truncationMode(.middle)
                 }
                 Text(verbatim: AppClipboard.rowText(row, traceId: draft.trace))
                     .fixedSize(horizontal: false, vertical: true)

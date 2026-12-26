@@ -172,11 +172,11 @@ extension LoginSmokeTests {
         save(next, "LoginDeletionProcessing")
     }
 
-    /// APP-17c：登录只提交游客确认过的待绑定码。用首页的真实粘贴入口，避免手填框掩盖丢码。
+    /// APP-17c：登录只提交游客确认过的待绑定码。用查返利半屏的系统控件，避免手填框掩盖丢码。
     private func prepareInviteLogin(_ invite: String) -> XCUIApplication {
         let app = launch(["-CouliFakeMe", "me=backfill"])
         UIPasteboard.general.string = "好友邀请你一起省钱，邀请码 \(invite)"
-        element(app, "clipboard.homeCard.paste").tap()
+        HomeLookupAction.submitPaste(app)
         let prompt = element(app, "clipboard.invitePrompt")
         XCTAssertTrue(prompt.waitForExistence(timeout: 10))
         element(app, "clipboard.invite.confirm").tap()

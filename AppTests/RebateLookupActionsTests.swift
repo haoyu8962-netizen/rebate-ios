@@ -272,3 +272,72 @@ extension ClipboardWiringTests {
         XCTAssertEqual(ClipboardText.productTitleHint("「Oats」 https://shop.invalid/path"), "Oats")
     }
 }
+
+extension ClipboardWiringTests {
+    func testHomeLookupPasteOnlyFillsAndInviteRequiresConfirmation() throws {
+        let rig = make()
+        let app = rig.clipboard
+        app.sceneActive()
+        app.beginLookup()
+        let draft = try XCTUnwrap(app.lookup)
+        let deliver = try XCTUnwrap(app.beginPaste(entry: ManualPasteAction.entryHome))
+        deliver("邀请码 K7M2QX")
+        XCTAssertEqual(draft.input, "邀请码 K7M2QX")
+        XCTAssertNil(app.result)
+        XCTAssertTrue(app.inviteHistory.stamps().isEmpty)
+        app.queryLookup(draft)
+        XCTAssertNil(app.lookup)
+        let prompt = try XCTUnwrap(app.result)
+        guard case .inviteConfirm = prompt.kind else { return XCTFail("未提示确认") }
+        XCTAssertNil(app.pendingInvite.peek())
+        app.confirmInvite(prompt.id)
+        XCTAssertEqual(app.pendingInvite.peek(), "K7M2QX")
+        XCTAssertTrue(rig.routing.router.path.isEmpty)
+        XCTAssertTrue(rig.api.bodies.isEmpty)
+        app.beginLookup()
+        let again = try XCTUnwrap(app.lookup)
+        again.edit(draft.input)
+        app.queryLookup(again)
+        XCTAssertNil(app.result)
+        XCTAssertFalse(again.searchByName)
+        XCTAssertEqual(app.inviteHistory.stamps().count, 1)
+        XCTAssertTrue(rig.api.bodies.isEmpty)
+    }
+
+    func testHomeLookupPrioritizesItemsAndDropsInvitesFromClosedEditors() async throws {
+        let rig = make()
+        let app = rig.clipboard
+        app.sceneActive()
+        app.beginLookup()
+        let old = try XCTUnwrap(app.lookup)
+        old.edit("邀请码 K7M2QX")
+        app.closeLookup(old)
+        app.beginLookup()
+        let current = try XCTUnwrap(app.lookup)
+        app.queryLookup(old)
+        XCTAssertTrue(app.lookup === current)
+        XCTAssertNil(app.result)
+        current.edit("\(link) 邀请码 K7M2QX")
+        app.queryLookup(current)
+        await app.waitForParse()
+        XCTAssertEqual(rig.api.bodies.count, 1)
+        XCTAssertFalse(try XCTUnwrap(rig.api.bodies.first).contains("K7M2QX"))
+        XCTAssertTrue(app.inviteHistory.stamps().isEmpty)
+        XCTAssertNil(app.result)
+    }
+}
+
+extension ClipboardWiringTests {
+    func testMultiResultCaptionsNeverRepeatLinksTokensOrUnknownText() {
+        func caption(_ value: String, platform: String? = nil) -> String? {
+            ParseRow(card: nil, errorCode: 30132, hitRaw: value, hitPlatform: platform).sourceCaption
+        }
+        XCTAssertEqual(caption("https://u.jd.com/items?sample=example#end"), "u.jd.com/…")
+        XCTAssertEqual(caption("￥AbCdEfGh12￥"), "淘宝")
+        XCTAssertEqual(caption("unknown", platform: "pdd"), "拼多多")
+        XCTAssertNil(caption("https://unrelated.invalid"))
+        XCTAssertNil(caption("聊天文字 https://u.jd.com/demo"))
+        XCTAssertNil(caption("邀请码 K7M2QX", platform: "not_a_platform"))
+        XCTAssertNil(caption("https://account.taobao.com/session"))
+    }
+}

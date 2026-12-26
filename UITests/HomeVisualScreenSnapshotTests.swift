@@ -8,20 +8,20 @@ import XCTest
 final class HomeVisualScreenSnapshotTests: HomeVisualUITestCase {
     // 每张画板都重启一次 App，浅色、深色分开跑，云端机器慢时也不碰单条 600 秒上限；基准图文件名不变。
     func testAMatrixLightViewportBaselines() throws {
-        try matrix(dark: false, mustCheckPaste: ["Main-v3-light", "HomeGuest-v3-light"])
+        try matrix(dark: false, mustCheckLookup: ["Main-v3-light", "HomeGuest-v3-light"])
     }
 
     func testAMatrixDarkViewportBaselines() throws {
-        try matrix(dark: true, mustCheckPaste: ["Main-v3-dark", "HomeGuest-v3-dark"])
+        try matrix(dark: true, mustCheckLookup: ["Main-v3-dark", "HomeGuest-v3-dark"])
     }
 
     func testBMatrixViewportBaselines() throws {
         try matrix(overlays: true)
     }
 
-    /// `dark` 为 nil 时深浅都跑。`mustCheckPaste`：这几张必须单独比到「粘贴」按钮，找不到按钮要报错，不能悄悄漏掉。
-    private func matrix(overlays: Bool = false, dark: Bool? = nil, mustCheckPaste: Set<String> = []) throws {
-        var pasteChecked: Set<String> = []
+    /// `dark` 为 nil 时深浅都跑。`mustCheckLookup`：这几张必须单独比到「查返利」按钮，找不到按钮要报错，不能悄悄漏掉。
+    private func matrix(overlays: Bool = false, dark: Bool? = nil, mustCheckLookup: Set<String> = []) throws {
+        var lookupChecked: Set<String> = []
         let cases = try HomeVisualFiles.cases()
         let selection = ProcessInfo.processInfo.environment["COULI_HOME_VISUAL_CASE"]
         // FU-X-CLIP-DEFAULT-ON（test-change）：consent 场景随用途说明弹层删除
@@ -48,32 +48,32 @@ final class HomeVisualScreenSnapshotTests: HomeVisualUITestCase {
             assertSceneMarker(item.scene)
             // 沿用已录的 matrix-overlays.* 文件名；移出 b 组不另起一套 a 基准。
             let image = snapshot(name: item.name, testName: "matrix(overlays:)")
-            if try assertPasteButton(image, named: item.name) {
-                pasteChecked.insert(item.name)
+            if try assertLookupButton(image, named: item.name) {
+                lookupChecked.insert(item.name)
             }
             keepTree(item.name)
         }
         if let selection {
             XCTAssertTrue(cases.contains { $0.name == selection && $0.width <= 390 })
         } else {
-            XCTAssertEqual(mustCheckPaste.subtracting(pasteChecked), [], "没有单独比到「粘贴」按钮")
+            XCTAssertEqual(mustCheckLookup.subtracting(lookupChecked), [], "没有单独比到「查返利」按钮")
         }
     }
 
-    /// 「粘贴」按钮只占整图约 0.9%，整块换色也过得了整图 1% 的容差（2026-12-19 深色改白底后，15 张旧基准一直没报错）。
+    /// 小按钮换色可能落在整图 1% 的容差内，这里对互动卡上唯一的「查返利」按钮保留单独比对。
     /// 按钮这一块单独严比：明显不同的像素不超过 2%。按钮不在画面里或被弹层挡住读屏时不比，返回 false。
-    private func assertPasteButton(_ image: UIImage, named name: String) throws -> Bool {
+    private func assertLookupButton(_ image: UIImage, named name: String) throws -> Bool {
         // 每次读 frame 都是一次界面查询，云端很慢，只各读一次
-        let target = element("clipboard.homeCard.paste")
+        let target = element("lookup.open")
         guard target.exists else { return false }
-        let paste = target.frame, canvas = element("home.visual.canvas").frame
-        guard !paste.isEmpty, canvas.contains(paste) else { return false }
+        let lookup = target.frame, canvas = element("home.visual.canvas").frame
+        guard !lookup.isEmpty, canvas.contains(lookup) else { return false }
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .appendingPathComponent("__Snapshots__/HomeVisualScreenSnapshotTests/matrix-overlays.\(name).png")
         let shown = try XCTUnwrap(image.cgImage)
         let reference = try XCTUnwrap(UIImage(contentsOfFile: url.path)?.cgImage, "\(name)：基准读不出")
         XCTAssertEqual([shown.width, shown.height], [reference.width, reference.height], "\(name)：尺寸不同")
-        let area = paste.offsetBy(dx: -canvas.minX, dy: -canvas.minY)
+        let area = lookup.offsetBy(dx: -canvas.minX, dy: -canvas.minY)
             .applying(CGAffineTransform(scaleX: image.scale, y: image.scale)).integral
         let now = try XCTUnwrap(HomeScreenShot.pixels(shown, area)).rgb
         let old = try XCTUnwrap(HomeScreenShot.pixels(reference, area)).rgb
@@ -81,7 +81,7 @@ final class HomeVisualScreenSnapshotTests: HomeVisualUITestCase {
             (0..<3).contains { abs(Int(now[index + $0]) - Int(old[index + $0])) > 32 }
         }
         XCTAssertLessThanOrEqual(Double(different) / Double(now.count / 3), 0.02,
-                                 "\(name)：「粘贴」按钮和基准不一样，基准可能过时")
+                                 "\(name)：「查返利」按钮和基准不一样，基准可能过时")
         return true
     }
 

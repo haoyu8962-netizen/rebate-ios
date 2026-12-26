@@ -116,7 +116,7 @@ final class ClipDefaultOnUITests: XCTestCase {
     private func backHome(_ app: XCUIApplication) {
         app.navigationBars.buttons.firstMatch.tap()
         ShellTabBar.tap(app, "首页")
-        XCTAssertTrue(element(app, "clipboard.homeCard.paste").waitForExistence(timeout: 10), "没有回到首页")
+        XCTAssertTrue(element(app, "lookup.open").waitForExistence(timeout: 10), "没有回到首页")
     }
 
     private func backgroundAndReturn(_ app: XCUIApplication, clip: String) {
@@ -164,7 +164,7 @@ final class ClipDefaultOnUITests: XCTestCase {
         XCTAssertEqual(detectCount(app), reopened + 1)
     }
 
-    /// 关闭态下手动粘贴照常（C5「手动粘贴照常」）：首页常驻卡的系统粘贴控件仍能识别并打开详情。
+    /// 关闭态下手动粘贴照常（C5「手动粘贴照常」）：在查返利页粘贴后确认查询，结果可进详情。
     func testManualPasteStillWorksWhileSwitchOff() {
         let app = launch(reset: true, clip: "今天下午三点见")
         let row = switchRow(app)
@@ -172,7 +172,10 @@ final class ClipDefaultOnUITests: XCTestCase {
         leftOff = true
         backHome(app)
         UIPasteboard.general.string = link + " 手动"
-        element(app, "clipboard.homeCard.paste").tap()
+        HomeLookupAction.submitPaste(app)
+        let details = element(app, "lookup.view")
+        XCTAssertTrue(details.waitForExistence(timeout: 15), "单件结果等待用户确认")
+        details.tap()
         XCTAssertTrue(element(app, "product.buy").waitForExistence(timeout: 15), "关闭后手动粘贴仍识别并打开详情")
         XCTAssertTrue(parseCount(app).contains("parse=1"), "手动粘贴恰好 1 次请求：\(parseCount(app))")
     }

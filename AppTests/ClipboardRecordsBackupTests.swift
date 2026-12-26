@@ -116,3 +116,30 @@ extension ClipboardWiringTests {
         XCTAssertNotEqual(try rig.store.clipboardSalt.loadSalt(), first)
     }
 }
+
+extension ClipboardRecordsBackupTests {
+    /// 使用 App 宿主授权的独立测试服务，模拟两次启动。测试不接触正式服务或任何真实条目。
+    @MainActor
+    func testDeviceSaltInHostedKeychainSurvivesReopenAndIsErasedOnWithdrawal() throws {
+        let service = "com.couli.app.tests.clipboard.\(UUID().uuidString)"
+        let isolated = KeychainStore(service: service)
+        let salt = KeychainClipboardSalt(secure: isolated)
+        defer { try? salt.eraseSalt() }
+        let store = MemoryClipboardHashStore(clipboardSalt: salt)
+        let ledger = ClipboardWriteLedger(store: store)
+        let sample = "https://u.jd.com/fixture"
+        XCTAssertNil(try salt.loadSalt())
+        XCTAssertTrue(ledger.record(sample))
+        let reopened = KeychainClipboardSalt(secure: KeychainStore(service: service))
+        XCTAssertEqual(try reopened.loadSalt()?.count, 32)
+        let prior = try XCTUnwrap(ledger.hashes().first)
+        XCTAssertTrue(ClipboardWriteLedger(store: store).contains(sample))
+        try ClipboardFingerprints(store: store).withdraw()
+        XCTAssertNil(try reopened.loadSalt())
+        XCTAssertTrue(ledger.hashes().isEmpty)
+        XCTAssertTrue(ledger.record(sample))
+        XCTAssertFalse(ledger.hashes().contains(prior))
+        try reopened.eraseSalt()
+        XCTAssertNoThrow(try reopened.eraseSalt())
+    }
+}

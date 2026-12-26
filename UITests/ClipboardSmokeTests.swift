@@ -118,15 +118,15 @@ final class ClipboardSmokeTests: XCTestCase {
         let app = launch(clip: invite)
         sleep(1)
         XCTAssertFalse(element(app, "clipboard.prompt").exists, "只有纯邀请码、没有链接时不自动提示（G07）")
-        element(app, "clipboard.homeCard.paste").tap()
+        HomeLookupAction.submitPaste(app)
         XCTAssertTrue(element(app, "clipboard.invitePrompt").waitForExistence(timeout: 10), "游客粘贴邀请内容没有出邀请提示条")
         XCTAssertTrue(app.buttons["绑定邀请人"].exists, "邀请条按钮读屏名（三端统一「绑定邀请人」）")
         element(app, "clipboard.invite.confirm").tap()
         XCTAssertTrue(element(app, "clipboard.invitePrompt").waitForNonExistence(timeout: 10), "确认后邀请提示条应消失")
-        XCTAssertTrue(element(app, "clipboard.homeCard.paste").isHittable, "确认后仍在首页")
+        XCTAssertTrue(element(app, "lookup.open").isHittable, "确认后仍在首页")
         XCTAssertFalse(element(app, "login.page").exists, "G19：确认邀请不打开登录页")
         XCTAssertTrue(diagnostics(app).contains("parse=0"), "游客确认只记录待绑定码、不上传：\(diagnostics(app))")
-        element(app, "clipboard.homeCard.paste").tap()
+        HomeLookupAction.submitPaste(app)
         XCTAssertFalse(element(app, "clipboard.invitePrompt").waitForExistence(timeout: 2), "同一邀请不重复弹出")
         XCTAssertTrue(diagnostics(app).contains("parse=0"))
         assertNoPasteAlert(app, "邀请")
@@ -177,5 +177,30 @@ extension ClipboardSmokeTests {
         XCTAssertEqual(counts(diagnostics(app)), "detect=0 parse=0 writes=0")
         element(app, "home.search").tap()
         XCTAssertTrue(element(app, "search.field").waitForExistence(timeout: 10))
+    }
+}
+
+/// 通过真实控件点击，检查打开半屏不会自动填入或提交。
+@MainActor
+enum HomeLookupAction {
+    static func submitPaste(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        func element(_ id: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(identifier: id).firstMatch
+        }
+        let open = element("lookup.open")
+        XCTAssertTrue(open.waitForExistence(timeout: 10), file: file, line: line)
+        XCTAssertFalse(element("clipboard.homeCard.paste").exists, file: file, line: line)
+        open.tap()
+        let paste = element("lookup.paste")
+        let submit = element("lookup.submit")
+        XCTAssertTrue(paste.waitForExistence(timeout: 10), file: file, line: line)
+        XCTAssertFalse(submit.isEnabled, file: file, line: line)
+        if !paste.isHittable {
+            element("lookup.input").swipeUp()
+        }
+        paste.tap()
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: submit)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed, file: file, line: line)
+        submit.tap()
     }
 }

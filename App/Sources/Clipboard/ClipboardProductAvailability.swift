@@ -123,3 +123,15 @@ struct ClipboardProductIssueView: View {
         .accessibilityIdentifier("clipboard.stopped.\(index)")
     }
 }
+
+extension ParseRow {
+    /// 多行解析失败时只提示已知域名或平台。原始口令、链接参数和服务端回显的其他文字不进列表或读屏。
+    var sourceCaption: String? {
+        if let hitRaw, let candidate = ClipboardCandidate.extract(hitRaw, rules: .defaults, shareDomains: []).first,
+           candidate.raw == hitRaw {
+            return candidate.display ?? ClipboardDraftTexts.text(candidate.displayKey)
+        }
+        guard let hitPlatform, ["taobao", "tmall", "jd", "pdd"].contains(hitPlatform) else { return nil }
+        return ClipboardDraftTexts.text("platform.tag." + hitPlatform)
+    }
+}
