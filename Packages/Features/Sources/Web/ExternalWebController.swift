@@ -142,8 +142,8 @@ public final class ExternalWebController: NSObject, ObservableObject {
         webView.allowsLinkPreview = false
         observePageState()
         fullscreenObservation = webView.observe(\.fullscreenState, options: [.initial, .new]) { [weak self] view, _ in
-            let state = view.fullscreenState
             MainActor.assumeIsolated {
+                let state = view.fullscreenState
                 self?.fullscreenChanged(state)
             }
         }

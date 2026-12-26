@@ -196,7 +196,8 @@ public struct EstNetLine: View {
     }
 
     /// 组件层的显示判定：RebateTag 可显示金额且金额未隐藏时返回 `text`，否则 nil。
-    public static func visibleText(_ text: String?, rebate: RebateTagContent, amountHidden: Bool) -> String? {
+    public nonisolated static func visibleText(_ text: String?, rebate: RebateTagContent,
+                                               amountHidden: Bool) -> String? {
         guard rebate.showsAmount, !amountHidden else {
             return nil
         }

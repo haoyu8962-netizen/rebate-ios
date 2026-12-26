@@ -121,16 +121,16 @@ extension ExternalWebController {
     func observePageState() {
         // 只在没有文档加载进行中时取 url（同文档跳转）；文档加载由 didCommit 更新，不显示未提交的临时地址。
         urlObservation = webView.observe(\.url, options: [.new]) { [weak self] view, _ in
-            let current = view.isLoading ? nil : view.url?.host
             MainActor.assumeIsolated {
+                let current = view.isLoading ? nil : view.url?.host
                 if let current, self?.host != current {
                     self?.host = current
                 }
             }
         }
         backObservation = webView.observe(\.canGoBack, options: [.new]) { [weak self] view, _ in
-            let value = view.canGoBack
             MainActor.assumeIsolated {
+                let value = view.canGoBack
                 if self?.canGoBack != value {
                     self?.canGoBack = value
                 }

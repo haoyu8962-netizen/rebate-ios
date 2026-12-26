@@ -109,12 +109,9 @@ private struct UpgradePromptView: View {
             CouliButton(
                 DefaultTexts.text("app_update.go_store") ?? "",
                 isLoading: update.ui.working,
-                fillsWidth: true
-            ) {
-                update.routeGoStore { [weak router, destinationID] in
-                    router?.path.last?.id == destinationID
-                }
-            }
+                fillsWidth: true,
+                action: goToStore
+            )
             .accessibilityIdentifier("route.goStore")
         }
         .padding(CouliSpacing.s6)
@@ -122,5 +119,11 @@ private struct UpgradePromptView: View {
         .background(CouliColor.backgroundCanvas.ignoresSafeArea())
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("route.upgradePrompt")
+    }
+
+    private func goToStore() {
+        update.routeGoStore { [weak router, destinationID] in
+            router?.path.last?.id == destinationID
+        }
     }
 }

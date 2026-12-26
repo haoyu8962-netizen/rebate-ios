@@ -89,7 +89,7 @@ final class RecordListKeeper: ObservableObject {
             return
         }
         let toggled = previous.expanded.symmetricDifference(next.expanded)
-        var pick: String? = if toggled.count == 1, let id = toggled.first, let frame = window[id], visible(
+        let pick: String? = if toggled.count == 1, let id = toggled.first, let frame = window[id], visible(
             frame,
             in: viewport
         ) {

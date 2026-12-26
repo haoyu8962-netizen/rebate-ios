@@ -216,7 +216,7 @@ struct SettingsRouteContent: View {
 
     /// 换号第 2 步的新号输入框：Login 的共用手机号组件（同 BindPhone 页用法：「+86」前缀、读屏标签、清除按钮、错误描边与说明，
     /// 电话键盘全 App 只写一处，BindPhoneLayoutTests）。
-    static let numberField: @MainActor @Sendable (PhoneChangeNumberInput) -> AnyView = { input in
+    static let numberField = PhoneChangeNumberRenderer { input in
         var config = PhoneNumberInput<PhoneChangeField?>.Config()
         config.prefix = LoginDraftTexts.text(LoginKeys.phonePrefix)
         config.placeholder = input.placeholder

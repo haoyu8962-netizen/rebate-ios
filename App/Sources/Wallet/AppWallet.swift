@@ -5,6 +5,7 @@ import CouliNetwork
 import Foundation
 import Generated
 import Login
+import protocol MeCore.DeleteAccountPorts
 import OrderCore
 import Privacy
 import Router
@@ -22,7 +23,7 @@ import WalletCore
 /// - 资金与实名四页带参数打开时，Router 丢弃全部参数照常打开，这里记 route_params_dropped（只有路由名与个数，AC-S1-81 ⑫）；
 /// - 页面可见性（共性第 37、41、47、57 条）：只看 Router 栈顶与场景是否在前台。
 @MainActor
-final class AppWallet: ObservableObject, WalletEnv {
+final class AppWallet: ObservableObject, WalletEnv, DeleteAccountPorts {
     let client: ApiClient
     let api: WalletApi
     let router: Router

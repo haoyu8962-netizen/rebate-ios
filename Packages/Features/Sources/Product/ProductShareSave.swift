@@ -31,18 +31,21 @@ struct ProductShareSave: View {
         let key = preview == nil ? "share.save_images" : "image_viewer.save_one"
         CouliButton(
             config.texts.text(album.saving ? "share.saving" : key), kind: preview == nil ? .secondary : .primary,
-            isLoading: album.saving, isEnabled: enabled, fillsWidth: true, mutedWhenDisabled: true
-        ) {
-            guard enabled else { return }
-            let images = selected.compactMap(store.data)
-            guard images.count == selected.count else { return }
-            album.start(images, single: preview != nil, isCurrent: { [weak controller] in
-                controller?.sessionCurrent == true
-            }, notify: { [weak config] key, args in
-                guard let config else { return }
-                config.toast = CouliToastMessage(config.texts.format(key, args))
-            })
-        }
+            isLoading: album.saving, isEnabled: enabled, fillsWidth: true, mutedWhenDisabled: true,
+            action: save
+        )
         .accessibilityIdentifier(preview == nil ? "share.save" : "share.preview.save")
+    }
+
+    private func save() {
+        guard enabled else { return }
+        let images = selected.compactMap(store.data)
+        guard images.count == selected.count else { return }
+        album.start(images, single: preview != nil, isCurrent: { [weak controller] in
+            controller?.sessionCurrent == true
+        }, notify: { [weak config] key, args in
+            guard let config else { return }
+            config.toast = CouliToastMessage(config.texts.format(key, args))
+        })
     }
 }

@@ -10,7 +10,7 @@ extension LoginViewModel {
         guard acceptingInput, !sending, !submitting, dialog == nil, oauthProvider == nil else { return }
         now = service.now
         let phone = PhoneNumber.normalize(phoneText)
-        guard let normalized = phone.normalized else {
+        guard phone.normalized != nil else {
             phoneError = text("error.20001.phone_invalid")
             return
         }

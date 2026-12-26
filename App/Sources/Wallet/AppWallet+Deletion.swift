@@ -13,7 +13,7 @@ import WalletCore
 ///   作用域变化（受限 → full）在会话同步出口按新作用域重建，并清空内存 step-up token（brief 第 15 行）；
 /// - 入口来源不走路由参数（DeleteAccount 丢参）：从强更页进入看目的地标记，其余按导航栈下面一层交接一次（共性第 4 条）；
 /// - 路由守卫负责校验登录和来源，强制更新时只允许从强更页进入。
-extension AppWallet: DeleteAccountPorts {
+extension AppWallet {
     static let settingsRoute = "Settings"
     static let riskSources: Set<String> = ["RiskNotice", "Appeal"]
 

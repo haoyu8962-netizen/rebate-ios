@@ -138,8 +138,13 @@ struct PhoneChangeView: View {
         }
     }
 
-    private func codeRow(code: String, error: MeNotice?, field: PhoneChangeField, onChange: @escaping (String) -> Void,
-                         send: some View) -> some View {
+    private func codeRow(
+        code: String,
+        error: MeNotice?,
+        field: PhoneChangeField,
+        onChange: @escaping @MainActor @Sendable (String) -> Void,
+        send: some View
+    ) -> some View {
         let spoken = texts.format("step_up.code_spoken", ["n": String(code.count)])
         let message = error.map { $0.message(texts) }
         return ViewThatFits(in: .horizontal) {
@@ -155,7 +160,7 @@ struct PhoneChangeView: View {
     }
 
     private func codeField(_ code: String, field: PhoneChangeField, spoken: String, error: String?,
-                           onChange: @escaping (String) -> Void) -> some View {
+                           onChange: @escaping @MainActor @Sendable (String) -> Void) -> some View {
         TextField(texts.text("bind_phone.code.placeholder"), text: Binding(get: { code }, set: onChange))
             .couliFont(.body, monospacedDigits: true)
             .keyboardType(.numberPad)
@@ -226,7 +231,20 @@ public struct PhoneChangeNumberInput {
     }
 }
 
+/// 由 App 在装配时构造一次，复用同一实例。避免每次设置页重绘都向环境写入新的构造闭包。
+public final class PhoneChangeNumberRenderer: Sendable {
+    private let render: @MainActor @Sendable (PhoneChangeNumberInput) -> AnyView
+
+    public init(_ render: @escaping @MainActor @Sendable (PhoneChangeNumberInput) -> AnyView) {
+        self.render = render
+    }
+
+    @MainActor public func callAsFunction(_ input: PhoneChangeNumberInput) -> AnyView {
+        render(input)
+    }
+}
+
 /// 新号输入框的构造（App 给；nil = 用子页自带的普通单行框）。
 public extension EnvironmentValues {
-    @Entry var phoneChangeNumberField: (@MainActor @Sendable (PhoneChangeNumberInput) -> AnyView)?
+    @Entry var phoneChangeNumberField: PhoneChangeNumberRenderer?
 }
