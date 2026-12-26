@@ -11,6 +11,7 @@ import Update
 /// 启动：系统启动屏（Info.plist UILaunchScreen，页面底色）→ 环境闸门 → 隐私闸门 → 强更检查（APP-02c）→ Tab 外壳（APP-02b）。
 @main
 struct CouliApp: App {
+    @UIApplicationDelegateAdaptor(AppNotificationDelegate.self) private var notifications
     @StateObject private var environment: EnvironmentStore
     @StateObject private var router: Router
     @StateObject private var privacy: PrivacyController
@@ -39,8 +40,7 @@ struct CouliApp: App {
         let config = AppConfig(client: network.client)
         // 埋点队列的清理器先登记（直接删队列文件），再重试上次没清干净的撤回清理（清干净之前任何模块不得读取会话凭据），
         // 最后创建 EnvironmentStore 做启动对账：覆盖安装换了环境时旧队列也被清掉（APP-03b 共性 23）。
-        let launch = Self.reconcileLaunch()
-        let environment = launch.environment
+        let (trackerCleaner, environment) = Self.reconcileLaunch()
         // 同意后的第一步：设备注册（APP-03b，DeviceRegistry；失败按闸门的退避重试）；推送步骤只启动 PushTokenSource（APP-12 G17）。
         let agreements = AgreementLibrary.production(client: network.client, settled: environment.gate == .settled)
         let (privacy, pushSource) = Self.makePrivacy(network, agreements: agreements)
@@ -55,7 +55,7 @@ struct CouliApp: App {
         }
         // 埋点（APP-03b）：沿用启动对账前登记的清理器；隐私离开「已同意」立即清空。
         let tracker = AppTracker(
-            privacy: privacy, update: update, network: network, cleaner: launch.trackerCleaner
+            privacy: privacy, update: update, network: network, cleaner: trackerCleaner
         ) { [weak environment] in
             environment.map { $0.gate == .settled && !$0.switching } ?? false
         }
@@ -92,6 +92,7 @@ struct CouliApp: App {
         self.tracker = tracker
         self.routing = routing
         self.network = network
+        notifications.me = account.me
     }
 
     private static func reconcileLaunch() -> (trackerCleaner: TrackerQueueCleaner, environment: EnvironmentStore) {

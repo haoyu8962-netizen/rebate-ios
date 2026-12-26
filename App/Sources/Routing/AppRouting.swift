@@ -171,7 +171,7 @@ final class AppRouting {
         launchConditionsChanged()
     }
 
-    /// 推送点击（TODO(推送任务): MobPush 接入后从这里进；回查函数由推送任务注入）。
+    /// 推送点击（AppNotificationDelegate 只交消息编号，AppMe 提供绑定会话的回查函数）。
     /// - 冷启动带来的（`coldStart`）：只记消息编号排进启动队列，等闸门结论后再回查；
     /// - 运行中点击的（热推送）：正停在首启弹窗时直接丢弃、不入队（03 §4.4，R1-04）；否则交 `Router.handlePush`
     ///   （Router 那一层同样在隐私未决时丢弃热推送）。

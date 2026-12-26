@@ -94,6 +94,7 @@ struct MeAppFixture {
         update checker: StubUpdateChecker = StubUpdateChecker(.success(UpdateFixtures.ok)), phoneKnown: Bool = true,
         device: (any DeviceCredentials)? = nil, agreements: AgreementLibrary? = nil,
         configSignKeys: ConfigSignKeys = AppConfig.bundledSignKeys,
+        shellReady: Bool = true,
         configEnvironmentId: @escaping () -> String = { EnvironmentStore.runtimeEnvironmentId() }
     ) -> MeAppFixture {
         let (tokens, privacyStore) = session(account: account, scope: scope, decision: decision)
@@ -119,7 +120,9 @@ struct MeAppFixture {
         let login = AppLogin(network: network, routing: routing, update: update)
         network.attach(environment: environment, privacy: privacy, update: update)
         seedPhoneBound(login, network.client, when: account != nil && phoneKnown)
-        routing.shellAppeared()
+        if shellReady {
+            routing.shellAppeared()
+        }
         let localFile = FlakyMeFile(ClientFile(name: MeLocalStore.fileName, baseDirectory: localDirectory(suiteName)))
         let local = MeLocalStore(file: localFile, pending: localFile.sibling(MeLocalStore.pendingFileName))
         let cleaner = MeLocalCleaner(store: local)

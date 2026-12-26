@@ -335,7 +335,8 @@ public final class Router: ObservableObject {
         let routes = routes
         return Task { @MainActor [weak self] in
             let result = await pushLanding.land(messageId: messageId, state: guardState, routes: routes)
-            guard let self, !sessionTagEnded(session) else { return }
+            // 账号切换后即使旧会话的清理通知还未送达，也丢弃原请求的成功与兜底结果。
+            guard let self, sessionTag?() == session, !sessionTagEnded(session) else { return }
             finishPush(result, messageId: messageId, issuedAt: issued, hot: hot, landing: pushLanding)
         }
     }
