@@ -57,8 +57,8 @@ enum CopyFileTransfer {
         do {
             try manager.setAttributes(protection, ofItemAtPath: target.path)
             #if !targetEnvironment(simulator)
-            let applied = try manager.attributesOfItem(atPath: target.path)
-            guard applied[.protectionKey] as? FileProtectionType == .complete else { throw Failure.invalidArchive }
+            let applied = try manager.attributesOfItem(atPath: target.path)[.protectionKey]
+            guard applied as? FileProtectionType == .complete else { throw Failure.invalidArchive }
             #endif
             try Task.checkCancellation()
             guard let file = CopyExportFile(local: target) else { throw Failure.invalidArchive }
