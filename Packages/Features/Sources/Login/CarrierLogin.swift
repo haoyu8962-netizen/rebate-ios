@@ -14,6 +14,9 @@ public struct CarrierLoginPresentation: Sendable {
     public let versions: LegalVersions
     public let previousMethod: String?
     public let alternateProviders: [String]
+    public var confirmation: LoginConfirmationAction {
+        .oneTap
+    }
 
     @MainActor
     public var inviteBanner: LoginInviteBanner? {

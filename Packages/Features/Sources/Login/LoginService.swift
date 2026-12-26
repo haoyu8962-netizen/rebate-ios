@@ -132,7 +132,7 @@ public final class LoginService {
         let remaining = deadlines.remainingSec(normalized, now: clock())
         if gate.kind == SmsCountdown.stateSent {
             return SendCodeOutcome(SendCodeOutcome.countdownActive, countdownSec: remaining, phone: normalized,
-                                   hasReceivedCode: true)
+                                   hasReceivedCode: deadlines.hasReceivedCode(normalized, now: clock()))
         }
         return SendCodeOutcome(SmsCountdown.stateRateLimited, countdownSec: remaining, textKey: "error.42901",
                                phone: normalized, hasReceivedCode: deadlines.hasReceivedCode(normalized, now: clock()))

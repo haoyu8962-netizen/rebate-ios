@@ -156,6 +156,11 @@ public struct SmsSendDeadlines {
         sentAt[phone] = now
     }
 
+    /// 验证码作废不取消发码倒计时，换回原号码也不能继续输入失效码。
+    mutating func forgetCode(_ phone: String) {
+        sentAt[phone] = nil
+    }
+
     /// 这个号码记下的截止时刻（不论是否已过）。
     func until(_ phone: String) -> Int64? {
         byPhone[phone]?.untilMillis
@@ -171,10 +176,10 @@ public struct SmsSendDeadlines {
         active(phone, now: now).map { Int(($0.untilMillis - now + 999) / 1000) } ?? 0
     }
 
-    /// 这个号码在验证码有效期内成功发过码（服务端判定码是否仍有效，这里只决定能否进验证码步，CODE-01）。
+    /// 这个号码在验证码有效期内成功发过码（CODE-01 / CODE-AUTO-01，服务端可提前作废）。
     func hasReceivedCode(_ phone: String, now: Int64) -> Bool {
         guard let sent = sentAt[phone] else { return false }
-        return now - sent < Int64(CodeInput.validSeconds) * 1000
+        return now >= sent && now - sent < Int64(CodeInput.validSeconds) * 1000
     }
 }
 

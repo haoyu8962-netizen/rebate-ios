@@ -41,9 +41,9 @@ extension LoginView {
 
     private var sendButton: some View {
         CouliButton(
-            model.sendRateLimited ? sendWaitText(model.resendCountdown) : text(LoginKeys.getCode),
+            model.waitingForNewCode ? sendWaitText(model.resendCountdown) : text(LoginKeys.getCode),
             isLoading: model.sending,
-            isEnabled: !model.sendRateLimited && model.oauthProvider == nil,
+            isEnabled: !model.waitingForNewCode && model.oauthProvider == nil,
             fillsWidth: true,
             action: {
                 // 收起键盘再弹确认框 / 进验证码步（LoginAgreeConfirm 画板无键盘）。

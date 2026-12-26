@@ -18,7 +18,7 @@ public final class LoginViewModel: ObservableObject {
     @Published public internal(set) var codeText = ""
     @Published public private(set) var inviteReward: String?
     @Published public internal(set) var resendNeeded = false
-    @Published public internal(set) var confirmOAuth = false
+    @Published public private(set) var confirmation: LoginConfirmationAction = .getCode
     /// 键盘自动填入后到异步任务真正开始前也可能已返回或离页。
     var inputGeneration = 0
     var acceptingInput = true
@@ -121,6 +121,11 @@ public final class LoginViewModel: ObservableObject {
     /// 「操作太频繁」既有文案（契约补按分钟 / 小时的键之前）。
     public static let waitSecondsShown = 60
 
+    /// 旧码在发码冷却结束前就失效时，手机号页显示剩余秒数，不让用户继续用失效码。
+    var waitingForNewCode: Bool {
+        sendRateLimited || (resendCountdown > 0 && !service.hasReceivedCode(phoneText))
+    }
+
     public var loginRateLimited: Bool {
         limits.loginBlocked(now: now)
     }
@@ -204,10 +209,14 @@ public final class LoginViewModel: ObservableObject {
 
     /// 短信自动填充、整段粘贴和逐位输入用同一入口。只因用户这次输入刚好输满而提交，不在计时恢复时重放。
     public func setCode(_ value: String) {
-        guard acceptingInput, step == .code, agreed, dialog == nil, !sending, !submitting, !resendNeeded else { return }
+        guard acceptingInput, step == .code, agreed, dialog == nil, !sending, !resendNeeded else { return }
         now = service.now
         if loginRateLimited {
             showToast(LoginKeys.rateLimited, "")
+            return
+        }
+        if !submitting, !service.hasReceivedCode(phoneText) {
+            requireNewCode()
             return
         }
         let clean = CodeInput.sanitize(value)
@@ -220,6 +229,7 @@ public final class LoginViewModel: ObservableObject {
     }
 
     func invalidateInput() {
+        cancelAgreement()
         inputGeneration += 1
         codeText = ""
         submitting = false
@@ -229,6 +239,7 @@ public final class LoginViewModel: ObservableObject {
     // MARK: - 协议
 
     public func toggleAgreement() {
+        guard acceptingInput, step == .phone, dialog == nil else { return }
         config.carrier?.cancel()
         if agreement.checked {
             agreement.uncheck()
@@ -240,17 +251,19 @@ public final class LoginViewModel: ObservableObject {
 
     /// 未勾选时弹 LoginAgreeConfirm；同意后记下点击时刻并继续 next。
     func withAgreement(oauth: Bool = false, _ next: @escaping () -> Void) {
+        guard acceptingInput, dialog == nil else { return }
         agreement.tapLogin()
         if agreement.consumeProceed() {
             next()
             return
         }
-        confirmOAuth = oauth
+        confirmation = oauth ? .oauth : .getCode
         afterConfirm = next
         dialog = .agreeConfirm
     }
 
     public func confirmAgreement() {
+        guard acceptingInput, dialog == .agreeConfirm, afterConfirm != nil else { return }
         agreement.confirm(nowMillis: service.now)
         agreed = true
         dialog = nil
@@ -262,6 +275,7 @@ public final class LoginViewModel: ObservableObject {
     }
 
     public func cancelAgreement() {
+        guard dialog == .agreeConfirm else { return }
         agreement.cancel()
         afterConfirm = nil
         dialog = nil
@@ -269,6 +283,7 @@ public final class LoginViewModel: ObservableObject {
 
     /// 确认框里的协议链接（共性 8）：关闭确认框（不算同意）并打开协议正文。
     public func openAgreementFromConfirm(_ type: String) {
+        guard acceptingInput, dialog == .agreeConfirm else { return }
         cancelAgreement()
         config.onAgreement(type)
     }

@@ -1,6 +1,30 @@
 import Combine
 import Foundation
 
+/// AGREE-CONFIRM-01。用触发动作选择协议正文和主按钮，第三方授权单独说明提供方。
+public enum LoginConfirmationAction: String, Sendable {
+    case getCode = "get_code"
+    case oneTap = "one_tap"
+    case oauth
+    case login
+
+    public var titleKey: String {
+        LoginKeys.confirmTitle
+    }
+
+    public var bodyKey: String {
+        self == .oauth ? LoginKeys.confirmOAuth : LoginKeys.confirmBody
+    }
+
+    public var primaryKey: String {
+        self == .getCode ? LoginKeys.confirmGetCode : LoginKeys.confirmLogin
+    }
+
+    public var secondaryKey: String {
+        LoginKeys.confirmCancel
+    }
+}
+
 /// 登录页用到的文案键（BR-TEXT-14；三端同名）。契约 texts.default.json 已有的键（error.*、invite.notice_inviter、
 /// login.help_entry）直接取；其余是 App 草稿表 LoginDraftTexts 里「待定稿，不得提审」的键（TODO(N-26) TEXT-01）。
 /// 本模块不出现中文，文案一律经 `LoginTexts` 取。

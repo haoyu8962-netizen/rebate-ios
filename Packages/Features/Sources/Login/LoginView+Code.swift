@@ -136,18 +136,18 @@ extension LoginView {
         default:
             // LoginAgreeConfirm（共性 8）：正文里的《用户协议》《隐私政策》是两个可点、读屏可单独聚焦的链接（各 44pt 命中区）。
             CouliDialog(
-                title: text(LoginKeys.confirmTitle),
+                title: text(model.confirmation.titleKey),
                 centeredTitle: true,
                 // 读屏「返回」手势等同【取消】：不算同意、不发码
                 onEscape: model.cancelAgreement,
                 primary: CouliDialogAction(
-                    text(model.confirmOAuth ? LoginKeys.confirmLogin : LoginKeys.confirmGetCode),
+                    text(model.confirmation.primaryKey),
                     action: model.confirmAgreement
                 ),
-                secondary: CouliDialogAction(text(LoginKeys.confirmCancel), action: model.cancelAgreement)
+                secondary: CouliDialogAction(text(model.confirmation.secondaryKey), action: model.cancelAgreement)
             ) {
                 CouliFlowLayout(horizontalSpacing: 0, verticalSpacing: 0) {
-                    let copy = LoginTerms(text(model.confirmOAuth ? LoginKeys.confirmOAuth : LoginKeys.confirmBody),
+                    let copy = LoginTerms(text(model.confirmation.bodyKey),
                                           texts: model.config.texts)
                     if !copy.prefix.isEmpty {
                         PlainPiece(copy.prefix, primary: true)

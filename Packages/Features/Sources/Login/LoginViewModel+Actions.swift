@@ -22,12 +22,7 @@ extension LoginViewModel {
             continueCode()
             return
         }
-        guard !sendRateLimited else { return }
-        if remaining > 0 {
-            // 这个号码的发码闸门还没过（如另一次进入登录页时 42901）：不发出，LoginService 直接给出闸门结果，不必先同意协议。
-            sendCode()
-            return
-        }
+        guard !sendRateLimited, remaining == 0 else { return }
         withAgreement { [weak self] in
             self?.sendCode()
         }
@@ -35,6 +30,7 @@ extension LoginViewModel {
 
     /// 进验证码步。倒计时读 LoginService 里这个号码的截止时间（共性 21），这里只启动计时。
     func enterCodeStep(_ normalized: String) {
+        resendNeeded = false
         sentTo = PhoneNumber.masked(normalized)
         codeText = ""
         codeError = ""
@@ -59,6 +55,7 @@ extension LoginViewModel {
     func handleSend(_ outcome: SendCodeOutcome) {
         switch outcome.stateRaw {
         case SmsCountdown.stateSent, SendCodeOutcome.countdownActive:
+            guard outcome.hasReceivedCode else { return }
             resendNeeded = false
             if step == .code {
                 codeText = ""
@@ -77,10 +74,18 @@ extension LoginViewModel {
             break
         default:
             showToastOrFieldError(outcome)
-            // 共性 16：结果不确定（50401）时号码已记为「可能收到」，照样进验证码步，用户可输入实际收到的码。
-            if step == .phone, outcome.hasReceivedCode, let phone = outcome.phone {
-                enterCodeStep(phone)
-            }
+            resumePossibleDelivery(outcome)
+        }
+    }
+
+    /// 共性 16：结果不确定（50401）时号码已记为「可能收到」，照样让用户输入实际收到的码。
+    private func resumePossibleDelivery(_ outcome: SendCodeOutcome) {
+        guard outcome.hasReceivedCode, let phone = outcome.phone else { return }
+        if step == .phone {
+            enterCodeStep(phone)
+        } else if resendNeeded {
+            resendNeeded = false
+            codeError = ""
         }
     }
 
@@ -144,12 +149,19 @@ extension LoginViewModel {
             )
             guard generation == inputGeneration else { return }
             submitting = false
+            // G12 / G23。旧码的校验错误只作用于当时提交的值，不能替新输入报错，也不补交。
+            if codeText != code, ["code_error", "code_expired"].contains(outcome.stateRaw) {
+                return
+            }
             handleLogin(outcome)
         }
     }
 
     func handleLogin(_ outcome: LoginOutcome) {
-        codeText = ""
+        // G25。服务端限流未校验这串码，保留格子。计时恢复也须等用户再次编辑。
+        if outcome.stateRaw != SmsCountdown.stateRateLimited {
+            codeText = ""
+        }
         switch outcome.stateRaw {
         case LoginOutcome.loggedIn:
             ticker?.cancel()
@@ -166,7 +178,7 @@ extension LoginViewModel {
             showToast(outcome.textKey, outcome.trace6)
         case "registration_blocked":
             // LoginCodeBlocked：不建号，手机号保留，验证码清空需重新获取（BR-ID-05、BR-TEXT-14 login.risk_blocked.desc）。
-            resendNeeded = true
+            requireNewCode()
             dialog = .blocked(outcome.textKey ?? "error.44001")
         case "deletion_processing":
             dialog = .deletionProcessing
@@ -182,14 +194,23 @@ extension LoginViewModel {
         }
     }
 
+    func requireNewCode() {
+        codeText = ""
+        codeError = ""
+        resendNeeded = true
+        if let phone = PhoneNumber.normalize(phoneText).normalized {
+            service.deadlines.forgetCode(phone)
+        }
+    }
+
     /// 验证码错误 / 失效、字段错误：在对应字段旁提示。
     func handleFieldError(_ outcome: LoginOutcome) {
         switch (outcome.stateRaw, outcome.field) {
         case ("code_error", _):
             codeError = text(outcome.textKey ?? "error.20002")
         case ("code_expired", _):
+            requireNewCode()
             codeError = text(outcome.textKey ?? "error.20003")
-            codeText = ""
         case (_, "phone"):
             backToPhone()
             phoneError = text(outcome.textKey ?? "error.20001")
