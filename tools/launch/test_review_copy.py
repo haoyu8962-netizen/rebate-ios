@@ -107,6 +107,26 @@ class ReviewCopyTests(unittest.TestCase):
                 review_policy.render({**bundle, key: None}, data)
 
 
+    def test_multiple_reviews_are_kept_separate_and_verified(self):
+        first = review_copy.row("界面草稿", "search.filter.price", "价格", "A.swift", 1)
+        second = review_copy.row("界面草稿", "search.sort.default", "综合", "A.swift", 2)
+        data = dict(files=[], rows=[first, second], priorityCount=0, version="new")
+        with tempfile.TemporaryDirectory() as tmp:
+            paths, expected = [], {}
+            for i, rows in enumerate(([first], [first, second])):
+                path = Path(tmp) / f"copy{i}.json"
+                digest = review_copy.digest(json.dumps([[], rows], ensure_ascii=False, sort_keys=True))
+                path.write_text(json.dumps(dict(files=[], rows=rows, version=digest)))
+                paths.append(path)
+                expected[digest] = [r["id"] for r in rows]
+            html = review_copy.make_html(data, previous=[*paths, paths[0]])
+            self.assertIn("Object.entries(" + json.dumps(expected) + ")", html)
+            self.assertEqual(1, html.count("（1 条）"))
+            self.assertEqual(1, html.count("（2 条）"))
+            paths[-1].write_text(paths[-1].read_text().replace("A.swift", "B.swift"))
+            with self.assertRaisesRegex(ValueError, "版本"):
+                review_copy.make_html(data, previous=paths)
+
     def test_prior_review_keeps_only_unchanged_text_and_source(self):
         original = review_copy.row("界面草稿", "data_copy.a", "查看", "A.swift", 5)
         inventory = {"rows": [dict(original, section="账号与副本", source="A.swift#20")], "version": "new"}

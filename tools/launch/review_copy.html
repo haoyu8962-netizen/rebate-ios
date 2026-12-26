@@ -16,7 +16,7 @@ nav{margin-top:18px;background:#f6f6f2;position:sticky;z-index:3;top:0;border-bo
 nav>div{display:flex;align-items:center;gap:8px;flex-wrap:wrap}input,select,button,.upload,textarea{font:inherit;font-size:15px;color:inherit;padding:9px 13px;border:1px solid #b0c1bd;border-radius:8px;background:white}
 button,.upload{cursor:pointer}input{flex:1;min-width:140px}button{background:#075746;color:white;border-color:#075746}button:hover{background:#0b705c}
 input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid #ca550f;outline-offset:2px}
-#status{padding-top:6px}#list{padding:12px 0 55px}article{margin:0 0 9px;background:white;padding:15px 20px;border:1px solid #dbe2de;border-radius:12px;overflow-wrap:anywhere}
+#status{padding-top:6px;overflow-wrap:anywhere}#list{padding:12px 0 55px}article{margin:0 0 9px;background:white;padding:15px 20px;border:1px solid #dbe2de;border-radius:12px;overflow-wrap:anywhere}
 article p{white-space:pre-wrap}article[data-note]{border-left:4px solid #057b5b}b{color:#16493e}code{font:12px/1.4 ui-monospace,monospace;float:right;color:#506c67}textarea,label{display:block;width:100%}label{margin-top:6px;color:#374744;font-size:14px}
 textarea{resize:vertical}footer{border-top:1px solid #d9e0de;color:#526865;padding:14px 0 40px;font-size:13px;overflow-wrap:anywhere}
 [hidden]{display:none!important}@media(max-width:660px){main,nav>div{padding:0 14px}header{padding-top:26px}aside{grid-template-columns:1fr}button,.upload,select,input{padding:8px;font-size:14px}nav{position:relative}code{display:block;float:none;margin:4px 0}article{padding:14px}}
@@ -54,8 +54,7 @@ textarea{resize:vertical}footer{border-top:1px solid #d9e0de;color:#526865;paddi
 <script>
 "use strict";
 const version="@@VERSION@@";
-const older=@@OLDER@@;
-const unchanged=new Set(older.ids||[]);
+const older=new Map(Object.entries(@@OLDER@@).map(([key,ids])=>[key,new Set(ids)]));
 const byId = id => document.getElementById(id);
 const list = [...document.querySelectorAll("article")];
 const rows = list.map(el => ({el, text:el.textContent.toLowerCase(), note:el.querySelector("textarea"), id:el.dataset.id}));
@@ -86,17 +85,26 @@ byId("notes").onchange=async event=>{
   try{
     if(file.size>4*1024*1024)throw Error();
     const data=JSON.parse(await file.text());
-    const prior=!!older.version&&data.version===older.version;
+    const prior=older.get(data.version);
     if((data.version!==version&&!prior)||!Array.isArray(data.notes))throw Error();
-    const changes=new Map();
+    const changes=new Map(), unavailable=new Set();
     for(const n of data.notes){
       const r=rows.find(r=>r.id===n.id);
-      if(!r||(prior&&!unchanged.has(n.id))||typeof n.note!=="string"||!n.note.trim()||
-         r.el.querySelector("code").textContent!==n.key||r.el.querySelector("p").textContent!==n.text||changes.has(r))throw Error();
+      if(typeof n.note!=="string"||!n.note.trim()||typeof n.key!=="string"||
+         typeof n.text!=="string"||typeof n.id!=="string"||changes.has(r))throw Error();
+      if(!r||(prior&&!prior.has(n.id))||
+         r.el.querySelector("code").textContent!==n.key||r.el.querySelector("p").textContent!==n.text){
+        unavailable.add(/^[a-zA-Z0-9_.-]{1,100}$/.test(n.key)?n.key:"未知条目");
+        continue;
+      }
       if(r.note.value.trim()&&r.note.value!==n.note){
-        byId("status").textContent="同一条文案已有不同意见，未覆盖。请先导出当前批注，再打开新页面导入。";return;
+        byId("status").textContent=n.key+" 已有不同意见，未导入整份文件。请先导出本页批注，再打开新页面导入。";return;
       }
       changes.set(r,n.note);
+    }
+    if(unavailable.size){
+      const names=[...unavailable].slice(0,4).join("、")+(unavailable.size>4?"等 "+unavailable.size+" 项":"");
+      byId("status").textContent=names+" 的原文或来源不匹配，未导入整份文件。请保留旧文件，核对后再记录意见。";return;
     }
     changes.forEach((note,r)=>{r.note.value=note;r.el.querySelector("details").open=true});
     if(prior&&changes.size)changed=true;
