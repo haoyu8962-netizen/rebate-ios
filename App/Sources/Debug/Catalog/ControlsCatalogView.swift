@@ -11,6 +11,8 @@ struct ControlsCatalogView: View {
     @State private var notices = true
     @State private var query = ""
     @State private var note = ""
+    @State private var code = ""
+    @FocusState private var editingCode: Bool
 
     init(section: Int = 0) {
         _appearance = State(initialValue: (0...2).contains(section) ? section : 0)
@@ -52,6 +54,13 @@ struct ControlsCatalogView: View {
                             .accessibilityIdentifier("controls.query")
                         CouliTextField("补充说明", text: $note, kind: .note)
                             .accessibilityIdentifier("controls.note")
+                    }
+                    group("验证码示例") {
+                        VerificationCodeField("验证码", text: Binding(get: { code }, set: {
+                            code = String($0.filter { $0.isASCII && $0.isNumber }.prefix(6))
+                        }), focused: $editingCode)
+                            .accessibilityIdentifier("controls.code")
+                            .couliNumericKeyboardDone("完成", active: editingCode) { editingCode = false }
                     }
                 }
                 .padding(.horizontal, CouliSpacing.s4)

@@ -193,7 +193,7 @@ extension FuLoginKeyboardAvoidTests {
         for _ in 0..<3 where !target.exists || !target.isHittable {
             let win = app.windows.firstMatch.frame
             let keyboard = app.keyboards.firstMatch
-            let bottom = keyboard.exists ? keyboard.frame.minY : win.maxY
+            let bottom = keyboard.exists ? keyboardEdge(app, keyboard) : win.maxY
             let startY = min(bottom - 40, 420)
             let endY = max(win.minY + 100, startY - 300)
             let origin = app.coordinate(withNormalizedOffset: .zero)
@@ -208,7 +208,13 @@ extension FuLoginKeyboardAvoidTests {
         field.typeText(text)
     }
 
-    /// 收起键盘（r3，ScrollView 是 `.scrollDismissesKeyboard(.interactively)`）：起点 = min(栏上沿, 键盘顶) − 60、水平居中，落在
+    /// #24 test-change：数字键盘新增「完成」工具栏，它覆盖在系统键盘框上方。判断输入框可见及手指起点都扣掉工具栏。
+    private func keyboardEdge(_ app: XCUIApplication, _ keyboard: XCUIElement) -> CGFloat {
+        let done = app.buttons["input.keyboard.done"].firstMatch
+        return done.exists ? min(done.frame.minY, keyboard.frame.minY) : keyboard.frame.minY
+    }
+
+    /// 收起键盘：起点 = min(栏上沿, 含工具栏的键盘顶) − 60、水平居中，落在
     /// 输入框上时挪到框上方 20（不低于顶栏下沿 + 10）；按 0.1 秒慢拖到键盘顶下 150，最多 3 次，再等键盘消失（上限 3 秒）。
     func dismissKeyboard(_ app: XCUIApplication, _ what: String, avoid field: XCUIElement, bar: [XCUIElement]) -> Bool {
         let keyboard = app.keyboards.firstMatch
@@ -216,7 +222,7 @@ extension FuLoginKeyboardAvoidTests {
             let win = app.windows.firstMatch.frame
             let kbdTop = keyboard.frame.minY
             let floor = max(loginTopBarBottom(app), bindPhoneTopBarBottom(app), win.minY) + 10
-            var startY = min(barTop(bar), kbdTop) - 60
+            var startY = min(barTop(bar), keyboardEdge(app, keyboard)) - 60
             if field.exists, field.frame.insetBy(dx: 0, dy: -8).minY <= startY,
                startY <= field.frame.insetBy(dx: 0, dy: -8).maxY {
                 startY = max(field.frame.minY - 20, floor)
@@ -302,7 +308,7 @@ extension FuLoginKeyboardAvoidTests {
         let win = app.windows.firstMatch.frame
         let frame = field.frame
         let upper = max(bounds.top, win.minY)
-        let lower = min(bounds.bottom, keyboard.frame.minY)
+        let lower = min(bounds.bottom, keyboardEdge(app, keyboard))
         let facts = "输入框 frame=\(text(frame)) 上界=\(String(format: "%.1f", upper)) 下界=\(String(format: "%.1f", lower))"
             + " 键盘 frame=\(text(keyboard.frame))\(geometryNote)"
         let narrow = Self.narrowBind(page, tier)

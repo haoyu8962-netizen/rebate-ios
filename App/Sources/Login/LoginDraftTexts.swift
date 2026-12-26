@@ -16,6 +16,7 @@ enum LoginDraftTexts {
         // Login
         "login.brand": "凑狸",
         "login.close": "关闭",
+        "login.keyboard.done": "完成",
         "login.back": "返回",
         "login.title": "手机号登录",
         "login.phone.label": "手机号",

@@ -265,8 +265,8 @@ final class LoginAppleButtonTests: MeTestCase {
         XCTAssertEqual(frame(after, canvas), before)
     }
 
-    /// 限流期间：按钮不可用并变淡，点了不再发请求。
-    func testRateLimitedIsDisabledAndDimmed() async throws {
+    /// #24 test-change：限流时保留官方纯黑按钮，显示持续的原因文字。触摸和旁白均不能再次发起授权。
+    func testRateLimitedIsDisabledAndExplained() async throws {
         script.on("POST \(Self.attempts)", rateLimitWaitReply(retryAfter: 600))
         let canvas = await mount()
         try await toggleAgreement(canvas)
@@ -274,7 +274,17 @@ final class LoginAppleButtonTests: MeTestCase {
         let limited = await canvas.wait { _ in self.buttons(canvas).first?.isEnabled == false }
         XCTAssertTrue(limited, "限流后按钮应不可用")
         XCTAssertTrue(try element(Self.id, canvas).traits.contains(.notEnabled), "限流后读屏应报不可用")
-        XCTAssertGreaterThan(try look(canvas).fill.red, 60, "不可用时应变淡")
+        let notice = try element("login.apple.limited", canvas)
+        XCTAssertEqual(notice.label, LoginDraftTexts.text(LoginKeys.rateLimited))
+        XCTAssertGreaterThan(notice.frame.height, 0)
+        // 等待进度视图换回官方按钮，并确认短时提示消失后，限流原因仍跟随相应登录方式。
+        await canvas.pump(3.2)
+        let limitedShot = XCTAttachment(image: ProductVisualRender.image(canvas.window))
+        limitedShot.name = "apple-limited"
+        limitedShot.lifetime = .keepAlways
+        add(limitedShot)
+        XCTAssertEqual(try element("login.apple.limited", canvas).label, notice.label)
+        try assertStyle(dark: false, canvas)
         try onlyButton(canvas).sendActions(for: .touchUpInside)
         XCTAssertFalse(try A11yTree.activate(element(Self.id, canvas)))
         await canvas.pump()

@@ -68,6 +68,7 @@ public enum LoginKeys {
     public static let codeTitle = "login.code.title"
     public static let codeSentTo = "login.code.sent_to"
     public static let codeLabel = "login.code.label"
+    public static let keyboardDone = "login.keyboard.done"
     public static let codeCountdown = "login.code.countdown"
     public static let codeResend = "login.code.resend"
     public static let codeContinue = "login.code.continue"

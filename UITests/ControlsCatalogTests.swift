@@ -49,6 +49,30 @@ final class ControlsCatalogTests: XCTestCase {
         XCTAssertEqual(control.value as? String, enabled ? "0" : "1", control.description)
     }
 
+    func testVerificationAtLargeText() {
+        launch(2)
+        let input = app.textFields["controls.code"]
+        XCTAssertTrue(input.waitForExistence(timeout: 10))
+        for _ in 0..<5 where !input.isHittable || input.frame.maxY > app.frame.maxY {
+            app.swipeUp()
+        }
+        XCTAssertTrue(input.isHittable)
+        XCTAssertGreaterThanOrEqual(input.frame.height, 44)
+        input.tap()
+        input.typeText("482913")
+        XCTAssertEqual(input.value as? String, "482913")
+        keep("code-six")
+        input.typeText(XCUIKeyboardKey.delete.rawValue)
+        XCTAssertEqual(input.value as? String, "48291")
+        keep("code-five")
+        let done = app.buttons["input.keyboard.done"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        done.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 6))
+        XCTAssertEqual(input.value as? String, "48291")
+        keep("code-blurred")
+    }
+
     func testLightToggleAndFieldState() {
         launch(0)
         keep("light")

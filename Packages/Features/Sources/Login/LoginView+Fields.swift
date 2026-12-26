@@ -69,6 +69,7 @@ extension LoginView {
             .accessibilityAddTraits(model.agreed ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction { model.toggleAgreement() }
             .accessibilityIdentifier("login.agreeCheckbox")
+            .keyboardRelatedControl("login.keyboard.agreementCheck")
             AgreementLinkButton(title: copy.agreement, id: "login.link.agreement") {
                 model.config.onAgreement(LoginViewModel.agreementType)
             }

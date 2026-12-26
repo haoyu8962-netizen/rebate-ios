@@ -157,11 +157,11 @@ extension BindPhoneView {
             .foregroundColor(CouliColor.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("bindPhone.sentTo")
-            CodeCells(
-                code: controller.code, hasError: controller.codeError != nil, label: text(LoginKeys.codeLabel),
-                binding: Binding(get: { controller.code }, set: controller.inputCode),
-                focused: $codeFocused, identifier: "bindPhone.code"
+            VerificationCodeField(
+                text(LoginKeys.codeLabel), text: Binding(get: { controller.code }, set: controller.inputCode),
+                focused: $codeFocused, count: CodeInput.length, hasError: controller.codeError != nil
             )
+            .accessibilityIdentifier("bindPhone.code")
             .disabled(!controller.acceptsDigits)
             .keyboardPrimaryAnchor(Self.fieldAnchor, extends: KeyboardPrimary.margin)
             if let error = controller.codeError {

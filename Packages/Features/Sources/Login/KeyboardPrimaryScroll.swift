@@ -49,6 +49,18 @@ extension View {
         }
     }
 
+    /// 与输入框相关的下一项也能放下时，一起显示。空间不足仍优先保证正在编辑的输入框。
+    func keyboardRelatedControl(_ id: String) -> some View {
+        background(alignment: .top) {
+            GeometryReader { geo in
+                Color.clear.preference(key: RelatedFrameKey.self, value: [id: geo.frame(in: .global)])
+            }
+            .id(id)
+            .padding(.bottom, -KeyboardPrimary.margin)
+            .accessibilityHidden(true)
+        }
+    }
+
     /// 滚动内容顶部锚点与位置上报（挂在内容最外层；不占布局）：键盘收起时滚回这里。
     func keyboardContentTop(_ id: String) -> some View {
         background(alignment: .top) {
@@ -91,6 +103,13 @@ private struct PrimaryFrameKey: PreferenceKey {
     }
 }
 
+private struct RelatedFrameKey: PreferenceKey {
+    static let defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue()) { _, next in next }
+    }
+}
+
 private struct ContentTopKey: PreferenceKey {
     static let defaultValue: CGFloat? = nil
     static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) {
@@ -107,6 +126,7 @@ private struct KeyboardPrimaryScroll: ViewModifier {
     @State private var keyboardUp = false
     @State private var band: VisibleBand?
     @State private var primary: CGRect?
+    @State private var related: [String: CGRect] = [:]
     @State private var contentTop: CGFloat?
     /// 键盘弹起前内容是否在顶部（每次弹起记一次）。
     @State private var topBeforeKeyboard: Bool?
@@ -120,6 +140,7 @@ private struct KeyboardPrimaryScroll: ViewModifier {
                                    bottom: frame.maxY - geo.safeAreaInsets.bottom)
             } action: { band = $0 }
             .onPreferenceChange(PrimaryFrameKey.self) { primary = $0 }
+            .onPreferenceChange(RelatedFrameKey.self) { related = $0 }
             .onPreferenceChange(ContentTopKey.self) { contentTop = $0 }
             // 触发：可视区或钉底栏上沿变化、键盘弹起、键盘已在时换到本输入框，以及键盘弹起动画结束（系统把聚焦框滚进
             // 可视区的动画也在此前结束，r4：320 档系统滚动盖掉了先前那次）。只做判断，够了不滚；输入途中不触发。
@@ -145,9 +166,16 @@ private struct KeyboardPrimaryScroll: ViewModifier {
     private func bringIntoView() {
         guard active, keyboardUp, let band, let primary else { return }
         let bottom = min(band.bottom, barTop ?? band.bottom)
-        let fits = primary.minY >= band.top && primary.maxY <= bottom - KeyboardPrimary.margin
-        guard !fits else { return }
-        withAnimation { proxy.scrollTo(target, anchor: .bottom) }
+        // 有钉底栏的表单以栏的实测上沿判断还能放下多少内容。短屏嵌套 safeAreaInset 时，
+        // 滚动视图的安全区会重复扣除键盘占位，不能用它判断协议行能否完整放下。
+        if let barTop, let context = related.filter({ _, rect in
+            rect.minY >= primary.maxY && rect.maxY - primary.minY <= barTop - band.top
+        }).max(by: { $0.value.maxY < $1.value.maxY }) {
+            guard primary.minY < band.top || context.value.maxY > barTop else { return }
+            withAnimation { proxy.scrollTo(context.key, anchor: .bottom) }
+        } else if primary.minY < band.top || primary.maxY > bottom - KeyboardPrimary.margin {
+            withAnimation { proxy.scrollTo(target, anchor: .bottom) }
+        }
     }
 
     private func restoreTop() {

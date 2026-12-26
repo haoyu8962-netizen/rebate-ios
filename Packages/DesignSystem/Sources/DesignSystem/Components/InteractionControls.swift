@@ -189,3 +189,53 @@ private struct AgreementToggleStyle: ToggleStyle {
         }
     }
 }
+
+public extension View {
+    /// 数字键盘没有 Return 键。只收起键盘，不发送验证码、不提交表单。
+    func couliNumericKeyboardDone(_ title: String, active: Bool, dismiss: @escaping () -> Void) -> some View {
+        safeAreaInset(edge: .bottom, spacing: 0) {
+            CouliNumericKeyboardBar(title, active: active, dismiss: dismiss)
+        }
+    }
+}
+
+/// 数字键盘工具栏。系统的悬浮键盘工具栏在部分系统版本上会遮住底部操作。
+/// 普通表单用 couliNumericKeyboardDone 预留空间。系统半屏把本组件和其他操作放在同一个底栏。
+public struct CouliNumericKeyboardBar: View {
+    private let title: String
+    private let active: Bool
+    private let dismiss: () -> Void
+    @State private var shown = false
+
+    public init(_ title: String, active: Bool, dismiss: @escaping () -> Void) {
+        self.title = title
+        self.active = active
+        self.dismiss = dismiss
+    }
+
+    public var body: some View {
+        VStack(spacing: 0) {
+            if active, shown {
+                HStack {
+                    Spacer()
+                    Button(action: dismiss) {
+                        Text(verbatim: title)
+                            .couliFont(.body, weight: .couliMedium)
+                            .frame(minWidth: CouliHitTarget.minimum, minHeight: CouliHitTarget.minimum)
+                            .contentShape(Rectangle())
+                    }
+                    .tint(CouliColor.brandEmphasis)
+                    .accessibilityIdentifier("input.keyboard.done")
+                }
+                .padding(.horizontal, CouliSpacing.s4)
+                .background(.bar)
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            shown = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            shown = false
+        }
+    }
+}

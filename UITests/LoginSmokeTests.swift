@@ -41,17 +41,53 @@ final class LoginSmokeTests: XCTestCase {
     }
 
     /// 勾选协议后发码，进验证码步。
-    private func reachCodeStep(_ app: XCUIApplication, phone: String = "13800005678") {
+    private func reachCodeStep(_ app: XCUIApplication, phone: String = "13800005678", checkLayout: Bool = false) {
         typePhone(app, phone)
-        element(app, "login.agreeCheckbox").tap()
+        let agreement = element(app, "login.agreeCheckbox")
+        let getCode = app.buttons["login.getCode"]
+        if checkLayout {
+            save(app, "LoginBeforeCheck")
+            XCTAssertTrue(agreement.isHittable)
+            XCTAssertLessThanOrEqual(agreement.frame.maxY, getCode.frame.minY,
+                                     "手机号输入时遮住协议勾选框，勾选框 \(agreement.frame)，发码 \(getCode.frame)")
+        }
+        agreement.tap()
+        XCTAssertTrue(agreement.isSelected, "勾选协议后应保留勾选状态")
         app.buttons["login.getCode"].tap()
-        XCTAssertTrue(element(app, "login.codeTitle").waitForExistence(timeout: 10), "没有进验证码步")
+        guard element(app, "login.codeTitle").waitForExistence(timeout: 10) else {
+            save(app, "LoginCodeUnavailable")
+            return XCTFail("没有进验证码步")
+        }
     }
 
     private func typeCode(_ app: XCUIApplication, _ code: String) {
         let field = app.textFields["login.code"]
         field.tap()
         field.typeText(code)
+    }
+
+    func testCodeDigitsStayInOneFieldAndDoneOnlyDismissesKeyboard() {
+        let app = launch()
+        openLoginFromOrders(app)
+        reachCodeStep(app, checkLayout: true)
+        let code = app.textFields["login.code"]
+        XCTAssertTrue(code.waitForExistence(timeout: 8))
+        code.tap()
+        code.typeText("48291")
+        XCTAssertEqual(code.value as? String, "48291")
+        code.typeText(XCUIKeyboardKey.delete.rawValue)
+        XCTAssertEqual(code.value as? String, "4829")
+        let done = app.buttons["input.keyboard.done"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 6))
+        done.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(code.exists)
+        XCTAssertEqual(code.value as? String, "4829")
+        XCTAssertEqual(app.textFields.matching(identifier: "login.code").count, 1)
+        code.tap()
+        code.typeText("13")
+        XCTAssertTrue(element(app, "orders.findEntry").waitForExistence(timeout: 10))
+        XCTAssertTrue(code.waitForNonExistence(timeout: 8))
     }
 
     func testSmokeLoginResumesPendingAndLogout() {

@@ -102,9 +102,11 @@ struct ThirdPartyArea: View {
             }
             if model.providers.contains(OAuthProvider.wechat) {
                 PreviousLoginTag(model: model, method: OAuthProvider.wechat) { wechatButton }
+                limitNotice(OAuthProvider.wechat)
             }
             if model.providers.contains(OAuthProvider.apple) {
                 PreviousLoginTag(model: model, method: OAuthProvider.apple) { appleButton }
+                limitNotice(OAuthProvider.apple)
             }
         }
         .padding(.top, CouliSpacing.s2)
@@ -112,32 +114,44 @@ struct ThirdPartyArea: View {
         .accessibilityIdentifier("login.thirdParty")
     }
 
+    /// 系统登录按钮保持官方样式。限流提示紧跟对应按钮，临时提示消失后仍能读到原因。
+    @ViewBuilder private func limitNotice(_ provider: String) -> some View {
+        if model.oauthLimited(provider) {
+            Text(verbatim: model.text(LoginKeys.rateLimited))
+                .couliFont(.footnote)
+                .foregroundColor(CouliColor.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("login." + provider + ".limited")
+        }
+    }
+
     private var wechatButton: some View {
         let enabled = model.oauthEnabled(OAuthProvider.wechat)
+        let ink = enabled ? CouliColor.textPrimary : CouliColor.token("button.primary.disabled.text")
+        let fill = enabled ? CouliColor.backgroundSurface : CouliColor.token("button.primary.disabled.background")
         return Button {
             model.startOAuth(OAuthProvider.wechat)
         } label: {
             VStack(spacing: CouliSpacing.s1) {
                 ZStack {
-                    Circle().fill(CouliColor.backgroundSurface)
-                    Circle().strokeBorder(CouliColor.borderSubtle)
+                    Circle().fill(fill)
+                    Circle().strokeBorder(enabled ? CouliColor.borderControl : CouliColor.borderSubtle)
                     if model.oauthProvider == OAuthProvider.wechat {
                         ProgressView().progressViewStyle(.circular)
                     } else {
                         // 图形不随字号放大（与品牌方块同口径）；微信品牌图形未提供，用设计系统的 chat 线性图标（rule-gaps iOS I09）
                         CouliIconView(.chat)
                             .dynamicTypeSize(.large)
-                            .foregroundColor(CouliColor.textSecondary)
+                            .foregroundColor(ink)
                     }
                 }
-                .frame(width: 48, height: 48)
+                .frame(width: CouliSpacing.s12, height: CouliSpacing.s12)
                 Text(verbatim: model.text(LoginKeys.wechatShort))
                     .couliFont(.footnote)
-                    .foregroundColor(CouliColor.textSecondary)
+                    .foregroundColor(ink)
             }
-            .frame(minWidth: 64, minHeight: CouliHitTarget.minimum)
+            .frame(minWidth: CouliSpacing.s16, minHeight: CouliHitTarget.minimum)
             .contentShape(Rectangle())
-            .opacity(enabled ? 1 : 0.5)
         }
         .buttonStyle(CouliPlainButtonStyle())
         .disabled(!enabled)

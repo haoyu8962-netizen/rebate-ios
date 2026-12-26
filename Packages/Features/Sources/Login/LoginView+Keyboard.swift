@@ -26,9 +26,9 @@ extension LoginView {
         model.step == .code ? Self.codeAnchor : Self.phoneAnchor
     }
 
-    /// 只在钉底期间按需滚动。
+    /// 验证码步没有钉底按钮，短屏大字时也需要给数字键盘和「完成」工具栏留出空间。
     var inputScrollActive: Bool {
-        primaryPinned
+        primaryPinned || (keyboardShown && codeFocused && model.step == .code && !voiceOverRunning)
     }
 
     /// 唯一的【获取验证码】：identifier、读屏焦点绑定、状态与动作都在这里。发码 42901 限流期内置灰，文字换成还要等多久

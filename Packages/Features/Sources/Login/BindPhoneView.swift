@@ -103,7 +103,8 @@ struct BindPhoneView: View {
                     .keyboardContentTop(Self.topAnchor)
                 }
                 // 大字号的双行操作栏会压缩短屏的拖动距离，交互式收起可能把数字键盘卡在半途。
-                .scrollDismissesKeyboard(dynamicTypeSize.isAccessibilitySize ? .immediately : .interactively)
+                .scrollDismissesKeyboard(controller.enteringCode || dynamicTypeSize.isAccessibilitySize
+                    ? .immediately : .interactively)
                 // 获取验证码已在底栏。键盘弹起时仅在手机号框超出可用区域时滚动，收起时按原位置复位。
                 .keyboardPrimaryScroll(
                     proxy, target: Self.fieldAnchor, top: Self.topAnchor,
@@ -123,6 +124,10 @@ struct BindPhoneView: View {
             }
         }
         .background(CouliColor.backgroundCanvas.ignoresSafeArea())
+        .couliNumericKeyboardDone(text(LoginKeys.keyboardDone), active: focus == .phone || codeFocused) {
+            focus = nil
+            codeFocused = false
+        }
         .couliDialog(isPresented: controller.dialog != nil) {
             dialog
         }

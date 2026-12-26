@@ -21,13 +21,11 @@ extension LoginView {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, CouliSpacing.s4)
-            CodeCells(
-                code: model.codeText,
-                hasError: !model.codeError.isEmpty,
-                label: text(LoginKeys.codeLabel),
-                binding: Binding(get: { model.codeText }, set: model.setCode),
-                focused: $codeFocused
+            VerificationCodeField(
+                text(LoginKeys.codeLabel), text: Binding(get: { model.codeText }, set: model.setCode),
+                focused: $codeFocused, count: CodeInput.length, hasError: !model.codeError.isEmpty
             )
+            .accessibilityIdentifier("login.code")
             // 钉底期间被底栏挡住时滚到栏上沿以上 16pt（FU-LOGIN-KEYBOARD-AVOID-ios r4）；不占布局
             .keyboardPrimaryAnchor(Self.codeAnchor, extends: KeyboardPrimary.margin)
             if !model.codeError.isEmpty {

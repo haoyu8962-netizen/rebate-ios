@@ -10,6 +10,7 @@ public struct LoginView: View {
     @AccessibilityFocusState var getCodeFocused: Bool
     @FocusState var codeFocused: Bool
     @FocusState var phoneFocused: Bool
+    @Environment(\.dynamicTypeSize) var dynamicTypeSize
     /// 软键盘是否弹起（keyboardWillShow / keyboardWillHide 维护）；读屏是否开启（voiceOverStatusDidChange 实时更新）。
     /// 两者决定当前步主按钮是否钉到键盘上方（FU-LOGIN-KEYBOARD-AVOID-ios r3，见 LoginView+Keyboard.swift）。
     @State var keyboardShown = false
@@ -20,7 +21,7 @@ public struct LoginView: View {
     static let voiceOverChanged = UIAccessibility.voiceOverStatusDidChangeNotification
 
     /// 内容列的最大宽度（大屏居中；手机宽度下不起作用）。
-    static let maxContentWidth: CGFloat = 560
+    static let maxContentWidth = CouliPendingTokenMetric.loginColumnWidth
 
     public init(config: LoginPageConfig) {
         _model = StateObject(wrappedValue: LoginViewModel(config: config))
@@ -53,18 +54,23 @@ public struct LoginView: View {
                     .frame(maxWidth: .infinity)
                     .keyboardContentTop(Self.topAnchor)
                 }
-                // 拖动内容即可收起键盘（照钱包各页先例，r4）
-                .scrollDismissesKeyboard(.interactively)
+                // 大字或验证码步的拖动距离短，交互式拖拽可能只收起一部分数字键盘。
+                .scrollDismissesKeyboard(model.step == .code || dynamicTypeSize.isAccessibilitySize
+                    ? .immediately : .interactively)
                 // FU-LOGIN-KEYBOARD-AVOID-ios（D10-2458）：键盘弹起期间当前步主按钮钉在键盘上方；不钉时底栏为空、不占高度
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     pinnedPrimaryBar
                 }
                 // 钉底后正在输入的框被底栏挡住时滚到栏上沿以上（r4）；收起键盘滚回顶部
                 .keyboardPrimaryScroll(proxy, target: inputAnchor, top: Self.topAnchor, active: inputScrollActive,
-                                       barTop: pinnedBarTop)
+                                       barTop: primaryPinned ? pinnedBarTop : nil)
             }
         }
         .background(CouliColor.backgroundCanvas.ignoresSafeArea())
+        .couliNumericKeyboardDone(text(LoginKeys.keyboardDone), active: phoneFocused || codeFocused) {
+            phoneFocused = false
+            codeFocused = false
+        }
         .couliDialog(
             isPresented: model.dialog != nil,
             restoreFocusTo: model.step == .code ? $titleFocused : $getCodeFocused
@@ -132,7 +138,7 @@ public struct LoginView: View {
                 // D10-2762：按 Login-v2 稿用应用图标式 Logo（design/app-icon 正式件，狸橙圆角方块 + 白色图形），
                 // 56×56 定死、不随字号放大；不给读屏文本，读屏跳过
                 CouliLogo(.appIcon)
-                    .frame(width: 56, height: 56)
+                    .frame(width: CouliPendingTokenMetric.loginLogo, height: CouliPendingTokenMetric.loginLogo)
                 Text(verbatim: text(LoginKeys.title))
                     .couliFont(.heading, weight: .couliBold)
                     .foregroundColor(CouliColor.textPrimary)
@@ -146,6 +152,7 @@ public struct LoginView: View {
             pendingInvite
             phoneField
             agreementRow
+                .keyboardRelatedControl("login.keyboard.agreementRow")
             // 键盘收起时【获取验证码】在协议行之下（原位）；键盘弹起时移到底栏，这里不渲染，同一时刻只有一个实例
             if !primaryPinned {
                 getCodeButton
