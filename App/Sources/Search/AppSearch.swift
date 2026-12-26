@@ -205,6 +205,8 @@ final class AppSearch: ObservableObject {
         )
         let trade = trade
         let destinationId = destination.id
+        // 待跟单卡归属在创建其他可选能力前固定。反馈入口检查会读取此刻会话，不能反过来决定卡片归属。
+        let pending = orders?.pendingSlot(for: destination, purchase: purchase, trade: trade)
         let trend = priceTrend(controller)
         let feedback = productFeedback(controller, id: destinationId)
         let favorite = favoriteAction(controller, destination: destination)
@@ -225,7 +227,7 @@ final class AppSearch: ObservableObject {
         page.feedback = feedback
         page.favoriteEntry = favorite?.entry
         page.purchase = purchase
-        page.pendingTrack = orders?.pendingSlot(for: destination, purchase: purchase, trade: trade)
+        page.pendingTrack = pending
         wireProductActions(page, destination: destination)
         // 购买（APP-06b）：open 流程、TradeJump、JumpTip、AuthSheet、link_jump 上报都在 OpenPurchaseController。
         let spm = AppSearchSpm.detail(destination, path: router.path)

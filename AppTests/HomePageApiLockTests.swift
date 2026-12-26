@@ -176,7 +176,8 @@ final class HomePageApiLockTests: XCTestCase {
         let login = "Packages/Features/Sources/Login/"
         let callers = [
             ("LoginView+Code.swift", "LoginWaitCopy.format(seconds: remaining, first: model.step == .phone"),
-            ("BindPhoneView+Fields.swift", "LoginWaitCopy.format(seconds: remaining, first: false"),
+            // #24 test-change：新版绑定页直接使用共享控制器的 resendRemaining，保留对实际入参、模板和插值键的检查。
+            ("BindPhoneView+Fields.swift", "LoginWaitCopy.format(seconds: controller.resendRemaining, first: false"),
         ]
         for (path, invocation) in callers {
             let text = try SourceScan.read(login + path)
