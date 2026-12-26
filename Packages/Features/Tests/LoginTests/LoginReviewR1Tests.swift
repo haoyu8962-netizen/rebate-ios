@@ -59,7 +59,6 @@ final class LoginReviewR1Tests: XCTestCase {
         model.requestCode()
         await waitUntil { model.step == .code }
         model.setCode(code)
-        model.submit()
         await waitUntil { model.loginRateLimited }
         XCTAssertFalse(model.canSubmit)
 
@@ -67,7 +66,12 @@ final class LoginReviewR1Tests: XCTestCase {
         env.advance(seconds: 31)
         model.appeared()
         XCTAssertFalse(model.loginRateLimited, "返回即按当前时钟重算")
-        XCTAssertTrue(model.canSubmit, "登录按钮恢复可用")
+        XCTAssertEqual(model.codeText, "", "失败后不保留验证码")
+        XCTAssertEqual(LoginStubProtocol.requests(path: Paths.login).count, 1, "限流走完不重试")
+        model.setCode(code)
+        XCTAssertTrue(model.submitting, "限流走完重新输入才可提交")
+        await waitUntil { !model.submitting }
+        XCTAssertEqual(LoginStubProtocol.requests(path: Paths.login).count, 2)
     }
 
     // MARK: - R1-04

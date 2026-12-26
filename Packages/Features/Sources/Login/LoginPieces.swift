@@ -44,3 +44,52 @@ struct PlainPiece: View {
             .accessibilityHidden(!primary)
     }
 }
+
+/// 用协议名定位整句里的可访问链接，正文、连接词和注册说明均保留契约原文。
+@MainActor
+struct LoginTerms {
+    let prefix: String
+    let agreement: String
+    let between: String
+    let privacy: String
+    let suffix: String
+
+    var hint: String {
+        String(suffix.drop(while: { $0.isPunctuation }))
+    }
+
+    var punctuation: String {
+        String(suffix.prefix(while: { $0.isPunctuation }))
+    }
+
+    init(_ sentence: String, texts: LoginTexts) {
+        agreement = texts.text(LoginKeys.agreeAgreement)
+        privacy = texts.text(LoginKeys.agreePrivacy)
+        guard let first = sentence.range(of: agreement), let second = sentence[first.upperBound...].range(of: privacy)
+        else {
+            prefix = texts.text(LoginKeys.agreePrefix)
+            between = texts.text(LoginKeys.agreeAnd)
+            suffix = texts.text(LoginKeys.agreeSuffix) + texts.text(LoginKeys.agreeHint)
+            return
+        }
+        prefix = String(sentence[..<first.lowerBound])
+        between = String(sentence[first.upperBound..<second.lowerBound])
+        suffix = String(sentence[second.upperBound...])
+    }
+}
+
+/// BR-TEXT-14 时间向上取整。先减再除，避免极长的服务端等待时间加一档时溢出。
+enum LoginWaitCopy {
+    @MainActor
+    static func format(seconds: Int, first: Bool, texts: LoginTexts) -> String {
+        let key = first ? "login.get_code.wait" : LoginKeys.codeCountdown
+        switch seconds {
+        case 3600...:
+            return texts.format(key + "_hour", ["h": String((seconds - 1) / 3600 + 1)])
+        case 61...:
+            return texts.format(key + "_min", ["m": String((seconds - 1) / 60 + 1)])
+        default:
+            return texts.format(key, ["n": String(max(0, seconds))])
+        }
+    }
+}

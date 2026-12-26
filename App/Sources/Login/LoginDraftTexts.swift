@@ -17,7 +17,6 @@ enum LoginDraftTexts {
         "login.brand": "凑狸",
         "login.close": "关闭",
         "login.back": "返回",
-        "login.settings": "设置",
         "login.title": "手机号登录",
         "login.phone.label": "手机号",
         "login.phone.prefix": "+86",
@@ -28,41 +27,24 @@ enum LoginDraftTexts {
         "login.agree.and": "和",
         "login.agree.privacy": "《隐私政策》",
         "login.agree.suffix": "，",
-        "login.agree.hint": "未注册的手机号验证后自动创建账号",
+        "login.agree.hint": "未注册的手机号验证后将自动注册凑狸账号",
         "login.get_code": "获取验证码",
-        "login.invite.entry": "有邀请码？填写邀请码（选填）",
         "login.other_methods": "其他登录方式",
         "login.apple": "通过 Apple 登录",
-        // LoginAgreeConfirm
-        "login.agree_confirm.title": "请阅读并同意协议",
-        "login.agree_confirm.body_prefix": "登录前请阅读并同意",
-        "login.agree_confirm.body_suffix": "。",
-        "login.agree_confirm.cancel": "取消",
-        "login.agree_confirm.ok": "同意并继续",
         // LoginCode / LoginCodeInvite
         "login.code.title": "输入验证码",
         "login.code.sent_to": "验证码已发送至 {phone}",
         "login.code.label": "验证码",
-        "login.code.countdown": "{n} 秒后可重新获取",
         "login.code.resend": "重新获取",
         // 「继续输入验证码」独立入口（APP-05a 共性 16；设计稿没有这个入口，措辞待定稿）
         "login.code.continue": "已收到验证码？继续输入",
-        "login.invite.label": "邀请码（选填）",
-        "login.invite.placeholder": "6 位邀请码",
-        "login.invite.clear": "清除邀请码",
-        // ---- APP-17c：登录页顶部待绑定码小字行（措辞照规划 BR-TEXT-14 表 C 原文；2026-10-19 起旁边不显示告知句）
-        "login.pending_invite": "已识别好友邀请码 {code}",
-        "login.pending_invite.remove": "移除",
-        "login.submit": "登录",
         // LoginCodeBlocked（标题用 error.44001；说明句 BR-TEXT-14 表 C 已有措辞）
-        "login.risk_blocked.desc": "账号没有创建，填写的手机号保留在本页，验证码需要重新获取。如有疑问，可以联系客服申诉，客服核实后会帮你登记。",
         "login.risk_blocked.ok": "知道了",
         "cs.appeal_entry": "联系客服申诉",
         // LoginDeletionProcessing（标题用 error.10007）
         "login.deletion.body": "这个账号正在注销，注销完成前不能登录。注销自提交起 15 个工作日内完成，完成后可以用同一手机号重新注册。如有疑问，可以联系客服。",
         "login.deletion.cs": "联系客服",
         "login.deletion.ok": "知道了",
-        // LoginInviteBound / LoginInviteFailed（BR-INV-06 细则：42901 另有一句）
         // ---- APP-05b：第三方登录区（Login 画板「其他登录方式」）、provider 名（{provider_name}）
         "login.wechat": "微信登录",
         "login.wechat.short": "微信",

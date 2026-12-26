@@ -52,7 +52,7 @@ final class OAuthBindPhoneSmokeTests: XCTestCase {
         if shots {
             save(app, "Login-wechat-agree-confirm")
         }
-        app.buttons["同意并继续"].tap()
+        app.buttons["同意并登录"].tap()
         XCTAssertTrue(app.buttons["去绑定"].waitForExistence(timeout: 10), "第三方新号没有弹绑手机引导")
         XCTAssertTrue(element(app, "login.page").waitForNonExistence(timeout: 10), "登录页已关闭")
     }
@@ -87,7 +87,7 @@ final class OAuthBindPhoneSmokeTests: XCTestCase {
         type(app, "bindPhone.phone", phone)
         app.buttons["bindPhone.getCode"].tap()
         XCTAssertTrue(
-            app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "秒后重新获取")).firstMatch
+            app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "秒后可重新获取")).firstMatch
                 .waitForExistence(timeout: 10), "发码后没有倒计时"
         )
         type(app, "bindPhone.code", code)
@@ -239,8 +239,8 @@ final class OAuthBindPhoneSmokeTests: XCTestCase {
             _ = reveal(app, "login.wechat")
             save(app, "\(prefix)Login-wechat")
             element(app, "login.wechat").tap()
-            XCTAssertTrue(app.buttons["同意并继续"].waitForExistence(timeout: 5))
-            app.buttons["同意并继续"].tap()
+            XCTAssertTrue(app.buttons["同意并登录"].waitForExistence(timeout: 5))
+            app.buttons["同意并登录"].tap()
             XCTAssertTrue(app.buttons["去绑定"].waitForExistence(timeout: 10))
             save(app, "\(prefix)LoginBindPhoneGuide")
             toBindPhone(app)

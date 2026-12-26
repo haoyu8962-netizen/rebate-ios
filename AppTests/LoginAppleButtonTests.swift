@@ -213,8 +213,8 @@ final class LoginAppleButtonTests: MeTestCase {
         XCTAssertTrue(requests("POST", Self.attempts).isEmpty, "没同意协议就发了请求")
         XCTAssertFalse(apple.authorizing)
 
-        let confirm = try XCTUnwrap(A11yTree.elements(canvas.window).first { $0.isButton && $0.label == "同意并继续" },
-                                    "确认框没有【同意并继续】")
+        let confirm = try XCTUnwrap(A11yTree.elements(canvas.window).first { $0.isButton && $0.label == "同意并登录" },
+                                    "确认框没有【同意并登录】")
         XCTAssertTrue(A11yTree.activate(confirm))
         await waitUntil("同意后没有拉起授权") { self.apple.authorizing }
         XCTAssertEqual(requests("POST", Self.attempts).count, 1)
@@ -284,6 +284,7 @@ final class LoginAppleButtonTests: MeTestCase {
 
     // MARK: - 截图基准（浅、深两态；录缺图要设 COULI_RECORD_SNAPSHOTS=1，平时只比对）
 
+    /// #24 test-change：APP-17 定稿去掉设置、手动邀请码入口；整句协议、官方按钮的样式和两态分别断言。
     func testLoginPageSnapshots() async throws {
         for dark in [false, true] {
             let canvas = await mount(dark: dark)

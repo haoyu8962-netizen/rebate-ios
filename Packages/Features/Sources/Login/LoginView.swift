@@ -2,15 +2,12 @@ import DesignSystem
 import SwiftUI
 import UIKit
 
-/// 短信登录页（Login / LoginAgreeConfirm / LoginCode / LoginCodeBlocked / LoginCodeInvite / LoginSessionExpired /
-/// LoginDeletionProcessing 画板）。读屏顺序按 A11yFocusLogin：关闭 → 设置 → 标题 → 手机号（含 +86）→ 清除 → 协议复选框
-/// （提示为自动注册说明）→《用户协议》→《隐私政策》→ 获取验证码 → 邀请码入口 → 其他登录方式 → 第三方按钮 → 登录遇到问题；
-/// 品牌方块是装饰。进入页面焦点落在标题，不自动弹键盘。
+/// Login-v2。手机号步确认协议，只有用户明确带来的待绑定码才显示在此处。
+/// 验证码步输满提交，保留返回、纠错、重发和帮助。
 public struct LoginView: View {
     @StateObject var model: LoginViewModel
     @AccessibilityFocusState var titleFocused: Bool
     @AccessibilityFocusState var getCodeFocused: Bool
-    @AccessibilityFocusState var submitFocused: Bool
     @FocusState var codeFocused: Bool
     @FocusState var phoneFocused: Bool
     /// 软键盘是否弹起（keyboardWillShow / keyboardWillHide 维护）；读屏是否开启（voiceOverStatusDidChange 实时更新）。
@@ -70,7 +67,7 @@ public struct LoginView: View {
         .background(CouliColor.backgroundCanvas.ignoresSafeArea())
         .couliDialog(
             isPresented: model.dialog != nil,
-            restoreFocusTo: model.step == .code ? $submitFocused : $getCodeFocused
+            restoreFocusTo: model.step == .code ? $titleFocused : $getCodeFocused
         ) {
             dialog
         }
@@ -121,16 +118,6 @@ public struct LoginView: View {
             .accessibilityLabel(Text(verbatim: text(model.step == .code ? LoginKeys.back : LoginKeys.close)))
             .accessibilityIdentifier("login.close")
             Spacer()
-            if !restricted {
-                Button(action: model.config.onSettings) {
-                    Text(verbatim: text(LoginKeys.settings))
-                        .couliFont(.body, weight: .couliMedium)
-                        .foregroundColor(CouliColor.brandEmphasis)
-                        .couliHitTarget()
-                }
-                .buttonStyle(CouliPlainButtonStyle())
-                .accessibilityIdentifier("login.settings")
-            }
         }
         .padding(.leading, CouliSpacing.s2)
         .padding(.trailing, CouliSpacing.s3)
@@ -156,6 +143,7 @@ public struct LoginView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.top, CouliSpacing.s4)
+            pendingInvite
             phoneField
             agreementRow
             // 键盘收起时【获取验证码】在协议行之下（原位）；键盘弹起时移到底栏，这里不渲染，同一时刻只有一个实例
@@ -165,13 +153,6 @@ public struct LoginView: View {
             if model.canContinueCode {
                 // 共性 16：「继续输入验证码」独立入口，不以能否重发为条件。
                 textButton(LoginKeys.codeContinue, id: "login.continueCode", action: model.continueCode)
-            }
-            if !restricted {
-                if model.inviteOpen {
-                    inviteField
-                } else {
-                    textButton(LoginKeys.inviteEntry, id: "login.inviteEntry") { model.inviteOpen = true }
-                }
             }
             Spacer(minLength: CouliSpacing.s8)
             if !model.providers.isEmpty {

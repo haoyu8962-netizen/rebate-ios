@@ -130,7 +130,6 @@ final class PendingInviteApp17cWiringTests: MeTestCase {
         await waitUntil("没有进验证码步") { model.step == .code }
         let before = requests("POST", "/v1/auth/login/sms").count
         model.setCode("123456")
-        model.submit()
         await waitUntil("登录请求没有发出") { requests("POST", "/v1/auth/login/sms").count == before + 1 }
         await waitUntil("登录没有结算") { !model.submitting }
         return model

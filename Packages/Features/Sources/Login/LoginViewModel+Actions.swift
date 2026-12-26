@@ -7,6 +7,8 @@ extension LoginViewModel {
 
     /// 【获取验证码】/【重新获取】。
     public func requestCode() {
+        guard acceptingInput, !sending, !submitting, dialog == nil, oauthProvider == nil else { return }
+        now = service.now
         let phone = PhoneNumber.normalize(phoneText)
         guard let normalized = phone.normalized else {
             phoneError = text("error.20001.phone_invalid")
@@ -17,7 +19,7 @@ extension LoginViewModel {
         if step == .phone, service.hasReceivedCode(phoneText), remaining > 0 || sendRateLimited {
             // 共性 5：这个号码成功发码的倒计时还没到（例如从验证码页返回、号码没改）：不再发码，回验证码步继续输入已收到的码。
             // 共性 12：发码处于限流期，但这个号码在有效期内收到过码：照样进验证码步，只是不能再发码。
-            enterCodeStep(normalized)
+            continueCode()
             return
         }
         guard !sendRateLimited else { return }
@@ -42,10 +44,13 @@ extension LoginViewModel {
 
     func sendCode() {
         guard !sending else { return }
+        let generation = inputGeneration
+        let phone = phoneText
         sending = true
         Task { @MainActor [weak self] in
-            guard let self else { return }
-            let outcome = await service.sendCode(phoneText)
+            guard let self, generation == inputGeneration else { return }
+            let outcome = await service.sendCode(phone)
+            guard generation == inputGeneration else { return }
             sending = false
             handleSend(outcome)
         }
@@ -54,28 +59,20 @@ extension LoginViewModel {
     func handleSend(_ outcome: SendCodeOutcome) {
         switch outcome.stateRaw {
         case SmsCountdown.stateSent, SendCodeOutcome.countdownActive:
+            resendNeeded = false
             if step == .code {
+                codeText = ""
                 codeError = ""
                 startTicking()
             } else {
                 enterCodeStep(outcome.phone ?? "")
             }
         case SmsCountdown.stateRateLimited:
-            // 共性 11：只禁用发码入口；登录按钮照常（仍有效的验证码可以提交）。禁用截止已由 LoginService 按号码记下（共性 21）。
-            startTicking()
-            if step == .phone, outcome.hasReceivedCode, let phone = outcome.phone {
-                enterCodeStep(phone)
-            }
-            if step == .phone {
-                // D10-2773：留在手机号步时不弹轻提示，改由框下常驻说明（login.rateLimitNotice）承担；只在真正收到 42901 的
-                // 这一下播报一次常驻说明文字（关页重进、换回仍在限流的号码时不播），不移焦。
-                if sendRateLimited {
-                    announce(text(LoginKeys.rateLimited))
-                }
-            } else {
-                // 验证码步（含有效期内收到过码、从手机号步直接进来的）照旧轻提示。
-                showToast(outcome.textKey, outcome.trace6)
-            }
+            showSendLimit(outcome)
+        case "risk_blocked":
+            dialog = .blockedSending(outcome.textKey ?? "error.44001")
+        case "network_error":
+            showToast(LoginKeys.networkRetry, "")
         case LoginOutcome.stale, LoginOutcome.busy:
             break
         default:
@@ -84,6 +81,24 @@ extension LoginViewModel {
             if step == .phone, outcome.hasReceivedCode, let phone = outcome.phone {
                 enterCodeStep(phone)
             }
+        }
+    }
+
+    private func showSendLimit(_ outcome: SendCodeOutcome) {
+        // 共性 11：只禁用发码入口；有效的验证码仍可提交。禁用截止已由 LoginService 按号码记下（共性 21）。
+        startTicking()
+        if step == .phone, outcome.hasReceivedCode, let phone = outcome.phone {
+            enterCodeStep(phone)
+        }
+        if step == .phone {
+            // D10-2773：留在手机号步时不弹轻提示，改由框下常驻说明（login.rateLimitNotice）承担；只在真正收到 42901 的
+            // 这一下播报一次常驻说明文字（关页重进、换回仍在限流的号码时不播），不移焦。
+            if sendRateLimited {
+                announce(text(LoginKeys.rateLimited))
+            }
+        } else {
+            // 验证码步（含有效期内收到过码、从手机号步直接进来的）照旧轻提示。
+            showToast(outcome.textKey, outcome.trace6)
         }
     }
 
@@ -104,34 +119,37 @@ extension LoginViewModel {
     }
 
     public func continueCode() {
-        guard let normalized = PhoneNumber.normalize(phoneText).normalized, canContinueCode else { return }
-        enterCodeStep(normalized)
+        guard let normalized = PhoneNumber.normalize(phoneText).normalized, canContinueCode,
+              acceptingInput, dialog == nil, !sending, !submitting else { return }
+        // 重新进登录页时只复用短信的有效期。先在手机号页取得本次同意，不沿用上次页面的同意。
+        withAgreement { [weak self] in
+            guard let self, PhoneNumber.normalize(phoneText).normalized == normalized, canContinueCode else { return }
+            enterCodeStep(normalized)
+        }
     }
 
     // MARK: - 登录
 
-    public func submit() {
-        guard canSubmit else { return }
-        withAgreement { [weak self] in
-            self?.login()
-        }
-    }
-
     func login() {
+        guard canSubmit, let consent = agreement.consentAtMillis else { return }
         submitting = true
+        let generation = inputGeneration
+        let phone = phoneText
+        let code = codeText
         let restricted = config.restricted
         Task { @MainActor [weak self] in
-            guard let self else { return }
+            guard let self, generation == inputGeneration, acceptingInput, step == .code, agreed else { return }
             let outcome = await service.login(
-                phone: phoneText, code: codeText, consentAtMillis: agreement.consentAtMillis,
-                invite: restricted ? "" : inviteText, restricted: restricted
+                phone: phone, code: code, consentAtMillis: consent, invite: "", restricted: restricted
             )
+            guard generation == inputGeneration else { return }
             submitting = false
             handleLogin(outcome)
         }
     }
 
     func handleLogin(_ outcome: LoginOutcome) {
+        codeText = ""
         switch outcome.stateRaw {
         case LoginOutcome.loggedIn:
             ticker?.cancel()
@@ -142,16 +160,18 @@ extension LoginViewModel {
         case "code_error", "code_expired", "field_error":
             handleFieldError(outcome)
         case SmsCountdown.stateRateLimited:
-            // 共性 11：登录收到 42901 只禁用登录按钮。
+            // 共性 11：登录收到 42901 只阻止提交，不影响重发。
             limits.limitLogin(now: service.now, millis: outcome.disableMillis)
             startTicking()
             showToast(outcome.textKey, outcome.trace6)
         case "registration_blocked":
             // LoginCodeBlocked：不建号，手机号保留，验证码清空需重新获取（BR-ID-05、BR-TEXT-14 login.risk_blocked.desc）。
-            codeText = ""
+            resendNeeded = true
             dialog = .blocked(outcome.textKey ?? "error.44001")
         case "deletion_processing":
             dialog = .deletionProcessing
+        case "network_error":
+            showToast(LoginKeys.networkRetry, "")
         case "force_update":
             // 10405：网络层已进强更状态；App 提示先更新，关闭登录页回到强更页。
             ticker?.cancel()

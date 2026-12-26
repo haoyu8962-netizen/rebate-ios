@@ -126,7 +126,7 @@ extension BindPhoneView {
     var sendTitle: String {
         let remaining = controller.resendRemaining
         return remaining > 0
-            ? texts.format(BindPhoneKeys.countdown, ["n": String(remaining)]) : text(LoginKeys.getCode)
+            ? LoginWaitCopy.format(seconds: remaining, first: false, texts: texts) : text(LoginKeys.getCode)
     }
 
     /// 【获取验证码】：`boxed` 留在验证码框内右侧（与正常字号同样的强调色字，按最长文案占宽）；否则在框下方，
@@ -135,7 +135,7 @@ extension BindPhoneView {
         if boxed {
             Button(action: controller.sendCode) {
                 ZStack {
-                    Text(verbatim: texts.format(BindPhoneKeys.countdown, ["n": "88"]))
+                    Text(verbatim: LoginWaitCopy.format(seconds: 3600 * 88, first: false, texts: texts))
                         .couliFont(.body, monospacedDigits: true)
                         .hidden()
                     Text(verbatim: sendTitle)

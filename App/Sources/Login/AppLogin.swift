@@ -26,6 +26,7 @@ final class AppLogin: ObservableObject {
     let client: ApiClient
     let routing: AppRouting
     let texts = AppLoginTexts()
+    weak var appConfig: AppConfig?
     private var sessionExpiredPending = false
     /// 剪贴板识别（APP-07）：登录页邀请码【粘贴】（CouliApp 创建后接上）。
     weak var clipboard: AppClipboard?
@@ -212,9 +213,18 @@ final class AppLogin: ObservableObject {
         config.oauth = oauth
         let router = routing.router
         config.onClose = { router.removeRoute(RoutePolicy.login) }
-        config.onSettings = { router.open(RouteRequest(route: "Settings", from: .inApp)) }
-        // login.help_entry：help_links.login_help 未配置时打开帮助中心首页（BR-TEXT-14 表 C）。TODO(N-26)：接 help_links。
-        config.onHelp = { router.open(RouteRequest(route: "Help", from: .inApp)) }
+        if !restricted {
+            config.inviteRewards = appConfig?.$snapshotJson
+                .map { AppLogin.inviteReward(in: $0) }
+                .removeDuplicates()
+                .eraseToAnyPublisher()
+            config.onHelp = { [weak self] in
+                guard let self, sceneActive, !routing.mustShowForceUpdate, router.path.last?.route == RoutePolicy.login
+                else { return }
+                let article = Self.helpParams(in: appConfig?.store.value(key: "help_links.login_help"))
+                router.open(RouteRequest(route: "Help", values: article, from: .inApp))
+            }
+        }
         config.onAgreement = { type in
             let request = RouteRequest(route: "Agreement", values: ["type": .string(type)], from: .inApp)
             if restricted {
@@ -265,5 +275,28 @@ final class AppLogin: ObservableObject {
         let service = service
         let task = Task { @MainActor in await service.logout(owner: owner) }
         return await task.value
+    }
+}
+
+extension AppLogin {
+    /// 下发的求助入口只接受 Help.article_id，失效或未配置时仍可访问帮助中心。不执行其它目标和参数。
+    static func helpParams(in link: String?) -> [String: JSONValue] {
+        guard let link,
+              let object = try? JSONSerialization.jsonObject(with: Data(link.utf8)) as? [String: Any],
+              object["route"] as? String == "Help",
+              let params = object["params"] as? [String: Any], let id = params["article_id"] as? String,
+              !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [:] }
+        return ["article_id": .string(id)]
+    }
+
+    /// BR-INV-24 ⑨。开关和金额必须来自同一份配置，布尔、字符串或小数都不能当作整数分。
+    static func inviteReward(in snapshot: String) -> String? {
+        guard let config = try? JSONSerialization.jsonObject(with: Data(snapshot.utf8)) as? [String: Any],
+              let invite = config["invite"] as? [String: Any],
+              let enabled = invite["reward_enabled"] as? NSNumber, CFGetTypeID(enabled) == CFBooleanGetTypeID(),
+              enabled.boolValue, let amount = invite["reward_amount_fen"] as? NSNumber,
+              CFGetTypeID(amount) != CFBooleanGetTypeID(), !CFNumberIsFloatType(amount),
+              let fen = Int64(amount.stringValue), fen > 0 else { return nil }
+        return LoginDraftTexts.format("invite.reward.tip", ["amount": CouliFormat.money(fen: fen)])
     }
 }

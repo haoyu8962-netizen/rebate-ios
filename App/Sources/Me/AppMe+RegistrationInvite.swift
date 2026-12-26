@@ -43,6 +43,7 @@ final class RegistrationInvite {
 
 extension AppMe {
     func wireRegistrationInvite(_ login: AppLogin) {
+        login.appConfig = config
         login.service.onNewPhoneAccount = { [weak self] generation, reason, delay in
             _ = self?.prepareRegistrationInvite(generation, error: reason, retryAfter: delay)
         }

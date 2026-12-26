@@ -2,7 +2,7 @@ import XCTest
 
 /// FU-IOS-BINDPHONE-LAYOUT（D10-1223）UI 判据：负责人截图的场景（320 宽 + 200%）与 AXXXL，真实 App（Debug + 假服务）走到绑手机页。
 /// ① 手机号输入框是单行框、高度不到验证码框（同为 title 字号的单行框）的 1.5 倍（kick 第 6 条「钉住手机号输入框只有一行高」）；
-/// ④「获取验证码」「N 秒后重新获取」放不下、换到输入框下方时，要有按钮外观（左或右缘有连续的描边 / 底色），点击区 ≥ 44×44pt。
+/// ④「获取验证码」「N 秒后可重新获取」放不下、换到输入框下方时，要有按钮外观（左或右缘有连续的描边 / 底色），点击区 ≥ 44×44pt。
 /// 进程内的四档、顶栏、组件一致判据在 AppTests/BindPhoneLayoutTests.swift。
 @MainActor
 final class BindPhoneLayoutUITests: XCTestCase {
@@ -45,9 +45,9 @@ final class BindPhoneLayoutUITests: XCTestCase {
             app.swipeUp()
         }
         button.tap()
-        let countdown = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "秒后重新获取")).firstMatch
+        let countdown = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "秒后可重新获取")).firstMatch
         XCTAssertTrue(countdown.waitForExistence(timeout: 10), "[\(tier)] 发码后没有倒计时")
-        checkCodeButton(app, button, tier: tier, state: "N 秒后重新获取")
+        checkCodeButton(app, button, tier: tier, state: "N 秒后可重新获取")
     }
 
     /// ④ 命中区 ≥ 44×44；换到输入框下方（按钮上沿不高于验证码框下沿）时，按钮框左缘或右缘 0.5～4.5pt 内有一列在竖直中段
@@ -137,8 +137,8 @@ final class BindPhoneLayoutUITests: XCTestCase {
         ShellTabBar.tap(app, "订单")
         XCTAssertTrue(element(app, "login.page").waitForExistence(timeout: 10), "游客点订单没有进登录页")
         reveal(app, "login.wechat").tap()
-        XCTAssertTrue(app.buttons["同意并继续"].waitForExistence(timeout: 5), "未勾选时没有弹确认框")
-        app.buttons["同意并继续"].tap()
+        XCTAssertTrue(app.buttons["同意并登录"].waitForExistence(timeout: 5), "未勾选时没有弹确认框")
+        app.buttons["同意并登录"].tap()
         let bind = app.buttons["去绑定"]
         XCTAssertTrue(bind.waitForExistence(timeout: 10), "第三方新号没有弹绑手机引导")
         if !bind.isHittable {

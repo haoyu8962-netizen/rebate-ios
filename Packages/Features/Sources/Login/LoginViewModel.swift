@@ -16,8 +16,12 @@ public final class LoginViewModel: ObservableObject {
     @Published public var step: Step = .phone
     @Published public internal(set) var phoneText = ""
     @Published public internal(set) var codeText = ""
-    @Published public var inviteText = ""
-    @Published public var inviteOpen = false
+    @Published public private(set) var inviteReward: String?
+    @Published public internal(set) var resendNeeded = false
+    @Published public internal(set) var confirmOAuth = false
+    /// 键盘自动填入后到异步任务真正开始前也可能已返回或离页。
+    var inputGeneration = 0
+    var acceptingInput = true
     @Published public internal(set) var agreed = false
     @Published public internal(set) var sending = false
     @Published public internal(set) var submitting = false
@@ -70,6 +74,9 @@ public final class LoginViewModel: ObservableObject {
         let service = config.service
         agreement = AgreementState(clock: { MainActor.assumeIsolated { service.now } })
         now = service.now
+        if !config.restricted {
+            config.inviteRewards?.assign(to: &$inviteReward)
+        }
         pendingWatch = service.pendingInvite?.objectWillChange.sink { [weak self] _ in
             MainActor.assumeIsolated { self?.objectWillChange.send() }
         }
@@ -119,7 +126,8 @@ public final class LoginViewModel: ObservableObject {
     }
 
     public var canSubmit: Bool {
-        CodeInput.accept(codeText).complete && !loginRateLimited && !submitting
+        step == .code && acceptingInput && agreed && agreement.consentAtMillis != nil && dialog == nil
+            && !resendNeeded && !submitting && !sending && !loginRateLimited && CodeInput.accept(codeText).complete
     }
 
     func startTicking() {
@@ -164,6 +172,8 @@ public final class LoginViewModel: ObservableObject {
 
     /// 页面消失（兜底）：停计时、作废本次尝试。确定出栈的同步出口在 RouterLoginHost.watchLoginPage（共性 9）。
     public func disappeared() {
+        acceptingInput = false
+        invalidateInput()
         ticker?.cancel()
         ticker = nil
         service.invalidateAttempt()
@@ -173,6 +183,8 @@ public final class LoginViewModel: ObservableObject {
 
     public func setPhone(_ value: String) {
         guard value != phoneText else { return }
+        invalidateInput()
+        resendNeeded = false
         phoneText = value
         phoneError = ""
         // 换号：作废在途发码（旧号的结果不再改页面）。
@@ -190,16 +202,28 @@ public final class LoginViewModel: ObservableObject {
         setPhone("")
     }
 
+    /// 短信自动填充、整段粘贴和逐位输入用同一入口。只因用户这次输入刚好输满而提交，不在计时恢复时重放。
     public func setCode(_ value: String) {
+        guard acceptingInput, step == .code, agreed, dialog == nil, !sending, !submitting, !resendNeeded else { return }
+        now = service.now
+        if loginRateLimited {
+            showToast(LoginKeys.rateLimited, "")
+            return
+        }
         let clean = CodeInput.sanitize(value)
-        if clean != codeText {
-            codeText = clean
-            codeError = ""
+        guard clean != codeText else { return }
+        codeText = clean
+        codeError = ""
+        if canSubmit {
+            login()
         }
     }
 
-    public var inviteDecision: InviteDecision {
-        InviteField.decide(inviteText, context: ["restricted": config.restricted])
+    func invalidateInput() {
+        inputGeneration += 1
+        codeText = ""
+        submitting = false
+        sending = false
     }
 
     // MARK: - 协议
@@ -214,12 +238,13 @@ public final class LoginViewModel: ObservableObject {
     }
 
     /// 未勾选时弹 LoginAgreeConfirm；同意后记下点击时刻并继续 next。
-    func withAgreement(_ next: @escaping () -> Void) {
+    func withAgreement(oauth: Bool = false, _ next: @escaping () -> Void) {
         agreement.tapLogin()
         if agreement.consumeProceed() {
             next()
             return
         }
+        confirmOAuth = oauth
         afterConfirm = next
         dialog = .agreeConfirm
     }
@@ -260,8 +285,8 @@ public final class LoginViewModel: ObservableObject {
 
     public func backToPhone() {
         service.invalidateAttempt()
+        invalidateInput()
         step = .phone
-        codeText = ""
         codeError = ""
     }
 
@@ -274,6 +299,7 @@ public final class LoginViewModel: ObservableObject {
 
     /// 页面出现（含从协议页等返回）：立即按当前时钟与截止时间重算倒计时与限流状态；还有没走完的就重启计时（共性 20）。
     public func appeared() {
+        acceptingInput = true
         now = service.now
         // 离开期间走完的限流不补播（D10-2767）。
         limitTracked = sendRateLimited
