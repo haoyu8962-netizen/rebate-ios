@@ -9,8 +9,8 @@ final class HomeVisualFeedWindowUITests: HomeVisualUITestCase {
     private static let count = 80
 
     func testRowsRestoredFromPlaceholdersAreReadableAndOpenTheirProduct() throws {
-        // 借 no_rebate_feed 场景（App 按普通首页装配、停稳即就绪；launch 不按 4 件信息流核对区段件数），信息流再换成 80 件
-        try launch(.standard(scene: "no_rebate_feed", level: "member"),
+        // #24 test-change BR-PRICE-08：用 80 件可展示的正常商品，启动时同时核对件数。无返利隐藏另测。
+        try launch(.standard(scene: "normal", level: "member"),
                    overrides: HomeVisualRequestOverrides(longFeed: Self.count))
         let list = element("home.list")
         let first = element("home.product.feed.0")

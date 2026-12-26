@@ -67,6 +67,11 @@ enum HomeVisualFiles {
                     cards[index]["rebate_max_fen"] = 9999999
                     cards[index]["est_net_price_fen"] = 1111111
                 } else {
+                    // #24 test-change BR-PRICE-08：普通无返利卡退出首页。淘礼金例外仅给淘宝，保留其他平台的原始正常卡。
+                    if item.scene.hasPrefix("no_rebate_tlj_") {
+                        guard cards[index]["platform"] as? String == "taobao" else { continue }
+                        cards[index]["tlj"] = ["amount_fen": 100, "remain": 5, "kind": "ours"] as [String: Any]
+                    }
                     cards[index]["coupon_fen"] = 0
                     cards[index]["final_price_fen"] = cards[index]["price_fen"]
                     cards[index]["rebate_basis"] = "no_rebate"
@@ -121,7 +126,7 @@ class HomeVisualUITestCase: XCTestCase {
         XCTAssertEqual(state.unexpectedRequests, 0, "所有图片和 API 必须使用本机替身")
         if ["normal", "rank"].contains(item.scene) {
             XCTAssertEqual(state.sectionCounts, ["icons": 10, "scroll": 3, "activities": item.level == "member" ? 2 : 1,
-                                                 "grid": 2, "feed": 4])
+                                                 "grid": 2, "feed": overrides.longFeed ?? 4])
         }
     }
 

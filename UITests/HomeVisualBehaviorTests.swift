@@ -117,9 +117,24 @@ final class HomeVisualBehaviorTests: HomeVisualUITestCase {
         keepTree("main-native-and-scroll")
     }
 
+    // #24 test-change BR-PRICE-08。三处普通无返利商品必须收起，其他两处仍可展示。
+    func testOrdinaryNoRebateCardsAreRemovedOnAllThreeSurfaces() throws {
+        let counts = ["scroll": 3, "grid": 2, "feed": 4]
+        for kind in counts.keys.sorted() {
+            try launch(.standard(scene: "no_rebate_" + kind))
+            let state = try diagnostics()
+            XCTAssertEqual(state.sectionCounts[kind] ?? 0, 0)
+            XCTAssertFalse(element("home.product.\(kind).0").exists)
+            XCTAssertFalse(element("home.info.\(kind).0").exists)
+            for (other, count) in counts where other != kind {
+                XCTAssertEqual(state.sectionCounts[other], count)
+            }
+        }
+    }
+
     func testNoRebateInfoActuallyOpensOnAllThreeCardKinds() throws {
         for kind in ["scroll", "grid", "feed"] {
-            try launch(.standard(scene: "no_rebate_" + kind))
+            try launch(.standard(scene: "no_rebate_tlj_" + kind))
             let info = try reveal("home.info.\(kind).0")
             assertHit(info)
             // 诊断（整套跑 feed 偶发点进详情页）：点按前留整屏截图与 i / 父卡 / 窗口 / 底栏的位置，判断是点偏还是被父卡抢点

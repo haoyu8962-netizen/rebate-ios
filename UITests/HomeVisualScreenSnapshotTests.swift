@@ -121,7 +121,8 @@ final class HomeVisualScreenSnapshotTests: HomeVisualUITestCase {
             try alignForSnapshot("home.product.\(kind).0", tolerance: Self.samePixel)
             snapshot(name: "stress-\(kind)-w\(width)", maskTabBar: true, testName: baseline)
         }
-        try launch(.standard(scene: "no_rebate_" + kind))
+        // #24 test-change BR-PRICE-08：无返利展开截图仅测合法展示的淘宝礼金卡，保留同屏其他正常商品。
+        try launch(.standard(scene: "no_rebate_tlj_" + kind))
         let info = try revealFullyVisible("home.info.\(kind).0")
         info.tap()
         XCTAssertTrue(element("home.info.content.\(kind).0").waitForExistence(timeout: 5))
