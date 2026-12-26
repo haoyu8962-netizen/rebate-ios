@@ -364,6 +364,9 @@ private extension CouliApp {
                                     nil
                                     #endif
                                 }, timers: timers, clock: clock, images: images, bundled: bundled)
+        if let products = web.trade?.products {
+            home.connect(products: products)
+        }
         home.clipboard = clipboard
         home.track = { [tracker = web.tracker] event in _ = tracker.track(event) }
         #if DEBUG

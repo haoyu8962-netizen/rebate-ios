@@ -6,6 +6,7 @@ import Foundation
 import Generated
 import HomeCore
 import Privacy
+import ProductSearch
 import Router
 import UIKit
 
@@ -60,6 +61,9 @@ import UIKit
     var updatePrompt = false
     var forced = false
     var clipboardPrompt = false
+    private weak var products: ProductSession?
+    private var productObservation: SearchObservation?
+    let productChanges = PassthroughSubject<Void, Never>()
     private var clipboardObservation: AnyCancellable?
     private var subscriptions: Set<AnyCancellable> = []
     #if DEBUG
@@ -149,31 +153,36 @@ import UIKit
         let fixed = snapshot ?? identity.snapshot()
         let fixedEnvironment = environmentId ?? currentEnvironmentId
         let basic = privacy.state.decision == .basicMode
-        return HomeDeps(port: port, articles: api, lkg: storage.lkg, prefs: storage.prefs, signals: signals,
-                        timers: timers, clock: clock, images: images, bundled: bundled, appVersion: appVersion,
-                        gate: gate, dedupe: .shared, track: { [weak self] in self?.track($0) },
-                        open: { [weak self] tap in self?.routing.router.open(RouteRequest(
-                            route: tap.target.route,
-                            values: tap.target.params ?? [:],
-                            from: .inApp
-                        )) },
-                        forceUpdate: { [weak update] in update?.onServerForced() }, text: HomeDraftTexts.text,
-                        identityCheck: { [weak self] in
-                            guard let self, environment.current.id == fixedEnvironment,
-                                  (self.privacy.state.decision == .basicMode) == basic else { return .stale }
-                            if basic {
-                                return .current
-                            }
-                            let now = identity.snapshot()
-                            return AppIdentity.check(matchesNow: now.mark == fixed.mark,
-                                                     fixed: FixedIdentity(key: AppIdentity.ownerKey(
+        var deps = HomeDeps(port: port, articles: api, lkg: storage.lkg, prefs: storage.prefs, signals: signals,
+                            timers: timers, clock: clock, images: images, bundled: bundled, appVersion: appVersion,
+                            gate: gate, dedupe: .shared, track: { [weak self] in self?.track($0) },
+                            open: { [weak self] tap in self?.routing.router.open(RouteRequest(
+                                route: tap.target.route,
+                                values: tap.target.params ?? [:],
+                                from: .inApp
+                            )) },
+                            forceUpdate: { [weak update] in update?.onServerForced() }, text: HomeDraftTexts.text,
+                            identityCheck: { [weak self] in
+                                guard let self, environment.current.id == fixedEnvironment,
+                                      (self.privacy.state.decision == .basicMode) == basic else { return .stale }
+                                if basic {
+                                    return .current
+                                }
+                                let now = identity.snapshot()
+                                return AppIdentity.check(matchesNow: now.mark == fixed.mark,
+                                                         fixed: FixedIdentity(key: AppIdentity.ownerKey(
+                                                             account: fixed.account,
+                                                             fixed,
+                                                             cleared: 0
+                                                         ),
                                                          account: fixed.account,
-                                                         fixed,
-                                                         cleared: 0
-                                                     ),
-                                                     account: fixed.account, known: fixed.known),
-                                                     now: now, cleared: 0)
-                        }, configVersion: { [weak config] in Self.configVersion(config) })
+                                                         known: fixed.known),
+                                                         now: now, cleared: 0)
+                            }, configVersion: { [weak config] in Self.configVersion(config) })
+        if snapshot != nil {
+            deps.productFields = { [weak self] fields in self?.productFields(fields) }
+        }
+        return deps
     }
 
     func checkSession() {
@@ -292,5 +301,25 @@ extension AppHome {
     /// sdui_card_error 的诊断字段 config_version（03 §4.7）：生效配置（current → LKG → 包内）的 config_version，取不到为 unknown。
     static func configVersion(_ config: AppConfig?) -> String {
         EventDiagnostics.configVersion(configJson: config?.store.snapshotJson ?? "{}")
+    }
+}
+
+extension AppHome {
+    func connect(products: ProductSession) {
+        productObservation?.cancel()
+        self.products = products
+        productObservation = products.observe { [weak self] key in
+            self?.controller.refreshProducts(key)
+            self?.productChanges.send()
+        }
+        controller.refreshProducts(nil)
+    }
+
+    func productFields(_ fields: [String: JSONValue]) -> [String: JSONValue]? {
+        let raw = fields.mapValues(\.anyValue)
+        guard ProductStop.initialReason(raw) == nil else { return nil }
+        guard let products else { return fields }
+        guard let visible = products.visible(raw) else { return nil }
+        return JSONValue.object(from: visible)
     }
 }

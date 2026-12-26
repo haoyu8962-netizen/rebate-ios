@@ -171,7 +171,7 @@ final class PlacementController: ObservableObject {
             page = nil
             return
         }
-        let valid = source.allowing { Self.request($0, home: home) != nil }
+        let valid = source.projectingProducts(home.productFields).allowing { Self.request($0, home: home) != nil }
         page = valid
         for reason in valid.problems where dedupe.shouldSend(
             pageVersion: valid.version, sectionId: valid.slot.id, reason: reason
@@ -194,6 +194,9 @@ final class PlacementController: ObservableObject {
               let target = (item == nil ? shown.more : item?.target),
               let request = Self.request(target, home: home) else { return }
         if let item {
+            if let fields = item.product?.fields, home.productFields(fields) == nil {
+                return
+            }
             guard page.visible(at: home.clock()).contains(where: { $0.id == item.id && $0.target == target })
             else { return }
         } else if page.more != target {

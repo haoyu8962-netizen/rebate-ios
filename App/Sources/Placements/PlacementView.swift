@@ -67,6 +67,11 @@ private struct PlacementHost: View {
             }
         }
         .onChange(of: config.snapshotJson) { _ in controller.refresh(home) }
+        .onReceive(home.productChanges) { _ in
+            if controller.page?.kind == .products {
+                controller.refresh(home)
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
             controller.refresh(home)
         }

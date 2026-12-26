@@ -3,6 +3,7 @@ import Combine
 import CouliNetwork
 import Foundation
 import Generated
+import Router
 
 public struct HomeCall: Sendable {
     public let anonymous: Bool
@@ -75,6 +76,8 @@ final class HomeLifetime: @unchecked Sendable {
 }
 
 @MainActor public struct HomeDeps {
+    /// 从同一 App 会话读取停购状态和复核价格。源数据与磁盘副本保持原样。
+    public var productFields: @MainActor ([String: JSONValue]) -> [String: JSONValue]? = { $0 }
     let port: HomeContractPort?
     let articles: HomeArticlesApi
     let lkg: HomeLkgStore

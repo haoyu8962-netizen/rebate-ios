@@ -85,7 +85,7 @@ extension HomeController {
                 let items = section.source == "static" ? section.items : sectionItems[section.id, default: []]
                 // 文字徽标到期（expire_at）与公告起止同一个 now、同一个计时：到点重建，只隐藏徽标、保留条目
                 transitions += items.compactMap { $0.badge?.pendingExpiry(after: now) }
-                output.items = items.enumerated().map {
+                output.items = items.enumerated().compactMap {
                     itemUi($0.element, section: section, slot: $0.offset + 1, now: now)
                 }
             }
@@ -112,7 +112,7 @@ extension HomeController {
         HomeTap(render: state.render, sectionId: section, slot: slot, target: target.homeDestination)
     }
 
-    func itemUi(_ item: HomeItem, section: HomeSection, slot: Int, now: Int64) -> HomeItemUi {
+    func itemUi(_ item: HomeItem, section: HomeSection, slot: Int, now: Int64) -> HomeItemUi? {
         let imageTicket = item.image
             .map { _ in HomeImageTicket(render: state.render, sectionId: section.id, slot: slot) }
         let failed = imageTicket.map { failedImages.contains($0) } ?? false
@@ -125,7 +125,10 @@ extension HomeController {
         }
         output.adLabel = HomeAdLabel.of(sectionLabel: section.adLabel, itemLabel: item.adLabel)
         output.badge = item.badge?.shownText(at: now)
-        output.product = item.product
+        if let original = item.product {
+            guard let product = original.projecting(deps.productFields) else { return nil }
+            output.product = product
+        }
         output.imageTicket = imageTicket
         output
             .imageFailed = failed
@@ -154,6 +157,12 @@ extension HomeController {
 
     public func open(_ tap: HomeTap) {
         guard deps.identityCheck() == .current, accepts(tap.render) else { return }
+        // SwiftUI 可能尚未移除上一帧。不能让已收起的商品在新状态下仍靠旧点击进入详情。
+        if tap.target.route == "ProductDetail", sectionItems[tap.sectionId] != nil {
+            guard state.sections.first(where: { $0.id == tap.sectionId })?.items.contains(where: {
+                $0.product != nil && $0.tap == tap
+            }) == true else { return }
+        }
         let image = HomeImageTicket(render: tap.render, sectionId: tap.sectionId, slot: tap.slot)
         if page?.sections.first(where: { $0.id == tap.sectionId })?.type == "banner", failedImages.contains(image) {
             return
@@ -189,9 +198,19 @@ extension HomeController {
         }
     }
 
+    public func refreshProducts(_ key: String?) {
+        guard lifetime.valid, !preview, deps.identityCheck() == .current,
+              sectionItems.values.contains(where: { group in
+                  group.contains { $0.product != nil && (key == nil || $0.product?.productKey == key) }
+              }) else { return }
+        rebuild()
+        fillEmptyFeed()
+    }
+
     func signalsChanged() {
         guard lifetime.valid else { return }
         rebuild()
+        fillEmptyFeed()
         reconsiderPopup()
     }
 }

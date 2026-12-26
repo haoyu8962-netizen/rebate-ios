@@ -73,7 +73,7 @@ extension HomeController {
                                            exhausted: next == nil || next == cursor)
                 }
                 // D4：只在这张卡还没有任何商品时续取，最多 3 次；已有商品后商品池不再翻页（D6），信息流等触底。
-                if sectionItems[id, default: []].isEmpty, let next, next != cursor,
+                if !hasVisibleProduct(id), let next, next != cursor,
                    continuationCounts[id, default: 0] < Self.maxEmptyContinuations {
                     continuationCounts[id, default: 0] += 1
                     continuationCursors[id] = next
@@ -104,6 +104,24 @@ extension HomeController {
 
     /// D4 空页续取的上限（D10-607）。
     static let maxEmptyContinuations = 3
+
+    private func hasVisibleProduct(_ id: String) -> Bool {
+        sectionItems[id, default: []].contains { $0.product?.projecting(deps.productFields) != nil }
+    }
+
+    /// 刚收起末件商品时没有可触底的视图。只为仍在前台、确有后页的流补一次，沿用 D4 上限。
+    func fillEmptyFeed() {
+        guard deps.signals.visible, lifetime.valid, !preview, deps.identityCheck() == .current else { return }
+        for (id, feed) in feeds where !feed.exhausted && !feed.loading && feed.failure == nil {
+            guard !loadingSections.contains(id), !pendingSections.contains(id),
+                  let cursor = feed.ticket.cursor, !sectionItems[id, default: []].isEmpty,
+                  !state.sections.contains(where: { $0.id == id }),
+                  continuationCounts[id, default: 0] < Self.maxEmptyContinuations else { continue }
+            continuationCounts[id, default: 0] += 1
+            continuationCursors[id] = cursor
+            loadSection(id)
+        }
+    }
 
     static func productItem(_ raw: Any) -> HomeItem? {
         guard let json = raw as? [String: Any], let key = HomeValue.text(json["product_key"]),

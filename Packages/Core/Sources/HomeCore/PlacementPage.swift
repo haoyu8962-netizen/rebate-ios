@@ -108,6 +108,20 @@ public struct PlacementPage: Sendable {
         return copy
     }
 
+    @MainActor public func projectingProducts(
+        _ apply: @MainActor ([String: JSONValue]) -> [String: JSONValue]?
+    ) -> PlacementPage {
+        guard kind == .products else { return self }
+        var result = self
+        result.items = items.compactMap { original in
+            guard let value = original.product?.projecting(apply) else { return nil }
+            return PlacementItem(id: original.id, title: original.title, image: original.image,
+                                 digest: original.digest, target: original.target, adLabel: original.adLabel,
+                                 product: value, end: original.end, mark: original.mark)
+        }
+        return result
+    }
+
     @MainActor public func withProducts(_ data: Data?, now: Int64) -> PlacementPage? {
         guard kind == .products, active(at: now), let data,
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],

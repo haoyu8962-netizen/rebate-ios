@@ -4,6 +4,7 @@ import CouliNetwork
 import CryptoKit
 import Foundation
 import HomeCore
+import ProductSearch
 import Router
 import UIKit
 import XCTest
@@ -205,5 +206,64 @@ final class PlacementImageTests: XCTestCase {
         XCTAssertNotNil(PlacementImage.decode(data, digest: digest(data), vector: true))
         let other = svg(#"<image href="https://assets.example.invalid/remote.png"/>"#)
         XCTAssertNil(PlacementImage.decode(other, digest: digest(other), vector: true))
+    }
+}
+
+@MainActor
+final class HomeAppProductSessionTests: HomeAppTestCase {
+    private func stop(_ session: ProductSession, _ key: String) throws {
+        session.record(try XCTUnwrap(ProductStop(reason: .offShelf, platform: "taobao", productKey: key,
+                                                 title: "nuts", duringPurchase: true)))
+    }
+
+    func testHomeRebuildProjectsCurrentPriceButKeepsIdentityAndOrigin() async throws {
+        let app = make()
+        let session = ProductSession()
+        app.home.connect(products: session)
+        app.port.set(TestHomePort.page(version: 4, ids: [], extra: [HomeAppSamples.pool]))
+        app.port.set(items: { _, _ in HomeAppSamples.products(["tb:one", "tb:two"]) })
+        await app.launch()
+        let tap = try XCTUnwrap(app.controller.state.section("scroll")?.items.first?.tap)
+        try stop(session, "tb:one")
+        session.reprice([
+            "platform": "taobao", "product_key": "tb:two", "quoted_at": "2026-12-10T08:30:00Z",
+            "final_price_fen": 1550, "link_id": "do-not-use", "item_ref": "different",
+        ])
+        let rows = try XCTUnwrap(app.controller.state.section("scroll")?.items)
+        XCTAssertEqual(rows.map(\.id), ["2"])
+        let fields = try XCTUnwrap(rows.first?.product?.fields)
+        XCTAssertEqual(fields["final_price_fen"], .integer(1550))
+        XCTAssertEqual(fields["item_ref"]?.stringValue, "v1.tb:two.sig")
+        XCTAssertEqual(fields["link_id"]?.stringValue, "link.1")
+        app.controller.open(tap)
+        XCTAssertTrue(app.router.path.isEmpty)
+        XCTAssertEqual(app.port.itemCalls, ["scroll|"])
+    }
+
+    func testPlacementDropsStoppedTapBeforeRedrawAndRetainsIndependentSlot() async throws {
+        let app = make()
+        let session = ProductSession()
+        app.home.connect(products: session)
+        await app.launch()
+        app.open("Search")
+        let id = try XCTUnwrap(app.router.path.last?.id)
+        let section: [String: Any] = [
+            "id": "search_top", "type": "product_scroll", "version": 1, "ad_label": "推广",
+            "data_source": ["kind": "product_pool", "pool_id": "top", "limit": 2],
+        ]
+        app.port.set(["page_key": "search", "version": 224, "sections": [section]])
+        app.port.set(items: { _, _ in HomeAppSamples.products(["tb:one", "tb:two"]) })
+        let controller = PlacementController(dedupe: CardErrorDedupeBox())
+        await controller.load(home: app.home, destination: id, slot: .search)
+        let old = try XCTUnwrap(controller.page)
+        let first = try XCTUnwrap(old.items.first)
+        try stop(session, "tb:one")
+        controller.tap(first, in: old, home: app.home)
+        XCTAssertEqual(app.router.path.last?.id, id)
+        controller.refresh(app.home)
+        XCTAssertEqual(controller.page?.items.map(\.id), [1])
+        XCTAssertEqual(controller.page?.items.first?.product?.productKey, "tb:two")
+        XCTAssertEqual(controller.page?.problems, [])
+        XCTAssertEqual(app.port.itemCalls, ["search_top|"])
     }
 }

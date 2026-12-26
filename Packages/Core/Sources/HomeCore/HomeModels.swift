@@ -114,6 +114,14 @@ public struct HomeDrop: Sendable {
 public struct HomeProductUi: Sendable {
     public let productKey: String
     public let fields: [String: JSONValue]
+
+    /// 只允许移除或刷新同一个商品，坑位、原链接与详情引用都属于本页原卡片。
+    func projecting(_ apply: ([String: JSONValue]) -> [String: JSONValue]?) -> HomeProductUi? {
+        guard let updated = apply(fields), updated["product_key"] == fields["product_key"],
+              updated["platform"] == fields["platform"], updated["item_ref"] == fields["item_ref"],
+              updated["link_id"] == fields["link_id"] else { return nil }
+        return HomeProductUi(productKey: productKey, fields: updated)
+    }
 }
 
 public struct HomeItemUi: Identifiable, Sendable {
