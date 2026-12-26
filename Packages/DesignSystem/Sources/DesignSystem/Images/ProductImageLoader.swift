@@ -11,7 +11,6 @@ public final class ProductImageLoader {
     private var recency: [ProductImageRequest] = []
     private(set) var memoryBytes = 0
     private var fetch: Fetch
-    private var ownedSession: URLSession?
     private var jobs: [ProductImageRequest: Job] = [:]
     private var pending: [ProductImageRequest] = []
     private var running = 0
@@ -36,21 +35,17 @@ public final class ProductImageLoader {
             diskCapacity: 80 * 1024 * 1024,
             diskPath: "CouliProductImages"
         )
-        let session = URLSession(configuration: ProductImageRequest.configuration(cache: cache),
-                                 delegate: ProductImageSessionPolicy(), delegateQueue: nil)
-        self.init(cache: cache, memoryLimit: 32 * 1024 * 1024) { await $0.load(session: session) }
-        ownedSession = session
+        let source = ImageSession(configuration: ProductImageRequest.configuration(cache: cache))
+        self.init(cache: cache, memoryLimit: 32 * 1024 * 1024) { await source.load($0) }
     }
 
     /// 由宿主装配传输协议。换会话必须隔离旧请求、旧响应与缩图。
     public func configure(protocolClasses: [URLProtocol.Type]) {
-        ownedSession?.invalidateAndCancel()
         clear()
         let config = ProductImageRequest.configuration(cache: cache)
         config.protocolClasses = protocolClasses + (config.protocolClasses ?? [])
-        let session = URLSession(configuration: config, delegate: ProductImageSessionPolicy(), delegateQueue: nil)
-        ownedSession = session
-        fetch = { await $0.load(session: session) }
+        let source = ImageSession(configuration: config)
+        fetch = { await source.load($0) }
     }
 
     init(cache: URLCache, memoryLimit: Int, fetch: @escaping Fetch) {
@@ -65,8 +60,13 @@ public final class ProductImageLoader {
 
     /// 首页弹窗就绪检查与首屏预取共用请求，调用者取消后只移除自己的订阅。
     public func prepare(_ url: URL, pixels: Int) async -> Bool {
-        guard let request = ProductImageRequest(url, pixels: pixels) else { return false }
-        return await image(for: request) != nil
+        await picture(url, pixels: pixels) != nil
+    }
+
+    /// 调用方在本次展示期间可持有图片。禁止缓存的响应仍不放入内存表或磁盘。
+    public func picture(_ url: URL, pixels: Int) async -> UIImage? {
+        guard let request = ProductImageRequest(url, pixels: pixels) else { return nil }
+        return await image(for: request)
     }
 
     func cached(_ request: ProductImageRequest) -> UIImage? {
@@ -111,6 +111,7 @@ public final class ProductImageLoader {
             guard let job = jobs[request], job.task == nil else { continue }
             running += 1
             job.task = Task { [weak self, fetch, id = job.id] in
+                guard !Task.isCancelled else { return }
                 let result = await fetch(request)
                 self?.finish(request, id: id, result: result)
             }
@@ -183,5 +184,25 @@ public final class ProductImageLoader {
         recency.removeAll()
         memoryBytes = 0
         cache.removeAllCachedResponses()
+    }
+}
+
+/// 每个下载闭包持有自己的会话。替换传输配置时先取消订阅，最后一个旧调用退出后再销毁会话，
+/// 避免正在跨执行器调度的 bytes(from:) 在已销毁的会话上建任务。
+private final class ImageSession: Sendable {
+    private let session: URLSession
+
+    init(configuration: URLSessionConfiguration) {
+        session = URLSession(configuration: configuration, delegate: ProductImageSessionPolicy(), delegateQueue: nil)
+    }
+
+    func load(_ request: ProductImageRequest) async -> ProductImageResult? {
+        guard !Task.isCancelled else { return nil }
+        defer { withExtendedLifetime(self) {} }
+        return await request.load(session: session)
+    }
+
+    deinit {
+        session.invalidateAndCancel()
     }
 }

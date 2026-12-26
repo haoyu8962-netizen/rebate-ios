@@ -28,6 +28,18 @@ final class HomeGoldenPagesTests: XCTestCase {
         }
     }
 
+    func testOnlyValidatedDescriptorsSurviveAndBadAnimationKeepsFallback() throws {
+        let root = try HomeVectors.root("home-golden-vectors.json")
+        let pages = try XCTUnwrap(root["pages"] as? Object)
+        for (name, raw) in pages where name.contains("popup-lottie") && !name.hasSuffix("no-image") {
+            let data = try JSONSerialization.data(withJSONObject: raw)
+            let page = try XCTUnwrap(HomeJson.parse(data, platform: "ios", appVersion: "1.0.0"))
+            let popup = try XCTUnwrap(page.sections.first?.popup, name)
+            XCTAssertEqual(popup.animation != nil, name == "popup-lottie", name)
+            XCTAssertTrue(popup.image.hasPrefix("https://"), name)
+        }
+    }
+
     func testPopupAlternativeTextIsOptionalAndValidated() throws {
         let root = try HomeVectors.root("home-golden-vectors.json")
         let pages = try XCTUnwrap(root["pages"] as? Object)

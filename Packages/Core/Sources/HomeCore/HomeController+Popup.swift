@@ -4,17 +4,21 @@ public extension HomeController {
     internal func preparePopup(_ section: HomeSection) {
         guard section.active(at: deps.clock()), let popup = section.popup else { return }
         candidate = section
-        popupReady = false
+        popupPicture = nil
         rebuild()
         guard candidate != nil else { return }
+        if !preview, identity.level != .basic, let animation = popup.animation,
+           let provider = deps.images as? any HomePopupAnimationPreparing {
+            provider.prepareAnimation(animation)
+        }
         let render = state.render
         tasks.begin()
         Task { [self] in
-            let loaded = await deps.images.load(popup.image)
+            let loaded = await deps.images.loadPopup(popup.image)
             defer { tasks.end() }
             afterIdentity(slot: "popup.\(render.generation)") { [weak self] in
                 guard let self, accepts(render), candidate?.id == section.id else { return }
-                popupReady = loaded
+                popupPicture = loaded
                 reconsiderPopup()
             }
         }
@@ -26,7 +30,7 @@ public extension HomeController {
         guard section.active(at: now), preview || popup.inWindow(now) else {
             state.popup = nil
             candidate = nil
-            popupReady = false
+            popupPicture = nil
             return
         }
         if !preview {
@@ -44,7 +48,7 @@ public extension HomeController {
             state.popup = nil
             return
         }
-        guard state.popup == nil, !coldStartShown, popupReady, identity.level != .basic,
+        guard state.popup == nil, !coldStartShown, let popupPicture, identity.level != .basic,
               let section = candidate, section.active(at: deps.clock()), let popup = section.popup else { return }
         guard preview || (popup.inWindow(deps.clock()) && deps.prefs.shownToday(
             sectionId: section.id,
@@ -53,9 +57,9 @@ public extension HomeController {
         state.popup = HomePopupUi(
             ticket: HomePopupTicket(render: state.render, instance: UUID()),
             sectionId: section.id,
-            image: popup.image,
+            fallback: popupPicture,
             clickable: popup.action != nil,
-            adLabel: popup.adLabel, alt: popup.alt
+            adLabel: popup.adLabel, alt: popup.alt, animation: popup.animation
         )
     }
 
@@ -65,6 +69,7 @@ public extension HomeController {
         guard deps.identityCheck() == .current, section.active(at: deps.clock()),
               preview || section.popup?.inWindow(deps.clock()) == true else { return }
         coldStartShown = true
+        popupPicture = nil
         if !preview, identity.level != .basic {
             _ = deps.prefs.recordShown(sectionId: section.id, nowMs: deps.clock(), ticket: prefsTicket)
         }
@@ -74,7 +79,7 @@ public extension HomeController {
         guard accepts(ticket.render), state.popup?.ticket == ticket else { return }
         state.popup = nil
         candidate = nil
-        popupReady = false
+        popupPicture = nil
     }
 
     func tapPopup(_ ticket: HomePopupTicket) {

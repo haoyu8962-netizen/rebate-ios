@@ -234,6 +234,7 @@ public enum HomeJson {
         }
         return HomePopup(image: image, dailyMax: max, startMinute: start, endMinute: end, action: action,
                          adLabel: HomeAdLabel.of(sectionLabel: adLabel, itemLabel: first?["ad_label"] as? String),
-                         alt: HomePublishedSection.accessibleName(props["alt"]), schedule: schedule)
+                         alt: HomePublishedSection.accessibleName(props["alt"]),
+                         animation: HomePopupAnimation(props["lottie"], fallback: image), schedule: schedule)
     }
 }

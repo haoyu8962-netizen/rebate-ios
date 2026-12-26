@@ -34,7 +34,7 @@ import Generated
     var failedImages: Set<HomeImageTicket> = []
     var memoryClosed: Set<String> = []
     var candidate: HomeSection?
-    var popupReady = false
+    var popupPicture: (any HomePopupImage)?
     var coldStartShown = false
     var presentation = HomePresentation()
 
@@ -149,6 +149,7 @@ import Generated
         deferrals.reset()
         subscriptions.removeAll()
         candidate = nil
+        popupPicture = nil
         pendingSections = []
         page = nil
         state = HomeUiState(render: HomeRenderTicket(controller: id, generation: state.render.generation + 1))

@@ -70,6 +70,7 @@ struct HomePopup: Sendable {
     let action: RouteTarget?
     let adLabel: String?
     var alt: String?
+    var animation: HomePopupAnimation?
     var schedule = HomeSchedule()
     func inWindow(_ millis: Int64) -> Bool {
         let minute = Int(((millis / 1000 + 8 * 3600) % 86400) / 60)

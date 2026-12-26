@@ -170,10 +170,15 @@ public struct HomePopupUi: Identifiable, Sendable {
 
     public let ticket: HomePopupTicket
     public let sectionId: String
-    public let image: String
+    public let fallback: any HomePopupImage
+    public var image: String {
+        fallback.url
+    }
+
     public let clickable: Bool
     public let adLabel: String?
     public let alt: String?
+    public let animation: HomePopupAnimation?
 }
 
 public enum HomeRowKey {

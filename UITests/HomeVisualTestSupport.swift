@@ -87,7 +87,7 @@ enum HomeVisualFiles {
         page = try overrides.page(page)
         let settings = try JSONSerialization.jsonObject(with: JSONEncoder().encode(item))
         let envelope: [String: Any] = ["version": 1, "settings": settings, "fixture": page,
-                                       "popup": pages["popup"] ?? [:], "banner": pages["banner"] ?? [:],
+                                       "popup": try overrides.popup(pages["popup"]), "banner": pages["banner"] ?? [:],
                                        "notice": try overrides.notice(pages["notice_static"])]
         return try JSONSerialization.data(withJSONObject: envelope, options: [.sortedKeys]).base64EncodedString()
     }
@@ -113,6 +113,7 @@ class HomeVisualUITestCase: XCTestCase {
                                "-CouliFakeLoginServer", "-CouliHomeTestReset", "1", "-CouliHideDebugInfo", "1",
                                "-CouliUpdateReset", "1", "-CouliHomeVisual", "1"]
         app.launchEnvironment["COULI_HOME_VISUAL_REQUEST"] = try HomeVisualFiles.request(item, overrides: overrides)
+        app.launchEnvironment["COULI_HOME_VISUAL_CLIP"] = overrides.popupClip?.base64EncodedString()
         app.launch()
         XCTAssertTrue(element("home.visual.ready").waitForExistence(timeout: 20), "缺 Debug 场景接线，不能用旧 main 冒充")
         XCTAssertEqual(element("home.visual.ready").value as? String, item.name)

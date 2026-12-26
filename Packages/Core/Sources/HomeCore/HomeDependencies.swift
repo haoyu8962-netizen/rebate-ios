@@ -61,7 +61,25 @@ public final class HomeTimerHandle {
     }
 }
 
-public protocol HomeImageLoader: Sendable { func load(_ url: String) async -> Bool }
+public protocol HomeImageLoader: Sendable {
+    func load(_ url: String) async -> Bool
+    func loadPopup(_ url: String) async -> (any HomePopupImage)?
+}
+
+/// 就绪结果随候选弹窗传给原生层。Core 不依赖 UIKit，原生宿主可以把已加载的图片一起带过去。
+public protocol HomePopupImage: Sendable {
+    var url: String { get }
+}
+
+private struct HomePopupImageURL: HomePopupImage {
+    let url: String
+}
+
+public extension HomeImageLoader {
+    func loadPopup(_ url: String) async -> (any HomePopupImage)? {
+        await load(url) ? HomePopupImageURL(url: url) : nil
+    }
+}
 
 public enum HomeImageRole: Sendable { case banner, icon, card }
 

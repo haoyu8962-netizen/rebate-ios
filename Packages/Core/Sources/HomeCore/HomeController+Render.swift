@@ -7,7 +7,7 @@ extension HomeController {
     func display(_ page: HomePage, source: HomeSource, cold: Bool) {
         self.page = page
         candidate = nil
-        popupReady = false
+        popupPicture = nil
         state.popup = nil
         sectionItems = [:]
         apiNotices = [:]

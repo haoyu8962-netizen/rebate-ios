@@ -4,6 +4,7 @@ import CouliNetwork
 import DesignSystem
 import Foundation
 import Generated
+import Home
 import HomeCore
 import Privacy
 import UIKit
@@ -37,7 +38,11 @@ import UIKit
     }
 }
 
-struct AppHomeImages: HomeImagePrefetching {
+struct AppHomeImages: HomeImagePrefetching, HomePopupAnimationPreparing {
+    @MainActor func prepareAnimation(_ animation: HomePopupAnimation) {
+        HomePopupAnimations.shared.prepare(animation) { await HomeAnimationDownload.fetch($0) }
+    }
+
     func prefetch(_ raw: String, role: HomeImageRole) async {
         guard !Task.isCancelled, let url = ProductImageSource.url(raw) else { return }
         let pixels = switch role {
@@ -49,8 +54,13 @@ struct AppHomeImages: HomeImagePrefetching {
     }
 
     func load(_ raw: String) async -> Bool {
-        guard let url = ProductImageSource.url(raw) else { return false }
-        return await ProductImageLoader.shared.prepare(url, pixels: 1280)
+        await loadPopup(raw) != nil
+    }
+
+    func loadPopup(_ raw: String) async -> (any HomePopupImage)? {
+        guard let url = ProductImageSource.url(raw),
+              let picture = await ProductImageLoader.shared.picture(url, pixels: 1280) else { return nil }
+        return HomePopupBitmap(url: raw, image: picture)
     }
 }
 
@@ -63,6 +73,7 @@ struct AppHomeImages: HomeImagePrefetching {
     }
 
     func cleanForEnvironmentSwitch() throws {
+        HomePopupAnimations.shared.clear()
         ProductImageLoader.shared.clear()
         var failure: Error?
         do { try storage.lkg.clearAll() } catch { failure = error }

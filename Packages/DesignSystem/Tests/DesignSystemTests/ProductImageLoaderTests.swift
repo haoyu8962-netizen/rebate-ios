@@ -113,6 +113,38 @@ final class ProductImageLoaderTests: XCTestCase {
         XCTAssertTrue(loader.cached(try request("overlap", pixels: 100)) === sample)
     }
 
+    func testReplacingTransportWhileWorkersAreQueuedKeepsLastSessionUsable() async throws {
+        let loader = ProductImageLoader(cache: cache, memoryLimit: 65536) { _ in
+            XCTFail("不应回到原始下载闭包")
+            return nil
+        }
+        let request = try request("session")
+        loader.configure(protocolClasses: [LocalImageProtocol.self])
+        for _ in 0..<40 {
+            let job = Task { await loader.image(for: request) }
+            await Task.yield()
+            await Task.yield()
+            loader.configure(protocolClasses: [LocalImageProtocol.self])
+            _ = await job.value
+            XCTAssertEqual(loader.memoryBytes, 0)
+        }
+        let last = await loader.image(for: request)
+        XCTAssertEqual(last?.size.width, 16)
+        XCTAssertNotNil(loader.cached(request))
+    }
+
+    func testCallerReceivesUncachedPictureForThisPresentationOnly() async throws {
+        let sample = image(64, 32)
+        let loader = ProductImageLoader(cache: cache, memoryLimit: 65536) { _ in
+            ProductImageResult(image: sample, lifetime: 0)
+        }
+        let request = try request("one-use")
+        let picture = await loader.picture(request.url, pixels: 300)
+        XCTAssertTrue(picture === sample)
+        XCTAssertNil(loader.cached(request))
+        XCTAssertEqual(loader.memoryBytes, 0)
+    }
+
     func testClearingDuringDownloadDoesNotRepopulateAndNoStoreIsNeverRetained() async throws {
         let sample = image()
         let barrier = ImageBarrier()
@@ -167,4 +199,35 @@ private actor ImageBarrier {
         }
         held.removeAll()
     }
+}
+
+private final class LocalImageProtocol: URLProtocol {
+    override static func canInit(with _: URLRequest) -> Bool {
+        true
+    }
+
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest {
+        request
+    }
+
+    override func startLoading() {
+        guard let url = request.url,
+              let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                                             headerFields: ["Content-Type": "image/png"]) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let pixels = CGSize(width: 16, height: 16)
+        let data = UIGraphicsImageRenderer(size: pixels, format: format).pngData { context in
+            UIColor.green.setFill()
+            context.fill(CGRect(origin: .zero, size: pixels))
+        }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: data)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }

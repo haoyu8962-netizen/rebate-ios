@@ -35,6 +35,7 @@ struct ProductImageRequest: Hashable, Sendable {
 
     @concurrent
     func load(session: URLSession) async -> ProductImageResult? {
+        guard !Task.isCancelled else { return nil }
         do {
             let (bytes, response) = try await session.bytes(from: url)
             guard let http = response as? HTTPURLResponse, let last = http.url, Self.acceptable(last),
