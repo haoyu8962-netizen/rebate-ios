@@ -45,6 +45,7 @@ struct ProductShareContent: View {
                 .padding(.bottom, CouliSpacing.s4)
                 .frame(maxWidth: .infinity)
             }
+            .clipped()
             .scrollDismissesKeyboard(.interactively)
             .accessibilityIdentifier("share.scroll")
             if !keyboardShown {

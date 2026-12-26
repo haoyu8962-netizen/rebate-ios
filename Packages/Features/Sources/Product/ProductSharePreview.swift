@@ -81,7 +81,9 @@ struct ProductSharePreview: View {
                 Button {
                     controller.toggleImage(current)
                 } label: {
-                    ShareOrderBadge(number: number, enabled: store.isLoaded(current) || number != nil)
+                    // 大图预览的顶栏固定是黑底。序号沿用深色方案，不再叠加缩略图上的分隔环。
+                    ShareOrderBadge(number: number, enabled: store.isLoaded(current) || number != nil, onImage: false)
+                        .environment(\.colorScheme, .dark)
                         .couliHitTarget()
                 }
                 .disabled(!store.isLoaded(current) && number == nil)

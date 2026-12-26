@@ -128,21 +128,20 @@ struct ThirdPartyArea: View {
     private var wechatButton: some View {
         let enabled = model.oauthEnabled(OAuthProvider.wechat)
         let ink = enabled ? CouliColor.textPrimary : CouliColor.token("button.primary.disabled.text")
-        let fill = enabled ? CouliColor.backgroundSurface : CouliColor.token("button.primary.disabled.background")
+        let fill = enabled ? CouliColor.textPrimary : CouliColor.token("button.primary.disabled.background")
         return Button {
             model.startOAuth(OAuthProvider.wechat)
         } label: {
             VStack(spacing: CouliSpacing.s1) {
                 ZStack {
                     Circle().fill(fill)
-                    Circle().strokeBorder(enabled ? CouliColor.borderControl : CouliColor.borderSubtle)
                     if model.oauthProvider == OAuthProvider.wechat {
-                        ProgressView().progressViewStyle(.circular)
+                        ProgressView().progressViewStyle(.circular).tint(ink)
                     } else {
                         // 图形不随字号放大（与品牌方块同口径）；微信品牌图形未提供，用设计系统的 chat 线性图标（rule-gaps iOS I09）
                         CouliIconView(.chat)
                             .dynamicTypeSize(.large)
-                            .foregroundColor(ink)
+                            .foregroundColor(enabled ? CouliColor.backgroundSurface : ink)
                     }
                 }
                 .frame(width: CouliSpacing.s12, height: CouliSpacing.s12)

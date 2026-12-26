@@ -214,7 +214,7 @@ struct ShareHubRouteView: View {
         }
         .background {
             CouliColor.backgroundCanvas.ignoresSafeArea()
-            LinearGradient(colors: [CouliColor.brandSubtle, CouliColor.brandSubtle.opacity(0)],
+            LinearGradient(colors: [CouliColor.brandSubtle, CouliColor.backgroundCanvas],
                            startPoint: .top, endPoint: .bottom)
                 .frame(height: 300).frame(maxHeight: .infinity, alignment: .top)
                 .ignoresSafeArea(edges: .top)
@@ -244,7 +244,7 @@ struct ShareHubRouteView: View {
                         .frame(width: 92).accessibilityHidden(true)
                 }
             }
-            DisclosureGroup(texts.text("hub.rules")) {
+            DisclosureGroup {
                 VStack(alignment: .leading, spacing: CouliSpacing.s2) {
                     Text(verbatim: texts.text("hub.steps"))
                     Text(verbatim: texts.text("hub.settle"))
@@ -252,20 +252,23 @@ struct ShareHubRouteView: View {
                 .couliFont(.footnote)
                 .foregroundColor(CouliColor.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
+            } label: {
+                Text(verbatim: texts.text("hub.rules"))
+                    .foregroundColor(CouliColor.textPrimary)
+                    .frame(maxWidth: .infinity, minHeight: CouliHitTarget.minimum, alignment: .leading)
+                    .contentShape(Rectangle())
             }
-            .tint(CouliColor.brandEmphasis)
-            .couliFont(.footnote, weight: .couliMedium)
+            .tint(CouliColor.textPrimary)
+            .couliFont(.body, weight: .couliMedium)
             .accessibilityIdentifier("hub.rules")
             heroActions
         }
         .padding(CouliSpacing.s4)
         .background {
-            LinearGradient(colors: [CouliColor.brandSubtle, CouliColor.brandSubtle.opacity(0.75)],
-                           startPoint: .topLeading, endPoint: .bottomTrailing)
-                .background(CouliColor.brandPrimary.opacity(0.32))
-                .clipShape(RoundedRectangle(cornerRadius: CouliSpacing.s5, style: .continuous))
+            RoundedRectangle(cornerRadius: CouliSpacing.s5, style: .continuous)
+                .fill(CouliColor.brandSubtle)
+                .couliShadow(.card)
         }
-        .couliShadow(.card)
     }
 
     @ViewBuilder private var heroActions: some View {
@@ -278,7 +281,7 @@ struct ShareHubRouteView: View {
                 : AnyLayout(HStackLayout(spacing: CouliSpacing.s2))
             layout {
                 if orders {
-                    CouliButton(texts.text("hub.orders"), kind: .text, size: .compact,
+                    CouliButton(texts.text("hub.orders"), kind: .text, size: .regular,
                                 fillsWidth: true, leadingIcon: .orders) {
                         guard me.availableRoutes().contains("OrderList") else { return }
                         me.open("OrderList", params: ["scope": "share"], from: destination.id)
@@ -286,7 +289,7 @@ struct ShareHubRouteView: View {
                     .accessibilityIdentifier("hub.orders")
                 }
                 if earnings {
-                    CouliButton(texts.text("hub.earnings"), kind: .text, size: .compact,
+                    CouliButton(texts.text("hub.earnings"), kind: .text, size: .regular,
                                 fillsWidth: true, leadingIcon: .barChart) {
                         guard PromotionEntry.available(me, route: MeView.earnings) else { return }
                         me.open(MeView.earnings, params: [:], from: destination.id)

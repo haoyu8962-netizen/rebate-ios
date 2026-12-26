@@ -278,7 +278,7 @@ struct MeGroup<Content: View>: View {
         VStack(alignment: .leading, spacing: CouliSpacing.s2) {
             if let title, !title.isEmpty {
                 label(title)
-                    .foregroundColor(CouliColor.textSecondary)
+                    .foregroundColor(style == .settings ? CouliColor.textPrimary : CouliColor.textSecondary)
                     .padding(.horizontal, CouliSpacing.s1)
                     .accessibilityAddTraits(.isHeader)
             }

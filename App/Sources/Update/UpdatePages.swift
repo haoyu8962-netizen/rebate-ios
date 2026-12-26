@@ -137,9 +137,8 @@ struct ForceUpdateScreen: View {
                 link(DefaultTexts.text("app_update.privacy_policy") ?? "", id: "update.force.privacy") {
                     router.openFromForceUpdatePage(RouteRequest(route: "PrivacyCenter", from: .inApp))
                 }
-                Text(verbatim: "|")
-                    .couliFont(.footnote)
-                    .foregroundColor(CouliColor.borderSubtle)
+                Divider()
+                    .frame(height: CouliSpacing.s4)
                     .accessibilityHidden(true)
                 // 「注销账号 / 撤销注销」：标签按 getDeletion（与注销页共用读取闸门）；点击一律经 Router（APP-13a-1）
                 ForceUpdateDeletionLink(label: wallet.forceUpdateDeletion) {

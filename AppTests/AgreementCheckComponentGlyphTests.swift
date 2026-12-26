@@ -6,20 +6,12 @@ import XCTest
 
 /// FU-IOS-AGREEMENT-CHECK-COMPONENT 组件用例：DesignSystem 协议勾选圆 `CouliCheckGlyph(checked:enabled:)`。
 /// 规格来源：任务书「做法 1」——外观逐项等同收款页旧 CheckMark（18pt、@ScaledMetric(relativeTo: .footnote)、未勾 backgroundSurface 填 +
-/// borderControl 1.5 描边、勾选 brandPrimary 实心 + backgroundSurface 色粗体勾 size/2），加禁用态（安卓 CheckboxGlyph 的禁用配色映射到
+/// borderControl 1.5 描边、勾选 brandPrimary 实心 + 反白粗体勾 size/2），加禁用态（安卓 CheckboxGlyph 的禁用配色映射到
 /// CouliColor 令牌），读屏隐藏。
 /// 不做像素对比：尺寸用宿主量出的理想尺寸判，读屏隐藏用无障碍树判，颜色令牌与画法用去注释的组件源码判。
 /// 524f89e 上组件不存在，本文件编译即红（整个 AppTests 目标随之编译不过）。
 @MainActor
 final class AgreementCheckComponentGlyphTests: XCTestCase {
-    private var canvas: A11yCanvas?
-
-    override func tearDown() {
-        canvas?.close()
-        canvas = nil
-        super.tearDown()
-    }
-
     /// 宿主量出的理想尺寸。
     private func measured(_ glyph: CouliCheckGlyph, _ size: DynamicTypeSize) -> CGSize {
         let host = UIHostingController(rootView: AnyView(glyph.environment(\.dynamicTypeSize, size)))
@@ -66,7 +58,7 @@ final class AgreementCheckComponentGlyphTests: XCTestCase {
             .accessibilityIdentifier("glyph.combined")
         }
         let canvas = A11yCanvas(AnyView(page))
-        self.canvas = canvas
+        defer { canvas.close() }
         await canvas.pump(0.6)
         let elements = A11yTree.elements(canvas.root)
         XCTAssertNotNil(elements.first { $0.label == "锚点" }, "前提：无障碍树已建出\n\(A11yTree.dump(elements))")
@@ -76,14 +68,15 @@ final class AgreementCheckComponentGlyphTests: XCTestCase {
         XCTAssertEqual(extra.map(\.description), [], "勾选圆自身不是读屏项（accessibilityHidden）")
     }
 
-    /// 外观参数（去注释源码）：18pt footnote 缩放、圆形、三个颜色令牌、1.5 描边、粗体勾 size/2、读屏隐藏。
+    /// 外观参数（去注释源码）：18pt footnote 缩放、圆形、四个颜色令牌、1.5 描边、粗体勾 size/2、读屏隐藏。
     func testGlyphSourceUsesSpecTokens() throws {
         let body = try AgreementCheckComponentSource.glyphSource()
         let required: [(String, String)] = [
             (#"@ScaledMetric\(\s*relativeTo:\s*\.footnote\s*\)"#, "@ScaledMetric(relativeTo: .footnote)"),
             (#"=\s*18(\.0)?\b"#, "基准直径 18"),
             (#"\bCircle\(\)"#, "圆形"),
-            (#"CouliColor\.backgroundSurface\b"#, "未勾底色 / 勾色 backgroundSurface"),
+            (#"CouliColor\.backgroundSurface\b"#, "未勾底色 backgroundSurface"),
+            (#"enabled\s*\?\s*CouliColor\.textInverse\b"#, "勾选品牌底使用反白勾，深色时也不反转"),
             (#"CouliColor\.borderControl\b"#, "未勾描边 borderControl"),
             (#"CouliColor\.brandPrimary\b"#, "勾选实心 brandPrimary"),
             (#"\b1\.5\b"#, "描边 1.5"),
@@ -100,6 +93,25 @@ final class AgreementCheckComponentGlyphTests: XCTestCase {
         }
         XCTAssertNil(body.range(of: #"\bRoundedRectangle\b"#, options: .regularExpression), "勾选是圆，不是圆角方框")
         XCTAssertNil(body.range(of: #""checkmark\.(square|circle)"#, options: .regularExpression), "不用系统方框 / 圆勾符号")
+    }
+
+    // #24 test-change：沿用现有取色和对比度判据，锁住勾选、分享和登录入口的浅深配色。
+    func testCheckAndSharingForegroundContrast() {
+        let pairs: [(String, (Color, Color))] = [
+            ("协议勾", (CouliColor.textInverse, CouliColor.brandPrimary)),
+            ("分享文案选中", (CouliColor.brandEmphasis, CouliColor.brandSubtle)),
+            ("分享图片序号", (CouliColor.backgroundSurface, CouliColor.brandEmphasis)),
+            ("登录入口", (CouliColor.backgroundSurface, CouliColor.textPrimary)),
+            ("分享规则", (CouliColor.textPrimary, CouliColor.brandSubtle)),
+        ]
+        for dark in [false, true] {
+            for (title, (ink, fill)) in pairs {
+                let ratio = SettingsVisualJudge.contrast(
+                    ProductVisualPixels.RGB(ink, dark: dark), ProductVisualPixels.RGB(fill, dark: dark)
+                )
+                XCTAssertGreaterThanOrEqual(ratio, 4.5, "\(title) (dark=\(dark))")
+            }
+        }
     }
 
     /// 禁用态：源码里 `enabled` 真参与配色（不只是声明），且只用 CouliColor 令牌，不写死颜色。
