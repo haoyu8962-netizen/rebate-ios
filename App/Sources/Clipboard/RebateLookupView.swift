@@ -168,7 +168,8 @@ struct RebateLookupView: View {
     private var editor: some View {
         VStack(alignment: .leading, spacing: CouliSpacing.s2) {
             let hint = share?.texts.text("hub.paste_hint") ?? ClipboardDraftTexts.text("lookup.hint")
-            TextField(text: Binding(get: { draft.input }, set: draft.edit), axis: .vertical) {
+            TextField(text: Binding(get: { draft.input }, set: draft.edit),
+                      prompt: Text(verbatim: hint).foregroundColor(CouliColor.textSecondary), axis: .vertical) {
                 Text(verbatim: hint)
             }
             .lineLimit(2...5)
