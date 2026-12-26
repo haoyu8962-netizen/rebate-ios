@@ -59,6 +59,7 @@ final class MeVisualFundsGuardTests: XCTestCase {
         // #24 test-change：仅首次进入复用相同登录身份的冷启动读取。序号、金额、手动刷新和离开撤销规则保留，见 StartupProfileReadTests。
         // #24 test-change：APP-20 只替换更多服务组，保留未配置和基本模式的固定格子，账户、金额及协议路由不变。见 PlacementUITests。
         // #24 test-change：只追加个人信息副本键源，不改资产、提现或设置文案。
+        // #24 test-change：BR-ID-04 仅允许记录 carrier_one_tap 登录方式。资金字段原样，校验见 CarrierLoginWiringTests。
         let pinned: [String: String] = [
             "Packages/Core/Sources/MeCore/MeView.swift":
                 "6be108e275b39b7bc61e875e7adc4f3ad496a31f5eb6becb18fa8f6f84bb9ef9",
@@ -67,7 +68,7 @@ final class MeVisualFundsGuardTests: XCTestCase {
             "Packages/Core/Sources/MeCore/MePresentation.swift":
                 "3e51563efb9e7aee25f7ed5c0d4fc3883110b080c96d8f3172cc0fc223ae0609",
             "Packages/Core/Sources/MeCore/MeLocalStore.swift":
-                "1208789c279f22f4796f6731bf823ea0a20e295befdf82e51ae8250fc3d797f5",
+                "2edfa3e33e0d3973064e4abc3d588594540cc54f517156e88f511e36a488a7a2",
             "Packages/Core/Sources/MeCore/PushReportPolicy.swift":
                 "8823ef5d27bb49952aee206bc09ac064c1c0114edf86554d5d8031db66c4200a",
             "Packages/Core/Sources/MeCore/CustomerServiceEntry.swift":

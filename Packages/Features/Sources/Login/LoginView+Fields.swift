@@ -91,7 +91,16 @@ extension LoginView {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    @ViewBuilder var pendingInvite: some View {
+    var pendingInvite: some View {
+        LoginInviteBanner(model: model)
+    }
+}
+
+/// 手机号页和运营商授权页共用的 App 自有视图。邀请码、奖励与移除操作不写入供应商配置。
+public struct LoginInviteBanner: View {
+    @ObservedObject var model: LoginViewModel
+
+    public var body: some View {
         if let row = model.pendingInviteRow {
             VStack(alignment: .leading, spacing: CouliSpacing.s1) {
                 CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: 0) {
@@ -100,7 +109,8 @@ extension LoginView {
                         .foregroundColor(CouliColor.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("login.pendingInvite")
-                    textButton(row.removeKey, id: "login.removeInvite", action: model.removePendingInvite)
+                    LoginView.textButton(label: model.text(row.removeKey), id: "login.removeInvite",
+                                         action: model.removePendingInvite)
                 }
                 if let reward = model.inviteReward, !reward.isEmpty {
                     Text(verbatim: reward)

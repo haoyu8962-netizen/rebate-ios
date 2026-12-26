@@ -25,6 +25,7 @@ extension LoginViewModel {
     /// 点第三方按钮：未勾选协议先弹确认框（与短信登录同一确认框，BR-ID-04），同意后记下时刻再发起。
     public func startOAuth(_ provider: String) {
         guard config.oauth != nil, oauthEnabled(provider) else { return }
+        config.carrier?.cancel()
         withAgreement(oauth: true) { [weak self] in
             self?.runOAuth(provider)
         }

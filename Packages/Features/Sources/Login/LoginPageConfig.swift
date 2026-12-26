@@ -81,6 +81,8 @@ public final class LoginPageConfig {
     public var sessionExpired = false
     /// 第三方登录（APP-05b）：nil = 不显示第三方区。按钮是否显示由它按适配器与平台判定（正式微信恒不可用 → 不显示）。
     public var oauth: OAuthLoginService?
+    /// 已通过隐私、版本及可用性判断的宿主授权器。未开通时不展示入口。
+    public var carrier: CarrierLoginSession?
     public var onClose: () -> Void = {}
     public var inviteRewards: AnyPublisher<String?, Never>?
     public var previousMethod: String?

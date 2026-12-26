@@ -45,6 +45,7 @@ final class PrivacyController: ObservableObject {
 
     let agreements: AgreementLibrary?
     let renewal = PrivacyRenewal()
+    let carrierLogin = CarrierLoginRuntime()
     private var credentialAccess: ((Bool) -> Void)?
     private let gate: PrivacyGate
     private let clock: () -> Int64
@@ -87,7 +88,7 @@ final class PrivacyController: ObservableObject {
         gate.raiseWithdrawalReadBarriers = {
             MainActor.assumeIsolated { withdrawalRunner.raiseReadBarriers() }
         }
-        Self.registerInitSteps(on: gate, pushStart: pushStart)
+        Self.registerInitSteps(on: gate, pushStart: pushStart, carrier: carrierLogin)
         if let deviceRegistration {
             // 设备注册（APP-03b，AppNetwork.registerDevice → DeviceRegistry）：异步完成，失败按闸门的退避重试。
             gate.registerDeviceRegistration(deviceRegistration)
@@ -100,9 +101,10 @@ final class PrivacyController: ObservableObject {
         gate.onConsented(now: now)
     }
 
-    /// 唯一的初始化入口登记处：顺序由 `PrivacyInitStep.order` 决定（设备注册 → 推送 → 联盟 → 崩溃 → 微信）。
-    /// 本任务各步骤都是空实现；SDK 的初始化调用只能写在 Core 的 PrivacyGate.swift 允许的位置，经这里登记。
-    private static func registerInitSteps(on gate: PrivacyGate, pushStart: @escaping @MainActor () -> Void) {
+    /// 唯一的初始化入口登记处：顺序由 `PrivacyInitStep.order` 决定（设备注册 → 推送 → 联盟 → 崩溃 → 微信 → 号码认证）。
+    /// SDK 的初始化只能在已登记的同意步骤中触发。
+    private static func registerInitSteps(on gate: PrivacyGate, pushStart: @escaping @MainActor () -> Void,
+                                          carrier: CarrierLoginRuntime) {
         // 设备注册（POST /v1/devices）由 init 的 deviceRegistration 登记（APP-03b，异步，失败按退避重试）；
         // 没有接线时（单测）是空步骤。
         // 设备注册成功后 AppNetwork 补报首启同意，client_at 沿用实际点击时间。
@@ -121,6 +123,9 @@ final class PrivacyController: ObservableObject {
         gate.registerInitStep(name: PrivacyInitStep.crash) {}
         // TODO(APP-05): 微信 OpenSDK（03 §3.5）。
         gate.registerInitStep(name: PrivacyInitStep.wechat) {}
+        gate.registerInitStep(name: PrivacyInitStep.carrier) {
+            MainActor.assumeIsolated { carrier.consented() }
+        }
     }
 
     // MARK: - 状态
@@ -249,6 +254,9 @@ final class PrivacyController: ObservableObject {
         let next = gate.state(now: clock())
         if next != state {
             if next.decision != state.decision {
+                if next.decision != .consented {
+                    carrierLogin.withdraw()
+                }
                 credentialAccess?(next.decision == .consented)
             }
             state = next

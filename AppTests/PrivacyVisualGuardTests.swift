@@ -49,6 +49,7 @@ final class PrivacyVisualGuardTests: XCTestCase {
         // #24 test-change：同一提交增加 specs/link-patterns 与 external-navigation.vectors 两个快照，另 23 个文件及权限表逐字节未变。
         // #24 test-change：BR-ID-11/12 增加双协议版本、10004 补同意、拒绝返回基本模式与会话暂停。PrivacyRenewalTests 与集成测试覆盖保留记录、撤回和匿名请求。
         // #24 test-change：APP-20 只替换更多服务组，保留未配置和基本模式的固定格子，账户、金额及协议路由不变。见 PlacementUITests。
+        // #24 test-change：BR-ID-11 号码认证登记在微信之后，退出同意时取消。原有初始化顺序、同意决策和清理规则不变，见 CarrierLoginWiringTests。
         let pinned: [String: String] = [
             "Packages/Core/Sources/MeCore/PrivacyCenterController.swift":
                 "7d0c084646a4d47ddd6579d78aef19f6882ae64505b30edda4a4b645172ab7d2",
@@ -67,9 +68,9 @@ final class PrivacyVisualGuardTests: XCTestCase {
             "App/Sources/Privacy/FirstLaunchConsent.swift":
                 "b6766cb43c8bbe9670833fb0dca0ea321a5e3d821086c92fb55e05e9d4abab97",
             "Packages/Core/Sources/Privacy/PrivacyGate.swift":
-                "396a8bb9b8aee57981f3f46e08817b8181b0da5e51bab1bc11460afc0fba09fe",
+                "de0354c6dbc6010fd4cea71c1173275cb4682d0defebfe7e7fabe700e81be65d",
             "App/Sources/Privacy/PrivacyController.swift":
-                "09933b5cc871343004285a3f1a0d3bf94033e8230c2384574bb46f24baa01787",
+                "fc32afe131dc81d52a2002d143cd0957603e18d7e30ea0d9c86ef6b90f1210f0",
             "App/Sources/Me/MeRouteViews.swift":
                 "0987ab0d550ca36349ac6b68c43701791dd36cb7031868c5212cc2cd80118528",
             "App/Sources/Me/AppMe+Flows.swift":

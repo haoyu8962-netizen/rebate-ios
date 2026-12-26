@@ -169,8 +169,12 @@ public struct LoginView: View {
     }
 
     func textButton(_ key: String, id: String, action: @escaping () -> Void) -> some View {
+        Self.textButton(label: text(key), id: id, action: action)
+    }
+
+    static func textButton(label: String, id: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(verbatim: text(key))
+            Text(verbatim: label)
                 .couliFont(.body, weight: .couliMedium)
                 .foregroundColor(CouliColor.brandEmphasis)
                 .multilineTextAlignment(.center)

@@ -119,6 +119,7 @@ public final class MeLocalStore: @unchecked Sendable {
     /// 设备级的上次登录方式。严格枚举使手机号、授权令牌等任意字符串不会被写入或显示。
     public enum LoginMethod: String, Sendable {
         case sms, apple, wechat
+        case carrier = "carrier_one_tap"
     }
 
     public var lastLoginMethod: LoginMethod? {

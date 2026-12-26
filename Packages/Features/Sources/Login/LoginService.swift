@@ -3,7 +3,7 @@ import Foundation
 import Generated
 import Session
 
-/// 短信登录的执行器（APP-05a；03 §4.2、§4.4；BR-ID-04、BR-ID-05、BR-ID-10）：
+/// 手机号登录的执行器（APP-05a、APP-18；03 §4.2、§4.4；BR-ID-04、BR-ID-05、BR-ID-10）：
 /// - 发码：先规范化，不合法本地给 20001 同一文案、不发出；同一号码截止前不再发出；成功 60 秒倒计时，42901 按 Retry-After；
 /// - 登录：手机号、6 位码、协议勾选时刻齐全才发；带本次展示的协议版本与勾选 / 确认时刻；ApiClient 保存会话成功才算登录成功，
 ///   之后按 AfterLogin.plan 依次执行；
@@ -26,6 +26,7 @@ public final class LoginService {
     let clock: () -> Int64
     public internal(set) var deadlines = SmsSendDeadlines()
     var owner = AttemptOwner()
+    weak var activeCarrier: CarrierLoginSession?
     private var tasks: [UUID: () -> Void] = [:]
     private var sending = false
     private var loggingIn = false
@@ -85,6 +86,8 @@ public final class LoginService {
         let current = owner
         client.withLoginCommitLock { current.invalidate() }
         owner = AttemptOwner()
+        activeCarrier?.cancel()
+        activeCarrier = nil
         let cancels = tasks.values
         tasks = [:]
         cancels.forEach { $0() }
@@ -189,16 +192,23 @@ public final class LoginService {
             // 未勾选协议不能登录（BR-ID-04）：页面先弹确认框。
             return LoginOutcome(LoginOutcome.agreementRequired)
         }
+        return await submitPhone(.sms(phone: phone, code: code, consent: consentAtMillis, restricted: restricted))
+    }
+
+    func submitPhone(_ form: PhoneLoginForm) async -> LoginOutcome {
+        if form.isCarrier, !ApiClient.supportsCarrierLogin || busy || isLoggingOut {
+            return LoginOutcome(LoginOutcome.useSMS)
+        }
         guard !loggingIn else {
             return LoginOutcome(LoginOutcome.busy)
         }
         let attempt = owner
-        var body: [String: Any] = [
-            "phone": phone,
-            "code": code,
-            "legal_versions": ["privacy": legal.privacy, "agreement": legal.agreement],
-            "consent_at": Self.isoTime(consentAtMillis),
-        ]
+        let restricted = form.restricted
+        let operation = form.operation
+        let currentLegal = form.isCarrier ? carrierLegal : legal
+        guard let currentLegal, var body = form.fields(legal: currentLegal) else {
+            return LoginOutcome(LoginOutcome.useSMS)
+        }
         // 本地校验与 BUSY 都已通过、下面就发出：此刻取走本次提交的那一份（只清这一份，在途期间新写入的码保留到下一次）
         if !restricted, let invite = pendingInvite?.consumeForRequest(),
            let wire = InviteField.wireValue(invite, restricted: false) {
@@ -210,21 +220,24 @@ public final class LoginService {
         let saved = SavedGeneration()
         let written = RequestWritten()
         let result = await run {
-            await client.send(ApiCall(operationId: LoginErrorMapper.loginBySms, body: submission.body),
+            await client.send(ApiCall(operationId: operation, body: submission.body),
                               isValid: { attempt.isValid }, onSessionSaved: { saved.record($0) },
                               onInviteRetryAfter: { saved.recordInviteDelay($0) }, onWritten: { written.record() })
         }
         loggingIn = false
         // BR-INV-04：只有从没发出、验证码错误或过期这两种确定没有建号的才放回；页面已离开也一样
-        pendingInvite?.settleRequest(putBack: !written.value || Self.codeRejected(result))
-        // APP-05b：短信登录的账号一定绑了手机号（守卫按已绑手机，共性第 13 条「本次短信登录完成」）
-        recordCommit(saved.value, phoneBound: true, method: !restricted && attempt.isValid ? "sms" : nil)
+        pendingInvite?.settleRequest(putBack: !written.value || form.keepInvite(after: result))
+        // APP-05b / APP-18：两种手机号登录的账号都已绑定手机号（守卫按已绑手机，共性第 13 条「本次短信登录完成」）
+        recordCommit(saved.value, phoneBound: true, method: !restricted && attempt.isValid ? form.method : nil)
         switch result {
         case let .success(data, _, _):
             let object = submission.response(data, saved: saved.value)
             return await loggedIn(object, attempt: attempt, restricted: restricted, phoneLogin: saved)
         case let .failure(code, _, _, traceId, effect, _):
             guard attempt.isValid else { return LoginOutcome(LoginOutcome.stale) }
+            if form.returnsToSMS(code: code) {
+                return LoginOutcome(LoginOutcome.useSMS)
+            }
             let mapped = LoginErrorMapper.ofEffect(op: LoginErrorMapper.loginBySms, code: code, effect: effect)
             return LoginOutcome(mapped.stateRaw, textKey: mapped.textKey, field: mapped.field,
                                 disableMillis: mapped.disableMillis, trace6: Self.trace6(traceId))

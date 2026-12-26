@@ -4,13 +4,25 @@ import Session
 
 /// 登录响应的令牌保存与清会话（10404）。
 extension ApiClient {
+    /// APP-18。仅在共享契约生成了正式、签名且不可重试的未登录写操作后开放。
+    public static let carrierLoginOperation = "loginOneTap"
+
+    public static var supportsCarrierLogin: Bool {
+        guard let operation = ApiOperations.byId(carrierLoginOperation) else { return false }
+        return !operation.planned && operation.method == "POST" && operation.signed
+            && operation.auth == "none" && !operation.idempotent && !operation.sensitiveOperation
+            && operation.stepUp == nil && operation.minVersionGate == .exempt
+            && Set(operation.sessionScopes) == ["full", "deletion_only"]
+            && Set(operation.errorCodes).isSuperset(of: [20001, 20004, 50305, 44001, 10405])
+    }
+
     // MARK: - 设备还没注册（BR-ID-11）
 
     /// 用户点登录或获取验证码会发的操作。与 `loginOperations`（响应里带登录令牌、要保存会话的操作）不是同一份清单。
     /// `loginOneTap`（本机号码一键登录）在当前锁定的契约里还没有，契约接入后自动生效。
     static let loginTapOperations: Set<String> = [
         "sendSmsCode", "createOauthAttempt",
-        "loginBySms", "loginByWechat", "loginByApple", "loginByHuawei", "loginOneTap",
+        "loginBySms", "loginByWechat", "loginByApple", "loginByHuawei", carrierLoginOperation,
     ]
 
     /// 本地结束的调用原样返回；登录类操作因设备还没注册而没发出时先通知一次（`NetworkHooks.loginDeviceMissing`）。
@@ -37,7 +49,8 @@ extension ApiClient {
         ) {
             return .sessionNotSaved(reason: reason, traceId: envelope.traceId)
         }
-        if operation.operationId == "loginBySms", let data = envelope.data as? [String: Any],
+        if ["loginBySms", Self.carrierLoginOperation].contains(operation.operationId),
+           let data = envelope.data as? [String: Any],
            let invite = data["invite_bind"] as? [String: Any], JSONFields.string(invite, "result") == "failed",
            JSONFields.int(invite, "code") == 42901 {
             options.onInviteRetryAfter?(ErrorActionMapper.retryAfterMillis(headers))
@@ -48,7 +61,7 @@ extension ApiClient {
     }
 
     static let loginOperations: Set<String> = [
-        "loginBySms", "loginByWechat", "loginByApple", "loginByHuawei", mergeOperation,
+        "loginBySms", "loginByWechat", "loginByApple", "loginByHuawei", carrierLoginOperation, mergeOperation,
     ]
 
     // MARK: - 登录响应

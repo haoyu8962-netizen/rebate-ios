@@ -41,7 +41,7 @@ final class AppLogin: ObservableObject {
         )
     }
 
-    /// 待绑定码（APP-17c）：进程内唯一的一份（G21）。剪贴板确认、邀请链接分流、登录页小字行、短信登录请求（以后一键登录）都用它；
+    /// 待绑定码（APP-17c）：进程内唯一的一份（G21）。剪贴板确认、邀请链接分流、登录页小字行、手机号登录请求都用它；
     /// 撤回同意、基本模式、切换环境时由剪贴板接线清除（AppClipboard+Wiring）。
     let pendingInvite = PendingInviteCode()
     /// 手机号绑定状态与查询、第三方登录、绑手机（APP-05b）。
@@ -58,7 +58,14 @@ final class AppLogin: ObservableObject {
     /// 绑定成功后刷新共享 Me 资料（AppMe 接：按固定归属发新一轮 getMe，R1-02）。
     var onBoundRefresh: ((BindPhoneOwner) -> Void)?
     /// 场景在前台（scenePhase active）。
-    var sceneActive = true
+    var sceneActive = true {
+        didSet {
+            if !sceneActive {
+                routing.privacy.carrierLogin.cancelPage()
+            }
+        }
+    }
+
     var guideSerial = 0
     /// 手机号状态查询失败的会话世代：之后只在会话状态变化、进绑手机页时再查（不在每次启动协调里重试）。
     var phoneQueryFailed: UInt64?
@@ -233,6 +240,7 @@ final class AppLogin: ObservableObject {
         config.onClose = { router.removeRoute(RoutePolicy.login) }
         if !restricted {
             config.previousMethod = previousMethod?()
+            config.carrier = carrierSession()
             config.inviteRewards = appConfig?.$snapshotJson
                 .map { AppLogin.inviteReward(in: $0) }
                 .removeDuplicates()

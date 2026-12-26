@@ -51,9 +51,10 @@ public enum PrivacyInitStep {
     public static let union = "union"
     public static let crash = "crash"
     public static let wechat = "wechat"
+    public static let carrier = "carrier"
 
-    /// 执行顺序：设备注册 → 推送 → 联盟 → 崩溃 → 微信。
-    public static let order = [deviceRegister, push, union, crash, wechat]
+    /// 执行顺序：设备注册 → 推送 → 联盟 → 崩溃 → 微信 → 号码认证。
+    public static let order = [deviceRegister, push, union, crash, wechat, carrier]
 }
 
 /// 隐私首启闸门：状态迁移、版本比对、撤回同意、同意后的初始化（唯一入口）。

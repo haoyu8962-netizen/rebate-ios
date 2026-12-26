@@ -229,6 +229,7 @@ public final class LoginViewModel: ObservableObject {
     // MARK: - 协议
 
     public func toggleAgreement() {
+        config.carrier?.cancel()
         if agreement.checked {
             agreement.uncheck()
         } else {
@@ -307,8 +308,11 @@ public final class LoginViewModel: ObservableObject {
             startTicking()
         }
         if config.sessionExpired {
+            config.carrier?.cancel()
             config.sessionExpired = false
             toast = CouliToastMessage(text(LoginKeys.sessionExpired))
+        } else {
+            prepareCarrierLogin()
         }
     }
 }
