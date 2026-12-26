@@ -105,6 +105,9 @@ final class LoginSmokeTests: XCTestCase {
         XCTAssertFalse(app.buttons["settings.logout"].waitForExistence(timeout: 2), "退出后不再显示退出登录")
         save(app, "Logout-back-to-guest")
         openLoginFromOrders(app)
+        XCTAssertTrue(element(app, "login.previous.sms").waitForExistence(timeout: 5))
+        XCTAssertFalse(element(app, "login.previous.apple").exists)
+        XCTAssertFalse(element(app, "login.previous.wechat").exists)
         save(app, "Logout-orders-requires-login")
     }
 

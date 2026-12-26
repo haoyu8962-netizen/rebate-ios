@@ -83,6 +83,7 @@ public final class LoginPageConfig {
     public var oauth: OAuthLoginService?
     public var onClose: () -> Void = {}
     public var inviteRewards: AnyPublisher<String?, Never>?
+    public var previousMethod: String?
     public var onHelp: () -> Void = {}
     /// 协议链接：type = agreement / privacy（routes.json Agreement.type）。
     public var onAgreement: (String) -> Void = { _ in }

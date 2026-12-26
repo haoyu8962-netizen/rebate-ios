@@ -382,3 +382,14 @@ extension OAuthBindPhoneWiringTests {
         XCTAssertFalse(fixture.router.pendingHeld)
     }
 }
+
+extension OAuthBindPhoneWiringTests {
+    func testSuccessfulOAuthPersistsOnlyTheMethod() async throws {
+        let fixture = make(account: nil)
+        _ = try await oauthNewUser(fixture, opening: "OrderList")
+        XCTAssertEqual(fixture.local.lastLoginMethod?.rawValue, OAuthProvider.wechat)
+        let saved = try XCTUnwrap(fixture.localFile.read())
+        XCTAssertFalse(saved.contains("code-from-sdk"))
+        XCTAssertFalse(saved.contains("user-oauth"))
+    }
+}

@@ -17,6 +17,9 @@ extension AppMe {
     /// 换号子页要的钱包二次验证依赖与绑手机端口。CouliApp.makeAccount 在 `login.connect(wallet:)` 之后调。
     func connect(wallet: AppWallet) {
         guard let login else { return }
+        wallet.onDeletionCompleted = { [weak self] in
+            self?.local.rememberLoginMethod(nil)
+        }
         phoneChangeLink = AppPhoneChangePorts(wallet: wallet, login: login)
         #if DEBUG
         if DebugFakeMe.shared.options["phone_change"] == "on" {

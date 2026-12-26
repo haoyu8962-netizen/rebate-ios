@@ -27,6 +27,7 @@ final class AppLogin: ObservableObject {
     let routing: AppRouting
     let texts = AppLoginTexts()
     weak var appConfig: AppConfig?
+    var previousMethod: (() -> String?)?
     private var sessionExpiredPending = false
     /// 剪贴板识别（APP-07）：登录页邀请码【粘贴】（CouliApp 创建后接上）。
     weak var clipboard: AppClipboard?
@@ -214,6 +215,7 @@ final class AppLogin: ObservableObject {
         let router = routing.router
         config.onClose = { router.removeRoute(RoutePolicy.login) }
         if !restricted {
+            config.previousMethod = previousMethod?()
             config.inviteRewards = appConfig?.$snapshotJson
                 .map { AppLogin.inviteReward(in: $0) }
                 .removeDuplicates()

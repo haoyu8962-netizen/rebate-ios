@@ -288,7 +288,7 @@ public final class OAuthLoginService {
                 onSessionSaved: { saved.record($0) }, expected: owner
             )
         }
-        login.recordCommit(saved.value)
+        login.recordCommit(saved.value, method: !restrictedAttempt && attempt.isValid ? provider : nil)
         switch result {
         case let .success(data, _, _):
             let object = submission.response(data, saved: saved.value)

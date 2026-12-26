@@ -98,10 +98,10 @@ struct ThirdPartyArea: View {
                 Rectangle().fill(CouliColor.borderSubtle).frame(height: 1).accessibilityHidden(true)
             }
             if model.providers.contains(OAuthProvider.wechat) {
-                wechatButton
+                PreviousLoginTag(model: model, method: OAuthProvider.wechat) { wechatButton }
             }
             if model.providers.contains(OAuthProvider.apple) {
-                appleButton
+                PreviousLoginTag(model: model, method: OAuthProvider.apple) { appleButton }
             }
         }
         .padding(.top, CouliSpacing.s2)

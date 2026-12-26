@@ -36,6 +36,12 @@ public protocol DeleteAccountPorts: AnyObject, Sendable {
     func returnToSettings(page: UUID) -> Bool
     /// 注销进度变了（申请、撤回、作废得到 completed）：强更页「注销账号 / 撤销注销」标签重取。`owner` 是写请求的固定身份。
     func deletionChanged(_ owner: WalletOwner)
+    /// 仅服务端的 done 状态触发。提交、冷静期或撤销均不会清掉设备最近的登录方式。
+    func deletionCompleted(_ owner: WalletOwner)
+}
+
+public extension DeleteAccountPorts {
+    func deletionCompleted(_: WalletOwner) {}
 }
 
 /// 注销页的页面数据（读取、勾选、本页提示）。待确认、提交中、二次验证、写请求的错误条在 `flow.state`（SensitiveFlow）。

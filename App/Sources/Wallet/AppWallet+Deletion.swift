@@ -57,6 +57,11 @@ extension AppWallet: DeleteAccountPorts {
         return true
     }
 
+    func deletionCompleted(_ owner: WalletOwner) {
+        guard isCurrent(owner) else { return }
+        onDeletionCompleted?()
+    }
+
     func deletionChanged(_ owner: WalletOwner) {
         guard isCurrent(owner) else { return }
         forceUpdateDeletion.reload()
@@ -282,6 +287,9 @@ final class ForceUpdateDeletionLabel: ObservableObject {
             guard case let .success(data, _, _) = result, let deletion = DeletionJson.read(data).deletion else {
                 key = Self.deleteKey
                 return
+            }
+            if deletion.status == Deletion.done {
+                wallet.deletionCompleted(owner)
             }
             key = deletion.status == Deletion.cooling && deletion.canCancel ? Self.cancelKey : Self.deleteKey
         }

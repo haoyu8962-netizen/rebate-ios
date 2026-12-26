@@ -93,3 +93,22 @@ enum LoginWaitCopy {
         }
     }
 }
+
+/// 标签在按钮之外，不改系统登录按钮的样式、点击范围和读屏动作。不可用的方法不显示。
+struct PreviousLoginTag<Content: View>: View {
+    @ObservedObject var model: LoginViewModel
+    let method: String
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        if model.config.previousMethod == method, !model.config.restricted {
+            VStack(alignment: .trailing, spacing: CouliSpacing.s1) {
+                CouliTag(model.text("login.last_method_tag"), style: .neutralInfo)
+                    .accessibilityIdentifier("login.previous." + method)
+                content()
+            }
+        } else {
+            content()
+        }
+    }
+}

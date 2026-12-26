@@ -44,6 +44,15 @@ final class RegistrationInvite {
 extension AppMe {
     func wireRegistrationInvite(_ login: AppLogin) {
         login.appConfig = config
+        login.previousMethod = { [weak self] in
+            guard let self, privacy.routerPrivacy == .consented else { return nil }
+            return local.lastLoginMethod?.rawValue
+        }
+        login.service.onLoginMethod = { [weak self] generation, raw in
+            guard let self, privacy.routerPrivacy == .consented, client.sessionGeneration == generation,
+                  sessionScope() == "full", let method = MeLocalStore.LoginMethod(rawValue: raw) else { return }
+            local.rememberLoginMethod(method)
+        }
         login.service.onNewPhoneAccount = { [weak self] generation, reason, delay in
             _ = self?.prepareRegistrationInvite(generation, error: reason, retryAfter: delay)
         }

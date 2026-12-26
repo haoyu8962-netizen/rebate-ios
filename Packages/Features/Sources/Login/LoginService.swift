@@ -34,6 +34,8 @@ public final class LoginService {
     public var pendingInvite: PendingInviteCode?
     /// 已保存普通手机号新账号、恢复来源页之前，让 App 按 BR-INV-03 决定是否暂缓待办。
     public var onNewPhoneAccount: ((UInt64, Int?, Int64?) -> Void)?
+    /// 已成功保存的登录。只交付方式和会话世代，不保留验证码或第三方授权资料。
+    public var onLoginMethod: ((UInt64, String) -> Void)?
     /// 只在登录提交时由 App 提供，受限登录不带设备侧业务偏好。
     public var personalization: (@MainActor () -> LoginPersonalization?)?
     /// 本次尝试作废时（换号、取消、登录页出栈、登出）同步调用（APP-05b：第三方授权的等待随之终止）。
@@ -211,7 +213,7 @@ public final class LoginService {
         // BR-INV-04：只有从没发出、验证码错误或过期这两种确定没有建号的才放回；页面已离开也一样
         pendingInvite?.settleRequest(putBack: !written.value || Self.codeRejected(result))
         // APP-05b：短信登录的账号一定绑了手机号（守卫按已绑手机，共性第 13 条「本次短信登录完成」）
-        recordCommit(saved.value, phoneBound: true)
+        recordCommit(saved.value, phoneBound: true, method: !restricted && attempt.isValid ? "sms" : nil)
         switch result {
         case let .success(data, _, _):
             let object = submission.response(data, saved: saved.value)
@@ -269,10 +271,13 @@ public final class LoginService {
     // MARK: - 登录成功
 
     /// 会话确已由这次登录保存（不论之后是否被作废）：记下保存后的世代，先于关闭登录页（APP-04 共性 68）。
-    func recordCommit(_ generation: UInt64?, phoneBound: Bool? = nil) {
+    func recordCommit(_ generation: UInt64?, phoneBound: Bool? = nil, method: String? = nil) {
         guard let generation else { return }
         if let phoneBound {
             phoneBinding?.record(phoneBound, generation: generation)
+        }
+        if let method {
+            onLoginMethod?(generation, method)
         }
         commitSerial &+= 1
         lastCommit = LoginCommit(serial: commitSerial, generation: generation)

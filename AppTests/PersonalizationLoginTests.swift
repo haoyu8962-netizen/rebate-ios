@@ -92,3 +92,53 @@ final class PersonalizationLoginTests: MeTestCase {
         XCTAssertNil(fixture.local.guideClosedAt)
     }
 }
+
+extension PersonalizationLoginTests {
+    func testOnlyMethodSurvivesLogoutAndNewPageUntilWithdrawal() async throws {
+        let fixture = make(account: nil)
+        XCTAssertNil(fixture.login.pageConfig(restricted: false).previousMethod)
+        let body = try await logIn(fixture, off: nil)
+        XCTAssertNil(body["last_login_method"])
+        XCTAssertEqual(fixture.local.lastLoginMethod, .sms)
+        let stored = try XCTUnwrap(fixture.localFile.read())
+        XCTAssertFalse(stored.contains("13800138000"))
+        XCTAssertFalse(stored.contains("123456"))
+        XCTAssertFalse(stored.contains("account"))
+        let reopened = MeLocalStore(file: fixture.localFile, pending: try XCTUnwrap(fixture.localFile.pendingFile))
+        XCTAssertEqual(reopened.lastLoginMethod, .sms)
+        let loggedOut = await fixture.login.logout()
+        XCTAssertTrue(loggedOut)
+        XCTAssertEqual(fixture.login.pageConfig(restricted: false).previousMethod, "sms")
+        XCTAssertNil(fixture.login.pageConfig(restricted: true).previousMethod)
+        try fixture.local.clearAll()
+        XCTAssertNil(reopened.lastLoginMethod)
+        XCTAssertNil(fixture.login.pageConfig(restricted: false).previousMethod)
+    }
+
+    func testRestrictedOrFailedLoginCannotChangePreviousMethod() async throws {
+        let fixture = make(account: nil)
+        XCTAssertTrue(fixture.local.rememberLoginMethod(.apple))
+        script.fail("POST " + path, 20002)
+        _ = await fixture.login.service.login(
+            phone: "13800138000", code: "123456", consentAtMillis: 1, invite: "", restricted: false
+        )
+        XCTAssertEqual(fixture.local.lastLoginMethod, .apple)
+        _ = try await logIn(fixture, off: nil, restricted: true)
+        XCTAssertEqual(fixture.local.lastLoginMethod, .apple)
+        let generation = fixture.client.sessionGeneration
+        fixture.login.service.onLoginMethod?(generation, "bad")
+        fixture.login.service.onLoginMethod?(generation &+ 1, "wechat")
+        XCTAssertEqual(fixture.local.lastLoginMethod, .apple)
+    }
+
+    func testUnknownPersistedMethodIsNeverShownAndOtherPreferencesSurvive() throws {
+        let fixture = make(account: nil)
+        try fixture.localFile.write(#"{"last_login_method":"not-a-method","personalization_on":false}"#)
+        XCTAssertNil(fixture.login.pageConfig(restricted: false).previousMethod)
+        XCTAssertTrue(fixture.local.rememberLoginMethod(.wechat))
+        XCTAssertEqual(fixture.login.pageConfig(restricted: false).previousMethod, "wechat")
+        XCTAssertTrue(fixture.local.rememberLoginMethod(nil))
+        XCTAssertNil(fixture.local.lastLoginMethod)
+        XCTAssertFalse(fixture.local.personalizationOn)
+    }
+}

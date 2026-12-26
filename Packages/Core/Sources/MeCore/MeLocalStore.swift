@@ -31,6 +31,7 @@ public final class MeLocalStore: @unchecked Sendable {
     static let keyGuideClosed = "guide_bar_closed_at"
     static let keyPersonalization = "personalization_on"
     static let keyPersonalizationAt = "personalization_at"
+    static let keyLastLogin = "last_login_method"
 
     private let file: any MeLocalFile
     private let pendingMark: any MeLocalFile
@@ -112,6 +113,23 @@ public final class MeLocalStore: @unchecked Sendable {
     public func markGuideClosed(_ now: Int64) -> Bool {
         guard readable, var all = load() else { return false }
         all[Self.keyGuideClosed] = now
+        return save(all)
+    }
+
+    /// 设备级的上次登录方式。严格枚举使手机号、授权令牌等任意字符串不会被写入或显示。
+    public enum LoginMethod: String, Sendable {
+        case sms, apple, wechat
+    }
+
+    public var lastLoginMethod: LoginMethod? {
+        guard readable, let raw = load()?[Self.keyLastLogin] as? String else { return nil }
+        return LoginMethod(rawValue: raw)
+    }
+
+    @discardableResult
+    public func rememberLoginMethod(_ method: LoginMethod?) -> Bool {
+        guard readable, var all = load() else { return false }
+        all[Self.keyLastLogin] = method?.rawValue
         return save(all)
     }
 

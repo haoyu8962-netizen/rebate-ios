@@ -281,3 +281,47 @@ final class App13a1DeletionAppTests: WalletFlowTestCase {
 final class App13a1ToastLog {
     var ids: [UUID] = []
 }
+
+extension App13a1DeletionAppTests {
+    private var doneResponse: String {
+        cooling(false).replacingOccurrences(of: #""status":"cooling""#, with: #""status":"done""#)
+            .replacingOccurrences(of: #""processed_at":null"#, with: #""processed_at":"2026-10-10T09:30:00+08:00""#)
+    }
+
+    func testCompletionClearsLoginMethodOnlyForCurrentOwner() async throws {
+        script.ok(Self.deletionPath, doneResponse)
+        let fixture = fixture()
+        var completed = 0
+        fixture.wallet.onDeletionCompleted = { completed += 1 }
+        let (_, host) = try push(fixture, below: ["Settings"])
+        let original = fixture.wallet.currentOwner()
+        host.controller.start()
+        await waitUntil("服务端注销完成应清设备上的登录方式") { completed == 1 }
+        try fixture.switchAccount(to: "another")
+        fixture.wallet.deletionCompleted(original)
+        XCTAssertEqual(completed, 1, "旧账号迟到的注销不能清新账号的方式")
+    }
+
+    func testCoolingAndCancelledStatesDoNotClearMethod() async throws {
+        for reply in [cooling(true), cancelled] {
+            script.ok(Self.deletionPath, reply)
+            let fixture = fixture()
+            fixture.wallet.onDeletionCompleted = { XCTFail("冷静期和撤回均没有完成注销") }
+            let (_, host) = try push(fixture, below: ["Settings"])
+            host.controller.start()
+            await waitUntil("没有读取注销状态") { host.controller.state.read != nil }
+            host.controller.leave()
+        }
+    }
+}
+
+final class LoginMethodDeletionTests: App13a2TestCase {
+    func testOnlyLoginMethodIsRemovedOnDeletion() {
+        let app = fixture()
+        XCTAssertTrue(app.me.local.setPersonalization(false, now: 123))
+        XCTAssertTrue(app.me.local.rememberLoginMethod(.apple))
+        app.wallet.deletionCompleted(app.wallet.currentOwner())
+        XCTAssertNil(app.me.local.lastLoginMethod)
+        XCTAssertFalse(app.me.local.personalizationOn)
+    }
+}
