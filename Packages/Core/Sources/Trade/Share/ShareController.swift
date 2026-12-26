@@ -9,22 +9,6 @@ import Foundation
 /// - 选图、文案勾选与编辑、大图预览、系统分享都只改本地状态，复用这一次生成的物料（同一个 link），不再发请求。
 @MainActor
 public final class ShareController: ObservableObject {
-    public enum Phase: Equatable, Sendable {
-        case generating
-        case failed(ShareFailure)
-        case ready
-    }
-
-    /// 生成失败的分类（页面据此选文案与按钮）。
-    public enum ShareFailure: Equatable, Sendable {
-        /// 30101 / 30111：先完成平台授权；之后的重试用新键。
-        case authRequired(code: Int)
-        /// 服务端明确拒绝（3xxxx 等；同键会被原样重放，重试换新键）。
-        case refused(code: Int, reason: String?)
-        /// 暂时失败或结果未明（5xxxx、42901、传输失败、本地拒绝、回包解析不了）：本页重试沿用原键。
-        case unavailable(code: Int?, reason: String?)
-    }
-
     static let group = "share"
 
     @Published public private(set) var phase: Phase = .generating
@@ -61,6 +45,9 @@ public final class ShareController: ObservableObject {
     /// 下一次重试要换新键（上次是服务端会重放的明确拒绝，或归属已变）。
     private var renewKey = false
     public var onMinor: @MainActor () -> Void = {}
+    /// 检查本页原来的身份、商品和平台，包括生成前、回包后和交接操作。
+    public var accessFailure: @MainActor () -> ShareFailure? = { nil }
+    public var onRefusal: @MainActor (Int) -> Void = { _ in }
     private var attempt = 0
     private var started = false
     private var left = false
@@ -126,7 +113,29 @@ public final class ShareController: ObservableObject {
         lastBatch = nil
     }
 
+    /// 外部已确认停购。作废在途任务，清掉已经生成的推广物料，关闭编辑、预览或尚未交接的面板。
+    public func stopSharing(code: Int) {
+        guard !left else { return }
+        leave()
+        materials = nil
+        selection = ShareSelection(count: 0)
+        copy = nil
+        editing = false
+        editBuffer = ""
+        pendingOverwrite = nil
+        previewIndex = nil
+        handoff = nil
+        phase = .failed(.refused(code: code, reason: nil))
+    }
+
+    private func checkAccess() -> Bool {
+        guard let failure = accessFailure() else { return true }
+        fail(failure, renew: false)
+        return false
+    }
+
     private func send() {
+        guard checkAccess() else { return }
         attempt += 1
         let mine = attempt
         phase = .generating
@@ -138,9 +147,9 @@ public final class ShareController: ObservableObject {
             operationId: ShareOperations.createShare, body: request.body, idempotencyKey: idempotencyKey
         )
         Task { @MainActor [weak self] in
-            guard let self, !left, mine == attempt else { return }
+            guard let self, !left, mine == attempt, checkAccess() else { return }
             let result = await calls.send(call, group: Self.group, expected: fixed)
-            guard !left, mine == attempt else { return }
+            guard !left, mine == attempt, checkAccess() else { return }
             settle(result, fixed: fixed)
         }
     }
@@ -181,6 +190,7 @@ public final class ShareController: ObservableObject {
             fail(.authRequired(code: code), renew: true)
         } else if (30000..<40000).contains(code) {
             fail(.refused(code: code, reason: reason), renew: true)
+            onRefusal(code)
         } else {
             fail(.unavailable(code: code, reason: reason), renew: false)
         }
@@ -310,7 +320,7 @@ public extension ShareController {
 
     /// 后台保存过程中用户可进入编辑，但退出本页或身份变更均立即停止。
     var sessionCurrent: Bool {
-        !left && (ownership == nil || ownershipNow() == ownership)
+        !left && (ownership == nil || ownershipNow() == ownership) && accessFailure() == nil
     }
 
     // MARK: - 大图预览（F4）

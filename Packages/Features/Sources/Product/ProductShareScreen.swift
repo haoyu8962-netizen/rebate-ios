@@ -53,7 +53,7 @@ public enum ProductShareKeys {
     public static let previewClose = "share.preview.close"
     public static let previewPosition = "share.preview.position"
     /// 30101 / 30111 以外、只给【知道了】的明确拒绝：重试也只会得到同样的结论（下架、失效、不支持、停用、未成年、不可转链）。
-    static let finalRefusals: Set<Int> = [30121, 30131, 30141, 30143, 30153, 30413]
+    static let finalRefusals: Set<Int> = [30121, 30131, 30141, 30143, 30148, 30153, 30413]
     /// 勾选名（契约 share.include.*）。有券时价格段叫「券后价」，无券叫「售价」（BR-PRICE-17）。
     static func include(_ part: ShareCopyPart, hasCoupon: Bool) -> String {
         switch part {
@@ -272,7 +272,7 @@ public struct ProductShareScreen<PreviewModifier: ViewModifier>: View {
         case .authRequired:
             return texts.format(ProductShareKeys.authRequired, ["platform_name": platformName])
         case let .refused(code, _):
-            let text = texts.text("error.\(code)")
+            let text = texts.text(code == 30148 ? "no_rebate.notice" : "error.\(code)")
             return text.isEmpty ? texts.text(ProductShareKeys.generateFailed) : text
         case let .unavailable(code, reason):
             if code == 50301, let reason, reason == "not_launched" || reason == "maintenance" {

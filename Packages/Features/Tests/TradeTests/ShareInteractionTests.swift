@@ -123,3 +123,90 @@ final class ShareInteractionTests: XCTestCase {
         XCTAssertFalse(controller.startHandoff())
     }
 }
+
+extension ShareInteractionTests {
+    func testStopWhileGeneratingCancelsAndPreventsRetry() async {
+        let controller = subject()
+        controller.start()
+        await eventually { self.api.pendingCount() == 1 }
+        controller.stopSharing(code: 30141)
+        await eventually { self.api.pendingCount() == 0 }
+        XCTAssertFalse(api.isValid(0))
+        controller.retry()
+        XCTAssertEqual(controller.phase, .failed(.refused(code: 30141, reason: nil)))
+        XCTAssertEqual(api.calls.count, 1)
+        XCTAssertFalse(controller.canAct)
+        XCTAssertNil(controller.materials)
+        XCTAssertTrue(events.isEmpty)
+    }
+
+    func testStopClearsPreviewEditsPromotionalMaterialsAndFiles() async throws {
+        let controller = await ready(tpwd: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        XCTAssertTrue(controller.startHandoff())
+        let file = try XCTUnwrap(controller.handoff?.files.first)
+        controller.openPreview(0)
+        controller.beginEdit()
+        controller.editBuffer = "unfinished"
+        controller.stopSharing(code: 30148)
+        XCTAssertNil(controller.handoff)
+        XCTAssertNil(controller.previewIndex)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        XCTAssertFalse(controller.editing)
+        XCTAssertTrue(controller.editBuffer.isEmpty)
+        XCTAssertTrue(controller.text.isEmpty)
+        XCTAssertTrue(controller.code.isEmpty)
+        XCTAssertNil(controller.images.data(0))
+        XCTAssertNil(controller.recipient)
+        XCTAssertFalse(controller.startHandoff())
+        XCTAssertFalse(controller.copyToClipboard(fullText: false) { _ in
+            XCTFail("仍尝试写剪贴板")
+            return true
+        })
+        XCTAssertEqual(events, [.generated(success: true)])
+    }
+
+    func testQueuedGenerationChecksAccessBeforeRequest() async {
+        let controller = subject()
+        controller.start()
+        controller.accessFailure = { .refused(code: 30141, reason: nil) }
+        await eventually { controller.phase == .failed(.refused(code: 30141, reason: nil)) }
+        controller.retry()
+        XCTAssertTrue(api.calls.isEmpty)
+        XCTAssertTrue(events.isEmpty)
+    }
+
+    func testAccessLossRejectsLateReplyAndRevokesCopyImmediately() async {
+        let controller = subject()
+        var refused: [Int] = []
+        controller.onRefusal = { refused.append($0) }
+        controller.start()
+        await eventually { self.api.pendingCount() == 1 }
+        controller.accessFailure = { .unavailable(code: nil, reason: "stale") }
+        api.reply(0, TradeFixtures.fail(30141))
+        await eventually { controller.phase == .failed(.unavailable(code: nil, reason: "stale")) }
+        XCTAssertTrue(refused.isEmpty)
+        XCTAssertTrue(events.isEmpty)
+        let active = await ready()
+        defer { active.leave() }
+        active.accessFailure = { .unavailable(code: nil, reason: "stale") }
+        XCTAssertFalse(active.sessionCurrent)
+        XCTAssertFalse(active.startHandoff())
+        XCTAssertFalse(active.copyToClipboard(fullText: true) { _ in
+            XCTFail("失去推广权限不再复制")
+            return true
+        })
+    }
+
+    func testOnlyCurrentServerRefusalReachesProductSession() async {
+        let controller = subject()
+        var refusals: [Int] = []
+        controller.onRefusal = { refusals.append($0) }
+        controller.start()
+        await eventually { self.api.pendingCount() == 1 }
+        api.reply(0, TradeFixtures.fail(30141))
+        await eventually { refusals == [30141] }
+        XCTAssertEqual(controller.phase, .failed(.refused(code: 30141, reason: nil)))
+        XCTAssertEqual(events, [.generated(success: false)])
+    }
+}

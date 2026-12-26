@@ -17,6 +17,22 @@ public enum ShareInteraction: Equatable, Sendable {
 }
 
 public extension ShareController {
+    enum Phase: Equatable, Sendable {
+        case generating
+        case failed(ShareFailure)
+        case ready
+    }
+
+    /// 生成失败的分类（页面据此选文案与按钮）。
+    enum ShareFailure: Equatable, Sendable {
+        /// 30101 / 30111：先完成平台授权；之后的重试用新键。
+        case authRequired(code: Int)
+        /// 服务端明确拒绝（3xxxx 等；同键会被原样重放，重试换新键）。
+        case refused(code: Int, reason: String?)
+        /// 暂时失败或结果未明（5xxxx、42901、传输失败、本地拒绝、回包解析不了）：本页重试沿用原键。
+        case unavailable(code: Int?, reason: String?)
+    }
+
     /// 本页的请求参数（路由参数 + 详情交来的 item_ref；整页固定，同键同体）。
     struct Request: Equatable, Sendable {
         public let platform: String
