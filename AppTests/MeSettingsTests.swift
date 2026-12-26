@@ -116,6 +116,8 @@ final class MeSettingsTests: MeTestCase {
         XCTAssertFalse(fixture.local.personalizationOn, "个性化仍关闭")
         XCTAssertEqual(CacheSize.text(before), "3MB")
         XCTAssertEqual(CacheSize.text(12 * 1024), "12KB")
+        // 等进页时的 getMe 回来再结束：假服务的请求记录是全局的，晚到会记进下一条游客用例
+        await waitUntil("Me 没到") { fixture.me.deps.repo.state.me != nil }
     }
 
     /// 「重新显示下单须知」：DELETE /v1/me/tips/jump_tip，成功提示并推进已读缓存世代；42901 执行层与页面都拦。
