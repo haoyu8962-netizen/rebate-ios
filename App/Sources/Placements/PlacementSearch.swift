@@ -94,19 +94,15 @@ struct PlacementProducts: View {
 
 struct PlacementBanner: View {
     let content: PlacementContent
-    @State private var images: [Int: UIImage] = [:]
+    @State private var images = PlacementArtwork()
     @State private var selected = 0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
-
-    private var slides: [PlacementItem] {
-        content.items.filter { images[$0.id] != nil }
-    }
+    private var motion = CouliMotion()
 
     var body: some View {
-        let list = slides
-        let ids = list.map(\.id)
-        let active = ids.contains(selected) ? selected : (ids.first ?? 0)
+        let list = content.items.filter { images[$0.image] != nil }
+        let cycle = motion.pages(list.map(\.id), selection: selected,
+                                 intervalMillis: Int64(content.page.autoplayMillis))
+        let active = cycle.current
         VStack(spacing: 0) {
             if !list.isEmpty {
                 TabView(selection: Binding(get: { active }, set: { selected = $0 })) {
@@ -123,13 +119,7 @@ struct PlacementBanner: View {
                 .aspectRatio(1 / content.page.ratio, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: CouliRadius.button, style: .continuous))
                 .accessibilityIdentifier("search.placement.banner")
-                .task(id: Cycle(ids: ids, active: active, enabled: !reduceMotion && !voiceOver)) {
-                    guard !reduceMotion, !voiceOver, ids.count > 1, content.page.autoplayMillis > 0,
-                          let index = ids.firstIndex(of: active) else { return }
-                    try? await Task.sleep(for: .milliseconds(max(1000, content.page.autoplayMillis)))
-                    guard !Task.isCancelled else { return }
-                    withAnimation { selected = ids[(index + 1) % ids.count] }
-                }
+                .couliAutoAdvance(cycle, selection: $selected)
             } else {
                 Color.clear.frame(height: 0).accessibilityHidden(true)
             }
@@ -137,27 +127,22 @@ struct PlacementBanner: View {
         .task(id: content.items.map(\.image)) { await load() }
     }
 
-    private struct Cycle: Equatable {
-        let ids: [Int]
-        let active: Int
-        let enabled: Bool
-    }
-
     private func load() async {
-        let valid = Set(content.items.map(\.id))
-        images = images.filter { valid.contains($0.key) }
-        for item in content.items {
+        guard !Task.isCancelled else { return }
+        let sources = content.items.compactMap(\.image)
+        images.keep(sources)
+        for url in sources {
             guard !Task.isCancelled else { return }
-            guard images[item.id] == nil, let url = item.image else { continue }
+            guard images[url] == nil else { continue }
             if let image = await PlacementImage.fetch(url), !Task.isCancelled {
-                images[item.id] = image
+                images[url] = image
             }
         }
     }
 
     @ViewBuilder
     private func slide(_ item: PlacementItem) -> some View {
-        if let image = images[item.id] {
+        if let image = images[item.image] {
             let name = item.title ?? content.home.controller.text("placement.activity")
             let spoken = [item.adLabel, name].compactMap(\.self).joined(separator: PriceTerms.spokenPause)
             let picture = GeometryReader { proxy in

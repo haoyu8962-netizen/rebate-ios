@@ -267,3 +267,24 @@ final class HomeAppProductSessionTests: HomeAppTestCase {
         XCTAssertEqual(app.port.itemCalls, ["search_top|"])
     }
 }
+
+@MainActor
+final class PlacementArtworkTests: XCTestCase {
+    func testChangedSlotCannotReuseOldImageAndReorderingKeepsOnlyMatchingSources() {
+        var images = PlacementArtwork()
+        let old = UIImage()
+        let other = UIImage()
+        images["old"] = old
+        images["same"] = other
+        XCTAssertNil(images["replacement"])
+        XCTAssertNil(images[nil])
+        images.keep(["same", "replacement"])
+        XCTAssertNil(images["old"])
+        XCTAssertTrue(images["same"] === other)
+        images["replacement"] = old
+        XCTAssertTrue(images["replacement"] === old)
+        images.keep([])
+        XCTAssertNil(images["same"])
+        XCTAssertNil(images["replacement"])
+    }
+}

@@ -7,11 +7,15 @@ import SwiftUI
 struct HomeBanner: View {
     let section: HomeSectionUi
     let controller: HomeController
-    @State private var index = 0
+    @State private var selection = ""
+    private var motion = CouliMotion()
+
     var body: some View {
+        let cycle = motion.pages(section.items.map(\.id), selection: selection,
+                                 intervalMillis: section.autoplayMillis, enabled: section.autoplay)
         GeometryReader { geometry in
-            TabView(selection: $index) {
-                ForEach(Array(section.items.enumerated()), id: \.element.id) { offset, item in
+            TabView(selection: Binding(get: { cycle.current }, set: { selection = $0 })) {
+                ForEach(section.items) { item in
                     HomeItemImage(item: item, controller: controller)
                         .overlay(alignment: .topLeading) { HomeAdBadge(label: item.adLabel).padding(CouliSpacing.s2) }
                         .clipped()
@@ -20,7 +24,8 @@ struct HomeBanner: View {
                         .accessibilityAddTraits(item.tap == nil ? .isImage : .isButton)
                         .accessibilityLabel(Text(verbatim: ([item.spokenName, item.adLabel].compactMap(\.self))
                                 .joined(separator: ", ")))
-                        .tag(offset)
+                        .accessibilityIdentifier("home.banner.\(section.id).\(item.id)")
+                        .tag(item.id)
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
@@ -29,6 +34,7 @@ struct HomeBanner: View {
         .aspectRatio(1 / section.heightRatio, contentMode: .fit)
         .overlay(alignment: .bottom) {
             if section.items.count > 1 {
+                let index = section.items.firstIndex { $0.id == cycle.current } ?? 0
                 HStack(spacing: CouliSpacing.s1) {
                     ForEach(0..<section.items.count, id: \.self) { dot in
                         Capsule().fill(dot == index ? CouliColor.brandPrimary : CouliColor.borderControl)
@@ -40,13 +46,7 @@ struct HomeBanner: View {
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: CouliRadius.card, style: .continuous))
-        .task(id: section.autoplay) {
-            guard section.autoplay, section.items.count > 1 else { return }
-            while !Task.isCancelled {
-                do { try await Task.sleep(for: .milliseconds(max(1, section.autoplayMillis))) } catch { return }
-                withAnimation { index = (index + 1) % section.items.count }
-            }
-        }
+        .couliAutoAdvance(cycle, selection: $selection)
     }
 }
 
@@ -55,11 +55,15 @@ struct HomeBanner: View {
 struct HomeNoticeView: View {
     let section: HomeSectionUi
     let controller: HomeController
-    @State private var index = 0
+    @State private var selection = ""
+    private var motion = CouliMotion()
+
     var body: some View {
+        let cycle = motion.pages(section.items.map(\.id), selection: selection,
+                                 intervalMillis: section.autoplayMillis, enabled: section.autoplay)
         VStack(spacing: 0) {
-            ForEach(Array(section.items.enumerated()), id: \.element.id) { offset, item in
-                if !section.autoplay || offset == index % max(1, section.items.count) {
+            ForEach(section.items) { item in
+                if cycle.showsAll || item.id == cycle.current {
                     row(item)
                 }
             }
@@ -70,13 +74,7 @@ struct HomeNoticeView: View {
         .background(
             RoundedRectangle(cornerRadius: CouliRadius.card, style: .continuous).fill(CouliColor.brandSubtle)
         )
-        .task(id: section.autoplay) {
-            guard section.autoplay, section.items.count > 1 else { return }
-            while !Task.isCancelled {
-                do { try await Task.sleep(for: .milliseconds(max(1, section.autoplayMillis))) } catch { return }
-                withAnimation { index += 1 }
-            }
-        }
+        .couliAutoAdvance(cycle, selection: $selection)
     }
 
     private func row(_ item: HomeItemUi) -> some View {

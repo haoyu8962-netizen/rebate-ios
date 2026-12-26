@@ -79,3 +79,21 @@ enum PlacementImage {
         return data
     }
 }
+
+/// 运营位 id 只是当前列表的下标。相同位置换素材时，在新图可用之前不能展示上一条活动的图。
+struct PlacementArtwork {
+    private var images: [String: UIImage] = [:]
+
+    subscript(source: String?) -> UIImage? {
+        get { source.flatMap { images[$0] } }
+        set {
+            guard let source else { return }
+            images[source] = newValue
+        }
+    }
+
+    mutating func keep(_ sources: [String]) {
+        let valid = Set(sources)
+        images = images.filter { valid.contains($0.key) }
+    }
+}
