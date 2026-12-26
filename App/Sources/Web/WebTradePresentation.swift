@@ -33,6 +33,9 @@ struct WebTradeOverlay: ViewModifier {
         let active = presentation.active
         // 不在条件分支里重建底层 WKWebView，否则页面会在等待 JS 回调时被销毁。
         content
+            .disabled(active?.id == id)
+            .allowsHitTesting(active?.id != id)
+            .accessibilityElement(children: .contain)
             .accessibilityHidden(active?.id == id)
             .overlay {
                 if let active, active.id == id {

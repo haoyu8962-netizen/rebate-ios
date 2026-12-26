@@ -45,14 +45,30 @@ final class WebTradeFlowTests: XCTestCase, TradeUITest {
 
     func testRealWebTapPriceCancelAndIndependentBindingQuery() {
         let app = web()
-        app.buttons["变价商品"].tap()
-        XCTAssertTrue(element(app, "purchase.priceChanged").waitForExistence(timeout: 12))
+        let price = app.buttons["变价商品"].firstMatch
+        let webPoint = price.frame
+        price.tap()
+        let dialog = element(app, "purchase.priceChanged")
+        XCTAssertTrue(dialog.waitForExistence(timeout: 12))
         pause(0.4)
+        // #24 test-change：系统自动化仍能列出部分背景控件。弹窗在场时必须不可点，关闭后恢复。
+        XCTAssertFalse(element(app, "web.trusted.close").isHittable, app.debugDescription)
+        // WebKit 的 DOM 可能仍报告可点。直接在原按钮上再点一次，以网页收到的实际调用数为准。
+        let host = element(app, "web.trusted.webview")
+        XCTAssertTrue(host.exists && !host.isEnabled, app.debugDescription)
+        XCTAssertLessThan(webPoint.maxY, dialog.frame.minY)
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: webPoint.midX, dy: webPoint.midY)).tap()
+        XCTAssertTrue(dialog.exists)
         save(app, "web-price")
         element(app, "purchase.dialog.cancel").tap()
         XCTAssertTrue(app.staticTexts["返回码 90004"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["网页操作 1"].waitForExistence(timeout: 5))
+        XCTAssertTrue(host.isEnabled)
+        XCTAssertTrue(element(app, "web.trusted.close").isHittable)
         app.buttons["平台授权"].tap()
         XCTAssertTrue(app.staticTexts["授权 active"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["网页操作 2"].waitForExistence(timeout: 5))
         save(app, "web-authorized")
     }
 

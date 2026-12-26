@@ -12,7 +12,13 @@ struct WebViewHost: UIViewRepresentable {
         webView
     }
 
-    func updateUIView(_: WKWebView, context _: Context) {}
+    func updateUIView(_ view: WKWebView, context: Context) {
+        // WKWebView 自己维护网页的读屏节点。原生交易、错误页盖住内容时，同步关闭原生视图的交互。
+        // 保持原实例，关闭后才能把结果交还给同一个 JS 调用。
+        let enabled = context.environment.isEnabled
+        view.isUserInteractionEnabled = enabled
+        view.accessibilityElementsHidden = !enabled
+    }
 }
 
 /// 两个容器共用文案键，返回浏览历史与直接关闭当前容器分别播报。
@@ -139,6 +145,7 @@ public struct TrustedWebScreen: View {
             WebViewHost(webView: controller.webView)
                 .id(ObjectIdentifier(controller.webView))
                 .accessibilityIdentifier("web.trusted.webview")
+                .disabled(controller.loadFailed)
                 .allowsHitTesting(!controller.loadFailed)
                 .accessibilityHidden(controller.loadFailed)
             if controller.loadFailed {
@@ -257,6 +264,7 @@ public struct ExternalWebScreen: View {
             ZStack(alignment: .bottom) {
                 WebViewHost(webView: controller.webView)
                     .accessibilityIdentifier("web.external.webview")
+                    .disabled(controller.loadFailed || controller.unavailable)
                     .allowsHitTesting(!(controller.loadFailed || controller.unavailable))
                     .accessibilityHidden(controller.loadFailed || controller.unavailable)
                 if controller.productTask != nil {

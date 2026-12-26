@@ -52,7 +52,7 @@ enum DebugWebTradeFixture {
           content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
     <title>网页购买测试</title>
     <style>body{font:18px system-ui;padding:20px}button{display:block;font:inherit;padding:12px;margin:16px 0}</style>
-    </head><body><p>本机测试</p>
+    </head><body><p id="attempts">本机测试</p>
     <button onclick="run('price')">变价商品</button>
     <button onclick="run('slow')">延迟商品</button>
     <button onclick="run('auth')">平台授权</button>
@@ -69,6 +69,8 @@ enum DebugWebTradeFixture {
         const r = await window.__REBATE_BRIDGE__.postMessage({
           v:1, id:'web-trade-' + (++seq), method:auth?'trade.authorize':'trade.convertAndOpen', params
         });
+        // 原生遮罩不应让后面的网页收到第二次点击。只在这个无外联的调试页回显实际调用数。
+        document.getElementById('attempts').textContent = '网页操作 ' + seq;
         status.textContent = r.code ? '返回码 ' + r.code : auth ? '授权 ' + r.data.status :
             '已处理 ' + r.data.jumped + ' ' + r.data.step;
       }

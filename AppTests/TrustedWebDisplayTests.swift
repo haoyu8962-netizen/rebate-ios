@@ -81,6 +81,33 @@ final class TrustedWebDisplayTests: WebViewTestCase {
         XCTAssertEqual(view.pageZoom, 1)
     }
 
+    // #24 test-change：网页内容有自己的手势和读屏树。禁用时直接断言 WKWebView，不能只查上层 SwiftUI。
+    func testDisabledWebPageBlocksTouchesAndAccessibilityWithoutReplacingDocument() async throws {
+        let origin = "https://h5.example.test"
+        let controller = makeWeb(origin: origin)
+        defer { controller.teardown() }
+        let view = controller.webView
+        let screen = TrustedWebScreen(controller: controller)
+        let host = UIHostingController(rootView: screen.disabled(false))
+        hostController(host)
+        view.loadHTMLString(Self.document, baseURL: URL(string: origin + "/page"))
+        try await waitUntil { view.url?.path == "/page" && !view.isLoading }
+        let serial = controller.documentSerial
+        _ = try await evaluate(view, "document.getElementById('draft').value = 'milk'")
+        XCTAssertTrue(view.isUserInteractionEnabled)
+        XCTAssertFalse(view.accessibilityElementsHidden)
+        for disabled in [true, false, true, false] {
+            host.rootView = screen.disabled(disabled)
+            try await waitUntil {
+                view.isUserInteractionEnabled != disabled && view.accessibilityElementsHidden == disabled
+            }
+            XCTAssertTrue(view === controller.webView)
+            XCTAssertEqual(controller.documentSerial, serial)
+            let value = try await evaluate(view, "document.getElementById('draft').value")
+            XCTAssertEqual(value as? String, "milk")
+        }
+    }
+
     func testReloadAndBackForwardUseLatestHostAppearance() async throws {
         let server = try DisabledMethodsPageServer()
         try await server.start()
