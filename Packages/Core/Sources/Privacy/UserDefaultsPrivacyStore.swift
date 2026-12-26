@@ -28,6 +28,7 @@ public final class UserDefaultsPrivacyStore: PrivacyStore {
         static let decision = "decision"
         static let document = "document_context"
         static let consentedVersion = "consented_version"
+        static let agreement = "consented_agreement_version"
         static let consentedAt = "consented_at_ms"
         static let firstLaunchPending = "first_launch_pending"
         static let basicMode = "basic_mode"
@@ -95,6 +96,10 @@ public final class UserDefaultsPrivacyStore: PrivacyStore {
         }
     }
 
+    public var consentedAgreementVersion: String? {
+        withdrawn || !matchesDocument ? nil : record[Field.agreement] as? String
+    }
+
     public var consentedVersion: String? {
         get { withdrawn || !matchesDocument ? nil : record[Field.consentedVersion] as? String }
         set { update { $0[Field.consentedVersion] = newValue } }
@@ -121,12 +126,17 @@ public final class UserDefaultsPrivacyStore: PrivacyStore {
 
     /// 重新同意：写记录后删除撤回标记（删不掉时仍按基本模式，同意不生效，见 PrivacyGate.agree）。
     public func commitConsent(version: String, atMillis: Int64) {
+        commitConsent(version: version, agreement: nil, atMillis: atMillis, pending: true)
+    }
+
+    public func commitConsent(version: String, agreement: String?, atMillis: Int64, pending: Bool) {
         update {
             $0[Field.decision] = PrivacyDecision.consented.rawValue
             $0[Field.consentedVersion] = version
+            $0[Field.agreement] = agreement
             $0[Field.consentedAt] = NSNumber(value: atMillis)
             $0[Field.document] = context?.identifier
-            $0[Field.firstLaunchPending] = canReportConsent ? true : nil
+            $0[Field.firstLaunchPending] = canReportConsent && pending ? true : nil
             $0[Field.basicMode] = false
         }
         try? marker.remove()
@@ -177,6 +187,7 @@ public final class UserDefaultsPrivacyStore: PrivacyStore {
             $0[Field.firstLaunchPending] = nil
             $0[Field.document] = nil
             $0[Field.consentedVersion] = nil
+            $0[Field.agreement] = nil
             $0[Field.consentedAt] = nil
             $0[Field.cleanupPending] = true
         }
@@ -187,6 +198,7 @@ public final class UserDefaultsPrivacyStore: PrivacyStore {
 public final class MemoryPrivacyStore: PrivacyStore {
     public var decisionRaw = PrivacyDecision.notDecided.rawValue
     public var consentedVersion: String?
+    public var consentedAgreementVersion: String?
     public var consentedAtMillis: Int64?
     public var basicMode = false
     public var firstLaunchPending = false
@@ -194,8 +206,15 @@ public final class MemoryPrivacyStore: PrivacyStore {
 
     public init() {}
 
+    public func commitConsent(version: String, agreement: String?, atMillis: Int64, pending: Bool) {
+        commitConsent(version: version, atMillis: atMillis)
+        consentedAgreementVersion = agreement
+        firstLaunchPending = pending
+    }
+
     public func commitWithdrawal() {
         consentedVersion = nil
+        consentedAgreementVersion = nil
         consentedAtMillis = nil
         firstLaunchPending = false
         decisionRaw = PrivacyDecision.basicMode.rawValue

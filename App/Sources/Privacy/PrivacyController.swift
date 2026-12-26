@@ -43,6 +43,9 @@ final class PrivacyController: ObservableObject {
     /// 结论或弹窗阶段变化后调用（在 `onChange` 之后；AppTracker 据此清队列、停采集，APP-03b）。
     private var stateObservers: [(PrivacyGateState) -> Void] = []
 
+    let agreements: AgreementLibrary?
+    let renewal = PrivacyRenewal()
+    private var credentialAccess: ((Bool) -> Void)?
     private let gate: PrivacyGate
     private let clock: () -> Int64
     private let store: any PrivacyStore
@@ -54,6 +57,7 @@ final class PrivacyController: ObservableObject {
     ///   - pushStart: 推送初始化步骤（APP-12 G17：只启动 PushTokenSource，Release 为空操作）；不改初始化顺序。
     init(
         store: any PrivacyStore = BundledLegal.store(),
+        agreements: AgreementLibrary? = nil,
         clock: @escaping () -> Int64 = PendingActionStore.wallClockMillis,
         bundledPolicyVersion: String = BundledLegal.privacyPolicyVersion,
         withdrawalRunner: WithdrawalCleanupRunner = PrivacyWithdrawalCleanup.runner,
@@ -64,7 +68,13 @@ final class PrivacyController: ObservableObject {
     ) {
         self.clock = clock
         self.store = store
-        gate = PrivacyGate(store: store, clock: clock, bundledPolicyVersion: bundledPolicyVersion)
+        self.agreements = agreements
+        let current = agreements?.versions
+        gate = PrivacyGate(
+            store: store, clock: clock,
+            bundledPolicyVersion: current.map { String($0.privacy) } ?? bundledPolicyVersion,
+            bundledAgreementVersion: current.map { String($0.agreement) }
+        )
         // 撤回记录写不进去时（F-ALL-05）闸门与清理执行器共用同一个内存标记：立即按基本模式、凭据不可读，持续重试写入。
         gate.withdrawalWriteGuard = withdrawalRunner.writeGuard
         gate.withdrawalCleanup = {
@@ -133,7 +143,10 @@ final class PrivacyController: ObservableObject {
 
     func agree() {
         let now = clock()
-        gate.agree(now: now)
+        agreements?.pin(for: .launch)
+        let versions = agreements?.versions.map { ConsentVersions(privacy: $0.privacy, agreement: $0.agreement) }
+        gate.agree(now: now, displayed: versions)
+        agreements?.unpin(.launch)
         gate.onConsented(now: now)
         publish(.agree)
     }
@@ -145,6 +158,7 @@ final class PrivacyController: ObservableObject {
 
     func stillDisagree() {
         gate.stillDisagree(now: clock())
+        agreements?.unpin(.launch)
         publish(.stillDisagree)
     }
 
@@ -162,6 +176,12 @@ final class PrivacyController: ObservableObject {
     /// 点登录 / 获取验证码时设备还没注册、请求没发出（AppNetwork 通知）：退避等待期间提前补一次注册（BR-ID-11）。
     func loginDeviceMissing() {
         gate.retryDeviceRegistrationEarly(.loginTap)
+    }
+
+    /// 在新结论通知界面和业务模块前，同步切换网络层对本地身份的读取权限。
+    func bindCredentialAccess(_ update: @escaping (Bool) -> Void) {
+        credentialAccess = update
+        update(state.decision == .consented)
     }
 
     /// 登记结论变化的观察者：立即收到一次当前状态，之后每次变化都收到。
@@ -200,7 +220,26 @@ final class PrivacyController: ObservableObject {
     }
 
     /// 隐私中心【撤回同意】（APP-12 经应用级协调器 AppMe.withdrawConsent 调用）。
+    func renewalRecord(version: Int) -> FirstLaunchConsent {
+        FirstLaunchConsent(version: version, at: clock())
+    }
+
+    func acceptRenewal(record: FirstLaunchConsent, versions: ConsentVersions) -> Bool {
+        guard record.at > 0, String(record.version) == versions.privacy,
+              gate.acceptedRenewal(now: record.at, displayed: versions) else { return false }
+        cancelFirstConsent()
+        return true
+    }
+
+    func declineRenewal() {
+        cancelFirstConsent()
+        gate.declinedRenewal()
+        publish(.stillDisagree)
+    }
+
     func withdraw() {
+        renewal.invalidate()
+        agreements?.unpin(.launch)
         cancelFirstConsent()
         gate.withdraw(now: clock())
         publish(.withdraw)
@@ -209,6 +248,9 @@ final class PrivacyController: ObservableObject {
     private func publish(_ action: Action) {
         let next = gate.state(now: clock())
         if next != state {
+            if next.decision != state.decision {
+                credentialAccess?(next.decision == .consented)
+            }
             state = next
             onChange?()
             for observer in stateObservers {

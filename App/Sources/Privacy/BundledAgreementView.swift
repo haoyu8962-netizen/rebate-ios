@@ -6,7 +6,9 @@ struct AgreementRouteView: View {
     @EnvironmentObject private var web: AppWeb
 
     var body: some View {
-        if let bundle = BundledAgreements.current, let document = bundle.localCopy(
+        if let current = web.privacy.agreements?.document(for: online.destination) {
+            BundledAgreementView(document: current, draft: false)
+        } else if let bundle = BundledAgreements.current, let document = bundle.localCopy(
             for: online.destination, legal: web.config.store.value(key: "legal"),
             trusted: !web.config.store.trustedOrigins.isEmpty
         ) {
@@ -21,6 +23,7 @@ struct AgreementRouteView: View {
 struct BundledAgreementView: View {
     let document: BundledAgreement
     let draft: Bool
+    var current = false
 
     @AccessibilityFocusState private var focused: Int?
     private static let top = -1
@@ -29,7 +32,8 @@ struct BundledAgreementView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: CouliSpacing.s4) {
-                    Text(verbatim: ShellDraftTexts.documentVersion(document.version, draft: draft))
+                    Text(verbatim: current ? ShellDraftTexts.onlineVersion(document.version)
+                        : ShellDraftTexts.documentVersion(document.version, draft: draft))
                         .couliFont(.footnote)
                         .foregroundColor(draft ? CouliColor.brandEmphasis : CouliColor.textSecondary)
                         .accessibilityIdentifier("agreement.version")

@@ -34,6 +34,8 @@ public struct NetworkHooks: Sendable {
     ) async -> Void = { _, _, _ in }
     /// 用户点了登录或获取验证码（`ApiClient.loginTapOperations`），但设备还没注册、请求没有发出（device_not_ready）：每次逻辑调用通知一次，
     /// App 据此提前补一次设备注册（BR-ID-11）。在网络层的任意线程调用，接收方自己回主线程。
+    /// 实机启动先不读任何账号，等隐私决定接入。
+    public var startsPrivacyPaused = false
     /// BR-ID-11、12：用户级隐私补同意。已落服务端且请求的归属没变时才返回 true。
     public var privacyConsent: @Sendable (RequestOwnership) async -> Bool = { _ in false }
     public var loginDeviceMissing: @Sendable () -> Void = {}

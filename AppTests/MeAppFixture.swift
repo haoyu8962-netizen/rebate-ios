@@ -73,12 +73,26 @@ struct MeAppFixture {
         return (tokens, privacyStore)
     }
 
+    private static func makePrivacy(
+        _ privacyStore: MemoryPrivacyStore, _ agreements: AgreementLibrary?,
+        _ runner: WithdrawalCleanupRunner, _ push: TestPushSource
+    ) -> PrivacyController {
+        if agreements != nil, privacyStore.decisionRaw == "consented" {
+            privacyStore.consentedAgreementVersion = "1"
+        }
+        return PrivacyController(
+            store: privacyStore, agreements: agreements, clock: { 1 }, bundledPolicyVersion: "1",
+            withdrawalRunner: runner,
+            pushStart: { push.start() }
+        )
+    }
+
     /// `account` 为 nil 时是游客；`decision` 为 basic_mode 时是基本模式。
     static func make(
         suiteName: String, defaults: UserDefaults, account: String? = "user-a", scope: String = "full",
         decision: String = "consented", pushToken: String? = nil, registered: Bool = true,
         update checker: StubUpdateChecker = StubUpdateChecker(.success(UpdateFixtures.ok)), phoneKnown: Bool = true,
-        device: (any DeviceCredentials)? = nil,
+        device: (any DeviceCredentials)? = nil, agreements: AgreementLibrary? = nil,
         configSignKeys: ConfigSignKeys = AppConfig.bundledSignKeys,
         configEnvironmentId: @escaping () -> String = { EnvironmentStore.runtimeEnvironmentId() }
     ) -> MeAppFixture {
@@ -96,10 +110,7 @@ struct MeAppFixture {
         )
         let update = UpdateFixtures.makeUpdate(checker: checker)
         let environment = EnvironmentStore(defaultEnvironment: .test, defaults: defaults, registry: environmentSwitch)
-        let privacy = PrivacyController(
-            store: privacyStore, clock: { 1 }, bundledPolicyVersion: "1", withdrawalRunner: runner,
-            pushStart: { push.start() }
-        )
+        let privacy = makePrivacy(privacyStore, agreements, runner, push)
         let routing = AppRouting(environment: environment, privacy: privacy, update: update)
         let config = AppConfig(
             client: network.client, file: ClientFile(name: suiteName + ".config.json"),

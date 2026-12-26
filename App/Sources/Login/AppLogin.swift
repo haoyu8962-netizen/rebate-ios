@@ -66,10 +66,26 @@ final class AppLogin: ObservableObject {
     var phoneSyncAttempted: UInt64?
     let network: AppNetwork
     var pathWatch: AnyCancellable?
+    private var agreementWatch: AnyCancellable?
     /// 真实登录成功（登录页拿到 logged_in，新会话已保存）：带此刻的会话世代通知（APP-12 推送上报只认这个信号，共性第 3 条）。
     var onLoginCompleted: ((UInt64) -> Void)?
     /// 统一客服出口（APP-12 AppMe.cs；没接时打开帮助中心，与接入前一致）。
     var customerService: ((String) -> Void)?
+
+    private static func observeAgreements(routing: AppRouting, service: LoginService) -> AnyCancellable? {
+        guard let library = routing.privacy.agreements else { return nil }
+        service.displayedLegal = { [weak library] in library?.versions }
+        return routing.router.$path
+            .map { $0.contains { $0.route == RoutePolicy.login } }
+            .removeDuplicates()
+            .sink { [weak library] shown in
+                if shown {
+                    library?.pin(for: .login)
+                } else {
+                    library?.unpin(.login)
+                }
+            }
+    }
 
     init(network: AppNetwork, routing: AppRouting, update: AppUpdate) {
         client = network.client
@@ -84,6 +100,7 @@ final class AppLogin: ObservableObject {
         service = LoginService(client: network.client, host: host, legal: BundledLegal.loginVersions)
         // 共性 9：登录页确定出栈的同步出口立即作废本次尝试。
         host.watchLoginPage(service)
+        agreementWatch = Self.observeAgreements(routing: routing, service: service)
         let client = network.client
         let phone = PhoneBindingStore()
         // phone_bound 另按持久化登录世代分区（FU-IOS-0712）：与会话可用性同口径，凭据不可读 / 隔离 / 读不出时为未知；按调用方固定的

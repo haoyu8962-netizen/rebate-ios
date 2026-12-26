@@ -81,6 +81,7 @@ public final class PrivacyGate {
     private let store: any PrivacyStore
     private let clock: () -> Int64
     private let bundledPolicyVersion: String
+    private let bundledAgreementVersion: String?
     /// 当前弹窗（只在内存；冷启动时由 `coldStart` 按存储重新算出）。
     private var stage: PrivacyPromptStage
     private var steps: [String: () throws -> Void] = [:]
@@ -94,10 +95,14 @@ public final class PrivacyGate {
     /// 同意周期代次：撤回同意时递增，旧周期排着的设备注册重试据此作废。
     private var cycle: UInt64 = 0
 
-    public init(store: any PrivacyStore, clock: @escaping () -> Int64, bundledPolicyVersion: String) {
+    public init(
+        store: any PrivacyStore, clock: @escaping () -> Int64, bundledPolicyVersion: String,
+        bundledAgreementVersion: String? = nil
+    ) {
         self.store = store
         self.clock = clock
         self.bundledPolicyVersion = bundledPolicyVersion
+        self.bundledAgreementVersion = bundledAgreementVersion
         retryScheduler = MainQueueRetryScheduler()
         withdrawalCleanup = {}
         stage = .none
@@ -123,11 +128,11 @@ public final class PrivacyGate {
 
     // MARK: - 用户操作
 
-    /// 首启弹窗或二次说明里点【同意】：先把同意落本地（版本 = 包内版本，时间 = 点击时间），再由调用方调 `onConsented`。
+    /// 首启弹窗或二次说明里点【同意】：先把同意落本地（版本 = 本次展示的副本，时间 = 点击时间），再由调用方调 `onConsented`。
     /// TODO(rule-gaps): 没有弹窗时的【同意】规则未定义，按忽略处理（不凭空记同意）。
     /// 撤回清理还没完成（待清理标记在）时，先重试清理；仍没清干净就不记同意、留在基本模式（第 2 轮评审 R2-01：
     /// 标记在期间不放行完整功能、不初始化、不读凭据）。TODO(rule-gaps): 此时给用户的提示文案未定义，由 APP-12 补。
-    public func agree(now: Int64) {
+    public func agree(now: Int64, displayed: ConsentVersions? = nil) {
         guard stage != .none else { return }
         // 撤回记录还没落盘（F-ALL-05）：先补写；仍写不进去就不记同意、留在基本模式。
         if withdrawalWriteGuard.isUnpersisted {
@@ -143,7 +148,14 @@ public final class PrivacyGate {
                 return
             }
         }
-        store.commitConsent(version: bundledPolicyVersion, atMillis: now)
+        if let displayed, !allows(displayed) {
+            return
+        }
+        store.commitConsent(
+            version: displayed?.privacy ?? bundledPolicyVersion,
+            agreement: displayed?.agreement ?? bundledAgreementVersion,
+            atMillis: now, pending: true
+        )
         stage = .none
     }
 
@@ -258,7 +270,11 @@ public final class PrivacyGate {
         else {
             return false
         }
-        return stored >= bundled
+        guard stored >= bundled else { return false }
+        guard let bundledAgreementVersion else { return true }
+        guard let agreement = Self.policyVersion(bundledAgreementVersion),
+              let accepted = store.consentedAgreementVersion.flatMap(Self.policyVersion) else { return false }
+        return accepted >= agreement
     }
 
     static func policyVersion(_ text: String) -> Int? {
@@ -275,6 +291,29 @@ public final class PrivacyGate {
         case .notDecided:
             .first
         }
+    }
+
+    /// 当场补同意只在服务端已经接受时记录，不重复排队首启上报。
+    public func acceptedRenewal(now: Int64, displayed: ConsentVersions) -> Bool {
+        guard effectiveDecision == .consented, stage == .none, allows(displayed) else { return false }
+        store.commitConsent(version: displayed.privacy, agreement: displayed.agreement, atMillis: now, pending: false)
+        return effectiveDecision == .consented && store.consentedVersion == displayed.privacy
+            && store.consentedAgreementVersion == displayed.agreement
+    }
+
+    private func allows(_ displayed: ConsentVersions) -> Bool {
+        displayed.covers(privacy: bundledPolicyVersion, agreement: bundledAgreementVersion)
+            && displayed.covers(privacy: store.consentedVersion, agreement: store.consentedAgreementVersion)
+    }
+
+    /// BR-ID-11 细则。第二次拒绝仅暂停完整功能，保留旧记录和凭据；再次同意要重新启动设备注册。
+    public func declinedRenewal() {
+        guard effectiveDecision == .consented, stage == .none else { return }
+        enterBasicMode()
+        initStarted = false
+        cycle &+= 1
+        deviceWait = nil
+        networkRecovery?.stop()
     }
 
     private func enterBasicMode() {

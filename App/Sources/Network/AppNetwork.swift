@@ -111,6 +111,8 @@ final class AppNetwork {
         // APP-12 G09：每个逻辑调用开始时取导航票据（线程安全的读数），10006 经 App 一处落到 RiskNotice
         let tickets = source.tickets
         hooks.navigationTicket = { tickets.value }
+        hooks.startsPrivacyPaused = true
+        hooks.privacyConsent = { await source.renewPrivacy($0) }
         hooks.riskNotice = { ticket, owner, stillValid in
             await source.riskNotice(ticket, owner: owner, stillValid: stillValid)
         }
@@ -157,7 +159,9 @@ final class AppNetwork {
     ) {
         source.environment = environment
         source.privacy = privacy
+        source.network = self
         source.update = update
+        privacy.bindCredentialAccess { [client] in client.setPrivacyConsent($0) }
         update.observeRouterStatus { [client] status in
             client.updateStateChanged(Self.networkUpdate(status))
         }
@@ -194,6 +198,7 @@ final class AppNetwork {
 final class NetworkContextSource {
     weak var environment: EnvironmentStore?
     weak var privacy: PrivacyController?
+    weak var network: AppNetwork?
     weak var update: AppUpdate?
     private let credentialsReadable: @MainActor () -> Bool
     /// 导航票据（APP-12 G09）：经 Router 的导航次数 + 进后台次数，AppMe 在主线程推进；网络层任意线程读。
@@ -243,6 +248,11 @@ final class NetworkContextSource {
     var onSessionEffect: (@MainActor (ErrorEffect, UInt64) -> Void)?
     /// 单飞刷新成功（受限会话可能已变为 full，APP-05a 共性 14、19）：带会话世代与刷新来源交给 AppLogin。
     var onSessionRefreshed: (@MainActor (UInt64, SessionRefreshOrigin) -> Void)?
+
+    func renewPrivacy(_ owner: RequestOwnership) async -> Bool {
+        guard let network, let privacy else { return false }
+        return await privacy.renewal.resolve(owner, network: network, privacy: privacy)
+    }
 
     func sessionRefreshed(_ generation: UInt64, origin: SessionRefreshOrigin) {
         onSessionRefreshed?(generation, origin)

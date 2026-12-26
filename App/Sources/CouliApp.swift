@@ -42,7 +42,8 @@ struct CouliApp: App {
         let launch = Self.reconcileLaunch()
         let environment = launch.environment
         // 同意后的第一步：设备注册（APP-03b，DeviceRegistry；失败按闸门的退避重试）；推送步骤只启动 PushTokenSource（APP-12 G17）。
-        let (privacy, pushSource) = Self.makePrivacy(network)
+        let agreements = AgreementLibrary.production(client: network.client, settled: environment.gate == .settled)
+        let (privacy, pushSource) = Self.makePrivacy(network, agreements: agreements)
         let update = Self.makeUpdate(network: network, config: config)
         let routing = AppRouting(environment: environment, privacy: privacy, update: update)
         // 短信登录（APP-05a）：守卫的会话状态源、会话 Effect 与刷新通知的接收方、登录页配置、登出。在 attach 之前接上：
@@ -58,6 +59,7 @@ struct CouliApp: App {
         ) { [weak environment] in
             environment.map { $0.gate == .settled && !$0.switching } ?? false
         }
+        agreements?.observe(config.store)
         config.startIfSettled(environment.gate)
         // 冷启动流程里显式启动埋点（环境、隐私都就绪后；APP-03b 共性 15）。
         tracker.startIfReady()
@@ -119,9 +121,17 @@ struct CouliApp: App {
     }
 
     /// 隐私闸门（APP-02b）与推送令牌来源（APP-12 G17：Release 恒为无令牌；Debug 带 `-CouliFakePushToken` 时给测试令牌）。
-    private static func makePrivacy(_ network: AppNetwork) -> (PrivacyController, PushTokenSource) {
+    private static func makePrivacy(
+        _ network: AppNetwork, agreements: AgreementLibrary?
+    ) -> (PrivacyController, PushTokenSource) {
         let pushSource = makePushSource()
+        #if DEBUG
+        if let fixture = DebugPrivacyRenewal.controller(network) {
+            return (fixture, pushSource)
+        }
+        #endif
         let privacy = PrivacyController(
+            agreements: agreements,
             deviceRegistration: { done in network.registerDevice(done: done) },
             deviceRetryHeld: { network.registry.rateLimited }, pushStart: { pushSource.start() }
         )

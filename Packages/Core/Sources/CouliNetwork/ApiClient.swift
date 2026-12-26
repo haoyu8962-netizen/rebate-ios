@@ -91,6 +91,7 @@ public final class ApiClient: @unchecked Sendable {
     /// （取快照前后作废世代未变）表明完整模式且撤回清理已完成时才放下（`readContext`）。网络层每一处令牌读取——包括没有状态快照的
     /// 登出、刷新入队、后台删除重试、Restricted 刷新后的读取、对外的隔离账号 / 作用域 / 请求归属——都先在锁里比较它，竖着时不读令牌。
     var readBarrier = false
+    var privacyPaused: Bool
     /// 会话变化的观察者（F-X-25 可信容器切号，锁外调用，见 `observeSessionChanges`）、待发通知与损坏条目标记（D10-1716）。
     var sessionChanges = SessionChangeState()
 
@@ -116,6 +117,7 @@ public final class ApiClient: @unchecked Sendable {
         self.tokens = tokens
         self.pendingKeys = pendingKeys
         self.hooks = hooks
+        privacyPaused = hooks.startsPrivacyPaused
         transport = HttpTransport(configuration: configuration)
         self.clock = clock
         self.sleeper = sleeper
@@ -267,8 +269,6 @@ public final class ApiClient: @unchecked Sendable {
         Task { await self.refreshRestrictedSessionNow() }
     }
 
-    // MARK: - 管线
-
     /// 本次调用占用的未决键（四个敏感操作，x-sensitive-operation；step-up 只剩三个）：键、它所属的账号与这次调用的占用标识。结算一律按这个账号与标识。
     struct PendingHold: Equatable {
         let key: String
@@ -368,7 +368,7 @@ public final class ApiClient: @unchecked Sendable {
         // 撤回禁读屏障只由「作废之后取得、期间没有再作废」的可读快照放下（APP-08 iOS r3f NEW-01）；切换环境期间（环境未就绪）
         // 的快照不放下（FU-IOS-0711）
         lock.withLock {
-            if readBarrier, epoch == before, state.environmentSettled, state.privacy == PrivacyRaw.full,
+            if readBarrier, !privacyPaused, epoch == before, state.environmentSettled, state.privacy == PrivacyRaw.full,
                state.credentialsReadable {
                 readBarrier = false
             }

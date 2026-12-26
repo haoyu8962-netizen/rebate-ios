@@ -124,7 +124,7 @@ extension ApiClient {
             return .now(refreshFailures[bound].map { .cleared($0) } ?? .superseded, emit: nil, retry: false)
         }
         // 刷新入队前的会话读取同样过撤回禁读屏障（r3f NEW-01）：竖着时零读取，按已换代结束（撤回同意 / 切换环境本身也会换代）。
-        guard !readBarrier else {
+        guard !readBarrier, !privacyPaused else {
             return .now(.superseded, emit: nil, retry: false)
         }
         // 读之前记下是否处于会话隔离（已清过、删不掉的旧会话还在隔离中）：读取本身可能删掉它并解除隔离

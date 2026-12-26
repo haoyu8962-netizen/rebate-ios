@@ -17,8 +17,10 @@ enum DebugPrivacyPreset {
         store.discardWithdrawalMarker()
         switch preset {
         case "consented":
-            store.commitConsent(version: BundledLegal.privacyPolicyVersion, atMillis: 0)
-            store.firstLaunchPending = false
+            store.commitConsent(
+                version: BundledLegal.privacyPolicyVersion, agreement: String(BundledLegal.loginVersions.agreement),
+                atMillis: 0, pending: false
+            )
         case "basic":
             store.commitBasicMode()
         default:

@@ -1,6 +1,22 @@
 import Foundation
 
 extension ApiClient {
+    /// BR-ID-11。未决定或处于基本模式时，连不传网络快照的本地身份查询也不能读令牌。
+    /// 先使原请求失效再取消传输，不清令牌、不改登录世代，也不解除撤回清理的独立屏障。
+    @MainActor
+    public func setPrivacyConsent(_ granted: Bool) {
+        if granted {
+            lock.withLock { privacyPaused = false }
+        } else if !lock.withLock({ privacyPaused }) {
+            transport.closeAll {
+                lock.withLock {
+                    privacyPaused = true
+                    epoch &+= 1
+                }
+            }
+        }
+    }
+
     /// BR-ID-11、12 / 13 §13.11。仅服务端明确要求用户级隐私补同意时等待，沿用同一次请求和幂等键。
     /// 10002 刷新和 10402 设备恢复各自的重试限制保持原样。二次 10004 回业务层，不循环弹窗。
     func privacyReplay(_ effect: ErrorEffect, _ exchange: Exchange) async -> RunOptions? {

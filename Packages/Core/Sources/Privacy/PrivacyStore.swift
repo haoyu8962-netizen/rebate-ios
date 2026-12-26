@@ -2,7 +2,8 @@
 public protocol PrivacyStore: AnyObject {
     /// not_decided / consented / basic_mode。
     var decisionRaw: String { get set }
-    /// 同意时的包内隐私政策版本（整数的十进制串）。
+    /// 与隐私政策分开升级的用户协议。本地历史同意没有该字段。
+    var consentedAgreementVersion: String? { get }
     var consentedVersion: String? { get set }
     /// 同意的点击时间（毫秒）。
     var consentedAtMillis: Int64? { get set }
@@ -13,6 +14,7 @@ public protocol PrivacyStore: AnyObject {
     var withdrawalCleanupPending: Bool { get }
     /// 记录同意（结论、版本、点击时间、清基本模式标记）——生产存储一次写入。
     func commitConsent(version: String, atMillis: Int64)
+    func commitConsent(version: String, agreement: String?, atMillis: Int64, pending: Bool)
     /// 进入基本模式（结论 + 基本模式标记）——生产存储一次写入。
     func commitBasicMode()
     /// 撤回同意：基本模式、清除同意记录、置待清理标记，三者在同一次持久化写入里完成（第 2 轮评审，三端统一）。
@@ -27,6 +29,17 @@ public protocol PrivacyStore: AnyObject {
 /// 默认实现（只有四个字段的简单存储，如向量测试的内存存储）：逐字段写，不支持待清理标记。
 /// 生产存储 `UserDefaultsPrivacyStore` 全部覆盖为单次写入。
 public extension PrivacyStore {
+    var consentedAgreementVersion: String? {
+        nil
+    }
+
+    func commitConsent(version: String, agreement _: String?, atMillis: Int64, pending: Bool) {
+        commitConsent(version: version, atMillis: atMillis)
+        if !pending {
+            firstLaunchPending = false
+        }
+    }
+
     var withdrawalCleanupPending: Bool {
         false
     }

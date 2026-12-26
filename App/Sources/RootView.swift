@@ -113,6 +113,7 @@ struct RootView: View {
             .clipboardCardSheet(clipboard)
             // APP-12：统一客服出口的半屏、「撤回没有生效」提示（应用级，盖在当前可见界面上）
             .modifier(MeOverlays(cs: me.cs, withdraw: me.deps.withdraw, me: me))
+            .modifier(PrivacyRenewalOverlay(renewal: privacy.renewal))
     }
 
     /// 隐私弹窗显示条件（R1-01，判定见 `AppRouting.privacyDialogVisible`）；读发布值，界面随之刷新。

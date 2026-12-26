@@ -47,6 +47,7 @@ final class PrivacyVisualGuardTests: XCTestCase {
         // #24 test-change：同意记录按送审稿次与正式文档隔离，送审稿不触发正式同意补报。见 PrivacyDocumentContextTests。
         // #24 test-change：失败回滚使用上次生效的偏好时刻，保留原有的界面和业务顺序。
         // #24 test-change：同一提交增加 specs/link-patterns 与 external-navigation.vectors 两个快照，另 23 个文件及权限表逐字节未变。
+        // #24 test-change：BR-ID-11/12 增加双协议版本、10004 补同意、拒绝返回基本模式与会话暂停。PrivacyRenewalTests 与集成测试覆盖保留记录、撤回和匿名请求。
         let pinned: [String: String] = [
             "Packages/Core/Sources/MeCore/PrivacyCenterController.swift":
                 "7d0c084646a4d47ddd6579d78aef19f6882ae64505b30edda4a4b645172ab7d2",
@@ -61,13 +62,13 @@ final class PrivacyVisualGuardTests: XCTestCase {
             "Packages/Core/Sources/MeCore/CustomerServiceEntry.swift":
                 "18e1c2643428e9a5439225d1479e54c644a3bdee5df3f5d13a07aa88d5f94b8a",
             "Packages/Core/Sources/Privacy/PrivacyStore.swift":
-                "74cafa644761ea44e655f80a6a733bff090466cb5ca0792456e93fed02f806be",
+                "211aa9785ddb5e80a9db76a46cdb166d8538319b8a5858832dc2f309a472a372",
             "App/Sources/Privacy/FirstLaunchConsent.swift":
                 "b6766cb43c8bbe9670833fb0dca0ea321a5e3d821086c92fb55e05e9d4abab97",
             "Packages/Core/Sources/Privacy/PrivacyGate.swift":
-                "1c4c1b56f9b03f1af0374de93fdbe8935a62cfe1ee0e7e9e06026b877616c196",
+                "396a8bb9b8aee57981f3f46e08817b8181b0da5e51bab1bc11460afc0fba09fe",
             "App/Sources/Privacy/PrivacyController.swift":
-                "f22158c5592c91aef1d3de6567a5faf5729561432fd4f110dd874325a95c682c",
+                "09933b5cc871343004285a3f1a0d3bf94033e8230c2384574bb46f24baa01787",
             "App/Sources/Me/MeRouteViews.swift":
                 "3a32258056218f8c4b0f97f86ed93f02c1302a14740bd5de27d3990b11da9a72",
             "App/Sources/Me/AppMe+Flows.swift":

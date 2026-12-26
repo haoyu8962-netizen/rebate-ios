@@ -44,17 +44,18 @@ struct LaunchPrivacyDialog {
     let onAgree: () -> Void
     let onDisagree: () -> Void
     let onOpen: (AgreementLink) -> Void
+    var renewing = false
 
     var dialog: CouliDialog {
         CouliDialog(
-            title: ShellDraftTexts.launchTitle,
+            title: renewing ? ShellDraftTexts.renewalTitle : ShellDraftTexts.launchTitle,
             centeredTitle: true,
             primary: CouliDialogAction(DefaultTexts.text("privacy.btn.agree") ?? "", action: onAgree),
             secondary: CouliDialogAction(DefaultTexts.text("privacy.btn.disagree") ?? "", action: onDisagree)
         ) {
             VStack(alignment: .leading, spacing: CouliSpacing.s4) {
                 VStack(alignment: .leading, spacing: CouliSpacing.s2) {
-                    BodyText(ShellDraftTexts.launchIntro)
+                    BodyText(renewing ? ShellDraftTexts.renewalIntro : ShellDraftTexts.launchIntro)
                     ForEach(ShellDraftTexts.launchPoints, id: \.self) { point in
                         HStack(alignment: .top, spacing: CouliSpacing.s2) {
                             BulletDot()

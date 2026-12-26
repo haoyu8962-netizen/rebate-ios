@@ -5,7 +5,7 @@ import Session
 
 /// 短信登录的执行器（APP-05a；03 §4.2、§4.4；BR-ID-04、BR-ID-05、BR-ID-10）：
 /// - 发码：先规范化，不合法本地给 20001 同一文案、不发出；同一号码截止前不再发出；成功 60 秒倒计时，42901 按 Retry-After；
-/// - 登录：手机号、6 位码、协议勾选时刻齐全才发；带包内协议版本与勾选 / 确认时刻；ApiClient 保存会话成功才算登录成功，
+/// - 登录：手机号、6 位码、协议勾选时刻齐全才发；带本次展示的协议版本与勾选 / 确认时刻；ApiClient 保存会话成功才算登录成功，
 ///   之后按 AfterLogin.plan 依次执行；
 /// - 邀请码（APP-17c，BR-INV-06）：只带待绑定码 `pendingInvite`，本地校验与 BUSY 都通过、即将发出时当场取走；从没发出、
 ///   验证码错误或过期时放回（BR-INV-04，2026-12-23），其余不再带；在途期间新到的码不受影响；受限登录不读不清（G07）；
@@ -17,7 +17,12 @@ import Session
 public final class LoginService {
     let client: ApiClient
     let host: LoginHost
-    let legal: LegalVersions
+    private let initialLegal: LegalVersions
+    public var displayedLegal: (@MainActor () -> LegalVersions?)?
+    var legal: LegalVersions {
+        displayedLegal?() ?? initialLegal
+    }
+
     let clock: () -> Int64
     public internal(set) var deadlines = SmsSendDeadlines()
     var owner = AttemptOwner()
@@ -49,7 +54,7 @@ public final class LoginService {
     ) {
         self.client = client
         self.host = host
-        self.legal = legal
+        initialLegal = legal
         self.clock = clock
         // 共性 25：Router 登记待办、发起推送回查时记下此刻的会话世代，登出收尾只清原会话归属的那些。
         host.bindSessionTag { [client] in client.sessionGeneration }

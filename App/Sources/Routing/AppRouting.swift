@@ -364,6 +364,7 @@ extension AppRouting {
 
     /// 隐私弹窗里的协议链接（F-ALL-06）：强更状态下按强更来源打开 Agreement，否则照常 App 内打开。
     func openAgreementFromPrivacyDialog(type: String?) {
+        privacy.agreements?.pin(for: .launch)
         var params: [String: JSONValue] = [:]
         if let type {
             params["type"] = .string(type)

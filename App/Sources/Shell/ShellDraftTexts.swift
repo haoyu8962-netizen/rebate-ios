@@ -32,6 +32,18 @@ enum ShellDraftTexts {
 
     static let documentOutline = "章节目录"
     static let documentTop = "回到顶部"
+    static let loadingPolicy = "正在读取最新隐私政策"
+    static let sendingConsent = "正在确认同意记录"
+    static let continueReview = "返回确认"
+    static let renewalTitle = "请确认新版隐私政策"
+    static let renewalIntro = "隐私政策已更新。继续使用完整功能前，请阅读并确认相关协议。"
+    static let policyUnavailable = "暂时无法读取最新隐私政策，请联网后重试。你也可以先使用基本模式。"
+    static let consentUnconfirmed = "暂时无法确认同意记录是否已保存。请重新查看协议后再确认。"
+    static let reloadPolicy = "重新查看"
+
+    static func onlineVersion(_ version: Int32) -> String {
+        "当前版本 · 第 \(version) 版"
+    }
 
     static func documentVersion(_ version: Int32, draft: Bool) -> String {
         draft ? "内部审阅稿 · 尚未生效" : "离线副本 · 第 \(version) 版"
