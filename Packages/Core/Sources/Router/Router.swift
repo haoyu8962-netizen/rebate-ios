@@ -74,6 +74,8 @@ public final class Router: ObservableObject {
     private var generation: UInt64 = 0
     /// 资金与实名页面带参数打开、参数被丢弃时调用（路由名、丢弃个数；APP-09）。App 记 route_params_dropped。没接时不记。
     public var onParamsDropped: (@MainActor (String, Int) -> Void)?
+    /// BR-ID-10：仅传包内已知的路由名、入口类别，原请求和参数不离开守卫。
+    public var onEntryBlocked: (@MainActor (String, RouteEntry) -> Void)?
     /// 会话归属标签来源（APP-05a 共性 25；App 接 ApiClient.sessionGeneration）：登记 pending_action、发起推送回查时记下，
     /// 登出收尾按它只清原会话归属的部分。nil = 未接（按旧口径整体清理）。
     public var sessionTag: (@MainActor () -> UInt64)?
@@ -103,20 +105,6 @@ public final class Router: ObservableObject {
     @discardableResult
     public func open(_ request: RouteRequest) -> GuardDecision {
         open(request, state: state())
-    }
-
-    @discardableResult
-    func open(_ request: RouteRequest, state: GuardState) -> GuardDecision {
-        // 已停用的路由（找回订单）先换成新落点，守卫、登记与执行都按新路由走。
-        let request = RoutePolicy.retiring(request)
-        // 推送兜底改落 Messages 时，登记与执行都针对实际目标 Messages（清空参数），不登记被拒绝的原始目标（R1-02）。
-        // 原始目标是敏感动作（BR-ID-10「不适用的动作」）时同样如此（第 2 轮评审 R2-02）：敏感原目标本身从不登记，
-        // 但兜底的 Messages 要登记，登录后落到 Messages（BR-ID-10 推送兜底与登录后落点）。
-        // 是否禁止登记由 `remember` 按实际目标判断。
-        let (decision, target) = EntryGuard.decideWithTarget(request: request, state: state, routes: routes)
-        purgeAgentPendingIfPrivacyBlocked(state)
-        apply(decision, for: target)
-        return decision
     }
 
     /// 按守卫结论执行。
@@ -150,8 +138,7 @@ public final class Router: ObservableObject {
                 queueLaunch(.route(request), pushLanding: nil)
             }
         case .reject:
-            // 不打开：停在当前页（冷启动时即首页）。TODO(APP-03): 记埋点 route_entry_blocked（只带路由名与入口类别）。
-            break
+            reportRejectedEntry(decision, request: request)
         }
     }
 
@@ -202,7 +189,7 @@ public final class Router: ObservableObject {
         resumePending()
     }
 
-    /// 恢复 pending_action：再过一次守卫（source=pending_action）。还缺前置时保留记录并进前置页；其余情况执行 1 次后删除。
+    /// 恢复 pending_action：再过一次守卫。还缺前置时保留记录并进前置页，其余情况执行 1 次后删除。
     /// Agent 卡片登记的动作遇隐私阻断直接删除，不自动执行（BR-ID-10，R1-05）。
     public func resumePending() {
         resumePending(state: state(), entersPrerequisite: true)
@@ -225,7 +212,8 @@ public final class Router: ObservableObject {
         let request = RoutePolicy.retiring(RouteRequest(
             route: route,
             values: pending.paramValues["params"]?.objectValue ?? [:],
-            from: .pendingAction
+            // 卡片登记后可能跨版本恢复，仍要按当前包的引导白名单和无参规则校验。
+            from: pending.origin == RouteSource.agentCard.rawValue ? .agentCard : .pendingAction
         ))
         let decision = EntryGuard.decide(request: request, state: current, routes: routes)
         if pending.origin == RouteSource.agentCard.rawValue,
@@ -389,6 +377,7 @@ public final class Router: ObservableObject {
         let request = result.request ?? RouteRequest(route: RoutePolicy.messages, from: .push)
         // 兜底 Messages 时按实际目标登记 / 打开（R1-02）；敏感原目标兜底时同样登记 Messages（R2-02）。
         let target = EntryGuard.decideWithTarget(request: request, state: state(), routes: routes).target
+        reportBlockedPush(request, target: target)
         apply(result.decision, for: target)
     }
 }

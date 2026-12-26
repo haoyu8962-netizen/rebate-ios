@@ -91,6 +91,7 @@ public struct ChatCard: Identifiable, Sendable {
     public let noticeKey: String?
     public let actions: [ChatSuggestion]
     public let info: AgentInfoCard?
+    let blockedGuide: String?
 
     init?(_ card: [String: Any]) {
         guard let id = card["card_id"] as? String, !id.isEmpty,
@@ -110,6 +111,7 @@ public struct ChatCard: Identifiable, Sendable {
             actions = []
         }
         info = AgentInfoCard(type: type, data: value)
+        blockedGuide = AgentInfoCard.blockedGuide(type: type, data: value)
         isQuote = type == "rebate_quote"
         let raw = AgentCardValidation.products(type, value)
         let items = raw.filter { ProductStop.initialReason($0) == nil }

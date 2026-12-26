@@ -376,3 +376,24 @@ extension AgentWiringTests {
         XCTAssertEqual(config.purchaseStatus(platform: "jd"), "on")
     }
 }
+
+extension AgentWiringTests {
+    func testGuideFallbackReportsWithoutNavigation() {
+        let router = Router(pendingStore: PendingActionStore(backend: MemoryPendingBackend())) {
+            GuardState(privacyState: .consented, updateState: .ok, sessionState: .guest,
+                       environmentSettled: true, appVersion: "1.0.0", isDebugBuild: false)
+        }
+        let client = makeClient()
+        let chat = AppAgentSession(router: router).resolve(
+            client: client, owner: client.currentOwnership(credentialsReadable: true),
+            availability: enabled, entry: RouteDestination(route: "AgentChat")
+        )
+        var reports: [String] = []
+        router.onEntryBlocked = { reports.append($0 + "/" + $1.rawValue) }
+        chat.onBlockedGuide?("Withdraw")
+        chat.onBlockedGuide?("do-not-record")
+        XCTAssertEqual(reports, ["Withdraw/in_app"])
+        XCTAssertTrue(router.path.isEmpty)
+        XCTAssertNil(router.lastDecision)
+    }
+}

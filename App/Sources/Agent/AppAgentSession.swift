@@ -6,11 +6,16 @@ import Router
 // Tab 重建时沿用同一个控制器和进行中的流。归属、环境或同意版本变化时先销毁旧对话。
 @MainActor
 final class AppAgentSession: ObservableObject {
+    private weak var router: Router?
     private var controller: AgentChatController?
     private var owner: RequestOwnership?
     private var lastEntry: UUID?
     /// 隐私中心【撤回 AI 服务同意】；撤回成功时同一身份的对话同步清空。
     private(set) lazy var withdrawal = AgentConsentWithdrawal { [weak self] in self?.consentWithdrawn($0) }
+
+    init(router: Router? = nil) {
+        self.router = router
+    }
 
     static func context(_ entry: RouteDestination) -> AgentContext? {
         guard !entry.readonly, case let .object(values) = entry.params["context"], values.count == 1,
@@ -64,6 +69,9 @@ final class AppAgentSession: ObservableObject {
             return controller
         }
         let chat = AgentChatController(client: client, owner: owner, availability: availability, context: context)
+        chat.onBlockedGuide = { [weak router] route in
+            router?.reportBlockedGuide(route)
+        }
         self.owner = owner
         controller = chat
         return chat

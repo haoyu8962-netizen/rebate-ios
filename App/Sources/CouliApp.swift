@@ -62,7 +62,7 @@ struct CouliApp: App {
         agreements?.observe(config.store)
         config.startIfSettled(environment.gate)
         // 冷启动流程里显式启动埋点（环境、隐私都就绪后；APP-03b 共性 15）。
-        tracker.startIfReady()
+        tracker.start(observing: routing.router)
         _environment = StateObject(wrappedValue: environment)
         _router = StateObject(wrappedValue: routing.router)
         _privacy = StateObject(wrappedValue: privacy)

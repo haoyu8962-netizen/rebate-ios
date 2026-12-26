@@ -25,7 +25,12 @@ struct RootView: View {
     @EnvironmentObject private var me: AppMe
     @EnvironmentObject private var home: AppHome
     @EnvironmentObject private var config: AppConfig
-    @StateObject private var agent = AppAgentSession()
+    @StateObject private var agent: AppAgentSession
+
+    init(routing: AppRouting) {
+        self.routing = routing
+        _agent = StateObject(wrappedValue: AppAgentSession(router: routing.router))
+    }
 
     #if DEBUG
     @State private var showsDebugPanel = false

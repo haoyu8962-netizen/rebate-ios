@@ -137,6 +137,20 @@ final class AppTracker {
         created.flush()
     }
 
+    func start(observing router: Router) {
+        startIfReady()
+        router.onEntryBlocked = { [weak self] route, entry in
+            self?.trackBlockedEntry(route, entry: entry)
+        }
+    }
+
+    /// 入口可能来自外链或对话卡片，先取契约中的规范名称，不把外部字符串写到队列。
+    private func trackBlockedEntry(_ route: String, entry: RouteEntry) {
+        guard let spec = Routes.spec(route), !spec.debugOnly,
+              let value = TrackerEvents.RouteEntryBlocked.EntryValue(rawValue: entry.rawValue) else { return }
+        track(TrackerEvents.routeEntryBlocked(page: spec.name, route: spec.name, entry: value))
+    }
+
     /// 采集一条事件（只接受 `ClientEvents` 的生成函数构造的事件）。
     @discardableResult
     func track(_ event: TrackEvent) -> Bool {

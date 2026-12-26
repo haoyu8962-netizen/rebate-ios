@@ -33,6 +33,8 @@ public final class AgentChatController: ObservableObject {
     @Published public internal(set) var feedbackStatus: [String: Bool] = [:]
     var inFlightActions = Set<String>()
     public weak var productSession: ProductSession?
+    public var onBlockedGuide: (@MainActor (String) -> Void)?
+    private var blockedGuides = Set<GuideID>()
     public private(set) var availability: AgentAvailability
 
     // 展示文案只随配置更新，不改变这次请求的身份或同意版本。
@@ -137,6 +139,7 @@ public final class AgentChatController: ObservableObject {
         draft = ""
         messages = []
         reported = []
+        blockedGuides = []
         feedbackStatus = [:]
         suggestions = []
         problem = nil
@@ -273,5 +276,27 @@ extension AgentChatController {
             }
         }
         problem = "agent.action_failed"
+    }
+}
+
+extension AgentChatController {
+    private struct GuideID: Hashable {
+        let message: String
+        let card: String
+    }
+
+    /// 只在本会话接收有效帧或整页历史之后记一次，刷新、重连、视图重建都不重记。
+    func reportBlockedGuide(_ card: ChatCard, message: String) {
+        guard let route = card.blockedGuide, let onBlockedGuide,
+              blockedGuides.insert(GuideID(message: message, card: card.id)).inserted else { return }
+        onBlockedGuide(route)
+    }
+
+    func reportBlockedGuides(in page: [ChatMessage]) {
+        for message in page {
+            for card in message.cards where card.blockedGuide != nil {
+                reportBlockedGuide(card, message: message.id)
+            }
+        }
     }
 }

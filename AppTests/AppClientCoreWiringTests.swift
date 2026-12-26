@@ -286,6 +286,37 @@ final class AppClientCoreWiringTests: XCTestCase {
     }
 }
 
+extension AppClientCoreWiringTests {
+    func testBlockedEntryRecordsOnlyContractNameAndEntryAfterConsent() throws {
+        let fixture = makeFixture(consented: true)
+        let router = Router(pendingStore: PendingActionStore(backend: MemoryPendingBackend())) {
+            GuardState(privacyState: .consented, updateState: .ok, sessionState: .loggedIn,
+                       environmentSettled: true, appVersion: "1.0.0", isDebugBuild: false)
+        }
+        fixture.tracker.start(observing: router)
+        let request = RouteRequest(route: "Wallet", params: ["otp": "do-not-save"], source: "deeplink")
+        router.open(request)
+        router.open(RouteRequest(route: "Wallet?do-not-save", from: .deeplink))
+        let file = ClientFile(name: AppTracker.fileName, baseDirectory: directory)
+        let content = try XCTUnwrap(file.read())
+        XCTAssertFalse(content.contains("do-not-save"))
+        let queue = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(content.utf8)) as? [String: Any])
+        let records = try XCTUnwrap(queue["events"] as? [String])
+        XCTAssertEqual(records.count, 1)
+        let first = try XCTUnwrap(records.first)
+        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(first.utf8)) as? [String: Any])
+        XCTAssertEqual(fields["name"] as? String, "route_entry_blocked")
+        XCTAssertEqual(fields["route"] as? String, "Wallet")
+        XCTAssertEqual(fields["entry"] as? String, "deeplink")
+        XCTAssertNil(fields["params"])
+        XCTAssertNil(fields["otp"])
+        fixture.privacy.withdraw()
+        router.open(request)
+        XCTAssertNil(try file.read())
+        XCTAssertEqual(fixture.tracker.queue?.queueSize, 0)
+    }
+}
+
 /// 在切换环境的清理阶段记录网络状态源是否放行。
 @MainActor
 private final class GateProbe: EnvironmentSwitchCleaning {

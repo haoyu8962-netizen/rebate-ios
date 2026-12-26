@@ -171,6 +171,7 @@ extension AgentChatController {
         }
         guard let card = ChatCard(value) else { return false }
         messages[index].cards.append(liveCard(card))
+        reportBlockedGuide(card, message: messages[index].id)
         toolStatus = nil
         return true
     }
