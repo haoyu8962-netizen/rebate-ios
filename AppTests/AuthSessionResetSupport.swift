@@ -23,6 +23,9 @@ enum AuthResetStub {
     }
 
     private static func reply(_ path: String, holdBindings: Bool) -> AppStubProtocol.Reply {
+        if path == "/v1/config" {
+            return envelope(#"{"features":{"platform_status":{"taobao":"on"}}}"#)
+        }
         if path.hasSuffix("/open") {
             return envelope(authData, code: 30101)
         }
@@ -306,6 +309,10 @@ struct AuthResetRig {
 
     /// 购买页：点购买 → AuthSheet → 点【去授权】。
     func tap(_ purchase: OpenPurchaseController) async {
+        // 走实际的远程配置加载，不能用冷启动的缺省值证明平台可以购买。
+        fixture.config.startIfSettled(.settled)
+        await authResetWait { fixture.config.store.allowsTransactions }
+        XCTAssertEqual(trade.platformStatus("taobao"), "on", "前提：已收到可交易的平台配置")
         purchase.buy(Self.card, spm: nil)
         await authResetWait { purchase.state.dialog == .authSheet(platform: "taobao", busy: false) }
         XCTAssertEqual(
