@@ -52,6 +52,7 @@ enum DebugFakeSearch {
             }
             features["platform_status"] = purchase
         }
+        DebugAgentEntryFixture.apply(to: &object, features: &features)
         object["features"] = features
         return json(object)
     }
