@@ -8,10 +8,9 @@ extension SearchView {
         case .idle:
             SearchHistoryView(
                 texts: texts, history: history, canSearch: !snapshot.tabs.isEmpty && !snapshot.blocked,
-                loadHotWords: page.loadHotWords
+                hotWords: currentWords
             ) { keyword in
-                page.input = keyword
-                submit()
+                pickKeyword(keyword)
             }
         case .loading:
             ScrollView {

@@ -99,10 +99,7 @@ final class AppSearch: ObservableObject {
         )
         let router = router
         let id = destination.id
-        page.loadHotWords = { [weak self, weak controller] in
-            guard let controller else { return nil }
-            return await self?.loadHotWords(id: id, controller: controller)
-        }
+        wireSuggestions(page, id: id, controller: controller)
         page.onStateChange = { [restoration] state in restoration.save(state.encoded(), for: id) }
         // 出栈：作废请求、恢复目标与延迟保存（购买执行器一并 leave）。进后台：先同步保存本页最新状态（R3F-03）。
         let trade = trade
@@ -144,12 +141,22 @@ final class AppSearch: ObservableObject {
         return page
     }
 
+    private func wireSuggestions(_ page: SearchPageConfig, id: UUID, controller: SearchController) {
+        page.openShortcut = { [weak self] target in
+            self?.openShortcut(target, origin: id) == true
+        }
+        page.loadHotWords = { [weak self, weak controller] in
+            guard let controller else { return nil }
+            return await self?.loadHotWords(id: id, controller: controller)
+        }
+    }
+
     /// 当前匿名白名单不含此操作。仅在完整隐私模式读取，归属比较不额外读取令牌。
     private func loadHotWords(id: UUID, controller: SearchController) async -> SearchHotWords? {
         let owner = client.currentOwnership(credentialsReadable: false).sessionOnly
         return await SearchHotWords.load(api: client, expected: owner) { [weak self, weak controller] in
             guard let self, let controller, router.path.last?.id == id,
-                  controller.snapshot.phase == .idle, !controller.snapshot.blocked,
+                  !controller.snapshot.blocked,
                   !controller.snapshot.tabs.isEmpty, privacy.state.decision == .consented,
                   readable() else { return false }
             return client.currentOwnership(credentialsReadable: false).sessionOnly == owner

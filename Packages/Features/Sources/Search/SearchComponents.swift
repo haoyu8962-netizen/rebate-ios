@@ -94,9 +94,8 @@ struct SearchHistoryView: View {
     let texts: SearchTexts
     @ObservedObject var history: SearchHistory
     let canSearch: Bool
-    let loadHotWords: @MainActor () async -> SearchHotWords?
+    let hotWords: SearchHotWords?
     let onPick: (String) -> Void
-    @State private var hotWords: SearchHotWords?
 
     var body: some View {
         ScrollView {
@@ -124,7 +123,7 @@ struct SearchHistoryView: View {
                 .padding(CouliSpacing.s4)
                 .accessibilityIdentifier("search.history")
             }
-            if canSearch, let words = hotWords, words.isCurrent() {
+            if canSearch, let words = hotWords, !words.keywords.isEmpty, words.isCurrent() {
                 VStack(alignment: .leading, spacing: CouliSpacing.s2) {
                     Text(verbatim: texts.text(SearchKeys.hotWordsTitle))
                         .couliFont(.body, weight: .couliSemibold)
@@ -146,11 +145,5 @@ struct SearchHistoryView: View {
                 .accessibilityIdentifier("search.hotWords")
             }
         }
-        .task(id: canSearch) {
-            hotWords = nil
-            guard canSearch, let result = await loadHotWords(), !Task.isCancelled, result.isCurrent() else { return }
-            hotWords = result
-        }
-        .onDisappear { hotWords = nil }
     }
 }

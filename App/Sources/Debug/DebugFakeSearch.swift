@@ -57,7 +57,7 @@ enum DebugFakeSearch {
     }
 
     static func answer(path: String, query: [String: String]) -> Answer? {
-        if let response = discovery(path, query) {
+        if let response = path == "/v1/search/hot-words" ? words() : discovery(path, query) {
             return response
         }
         if path.hasPrefix("/v1/products/"), path.hasSuffix("/price-trend") {
@@ -354,6 +354,27 @@ final class DebugFakeSearchImages: URLProtocol {
 private extension DebugFakeSearch {
     private static func prefix(_ platform: String) -> String {
         ["taobao": "tb", "jd": "jd", "pdd": "pdd"][platform] ?? platform
+    }
+}
+
+extension DebugFakeSearch {
+    private static func words() -> Answer {
+        guard UserDefaults.standard.bool(forKey: "CouliFakeSearchWords") else {
+            return Answer(code: 0, data: json(["hot_words": [], "keyword_routes": []]))
+        }
+        let routes: [[String: Any]] = [
+            ["keyword": "Milk tea", "target": ["route": "ProductDetail", "params": [
+                "platform": "taobao", "product_key": "tb:t-price",
+            ]]],
+            ["keyword": "badtarget", "target": ["route": "ProductDetail"]],
+            ["keyword": "coupon", "target": ["route": "ExternalPage", "params": [
+                "url": "https://item.taobao.com/item.htm?id=1111111111",
+            ]]],
+        ]
+        return Answer(code: 0, data: json([
+            "hot_words": [["text": "Milk tea"], ["text": "Milk coffee"], ["text": "木质杯架"]],
+            "keyword_routes": routes, "default_word": "秋冬水杯",
+        ]))
     }
 }
 #endif

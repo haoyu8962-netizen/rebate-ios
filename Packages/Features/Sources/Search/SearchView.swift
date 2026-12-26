@@ -1,4 +1,5 @@
 import DesignSystem
+import ProductSearch
 import SwiftUI
 import Trade
 import UIKit
@@ -12,6 +13,7 @@ public struct SearchView: View {
     @ObservedObject var controller: SearchController
     @ObservedObject var history: SearchHistory
     @ObservedObject var page: SearchPageConfig
+    @State var hotWords: SearchHotWords?
     @State var disclaimer: DisclaimerNote?
     /// 打开过说明弹层的那张卡（关闭后焦点回到它的 i 按钮）。
     @State var disclaimerIndex: Int?
@@ -56,12 +58,14 @@ public struct SearchView: View {
         VStack(spacing: 0) {
             header
             pasteSlots
-            content
+            searchableContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             purchaseTimeout
         }
         .background(CouliColor.backgroundCanvas.ignoresSafeArea())
         .onAppear(perform: openOnce)
+        .task(id: shouldLoadWords) { await refreshWords() }
+        .onDisappear { hotWords = nil }
         .onChange(of: snapshot.loadMoreError) { error in
             if let error {
                 announceLoadMoreFailure(error)
@@ -154,12 +158,28 @@ public struct SearchView: View {
 
     /// 第一次出现：有保存的页面状态就恢复（共性 20），否则按路由参数打开；没有关键词的新页面把焦点放到输入框。
     private func openOnce() {
+        history.onOpen?()
         if page.start() {
             fieldFocused = true
         }
     }
 
     func submit() {
+        guard !snapshot.blocked else { return }
+        if let target = currentWords?.shortcut(for: page.input), page.openShortcut(target) {
+            fieldFocused = false
+            return
+        }
+        searchProducts()
+    }
+
+    /// 热词、历史和联想条目都只搜索商品。关键词直达只在用户明确提交输入框时生效。
+    func pickKeyword(_ keyword: String) {
+        page.input = keyword
+        searchProducts()
+    }
+
+    private func searchProducts() {
         guard controller.submit(page.input) else { return }
         page.input = controller.snapshot.keyword
         history.record(page.input)

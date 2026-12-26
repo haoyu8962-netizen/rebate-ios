@@ -114,6 +114,7 @@ struct CouliApp: App {
         // APP-08：订单断网缓存（撤回同意与切换环境都删；待清理状态在缓存目录之外，启动对账重试撤回清理时一并完成）
         OrderCacheCleaner.register()
         HomeDataCleaner.register()
+        SearchHistoryStorage.shared.register()
         // APP-09：钱包摘要缓存与提现金额草稿（同上）
         WalletCacheCleaner.register()
         // APP-12：设备级本机偏好 couli_me_prefs（引导条关闭时刻、个性化开关；只进撤回同意的注册表，切换环境不清，G29）
@@ -136,16 +137,6 @@ struct CouliApp: App {
             deviceRetryHeld: { network.registry.rateLimited }, pushStart: { pushSource.start() }
         )
         return (privacy, pushSource)
-    }
-
-    /// 推送令牌来源（APP-12 G17）：Release 恒为无令牌（不初始化任何推送 SDK、不上报）；Debug / Staging 带启动参数时用假来源。
-    private static func makePushSource() -> PushTokenSource {
-        #if DEBUG
-        if let fake = DebugPushTokenSource.fromLaunchArguments() {
-            return fake
-        }
-        #endif
-        return NoPushTokenSource()
     }
 
     /// 「我的」、设置、隐私中心、关于、封禁说明与申诉、推送上报、统一客服出口（APP-12）：金额隐藏与订单、钱包页共用同一份本机偏好；复制只走剪贴板
@@ -222,6 +213,12 @@ struct CouliApp: App {
         // 商品详情视觉 UI 测试的只读记录（APP-06v-b 评审 r1：open 的 no_rebate、礼貌播报）
         DebugPurchaseLog.install()
         #endif
+        SearchHistoryStorage.shared.attach(
+            history: search.history,
+            login: login,
+            routing: routing,
+            client: network.client
+        )
         search.favorites.attach(login: login, routing: routing, client: network.client)
         search.clipboard = clipboard
         search.share.web = web
@@ -327,6 +324,16 @@ struct MeShopModules {
 
 /// 首页装配（APP-11 / APP-11v）：经生产工厂按当前构建装配；Debug 下首页视觉 UI 测试场景只换端口、时钟、图片与包内默认。
 private extension CouliApp {
+    /// 推送令牌来源（APP-12 G17）：Release 恒为无令牌（不初始化任何推送 SDK、不上报）；Debug / Staging 带启动参数时用假来源。
+    static func makePushSource() -> PushTokenSource {
+        #if DEBUG
+        if let fake = DebugPushTokenSource.fromLaunchArguments() {
+            return fake
+        }
+        #endif
+        return NoPushTokenSource()
+    }
+
     static func makeHome(_ web: AppWeb, _ login: AppLogin, _ environment: EnvironmentStore,
                          _ clipboard: AppClipboard) -> AppHome {
         var timers: HomeTimers = HomeSystemTimers()

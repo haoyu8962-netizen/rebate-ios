@@ -134,6 +134,7 @@ public final class SearchPageConfig: ObservableObject {
     /// 页面已真正出栈（`leave()`）：之后不再记录视口顶部的卡。
     private var departed = false
     public var onBack: () -> Void = {}
+    public var openShortcut: @MainActor ([String: Any]) -> Bool = { _ in false }
     public var loadHotWords: @MainActor () async -> SearchHotWords? = { nil }
     /// 打开商品详情（经 Router 打开 ProductDetail：platform、product_key、item_ref）。
     public var onOpenProduct: (_ platform: String, _ productKey: String, _ itemRef: String?) -> Void = { _, _, _ in }

@@ -48,7 +48,7 @@ extension SearchView {
                 .foregroundColor(CouliColor.textSecondary)
                 .accessibilityHidden(true)
             TextField(text: $page.input) {
-                Text(verbatim: texts.text(SearchKeys.placeholder))
+                Text(verbatim: currentWords?.defaultWord ?? texts.text(SearchKeys.placeholder))
             }
             .couliFont(.body)
             .foregroundColor(CouliColor.textPrimary)
