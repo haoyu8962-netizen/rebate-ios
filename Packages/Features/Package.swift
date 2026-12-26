@@ -7,12 +7,13 @@ let features: [(name: String, task: String)] = [
     ("Home", "APP-11"), ("Search", "APP-06"), ("Product", "APP-06"),
     ("Agent", "APP-10"), ("Orders", "APP-08"), ("Wallet", "APP-09"),
     ("Me", "APP-12"), ("Auth", "APP-05"), ("Web", "APP-04"),
-    ("Login", "APP-05a"), ("Purchase", "APP-06b"),
+    ("Login", "APP-05a"), ("Purchase", "APP-06b"), ("Cashier", "APP-15"),
 ]
 
 /// 个别 Feature 额外依赖的 Core 模块（仍只依赖 Core，不依赖其他 Feature）。
 /// Web（APP-04）：两类 WebView 容器用 BridgeHost 的协议判定、BridgeHost 分派与第三方页导航判定。
 let extraDependencies: [String: [Target.Dependency]] = [
+    "Cashier": [.product(name: "CashierCore", package: "Core"), .product(name: "CouliNetwork", package: "Core")],
     "Agent": [.product(name: "AgentCore", package: "Core"), .product(name: "CouliNetwork", package: "Core")],
     "Home": [.product(name: "HomeCore", package: "Core"), .product(name: "CouliNetwork", package: "Core")],
     "Web": [.product(name: "BridgeHost", package: "Core")],
@@ -85,6 +86,15 @@ let package = Package(
             ] + (extraDependencies[$0.name] ?? [])
         )
     } + [
+        .testTarget(
+            name: "CashierTests",
+            dependencies: [
+                "Cashier",
+                .product(name: "CashierCore", package: "Core"),
+                .product(name: "CouliNetwork", package: "Core"),
+                .product(name: "Generated", package: "Generated"),
+            ]
+        ),
         .testTarget(
             name: "HomeTests",
             dependencies: [
