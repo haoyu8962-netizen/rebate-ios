@@ -13,9 +13,9 @@ final class AgentConversationTests: XCTestCase {
         app.terminate()
     }
 
-    private func start(_ mode: String) {
+    private func start(_ mode: String, extra: [String] = []) {
         app.launchArguments = ["-CouliPrivacyPreset", "consented", "-CouliFakeLoginServer",
-                               "-CouliHideDebugInfo", "1", "-CouliUpdateReset", "1", "-CouliHomeTestReset", "1"]
+                               "-CouliHideDebugInfo", "1", "-CouliUpdateReset", "1", "-CouliHomeTestReset", "1"] + extra
         app.launchEnvironment["COULI_TEST_AGENT_ENTRY"] = "enabled"
         app.launchEnvironment["COULI_TEST_AGENT_CONVERSATION"] = mode
         app.launch()
@@ -40,6 +40,57 @@ final class AgentConversationTests: XCTestCase {
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+
+    func testConsentOpensExpandedAndPullingDownClearsCheckWithoutStartingAChat() {
+        start("first")
+        let check = element("agent.consent.checked")
+        let agree = element("agent.consent.accept")
+        let later = app.buttons["暂不使用"]
+        XCTAssertTrue(check.waitForExistence(timeout: 15))
+        XCTAssertFalse(agree.isEnabled)
+        if app.frame.height >= 800 {
+            UIWait.until("常规屏打开即可查看暂不使用", ceiling: 5) {
+                later.exists && later.isHittable && later.frame.maxY <= self.app.frame.maxY
+            }
+        }
+        keep("ai-expanded-first")
+        show(check)
+        check.tap()
+        XCTAssertTrue(agree.isEnabled)
+        let title = app.staticTexts["使用 AI 助手前，请先确认"]
+        XCTAssertTrue(title.waitForExistence(timeout: 6))
+        for _ in 0..<3 where title.exists {
+            let begin = title.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98))
+            begin.press(forDuration: 0.1, thenDragTo: end)
+        }
+        let again = app.buttons["重新同意"]
+        XCTAssertTrue(again.waitForExistence(timeout: 6))
+        XCTAssertFalse(element("agent.input").exists)
+        XCTAssertFalse(element("agent.message.user").exists)
+        keep("ai-no-decision")
+        again.tap()
+        XCTAssertTrue(agree.waitForExistence(timeout: 6))
+        XCTAssertFalse(agree.isEnabled)
+    }
+
+    func testConsentButtonsRemainAccessibleAtLargestTextSize() {
+        start("first", extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        let check = element("agent.consent.checked")
+        let accept = element("agent.consent.accept")
+        XCTAssertTrue(check.waitForExistence(timeout: 12))
+        XCTAssertFalse(accept.isEnabled)
+        keep("ai-expanded-large")
+        show(check)
+        check.tap()
+        XCTAssertTrue(accept.isEnabled)
+        let decline = app.buttons["暂不使用"]
+        show(decline)
+        keep("ai-controls-large")
+        decline.tap()
+        XCTAssertTrue(app.buttons["重新同意"].waitForExistence(timeout: 6))
+        XCTAssertFalse(element("agent.input").exists)
     }
 
     func testRefusalKeepsSearchUsableAndConsentDoesNotAutoSend() {

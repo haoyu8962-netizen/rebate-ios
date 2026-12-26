@@ -6,6 +6,8 @@ struct AgentConsentSheet: View {
     @ObservedObject var chat: AgentChatController
     let actions: AgentActions
     @State private var checked = false
+    // 说明、勾选框和两个决定在常规屏尽量同时可见，短屏与放大字号可滚动阅读。
+    @State private var detent: PresentationDetent = .large
 
     var body: some View {
         let copy = actions.consent
@@ -31,7 +33,8 @@ struct AgentConsentSheet: View {
             }
             .padding(CouliSpacing.s5)
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.medium, .large], selection: $detent)
+        .presentationDragIndicator(.visible)
     }
 }
 

@@ -65,9 +65,12 @@ public struct AgentScreen: View {
             }
             chat.refreshQuota()
         }
-        .sheet(isPresented: Binding(get: { chat.needsConsent }, set: { _ in })) {
+        .sheet(isPresented: Binding(get: { chat.needsConsent }, set: { presented in
+            if !presented {
+                chat.dismissConsent()
+            }
+        })) {
             AgentConsentSheet(chat: chat, actions: actions)
-                .interactiveDismissDisabled()
                 .accessibilityAction(.escape) { chat.dismissConsent() }
         }
         .sheet(item: $report) { message in

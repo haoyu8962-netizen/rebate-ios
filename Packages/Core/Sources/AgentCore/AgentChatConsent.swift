@@ -57,7 +57,7 @@ public extension AgentChatController {
         await start(outgoing, afterConsent: true)
     }
 
-    /// 没有点【暂不使用】就离开弹窗（旁白的返回手势、同意正文没配好时的【关闭】）：同样停在说明页，但用户没有表态，不登记。
+    /// 没有点【暂不使用】就离开弹窗（下滑、旁白返回、同意正文没配好时的【关闭】）：同样停在说明页，但用户没有表态，不登记。
     func dismissConsent() {
         guard needsConsent, !busy, !invalid else { return }
         needsConsent = false
