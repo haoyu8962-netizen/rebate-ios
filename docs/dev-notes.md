@@ -22,10 +22,6 @@
 
 ## 本机跑测试
 
-遇到下面几条先对照 `main` 再判断，不要为此更新基准或放宽断言。
-
-| 用例 | 情况 |
-| --- | --- |
-| `HomeVisualAppSnapshotTests` 的 `testMainGuestDarkAndRankArtboards`、`testLargeTextAndBothLargeScreenIdentities` | iPhone 17 / iOS 26.5 上共 5 张首页图与基准不符，`main`（`8c3edaa`、`b120ab2`）上一样。2026-12-25 量了其中 3 张：不同的像素不到十万分之二，每个颜色分量最多差 1（满分 255），比对工具却报约 23% 不符，所以不是界面变了；工具为什么误报没查 |
-| `FuIosPayout50301Tests` 的 `testWithdrawSubmit50301ShowsUnifiedErrorWithTrace6` | 全量跑时见过一次取到空值，单独连跑 10 遍没复现。看代码是等待条件有空子：等的是「错误编号变了」，再次提交时旧错误先被清空，也满足 |
-| `PlatformIconResourceTests` 的 `testPlatformDirectoryContainsOnlyRegisteredOriginalsAndDocumentation` | 编译产物放在 `/private/tmp` 下会假失败（路径被写成 `/tmp`，截错位置），`main` 上一样；放别处就好 |
+- 首页截图的基准是 Display P3 PNG。渲染位图直接交给关闭了色彩管理的比对器，可能报出约 23% 的差异。现在预期图和实际图都先经 PNG 解码，保留原基准、像素检查和精度。2026-12-26 在 iPhone 17 / iOS 26.5 连续三轮通过，每轮 11 张。
+- 提现再次提交会先清空旧错误。`FuIosPayout50301Tests` 已等到下一次非空错误出现且编号不同再断言（`759224c`）。
+- `PlatformIconResourceTests` 逐一核对文件的父目录和文件名。`/tmp` 是 `/private/tmp` 的别名，比较父目录前要先解析路径，不能按原路径长度截字符串。

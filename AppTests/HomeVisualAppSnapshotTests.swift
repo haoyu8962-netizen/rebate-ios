@@ -157,7 +157,14 @@ final class HomeVisualAppSnapshotTests: HomeAppTestCase {
             pixels = blueImagePixels(image)
             if pixels >= 2000, let png = image.pngData() {
                 if png == previousPNG {
-                    return image
+                    // #24 test-change：基准为 Display P3 PNG，屏幕渲染结果是扩展范围的位图。
+                    // 两边都从同一格式解码，避免 Core Image 禁用色彩管理时把不同编码的数值直接比较。
+                    // 仍比对整图，原有像素达标、连续两帧、精度和基准文件不变。
+                    guard let decoded = UIImage(data: png, scale: image.scale) else {
+                        XCTFail("稳定帧 PNG 无法解码", file: file, line: line)
+                        return nil
+                    }
+                    return decoded
                 }
                 previousPNG = png
             } else {
