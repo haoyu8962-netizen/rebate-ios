@@ -12,7 +12,8 @@ public typealias ClientEvents = TrackerEvents
 /// - 公共字段：event_id、name、client_at（ISO 8601 带时区）、session_id、device_id、user_id（游客为空，采集时定下，
 ///   登录后不回写）、platform、app_version、channel、page、spm、trace_id；事件自身字段与公共字段同级。
 /// - device_id 采集时还没有（设备尚未注册）的，上报前补上当前的；仍没有就先不上报。
-/// - 队列持久化（离线可恢复），上限 500 条：满了拒收新事件（TODO(N-21): 溢出丢旧还是丢新未规定，这里丢新）。
+/// - 队列持久化（离线可恢复），上限 500 条：满了先腾掉别的账号最旧的一条（它们要等那个账号再登录才报得出去，不能
+///   一直占着），没有可腾的就拒收新事件（TODO(N-21): 溢出丢旧还是丢新未规定，这里丢新）。
 /// - 每满 10 条触发一次上报（另由 `TrackerUploadTimer` 每 10 秒触发）；每批最多 10 条，被受理才从队列移除
 ///   （先写文件再改内存；写文件失败时保留在队列，下次重发，服务端按 event_id 去重）。失败即停，等下一次触发。
 /// - 按账号分批（`TrackerQueue+Upload.swift`）：服务端只按令牌认人，一批只放同一个 user_id 的事件；别的账号的留着等它再登录。
@@ -159,12 +160,12 @@ public final class TrackerQueue {
     @discardableResult
     public func track(event: TrackEvent, attribution: TrackAttribution?) -> Bool {
         guard settlePendingClear(), privacy == Self.consented, event.missingRequired.isEmpty,
-              events.count < Self.capacity,
+              let kept = roomForOne(),
               let packet = encode(event, attribution: attribution)
         else {
             return false
         }
-        let next = events + [packet]
+        let next = kept + [packet]
         guard persist(next) else {
             return false
         }

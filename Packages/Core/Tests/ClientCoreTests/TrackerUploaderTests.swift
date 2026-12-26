@@ -120,6 +120,30 @@ final class TrackerUploaderTests: XCTestCase {
         XCTAssertEqual(queue.queueSize, 0)
     }
 
+    /// 队列满了：先腾掉别的账号最旧的，当前账号和游客照常记；没有可腾的才拒收。
+    func testAnotherAccountsBacklogNeverBlocksNewEvents() throws {
+        let file = MemoryFile()
+        let queue = makeQueue(file) { _, _, done in done(false) }
+        track(queue, 1)
+        account = "user-a"
+        track(queue, TrackerQueue.capacity - 1)
+        XCTAssertFalse(queue.track(event: ClientEvents.appLaunch(page: "Home")), "全是自己和游客的：照旧拒收")
+
+        account = "user-b"
+        track(queue, 2)
+        account = nil
+        track(queue, 1)
+        XCTAssertEqual(queue.queueSize, TrackerQueue.capacity)
+
+        let saved = try XCTUnwrap(file.value)
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(saved.utf8)) as? [String: Any])
+        let users = try field("user_id", XCTUnwrap(root["events"] as? [String]))
+        XCTAssertEqual(users.count, TrackerQueue.capacity)
+        XCTAssertEqual(users.first, .some(nil), "游客的不腾")
+        XCTAssertEqual(users.filter { $0 == "user-a" }.count, TrackerQueue.capacity - 4)
+        XCTAssertEqual(Array(users.suffix(3)), ["user-b", "user-b", nil])
+    }
+
     func testWithdrawalCancelsTheUploadAndIgnoresItsLateResult() {
         let server = Server()
         let queue = makeQueue(MemoryFile(), server.upload)

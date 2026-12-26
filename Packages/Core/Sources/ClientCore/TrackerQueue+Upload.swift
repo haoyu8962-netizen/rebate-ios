@@ -104,6 +104,23 @@ extension TrackerQueue {
         return owner.map { Batch(stored: stored, account: $0) }
     }
 
+    /// 还能再放一条的队列；满了就去掉别的账号最旧的一条，没有可去的返回 nil。游客和当前账号的随时能报，不去。
+    func roomForOne() -> [String]? {
+        guard events.count >= Self.capacity else {
+            return events
+        }
+        let current = userId().flatMap { $0.isEmpty ? nil : $0 }
+        guard let stale = events.firstIndex(where: {
+            let account = Self.account(of: $0)
+            return account != nil && account != current
+        }) else {
+            return nil
+        }
+        var kept = events
+        kept.remove(at: stale)
+        return kept
+    }
+
     private static func account(of packet: String) -> String? {
         (ConfigDocument.parse(packet)?.object["user_id"] as? String).flatMap { $0.isEmpty ? nil : $0 }
     }
