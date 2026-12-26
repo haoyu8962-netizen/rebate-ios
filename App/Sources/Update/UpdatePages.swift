@@ -51,7 +51,7 @@ struct ForceUpdateScreen: View {
 
     private var header: some View {
         VStack(spacing: CouliSpacing.s4) {
-            BrandTile()
+            CouliLogo.appIcon(.update)
             VStack(spacing: CouliSpacing.s2) {
                 Text(verbatim: UpdateDraftTexts.title(version: update.ui.result?.latest))
                     .couliFont(.title, weight: .couliSemibold)
@@ -190,23 +190,6 @@ private struct ForceUpdateDeletionLink: View {
         .accessibilityIdentifier("update.force.deleteAccount")
         .onAppear { label.appeared() }
         .onDisappear { label.disappeared() }
-    }
-}
-
-/// 品牌图形占位（与启动底同一画法；设计稿 80×80、圆角 20）。TODO: 正式品牌图形由设计提供后换成图片资源。
-private struct BrandTile: View {
-    var body: some View {
-        Text(verbatim: LaunchBackdropView.brandTileText)
-            .font(.system(size: 22, weight: .bold))
-            .tracking(2)
-            .foregroundColor(CouliColor.textInverse)
-            .frame(width: 80, height: 80)
-            .background(
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(CouliColor.brandPrimary)
-            )
-            .dynamicTypeSize(.large)
-            .accessibilityHidden(true)
     }
 }
 

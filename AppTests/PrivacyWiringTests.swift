@@ -63,6 +63,17 @@ final class PrivacyWiringTests: XCTestCase {
         )
     }
 
+    func testLaunchBackdropRendersCenteredAppIconUnderPrivacyDialog() throws {
+        let actual = LaunchBackdropView().frame(width: 320, height: 480)
+        let reference = ZStack {
+            CouliColor.backgroundCanvas
+            CouliLogo(.appIcon).frame(width: 88, height: 88)
+        }.frame(width: 320, height: 480)
+        let rendered = try XCTUnwrap(ImageRenderer(content: actual).cgImage?.dataProvider?.data)
+        let expected = try XCTUnwrap(ImageRenderer(content: reference).cgImage?.dataProvider?.data)
+        XCTAssertEqual(rendered as Data, expected as Data)
+    }
+
     func testLaunchScreenColorMatchesCanvasToken() throws {
         let info = try XCTUnwrap(Bundle.main.infoDictionary?["UILaunchScreen"] as? [String: Any])
         XCTAssertEqual(info["UIColorName"] as? String, "LaunchBackground")
