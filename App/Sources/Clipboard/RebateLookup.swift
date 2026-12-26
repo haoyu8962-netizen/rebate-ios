@@ -114,7 +114,7 @@ extension AppClipboard {
         guard lookup === draft, draft.origin == currentOrigin(), pasteEnabled, !blockActive,
               let upload = draft.prepare(rules: rules(), domains: shareDomains()) else { return }
         let revision = draft.revision
-        let title = ClipboardText.quotedTitle(draft.input)
+        let title = ClipboardText.productTitleHint(draft.input)
         manualParse(upload, title: title, origin: draft.origin) { [weak self, weak draft] action in
             guard let self, let draft, lookup === draft, draft.revision == revision else { return }
             receiveLookup(action, draft: draft)
@@ -123,11 +123,11 @@ extension AppClipboard {
 
     private func receiveLookup(_ action: ParseAction, draft: RebateLookup) {
         draft.trace = action.traceId
+        if let row = resultRow(action, title: ClipboardText.productTitleHint(draft.input)) {
+            draft.rows = [row]
+            return
+        }
         switch action.actionRaw {
-        case ParseResultAction.openDetail:
-            if let card = action.card {
-                draft.rows = [ParseRow(card: card, errorCode: nil, hitRaw: nil)]
-            }
         case ParseResultAction.cardList:
             if action.inline, action.errorCode == ParseResultAction.forceUpdateCode {
                 enterForceUpdate(action)
@@ -136,7 +136,7 @@ extension AppClipboard {
             if action.rows.contains(where: { $0.card == nil && $0.errorCode == ParseResultAction.rateLimited }) {
                 block(ErrorActionMapper.defaultRetryAfterMillis)
             }
-            draft.rows = action.rows
+            draft.rows = receiveProducts(action.rows)
         case ParseResultAction.forceUpdate:
             enterForceUpdate(action)
         default:
@@ -154,8 +154,8 @@ extension AppClipboard {
 
     func lookupDetail(_ draft: RebateLookup, index: Int, revision: Int) {
         guard lookup === draft, !draft.returningFromDetail, draft.origin == currentOrigin(), draft.revision == revision,
-              draft.rows.indices.contains(index), let card = draft.rows[index].card,
-              pasteEnabled, !blockActive, card["availability"] as? String != "off_shelf" else { return }
+              draft.rows.indices.contains(index), let card = availableCard(draft.rows[index]),
+              pasteEnabled, !blockActive else { return }
         draft.selectedRow = index
         draft.returningFromDetail = true
         if !openDetail(card) {
@@ -164,14 +164,22 @@ extension AppClipboard {
         }
     }
 
-    func lookupSearch(_ draft: RebateLookup) {
-        guard lookup === draft, draft.origin == currentOrigin(), pasteEnabled, !blockActive else { return }
-        let title = ClipboardText.quotedTitle(draft.input)
+    func lookupSearch(_ draft: RebateLookup, row: Int? = nil, revision: Int? = nil) {
+        guard lookup === draft, draft.origin == currentOrigin(), !draft.returningFromDetail,
+              pasteEnabled, !blockActive else { return }
+        let title: String?
+        if let row {
+            guard draft.revision == revision, draft.rows.indices.contains(row),
+                  draft.rows[row].errorCode == ParseResultAction.unrecognized else { return }
+            title = draft.rows[row].searchHint
+        } else {
+            title = ClipboardText.productTitleHint(draft.input)
+        }
         closeLookup(draft)
         if let top = path.last, let fill = fills[top.id] {
             fill(String((title ?? "").prefix(Self.searchQueryMax)))
         } else {
-            open(Self.searchRoute, [:])
+            open(Self.searchRoute, title.map { ["q": .string($0)] } ?? [:])
         }
     }
 

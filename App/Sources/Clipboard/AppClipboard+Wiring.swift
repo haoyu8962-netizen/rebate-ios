@@ -198,6 +198,7 @@ extension AppClipboard {
     }
 
     func invalidateAll() {
+        seeds.retain([])
         homeGen += 1
         screenGen += 1
         manualGen += 1

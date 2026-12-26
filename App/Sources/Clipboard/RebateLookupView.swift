@@ -33,8 +33,7 @@ struct RebateLookupView: View {
 
     /// 只查出一件可买商品时，底栏主按钮是【查看商品与购买方式】（稿 checkQuote4）；多件时各卡自己进详情。
     private var singleQuoteIndex: Int? {
-        guard draft.rows.count == 1, let card = draft.rows[0].card,
-              card["availability"] as? String != "off_shelf" else { return nil }
+        guard draft.rows.count == 1, clipboard.availableCard(draft.rows[0]) != nil else { return nil }
         return 0
     }
 
@@ -143,11 +142,12 @@ struct RebateLookupView: View {
             let revision = draft.revision
             ForEach(Array(draft.rows.enumerated()), id: \.offset) { index, row in
                 result(row, index: index, revision: revision)
-                if let card = row.card, share.shareable(card) {
+                if let card = clipboard.availableCard(row), share.shareable(card) {
                     CouliButton(share.texts.text("hub.pick"), size: .compact, isEnabled: clipboard.pasteEnabled,
                                 fillsWidth: true) {
                         guard clipboard.lookup === draft, !draft.returningFromDetail, revision == draft.revision,
-                              clipboard.currentOrigin() == draft.origin, clipboard.pasteEnabled, share.shareable(card),
+                              clipboard.currentOrigin() == draft.origin, clipboard.pasteEnabled,
+                              let card = clipboard.availableCard(row), share.shareable(card),
                               let origin = UUID(uuidString: draft.origin) else { return }
                         draft.selectedRow = index
                         draft.returningFromDetail = true
@@ -156,7 +156,7 @@ struct RebateLookupView: View {
                         }
                     }
                     .accessibilityIdentifier("hub.pick.\(index)")
-                } else if row.card != nil {
+                } else if clipboard.availableCard(row) != nil {
                     Text(verbatim: share.texts.text("hub.unavailable"))
                         .couliFont(.footnote).foregroundColor(CouliColor.textSecondary)
                 }
@@ -239,7 +239,12 @@ struct RebateLookupView: View {
 
     @ViewBuilder
     private func result(_ row: ParseRow, index: Int, revision: Int) -> some View {
-        if let card = row.card, card["availability"] as? String != "off_shelf" {
+        if let issue = clipboard.productIssue(row) {
+            ClipboardProductIssueView(issue: issue, multiple: draft.rows.count > 1, index: index,
+                                      enabled: clipboard.pasteEnabled) {
+                clipboard.lookupSimilar(draft, index: index, revision: revision)
+            }
+        } else if let card = clipboard.availableCard(row) {
             let data = clipboard.cardMapping(card).data
             let style = SearchCardPresentation(data, item: card, grid: false, texts: AppSearchTexts().text)
             let open = { clipboard.lookupDetail(draft, index: index, revision: revision) }
@@ -258,11 +263,13 @@ struct RebateLookupView: View {
                 if let raw = row.hitRaw {
                     Text(verbatim: raw).lineLimit(1).truncationMode(.middle)
                 }
-                Text(verbatim: row.card == nil ? AppClipboard.rowText(row, traceId: draft.trace)
-                    : ClipboardDraftTexts.text(ParseResultAction.key(ParseResultAction.offShelf)))
+                Text(verbatim: AppClipboard.rowText(row, traceId: draft.trace))
                     .fixedSize(horizontal: false, vertical: true)
                 if row.errorCode == ParseResultAction.unrecognized {
-                    searchAlternative
+                    CouliButton(ClipboardDraftTexts.text("clipboard.search_by_name"), kind: .text, size: .compact,
+                                isEnabled: clipboard.pasteEnabled) {
+                        clipboard.lookupSearch(draft, row: index, revision: revision)
+                    }
                 }
             }
             .couliFont(.footnote)

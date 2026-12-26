@@ -62,6 +62,7 @@ final class AppSearch: ObservableObject {
     weak var orders: AppOrders?
     weak var clipboard: AppClipboard? {
         didSet {
+            clipboard?.products = products
             clipboard?.purchaseSource = purchaseStatus
             share.clipboard = clipboard
         }
@@ -225,7 +226,7 @@ final class AppSearch: ObservableObject {
         }
         // 剪贴板 parse 只有 1 张卡时的进程内种子（APP-07 G09）：沿用 parse 卡的 link_id，不重取
         if let key = destination.params["product_key"]?.stringValue,
-           let seed = clipboard?.seeds.claim(destination.id, productKey: key) {
+           let seed = clipboard?.seeds.claim(destination.id, productKey: key, platform: controller.platform) {
             controller.startSeeded(seed)
         }
         let page = ProductPageConfig(controller: controller, texts: texts)

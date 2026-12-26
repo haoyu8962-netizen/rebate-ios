@@ -15,12 +15,12 @@ struct ClipboardCardList: View {
 
     /// 只有 1 张商品卡（HomeClipboardCard-v3）：不画标题。
     private var single: Bool {
-        rows.count == 1 && rows[0].card != nil
+        rows.count == 1 && (rows[0].card != nil || clipboard.productIssue(rows[0]) != nil)
     }
 
     /// 卡下的价格口径句（显示了价格的卡才算；④ 查不到价格不配「券后价按单件计算…」）。
     private var footer: String? {
-        let priced = rows.compactMap(\.card).filter { !ProductCardMapper.priceUnavailable($0) }
+        let priced = rows.compactMap(clipboard.availableCard).filter { !ProductCardMapper.priceUnavailable($0) }
         guard let key = ProductDisclaimers.footerKeys(priced).first(where: {
             $0.hasPrefix(ProductDisclaimers.priceBasis)
         }) else { return nil }
@@ -37,11 +37,21 @@ struct ClipboardCardList: View {
             onClose: { clipboard.dismissResult(id) },
             content: {
                 ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                    if let card = row.card {
+                    if let issue = clipboard.productIssue(row) {
+                        ClipboardProductIssueView(
+                            issue: issue,
+                            multiple: !single,
+                            index: index,
+                            enabled: !clipboard.blocked
+                        ) {
+                            clipboard.searchSimilar(id, row: index)
+                        }
+                    } else if let card = clipboard.availableCard(row) {
                         let mapping = clipboard.cardMapping(card)
                         ProductCard(
                             mapping.data,
                             onBuy: { clipboard.openCard(id, card: card) },
+                            onOpen: { clipboard.openCard(id, card: card) },
                             framed: !single,
                             image: {
                                 ProductRemoteImage(url: ProductImageSource.url(card["image"]))
@@ -89,7 +99,7 @@ struct ClipboardCardList: View {
                 .foregroundColor(CouliColor.textSecondary)
             if row.errorCode == ParseResultAction.unrecognized {
                 Button {
-                    clipboard.searchByName(id, prefill: ClipboardText.searchPrefill(row.hitRaw))
+                    clipboard.searchByName(id, prefill: row.searchHint)
                 } label: {
                     Text(verbatim: ClipboardDraftTexts.text("clipboard.search_by_name"))
                         .couliFont(.footnote, weight: .couliSemibold)

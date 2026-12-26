@@ -76,6 +76,24 @@ public enum ClipboardText {
             .first { !$0.isEmpty }
     }
 
+    /// 只给无商品名时的站内搜索使用。链接、渠道口令、验证码等不能进入搜索路由或历史。
+    public static func productTitleHint(_ input: String?, extracted: Bool = false) -> String? {
+        guard let input else { return nil }
+        let quoted = extracted ? input : quotedTitle(input)
+        guard let title = (quoted ?? searchPrefill(input))?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !title.isEmpty, title.unicodeScalars.count <= 100,
+              !title.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else {
+            return nil
+        }
+        // 全角或带不可见字符的链接也不预填。仅用于判别，保留原商品名。
+        let normalized = nfkc(title).lowercased()
+        let markers = ["://", "www.", "@", "$", "¥", "验证码", "口令", "邀请码"]
+        guard !markers.contains(where: normalized.contains),
+              matches(#"[a-z0-9-]+\.[a-z]{2,}(?![a-z])|\b\d{6,}\b"#, in: normalized).isEmpty,
+              quoted != nil || normalized.contains(where: { $0.isWhitespace || !$0.isASCII }) else { return nil }
+        return title
+    }
+
     /// 上传内容（G04）：链接（最多 maxLinks 个，按出现顺序）加「」内的标题，换行连接；原文其余部分不上传。
     public static func uploadText(links: [String], text: String, maxLinks: Int) -> String {
         (Array(links.prefix(maxLinks)) + [quotedTitle(text)].compactMap(\.self)).joined(separator: "\n")

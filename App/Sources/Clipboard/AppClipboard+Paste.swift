@@ -121,11 +121,11 @@ extension AppClipboard {
             }
         case ManualPasteAction.searchPrefill:
             show(origin, .unrecognized(ClipboardDraftTexts.text(ParseResultAction.key(ParseResultAction.unrecognized)),
-                                       prefill: decision.prefill))
+                                       prefill: ClipboardText.productTitleHint(text)))
         case ManualPasteAction.parse:
             if let upload = decision.uploadText {
-                // 整体 30132 的预填：请求前本地抽出的「」标题随本次请求绑定，不保存原文（共性第 30 条）
-                manualParse(upload, title: text.flatMap(ClipboardText.quotedTitle), origin: origin)
+                // 预填仅绑定本次请求前本地抽出的标题，链接和口令不进搜索（共性第 30 条）。
+                manualParse(upload, title: ClipboardText.productTitleHint(text), origin: origin)
             }
         case ManualPasteAction.invite:
             if let code = decision.code, let text {
@@ -225,16 +225,19 @@ extension AppClipboard {
 
     /// - Parameter retry: 本次已提取的上传片段与标题（网络失败时供【重试】原样再发一次，不再读剪贴板；只在结果里保存，结果作废即丢）。
     func act(_ action: ParseAction, origin: String, retry: ParseRetry? = nil) {
-        switch action.actionRaw {
-        case ParseResultAction.openDetail:
-            guard let card = action.card else { return }
-            if origin == Self.agentOrigin || !openDetail(card) {
-                show(origin, .cardList([ParseRow(card: card, errorCode: nil, hitRaw: nil)], traceId: action.traceId))
+        if let row = resultRow(action, title: retry?.title) {
+            if let card = availableCard(row), origin != Self.agentOrigin, openDetail(card) {
+                return
             }
+            show(origin, .cardList([row], traceId: action.traceId))
+            return
+        }
+        switch action.actionRaw {
         case ParseResultAction.cardList:
             showCardList(action, origin: origin)
         case ParseResultAction.searchPrefill:
-            show(origin, .unrecognized(ClipboardDraftTexts.text(action.textKey ?? ""), prefill: action.prefill))
+            let title = ClipboardText.productTitleHint(retry?.title, extracted: true) ?? action.searchHint
+            show(origin, .unrecognized(ClipboardDraftTexts.text(action.textKey ?? ""), prefill: title))
         case ParseResultAction.retryAfter:
             block(action.disableMs ?? ErrorActionMapper.defaultRetryAfterMillis)
             notice(origin: origin, key: action.textKey, traceId: nil)
@@ -276,7 +279,7 @@ extension AppClipboard {
             deps.serverForced()
             return
         }
-        show(origin, .cardList(action.rows, traceId: action.traceId))
+        show(origin, .cardList(receiveProducts(action.rows), traceId: action.traceId))
     }
 
     func show(_ origin: String, _ kind: ClipboardResult.Kind) {
@@ -327,9 +330,14 @@ extension AppClipboard {
 
     /// 多卡弹层点一张卡或它的购买按钮：以这张卡为种子打开详情。共享限流禁用期内执行层拦下（不导航、不关弹层，共性第 31 条）。
     func openCard(_ id: Int64, card: [String: Any]) {
-        guard current(id) != nil, overlayClear(), !blockActive else { return }
-        result = nil
-        openDetail(card)
+        guard let result = current(id), case let .cardList(rows, _) = result.kind,
+              overlayClear(), !blockActive, let key = card["product_key"] as? String,
+              let platform = card["platform"] as? String, let match = rows.compactMap(availableCard).first(where: {
+                  $0["product_key"] as? String == key && $0["platform"] as? String == platform &&
+                      $0["link_id"] as? String == card["link_id"] as? String
+              }) else { return }
+        self.result = nil
+        openDetail(match)
     }
 
     /// 多卡弹层里一条错误行的文案（共性第 5、9 条，按码）：5xxxx 带本次 trace_id 末 6 位，其余 error.<码>。
@@ -342,15 +350,20 @@ extension AppClipboard {
 
     @discardableResult
     func openDetail(_ card: [String: Any]) -> Bool {
-        guard let platform = card["platform"] as? String, !platform.isEmpty,
+        guard let card = products.visible(card),
+              let platform = card["platform"] as? String, !platform.isEmpty,
               let key = card["product_key"] as? String, !key.isEmpty
         else { return false }
-        seeds.put(key, card: card)
         var params: [String: JSONValue] = ["platform": .string(platform), "product_key": .string(key)]
         if let ref = card["item_ref"] as? String, !ref.isEmpty {
             params["item_ref"] = .string(ref)
         }
-        return open(Self.productDetailRoute, params)
+        let previous = router.path.last?.id
+        guard open(Self.productDetailRoute, params), let opened = router.path.last, previous != opened.id,
+              opened.route == Self.productDetailRoute, opened.params["product_key"]?.stringValue == key,
+              opened.params["platform"]?.stringValue == platform else { return false }
+        seeds.put(opened.id, card: card)
+        return true
     }
 
     @discardableResult

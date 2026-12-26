@@ -99,6 +99,14 @@ final class AppClipboard: ObservableObject {
     weak var inviteAccount: AppMe?
     let writer: ClipboardWriter
     let seeds = ProductSeeds()
+    var products = ProductSession() {
+        didSet {
+            productObservation?.cancel()
+            productObservation = products.observe { [weak self] _ in self?.objectWillChange.send() }
+        }
+    }
+
+    private var productObservation: SearchObservation?
     /// 游客邀请确认后的待绑定码（APP-17c）：生产用 AppLogin 的那一份（G21，`make` 传入）；离开登录页不丢，撤回同意、基本模式、
     /// 切换环境时清。
     let pendingInvite: PendingInviteCode

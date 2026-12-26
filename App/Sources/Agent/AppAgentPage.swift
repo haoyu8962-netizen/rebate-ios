@@ -86,7 +86,7 @@ extension AppAgentPage {
         guard canAct, chat.noticeActive(notice) else { return }
         var params: TradeObject = [:]
         params["platform"] = notice.platform
-        params["title"] = notice.title ?? ClipboardText.searchPrefill(chat.pastedSource(for: notice))
+        params["title"] = notice.title ?? ClipboardText.productTitleHint(chat.pastedSource(for: notice))
         purchase?.similar(params)
     }
 }

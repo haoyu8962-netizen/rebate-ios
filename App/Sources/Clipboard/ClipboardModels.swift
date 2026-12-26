@@ -64,20 +64,16 @@ final class OwnerBox: @unchecked Sendable {
 /// product_key、item_ref）。种子按路由目的地认领一次；页面出栈或进程结束即丢弃，不持久化。
 @MainActor
 final class ProductSeeds {
-    private var waiting: [String: [String: Any]] = [:]
     private var claimed: [UUID: [String: Any]] = [:]
 
-    func put(_ productKey: String, card: [String: Any]) {
-        waiting[productKey] = card
+    /// 只在路由已打开并取得新目的地后登记。跳转失败不得给下一次同号商品留下旧链接。
+    func put(_ id: UUID, card: [String: Any]) {
+        claimed[id] = card
     }
 
-    /// 详情页（目的地 id）认领 productKey 的种子；已认领过的返回同一张。
-    func claim(_ id: UUID, productKey: String) -> [String: Any]? {
-        if let seed = claimed[id] {
-            return seed
-        }
-        guard let seed = waiting.removeValue(forKey: productKey) else { return nil }
-        claimed[id] = seed
+    func claim(_ id: UUID, productKey: String, platform: String? = nil) -> [String: Any]? {
+        guard let seed = claimed[id], seed["product_key"] as? String == productKey,
+              platform == nil || seed["platform"] as? String == platform else { return nil }
         return seed
     }
 
