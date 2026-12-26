@@ -40,6 +40,7 @@ enum DebugFakeProductCards {
                     "rebate_min_fen": 131, "rebate_max_fen": 250],
         "t-pricegone": ["price_fen": 5990, "coupon_fen": 1000, "final_price_fen": 4990, "est_net_price_fen": 4990,
                         "rebate_min_fen": 0, "rebate_max_fen": 0],
+        "t-couponzero": ["price_fen": 5678, "coupon_fen": 0, "final_price_fen": 5678, "est_net_price_fen": 5444],
         "t-coupon": ["price_fen": 5678, "coupon_fen": 0, "final_price_fen": 5678, "est_net_price_fen": 5444],
     ]
     private static let lock = NSLock()

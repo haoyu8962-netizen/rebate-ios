@@ -232,7 +232,7 @@ enum DebugFakeTrade {
         var delay: TimeInterval = 0.6
         if !replaced {
             data.merge(overrides[scenario] ?? [:]) { $1 }
-            if ["t-price", "t-pricegone", "t-coupon"].contains(scenario) {
+            if ["t-price", "t-pricegone", "t-coupon", "t-couponzero"].contains(scenario) {
                 lock.withLock { _ = repriced.insert(scenario) }
             }
             if scenario == "t-slow" {
@@ -250,6 +250,8 @@ enum DebugFakeTrade {
             "t-pricegone": ["price_changed": true, "new_final_price_fen": 4990, "new_link_id": "t-pricegone-r1",
                             "new_rebate_min_fen": 0, "new_rebate_max_fen": 0],
             "t-gone": ["new_rebate_min_fen": 0, "new_rebate_max_fen": 0],
+            "t-couponzero": ["availability": "coupon_gone", "new_final_price_fen": 5678,
+                             "new_link_id": "t-couponzero-r1", "new_rebate_min_fen": 0, "new_rebate_max_fen": 0],
             "t-coupon": ["availability": "coupon_gone", "new_final_price_fen": 5678, "new_link_id": "t-coupon-r1"],
             "t-compare": ["old_final_price_fen": 1234, "new_final_price_fen": 1234, "new_rebate_min_fen": 0,
                           "new_rebate_max_fen": 0, "no_rebate_cause": "price_compare"],
@@ -287,7 +289,7 @@ enum DebugFakeTrade {
         let steps: [[String: Any]] = switch scenario {
         case "t-sdk": [["type": "sdk", "value": promo]]
         case "t-noinst": [["type": "scheme", "value": "taobao-demo://item?id=demo"]]
-        case "t-browser", "t-compare": [["type": "h5", "value": "https://u.example.invalid/demo"]]
+        case "t-browser", "t-compare", "t-gone": [["type": "h5", "value": "https://u.example.invalid/demo"]]
         default:
             [
                 ["type": "sdk", "value": promo], ["type": "universal_link", "value": promo],
@@ -320,7 +322,12 @@ extension DebugFakeTrade {
         // 改价之后的权威报价（补齐券前价、券额用；与 open 响应的新券后价一致）
         if lock.withLock({ repriced.contains(scenario) }) {
             let fresh: [String: Any] = switch scenario {
-            case "t-coupon": ["price_fen": 5678, "coupon_fen": 0, "final_price_fen": 5678, "est_net_price_fen": 5444]
+            case "t-couponzero", "t-coupon": [
+                    "price_fen": 5678,
+                    "coupon_fen": 0,
+                    "final_price_fen": 5678,
+                    "est_net_price_fen": 5444,
+                ]
             default: ["price_fen": 5990, "coupon_fen": 1000, "final_price_fen": 4990, "est_net_price_fen": 4859,
                       "rebate_min_fen": 131, "rebate_max_fen": 250]
             }

@@ -54,8 +54,8 @@ final class LessonsRound3Tests: XCTestCase {
         XCTAssertTrue(merged.rebateGone, "改价确认里合并无返利说明")
     }
 
-    /// 第 43 条修订（I-R2-01）：卡片原返利为 0（原因 null）→ 本次返回零返利 + price_compare：仍弹比价确认，不直接外跳（下单须知已读）。
-    func testZeroRebateCardWithNewPriceCompareCauseShowsConfirm() async {
+    // #24 test-change：D-30 取代旧协议比价弹窗。纯契约向量仍在上方验证，实际执行须保留旧报价。
+    func testSuccessfulZeroIgnoresLegacyPriceCompareCause() async {
         var zero = TradeFixtures.card(rebate: (0, 0), basis: "no_rebate")
         zero["no_rebate_cause"] = NSNull()
         let rig = PurchaseHarness(card: zero)
@@ -64,15 +64,14 @@ final class LessonsRound3Tests: XCTestCase {
         await eventually { rig.opens().count == 1 }
         XCTAssertEqual(rig.opens().first?.body?.contains("no_rebate"), false, "普通点击：不带 no_rebate（即 false）")
         rig.replyOpen(0, TradeFixtures.ok(compareResponse()))
-        await eventually { rig.controller.state.dialog != nil }
-        XCTAssertEqual(rig.controller.state.dialog, .compareNoRebate)
-        XCTAssertEqual(TJSON.string(rig.env.card["no_rebate_cause"]), "price_compare")
-        await settle()
-        XCTAssertTrue(rig.ports.launched.isEmpty, "未确认前不外跳")
+        await eventually { rig.ports.launched.count == 1 }
+        XCTAssertNil(rig.controller.state.dialog)
+        XCTAssertTrue(rig.env.card["no_rebate_cause"] is NSNull)
+        XCTAssertEqual(rig.opens().count, 1)
     }
 
-    /// 游客点购买 → 10001 → 登录 → 重放返回 price_compare 零返利：弹比价确认，不直接外跳（下单须知已读）。
-    func testGuestLoginReplayPriceCompareShowsConfirm() async {
+    /// 登录后同键重放，成功且返利变为 0，直接跳转一次，未展示过的金额不写成 0。
+    func testGuestLoginReplayZeroDoesNotInventAnAmount() async {
         var guest = TradeFixtures.card(key: "pdd:tissue", platform: "pdd", basis: "login_required")
         guest["rebate_min_fen"] = NSNull()
         guest["rebate_max_fen"] = NSNull()
@@ -89,13 +88,12 @@ final class LessonsRound3Tests: XCTestCase {
         await eventually { rig.opens().count == 2 }
         XCTAssertEqual(rig.opens()[1].idempotencyKey, rig.opens()[0].idempotencyKey, "登录后沿用原键重放")
         rig.replyOpen(1, TradeFixtures.ok(compareResponse()))
-        await eventually { rig.controller.state.dialog != nil }
-        XCTAssertEqual(rig.controller.state.dialog, .compareNoRebate)
-        XCTAssertTrue(rig.ports.launched.isEmpty, "未确认前不外跳")
-        XCTAssertEqual(TJSON.string(rig.env.card["rebate_basis"]), "no_rebate", "卡片写成零返利")
-        XCTAssertEqual(TJSON.string(rig.env.card["no_rebate_cause"]), "price_compare")
-        rig.controller.confirm()
         await eventually { rig.ports.launched.count == 1 }
+        XCTAssertNil(rig.controller.state.dialog)
+        XCTAssertTrue(rig.env.card["rebate_max_fen"] is NSNull)
+        XCTAssertEqual(TJSON.string(rig.env.card["rebate_basis"]), "login_required")
+        XCTAssertNil(TJSON.string(rig.env.card["no_rebate_cause"]))
+        XCTAssertEqual(rig.opens().count, 2)
     }
 
     // MARK: - 第 44 条：购买待办按发起页面与尝试归属
@@ -230,8 +228,8 @@ final class LessonsRound3Tests: XCTestCase {
         XCTAssertEqual(RebateGoneBody.pick(newFen: nil, oldFen: 2990), .noPrice)
     }
 
-    /// 原价 2990、返利上限 229 → 新价 3080、返利 0、price_changed=false：弹返利归零，带新旧价格；新价口径未补齐（券额未知）。
-    func testBelowThresholdRebateGoneCarriesBothPricesAndPlainLabel() async {
+    /// 未达改价阈值：更新新价与链接，券尚未补齐，保留返利区间，不弹确认。
+    func testBelowThresholdZeroKeepsRebateAndUpdatesPrice() async {
         let rig = PurchaseHarness(card: TradeFixtures.card(final: 2990, rebate: (100, 229)))
         rig.controller.buy(rig.env.card, spm: nil)
         await eventually { rig.opens().count == 1 }
@@ -239,10 +237,12 @@ final class LessonsRound3Tests: XCTestCase {
             "old_final_price_fen": 2990, "new_final_price_fen": 3080, "new_link_id": "L1b",
             "new_rebate_min_fen": 0, "new_rebate_max_fen": 0,
         ])))
-        await eventually { rig.controller.state.dialog != nil }
-        XCTAssertEqual(rig.controller.state.dialog, .confirmRebateGone(priceFen: 3080, oldFen: 2990))
-        XCTAssertFalse(RebateGoneBody.newPriceLabelKnown(rig.controller.state.card), "新价券额未补齐：用 now_plain")
-        XCTAssertTrue(rig.ports.launched.isEmpty)
+        await eventually { rig.ports.launched.count == 1 }
+        XCTAssertNil(rig.controller.state.dialog)
+        XCTAssertEqual(TJSON.fen(rig.env.card["final_price_fen"]), 3080)
+        XCTAssertEqual(TJSON.fen(rig.env.card["rebate_max_fen"]), 229)
+        XCTAssertEqual(TJSON.string(rig.env.card["link_id"]), "L1b")
+        XCTAssertFalse(RebateGoneBody.newPriceLabelKnown(rig.controller.state.card))
     }
 }
 

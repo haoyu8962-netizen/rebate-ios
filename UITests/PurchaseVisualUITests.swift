@@ -78,34 +78,26 @@ final class PurchaseVisualUITests: XCTestCase, ProductVisualUITest {
         }
     }
 
-    // MARK: - G-D10（比价无返利确认）
-
-    func testCompareConfirmIsCenteredDialogWithSimilarPrimary() throws {
-        let extra = ["-CouliFakePlatformStatus", "pdd=on"]
-        var app = try launchProduct(card("t-compare", "pdd_coupon"), extra: extra)
+    // #24 test-change：D-30。旧版比价对话框和无返利降级退出购买链路，价格变化仍须单独确认。
+    func testSuccessfulZeroRetainsRebateAndOnlyPromptsForPriceChange() throws {
+        let app = try launchProduct(card("t-pricegone"))
         buy(app)
-        let dialog = node(app, "purchase.compare")
-        XCTAssertTrue(dialog.waitForExistence(timeout: 10), "没有比价确认")
-        XCTAssertLessThan(abs(dialog.frame.midY - app.frame.midY), 80, "居中弹窗，不是贴底半屏")
-        let similar = dialog.buttons["看看相似商品"]
-        let buyAnyway = dialog.buttons["仍去购买（无返利）"]
-        XCTAssertLessThan(similar.frame.minY, buyAnyway.frame.minY, "主【看看相似商品】在上")
-        XCTAssertTrue(isBrand(app, similar), "【看看相似商品】是主按钮")
-        let close = dialog.buttons["关闭"]
-        XCTAssertTrue(close.exists, "右上关闭")
-        XCTAssertGreaterThan(close.frame.midX, dialog.frame.midX, "关闭在右侧")
-        similar.tap()
-        let field = app.textFields["search.field"]
-        XCTAssertTrue(field.waitForExistence(timeout: 10), "主按钮 → 同平台原样标题去搜索（similar 回调不变）")
-        XCTAssertEqual(field.value as? String, "云朵柔 抽纸 3 层 × 120 抽 24 包 家用整箱")
-        app.terminate()
-
-        app = try launchProduct(card("t-compare", "pdd_coupon"), extra: extra)
-        buy(app)
-        XCTAssertTrue(node(app, "purchase.compare").waitForExistence(timeout: 10))
-        node(app, "purchase.compare").buttons["关闭"].tap()
-        XCTAssertTrue(node(app, "product.compareReason").waitForExistence(timeout: 5), "关闭 → 留在详情、卡内出原因行")
-        XCTAssertFalse(node(app, "purchase.opening").exists, "关闭不外跳")
+        let dialog = node(app, "purchase.priceChanged")
+        XCTAssertTrue(dialog.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(dialog.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "无返利")).firstMatch.exists)
+        XCTAssertFalse(dialog.buttons["仍去购买（无返利）"].exists)
+        XCTAssertFalse(node(app, "purchase.rebateGone").exists)
+        XCTAssertFalse(node(app, "purchase.compare").exists)
+        let before = try PurchaseVisualLog.read(app)
+        XCTAssertTrue(before.jumps.isEmpty)
+        node(app, "purchase.dialog.cancel").tap()
+        XCTAssertTrue(app.staticTexts["已取消购买，价格已更新为最新"].firstMatch.waitForExistence(timeout: 5))
+        let after = try PurchaseVisualLog.read(app)
+        XCTAssertEqual(after.opens.count, 1)
+        XCTAssertTrue(after.jumps.isEmpty)
+        XCTAssertTrue(node(app, "product.buy").label.contains("1.23"))
+        XCTAssertTrue(node(app, "product.info").label.contains("2.34"))
+        XCTAssertFalse(node(app, "product.compareReason").exists)
     }
 
     // MARK: - G-D07（下架：详情与搜索列表都不出 toast，卡上可读「商品已下架」）

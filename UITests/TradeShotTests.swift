@@ -35,7 +35,7 @@ final class TradeShotTests: XCTestCase, TradeUITest {
             ShotCase(key: "tb:t-price", board: "ProductPriceChanged", cancelled: "ProductPriceChangedCancelled"),
             ShotCase(key: "tb:t-pricegone", board: "ProductPriceChangedRebateGone",
                      cancelled: "ProductPriceChangedRebateGoneCancelled"),
-            ShotCase(key: "tb:t-gone", board: "ProductRebateGone", cancelled: "ProductRebateGoneCancelled"),
+            ShotCase(key: "tb:t-couponzero", board: "ProductZeroCoupon", cancelled: "ProductZeroCouponCancelled"),
             ShotCase(key: "tb:t-coupon", board: "ProductCouponGone", cancelled: "ProductCouponGoneCancelled"),
         ]
         for item in cases {
@@ -56,15 +56,15 @@ final class TradeShotTests: XCTestCase, TradeUITest {
     func testShotsCompareAndJumpTip() throws {
         try requireShots()
         // 包内配置里拼多多是 not_launched：假服务改成 on 才能买
-        var app = launch(["-CouliFakeTipsRead", "-CouliFakePlatformStatus", "pdd=on"])
+        var app = launch(["-CouliFakePlatformStatus", "pdd=on"])
         product(app, "pdd:t-compare")
         element(app, "product.buy").tap()
-        XCTAssertTrue(element(app, "purchase.compare").waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, "purchase.jumpTip").waitForExistence(timeout: 10))
         pause()
-        save(app, "ProductPriceCompareNoRebate")
-        app.buttons["关闭"].firstMatch.tap()
+        save(app, "ProductZeroTipPDD")
+        element(app, "purchase.jumpTip.go").tap()
         pause(0.8)
-        save(app, "ProductPriceCompareCancelled")
+        save(app, "ProductZeroRetained")
         app.terminate()
 
         // 下单须知（用户 × 平台首次）
@@ -151,14 +151,14 @@ final class TradeShotTests: XCTestCase, TradeUITest {
         save(app, "Search-buyTimeout")
         app.terminate()
 
-        app = launch(["-CouliFakeTipsRead", "-CouliFakePlatformStatus", "pdd=on"])
+        app = launch(["-CouliFakePlatformStatus", "pdd=on"])
         search(app, "pdd:t-compare")
         cardBuy(app, 0).tap()
-        XCTAssertTrue(element(app, "purchase.compare").waitForExistence(timeout: 10))
-        app.buttons["关闭"].firstMatch.tap()
-        XCTAssertTrue(element(app, "search.compareReason").waitForExistence(timeout: 5))
+        XCTAssertTrue(element(app, "purchase.jumpTip").waitForExistence(timeout: 10))
+        element(app, "purchase.jumpTip.go").tap()
         pause()
-        save(app, "Search-PriceCompareCancelled")
+        XCTAssertFalse(element(app, "search.compareReason").exists)
+        save(app, "Search-ZeroRetained")
         app.terminate()
 
         for (extra, name) in [

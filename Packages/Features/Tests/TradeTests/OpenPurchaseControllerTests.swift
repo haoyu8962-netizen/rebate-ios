@@ -29,9 +29,8 @@ final class OpenPurchaseControllerTests: XCTestCase {
         XCTAssertFalse(rig.api.isValid(rig.api.index(of: TradeOperations.openLink, nth: 0) ?? 0))
     }
 
-    /// 共性第 1 条（S0）：超时后迟到的响应更新了展示卡片（返利归零、新 link），同键重试的结果仍以点击时的原报价为基准要求确认；
-    /// 共性第 2 条：重试仍打原路径。
-    func testLateResponseAfterTimeoutCannotEraseRebateGoneConfirmation() async {
+    // #24 test-change：BR-PRICE-13 D-30，迟到成功只能更新链接，复用原请求后正常跳一次。
+    func testLateZeroRebateUpdatesLinkButOnlyLiveRetryCanJump() async {
         let rig = PurchaseHarness()
         rig.controller.buy(rig.env.card, spm: nil)
         await eventually { rig.opens().count == 1 }
@@ -44,14 +43,16 @@ final class OpenPurchaseControllerTests: XCTestCase {
         await eventually { TJSON.string(rig.env.card["link_id"]) == "L2" }
         XCTAssertNil(rig.controller.state.dialog, "迟到响应不弹确认")
         XCTAssertTrue(rig.ports.launched.isEmpty)
-        XCTAssertEqual(TJSON.fen(rig.env.card["rebate_max_fen"]), 0, "迟到响应更新卡片")
+        XCTAssertEqual(TJSON.fen(rig.env.card["rebate_max_fen"]), 234)
+        rig.ports.launchResults = [true]
         rig.controller.retryAfterTimeout()
         await eventually { rig.opens().count == 2 }
         XCTAssertEqual(rig.opens()[1].pathParams["link_id"], "L1", "重试完整重放原请求，不改到迟到响应的新 link")
         rig.replyOpen(1, TradeFixtures.ok(gone))
-        await eventually { rig.controller.state.dialog != nil }
-        XCTAssertEqual(rig.controller.state.dialog, .confirmRebateGone(priceFen: 4678, oldFen: 4678), "原基准判断返利归零，仍须确认")
-        XCTAssertTrue(rig.ports.launched.isEmpty)
+        await eventually { rig.ports.launched.count == 1 }
+        XCTAssertNil(rig.controller.state.dialog)
+        XCTAssertEqual(TJSON.fen(rig.env.card["rebate_max_fen"]), 234)
+        XCTAssertEqual(rig.opens()[0].idempotencyKey, rig.opens()[1].idempotencyKey)
     }
 
     // MARK: - 取消、离页、后台后的迟到响应（03 §4.5）
@@ -148,24 +149,27 @@ final class OpenPurchaseControllerTests: XCTestCase {
         ])))
         await eventually { rig.controller.state.dialog != nil }
         XCTAssertEqual(
-            rig.controller.state.dialog, .confirmPrice(oldFen: 4678, newFen: 4990, rebateGone: true, coupon: false)
+            rig.controller.state.dialog, .confirmPrice(oldFen: 4678, newFen: 4990, rebateGone: false, coupon: false)
         )
         rig.controller.dismissDialog()
-        XCTAssertEqual(rig.controller.state.toast?.key, PurchaseTextKeys.cancelledPriceRebate)
-        XCTAssertEqual(TJSON.string(TJSON.object(rig.env.card["cta"])?["text_key"]), "btn.buy.no_rebate")
+        XCTAssertEqual(rig.controller.state.toast?.key, PurchaseTextKeys.cancelledPrice)
+        XCTAssertEqual(TJSON.string(TJSON.object(rig.env.card["cta"])?["text_key"]), "btn.buy.coupon")
+        XCTAssertEqual(TJSON.fen(rig.env.card["rebate_min_fen"]), 123)
         await settle()
         XCTAssertTrue(rig.ports.launched.isEmpty)
     }
 
-    func testCompareNoRebateSheetAndRequoteNotice() async {
+    func testNoCompareDialogOnSuccessfulZeroAndRequoteNotice() async {
         let rig = PurchaseHarness(card: TradeFixtures.card(key: "pdd:x", platform: "pdd"))
         rig.controller.buy(rig.env.card, spm: nil)
         await eventually { rig.opens().count == 1 }
         rig.replyOpen(0, TradeFixtures.ok(TradeFixtures.open(extra: [
             "new_rebate_min_fen": 0, "new_rebate_max_fen": 0, "no_rebate_cause": "price_compare",
         ])))
-        await eventually { rig.controller.state.dialog == .compareNoRebate }
-        XCTAssertEqual(TJSON.string(rig.env.card["no_rebate_cause"]), "price_compare")
+        await eventually { rig.ports.launched.count == 1 }
+        XCTAssertNil(rig.controller.state.dialog)
+        XCTAssertNil(TJSON.string(rig.env.card["no_rebate_cause"]))
+        XCTAssertEqual(TJSON.string(rig.env.card["rebate_basis"]), "normal")
         // 【看看相似商品】：同平台、原样标题（BR-PRICE-08）
         rig.controller.similar()
         XCTAssertEqual(rig.env.opened.last?.0, "Search")
@@ -280,5 +284,30 @@ final class OpenPurchaseControllerTests: XCTestCase {
             TradeFixtures.body(rig.api.calls(TradeOperations.markTipRead)[0])["platform"] as? String,
             "taobao"
         )
+    }
+}
+
+extension OpenPurchaseControllerTests {
+    func testSuccessfulZeroPreservesOnlyPreviouslyDisplayedRebateNotAZeroPatch() async {
+        for cause in [NSNull(), "price_compare", "future"] as [Any] {
+            let rig = PurchaseHarness()
+            rig.ports.launchResults = [true]
+            let original = rig.env.card
+            rig.controller.buy(original, spm: nil)
+            await eventually { rig.opens().count == 1 }
+            rig.replyOpen(0, TradeFixtures.ok(TradeFixtures.open(extra: [
+                "new_rebate_max_fen": 0, "new_rebate_min_fen": 0, "no_rebate_cause": cause,
+            ])))
+            await eventually { rig.sink.events.count == 1 }
+            XCTAssertEqual(rig.ports.launched.count, 1)
+            XCTAssertEqual(rig.opens().count, 1)
+            XCTAssertNil(rig.controller.state.dialog)
+            XCTAssertNil(rig.controller.state.toast)
+            XCTAssertEqual(TJSON.fen(rig.env.card["rebate_max_fen"]), TJSON.fen(original["rebate_max_fen"]))
+            XCTAssertEqual(TJSON.fen(rig.env.card["rebate_min_fen"]), TJSON.fen(original["rebate_min_fen"]))
+            XCTAssertEqual(TJSON.string(rig.env.card["rebate_basis"]), "normal")
+            XCTAssertNil(TJSON.string(rig.env.card["no_rebate_cause"]))
+            XCTAssertTrue(rig.env.refetches.isEmpty)
+        }
     }
 }

@@ -98,17 +98,14 @@ final class PurchaseVisualScreenSnapshotTests: XCTestCase, ProductVisualUITest {
         ], testName: Self.priceConfirms)
     }
 
-    func testBenefitGoneAndCompare() throws {
+    // #24 test-change：D-30。成功零返利不弹比价或归零确认，仍须遵守首购须知、券失效和改价。
+    func testZeroRebateKeepsTipsAndPriceChecks() throws {
         try shoot([
-            Board(name: "ProductRebateGone-v2-light", link: "t-gone", waitFor: "purchase.rebateGone"),
-            Board(
-                name: "ProductPriceChangedRebateGone-v2-light",
-                link: "t-pricegone",
-                waitFor: "purchase.priceChanged"
-            ),
-            Board(name: "ProductPriceCompareNoRebate-v2-light", link: "t-compare", cardID: "pdd_coupon",
-                  extra: ["-CouliFakePlatformStatus", "pdd=on"], waitFor: "purchase.compare",
-                  buttons: (primary: "看看相似商品", secondary: "仍去购买（无返利）")),
+            Board(name: "ProductZeroTip-light", link: "t-gone", extra: [Self.tipsUnread], waitFor: "purchase.jumpTip"),
+            Board(name: "ProductZeroPrice-light", link: "t-pricegone", waitFor: "purchase.priceChanged"),
+            Board(name: "ProductZeroCoupon-light", link: "t-couponzero", waitFor: "purchase.priceChanged"),
+            Board(name: "ProductZeroTipPDD-light", link: "t-compare", cardID: "pdd_coupon",
+                  extra: ["-CouliFakePlatformStatus", "pdd=on", Self.tipsUnread], waitFor: "purchase.jumpTip"),
         ], testName: Self.priceConfirms)
     }
 
@@ -116,12 +113,10 @@ final class PurchaseVisualScreenSnapshotTests: XCTestCase, ProductVisualUITest {
         try shoot([
             Board(name: "ProductPriceChangedCancelled-v2-light", link: "t-price", waitFor: "purchase.priceChanged",
                   then: "purchase.dialog.cancel", texts: ["已取消购买，价格已更新为最新"]),
-            Board(name: "ProductRebateGoneCancelled-v2-light", link: "t-gone", waitFor: "purchase.rebateGone",
-                  then: "purchase.dialog.cancel", texts: ["已取消购买，返利信息已更新"]),
-            Board(name: "ProductPriceChangedRebateGoneCancelled-v2-light", link: "t-pricegone",
-                  waitFor: "purchase.priceChanged", then: "purchase.dialog.cancel", texts: ["已取消购买，价格和返利信息已更新"]),
-            Board(name: "ProductPriceCompareCancelled-v2-light", link: "t-compare", cardID: "pdd_coupon",
-                  extra: ["-CouliFakePlatformStatus", "pdd=on"], waitFor: "purchase.compare", then: "关闭"),
+            Board(name: "ProductZeroPriceCancelled-light", link: "t-pricegone",
+                  waitFor: "purchase.priceChanged", then: "purchase.dialog.cancel", texts: ["已取消购买，价格已更新为最新"]),
+            Board(name: "ProductZeroCouponCancelled-light", link: "t-couponzero",
+                  waitFor: "purchase.priceChanged", then: "purchase.dialog.cancel", texts: ["已取消购买，价格已更新为最新"]),
         ], testName: Self.priceConfirms)
     }
 

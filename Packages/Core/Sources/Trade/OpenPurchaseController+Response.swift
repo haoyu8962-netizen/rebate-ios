@@ -15,9 +15,9 @@ extension OpenPurchaseController {
         }
         let late = LateResponsePolicy.decide(interrupt: interrupt == "timeout" ? LateResponsePolicy.cancel : interrupt)
         if !late.jump || !permitted(attempt) {
-            // 取消、离开、后台、超时之后才到：只更新卡片（新价格、new_link_id、无返利状态），不外跳、不弹确认、不进登录 / 授权
+            // 取消、离开、后台、超时之后才到：只更新卡片（新价格、new_link_id、非零返利），不外跳、不弹确认、不进登录 / 授权
             if attempt.shop == nil, case let .success(data, _, _) = result, let object = TJSON.parse(data) {
-                patchCard(attempt, object)
+                patchCard(attempt, Self.rechecked(object))
             }
             if state.phase == .loading {
                 state.phase = .idle
@@ -27,7 +27,8 @@ extension OpenPurchaseController {
         state.phase = .idle
         switch result {
         case let .success(data, traceId, _):
-            onSuccess(TJSON.parse(data) ?? [:], traceId: traceId, attempt: attempt, origin: origin, request: request)
+            onSuccess(Self.rechecked(TJSON.parse(data) ?? [:]), traceId: traceId,
+                      attempt: attempt, origin: origin, request: request)
         case let .failure(code, _, data, traceId, effect, _):
             // 非强更的 10405 按统一错误（error.50001 + trace6，F-X-09，FU-IOS-0712）；强更照旧由网络层与外壳处理
             onFailure(
@@ -48,6 +49,18 @@ extension OpenPurchaseController {
         }
     }
 
+    /// BR-PRICE-13 D-30：open 成功的零返利只对这笔订单有效。保留上次展示值与按钮，
+    /// 不把它投给旧协议的归零确认逻辑。价格、券、库存、方案及重签的 link 仍按本次结果处理。
+    /// 迟到响应走同一入口。初查无返利、不可推广（30148）都不走这里。
+    static func rechecked(_ raw: TradeObject) -> TradeObject {
+        guard TJSON.fen(raw["new_rebate_max_fen"]) == 0 else { return raw }
+        var shown = raw
+        shown.removeValue(forKey: "new_rebate_max_fen")
+        shown.removeValue(forKey: "new_rebate_min_fen")
+        shown.removeValue(forKey: "no_rebate_cause")
+        return shown
+    }
+
     func onSuccess(
         _ data: TradeObject, traceId: String?, attempt: PurchaseAttempt, origin: String? = nil,
         request: RequestOwnership? = nil
@@ -56,7 +69,7 @@ extension OpenPurchaseController {
             shopSuccess(data, attempt: attempt, origin: origin, request: request)
             return
         }
-        // 判断基准是尝试的原卡快照：迟到响应更新过的展示卡片不能消除改价 / 返利归零的确认（共性第 1 条，BR-PRICE-13）
+        // 判断基准是尝试的原卡快照：迟到响应更新过的展示卡片不能消除改价、券失效的确认（共性第 1 条，BR-PRICE-13）
         let outcome = OpenResponseAction.map(response: ["code": 0, "data": data], context: openContext(
             attempt.card, noRebateConfirmed: attempt.noRebate
         ))

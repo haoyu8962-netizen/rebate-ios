@@ -45,7 +45,8 @@ private enum R3gKind: CaseIterable {
     case authCheckFailed
     case jumpTip
     case confirmPrice
-    case compareNoRebate
+    // #24 test-change：D-30 比价弹窗退役，保留同平台、同类型替换场景，使用券失效确认。
+    case couponGone
     case notice50303
 }
 
@@ -56,7 +57,7 @@ final class DialogTicketR3gTests: XCTestCase {
     ]
 
     private func rig(_ session: R3gSession, kind: R3gKind) -> PurchaseHarness {
-        let card = kind == .compareNoRebate ? TradeFixtures.card(key: "pdd:x", platform: "pdd") : TradeFixtures.card()
+        let card = kind == .couponGone ? TradeFixtures.card(key: "pdd:x", platform: "pdd") : TradeFixtures.card()
         let rig = PurchaseHarness(card: card, sessionKey: { session.account })
         rig.controller.jumpOrigin = { session.origin }
         rig.controller.jumpSource = { JumpSource(origin: session.origin, request: session.request) }
@@ -108,11 +109,12 @@ final class DialogTicketR3gTests: XCTestCase {
                 }
                 return false
             }
-        case .compareNoRebate:
+        case .couponGone:
             rig.replyOpen(index, TradeFixtures.ok(TradeFixtures.open(extra: [
-                "new_rebate_min_fen": 0, "new_rebate_max_fen": 0, "no_rebate_cause": "price_compare",
+                "new_rebate_min_fen": 0, "new_rebate_max_fen": 0, "availability": "coupon_gone",
             ])))
-            await eventually("\(kind)：停在比价") { rig.controller.state.dialog == .compareNoRebate }
+            let coupon = PurchaseDialog.confirmPrice(oldFen: 4678, newFen: 4678, rebateGone: false, coupon: true)
+            await eventually("\(kind)：停在券失效") { rig.controller.state.dialog == coupon }
         case .notice50303:
             rig.replyOpen(index, TradeFixtures.fail(50303))
             await eventually("\(kind)：停在 50303 提示") {

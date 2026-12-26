@@ -54,7 +54,8 @@ final class LessonsRound4Tests: XCTestCase {
 
     /// 无券商品 2990 → 首次 open 改价到 3290（券额置未知）→ 取消，补齐请求未返回 → 再次购买：本次新旧价都是 3290、返利归零。
     /// 「价格没有变化」与「之前」行都不带口径词。
-    func testRebateGoneAfterUnfilledPriceChangeUsesPlainLines() async {
+    /// #24 test-change：D-30 保留未补齐时的文案单元断言，执行层不再弹返利归零。
+    func testZeroAfterUnfilledPriceChangeKeepsPlainLabelAndJumps() async {
         let rig = PurchaseHarness(card: TradeFixtures.card(final: 2990, coupon: 0, rebate: (100, 229)))
         rig.controller.buy(rig.env.card, spm: nil)
         await eventually { rig.opens().count == 1 }
@@ -73,8 +74,9 @@ final class LessonsRound4Tests: XCTestCase {
             "old_final_price_fen": 3290, "new_final_price_fen": 3290,
             "new_rebate_min_fen": 0, "new_rebate_max_fen": 0,
         ])))
-        await eventually { rig.controller.state.dialog != nil }
-        XCTAssertEqual(rig.controller.state.dialog, .confirmRebateGone(priceFen: 3290, oldFen: 3290))
+        await eventually { rig.ports.launched.count == 1 }
+        XCTAssertNil(rig.controller.state.dialog)
+        XCTAssertEqual(TJSON.fen(rig.env.card["rebate_max_fen"]), 229)
         let before = rig.controller.cardBeforeResponse
         let body = text.rebateGoneBody(
             newFen: 3290, oldFen: 3290, before: before, after: rig.controller.state.card ?? [:]
@@ -82,7 +84,7 @@ final class LessonsRound4Tests: XCTestCase {
         XCTAssertEqual(body, "价格没有变化，现在 \(CouliFormat.money(fen: 3290))。继续购买不会获得返利")
         XCTAssertFalse(body.contains(PriceTerms.afterCoupon))
         XCTAssertEqual(text.beforeLine(before), "之前", "「之前」行同样不带口径词")
-        XCTAssertTrue(rig.ports.launched.isEmpty)
+        XCTAssertEqual(rig.ports.launched.count, 1)
     }
 
     /// 口径已知时照常带口径词；新价不同走 body_changed，新价未知只说明没有返利（第 45 条不回退）。

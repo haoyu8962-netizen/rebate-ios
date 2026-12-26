@@ -51,34 +51,36 @@ final class PurchaseVisualReviewR1UITests: XCTestCase, ProductVisualUITest {
         }
     }
 
-    /// 比价确认的次按钮接 `confirm`：沿用本次尝试的方案外跳（不再发 open，所以没有第二个请求可带 no_rebate），不去搜索页。
-    func testCompareSecondaryConfirmsExistingAttemptOnly() throws {
+    // #24 test-change：BR-PRICE-13 D-30。旧比价原因不再产生第二次选择。按原方案仅跳一次。
+    func testLegacyCompareUsesExistingAttemptOnly() throws {
         let app = try launch("t-compare", "pdd_coupon", extra: ["-CouliFakePlatformStatus", "pdd=on"])
         buy(app)
-        let dialog = node(app, "purchase.compare")
-        XCTAssertTrue(dialog.waitForExistence(timeout: 10), "没有比价确认")
-        dialog.buttons["仍去购买（无返利）"].tap()
-        let log = try waitLog(app) { !$0.jumps.isEmpty }
-        XCTAssertEqual(log.opens.count, 1, "次按钮不再发 open（比价结果本身就是无返利方案）")
-        XCTAssertEqual(log.jumps.count, 1, "按本次方案外跳恰好一次")
-        XCTAssertFalse(log.routes.contains("Search"), "次按钮不去搜索（不是【看看相似商品】）")
-        XCTAssertFalse(dialog.exists, "弹窗已关")
+        let log = try waitLog(app, seconds: 12) { !$0.jumps.isEmpty }
+        XCTAssertEqual(log.opens.count, 1)
+        XCTAssertEqual(log.opens.first?.noRebate, false)
+        XCTAssertEqual(log.jumps, ["h5"])
+        XCTAssertFalse(log.routes.contains("Search"))
+        XCTAssertFalse(log.routes.contains("Help"))
+        XCTAssertFalse(node(app, "purchase.compare").exists)
+        XCTAssertFalse(node(app, "product.compareReason").exists)
     }
 
-    /// 「查看说明」：只打开配置的说明文章，不外跳、不发 open、不去搜索；弹窗本身不当作确认。
-    func testCompareExplainOpensArticleOnly() throws {
-        let app = try launch("t-compare", "pdd_coupon", extra: ["-CouliFakePlatformStatus", "pdd=on"])
+    /// 未读下单须知仍须确认，不能跳过须知，不能另发无返利请求。
+    func testLegacyCompareKeepsFirstJumpTip() throws {
+        let app = try launch("t-compare", "pdd_coupon", extra: ["-CouliFakePlatformStatus", "pdd=on", Self.tipsUnread])
         buy(app)
-        let dialog = node(app, "purchase.compare")
-        XCTAssertTrue(dialog.waitForExistence(timeout: 10), "没有比价确认")
-        let link = dialog.links["查看说明"].firstMatch
-        XCTAssertTrue(link.waitForExistence(timeout: 3), "假服务配置了比价说明文章时要有行内「查看说明」链接")
-        link.tap()
-        let log = try waitLog(app) { !$0.routes.isEmpty }
-        XCTAssertEqual(log.routes.first, "Help", "「查看说明」打开帮助文章路由")
-        XCTAssertEqual(log.opens.count, 1, "不发新 open")
-        XCTAssertTrue(log.jumps.isEmpty, "不外跳")
-        XCTAssertFalse(log.routes.contains("Search"), "不去搜索")
+        let go = node(app, "purchase.jumpTip.go")
+        XCTAssertTrue(go.waitForExistence(timeout: 10), app.debugDescription)
+        let before = try PurchaseVisualLog.read(app)
+        XCTAssertTrue(before.jumps.isEmpty)
+        XCTAssertEqual(before.opens.count, 1)
+        XCTAssertFalse(node(app, "purchase.compare").exists)
+        go.tap()
+        let after = try waitLog(app, seconds: 10) { !$0.jumps.isEmpty }
+        XCTAssertEqual(after.jumps, ["h5"])
+        XCTAssertEqual(after.opens.count, 1)
+        XCTAssertFalse(after.routes.contains("Help"))
+        XCTAssertFalse(after.routes.contains("Search"))
     }
 
     /// 【联系客服】：进客服（Help），不发 open、不外跳。
