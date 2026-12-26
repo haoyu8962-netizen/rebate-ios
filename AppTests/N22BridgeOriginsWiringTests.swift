@@ -12,6 +12,11 @@ import XCTest
 @MainActor
 final class N22BridgeOriginsWiringTests: MeTestCase {
     static let stagingKid = "config-staging-2026-12c"
+    /// 随包的生产钥：当前 + 备用（契约 Key rotation）。
+    static let prodEntries: [ConfigSignKeys.Entry] = [
+        .init(env: "prod", kid: "config-prod-2026-12a", spkiSha256Prefix16: "b3ea8331393995fb"),
+        .init(env: "prod", kid: "config-prod-2026-12b", spkiSha256Prefix16: "965e55158e64f986"),
+    ]
     static let testOrigin = "https://h5-test.couliapp.cn"
     static let otherOrigin = "https://other.example.test:8443"
     static let evilOrigin = "https://evil.example.test"
@@ -29,6 +34,7 @@ final class N22BridgeOriginsWiringTests: MeTestCase {
         XCTAssertFalse(entries.contains { $0.kid == "n22-vector-test-key-1" }, "测试钥进了构建配置：\(entries)")
         let envs = Set(entries.map(\.env))
         XCTAssertTrue(envs.isSubset(of: ["staging", "prod"]), "Debug 只应有 staging / prod：\(entries)")
+        XCTAssertEqual(entries.filter { $0.env == "prod" }, Self.prodEntries, "生产钥要正好两把：当前 + 备用")
         let raw = Bundle.main.object(forInfoDictionaryKey: AppConfig.signKeysInfoKey) as? String
         XCTAssertTrue(raw?.contains("staging:\(Self.stagingKid):") == true, "Info.plist CouliConfigSignKeys 没接构建配置")
     }
@@ -56,6 +62,7 @@ final class N22BridgeOriginsWiringTests: MeTestCase {
         for item in prod.split(whereSeparator: { $0 == " " || $0 == "," || $0 == "\t" }) {
             XCTAssertTrue(item.hasPrefix("prod:"), "生产槽位里有非 prod 项：\(item)")
         }
+        XCTAssertEqual(ConfigSignKeys.parse(prod).entries, Self.prodEntries, "生产槽位要正好两把：当前 + 备用")
     }
 
     /// 测试钥不得进任何构建配置；Info.plist 的键取 $(COULI_CONFIG_SIGN_KEYS)。
