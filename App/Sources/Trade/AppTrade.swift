@@ -49,6 +49,7 @@ final class AppTrade {
         weak var purchase: OpenPurchaseController?
         weak var manage: AuthManageController?
         var visible: Bool
+        var fromWeb = false
     }
 
     /// 发起页回到前台（场景在前台且它是导航栈顶）：APP-08 待跟单卡在外跳回来后拉一次（G07）。
@@ -196,23 +197,12 @@ final class AppTrade {
 
     /// 授权管理页（routes.json AuthManage；入口只在「我的」与设置页，经 Router 打开，守卫保留）。
     func authManagePage(_ destination: RouteDestination) -> AuthManagePageConfig {
-        // 页面构造时一次固定请求归属（APP-09 共性第 65 条）：之后换号的旧页面零发送
-        // 之后只比较（r3f NEW-04）：会话世代、作废世代仍是构造时的那一份；只读内存世代，不读令牌
-        let ownership = requestOwnership()
-        let client = client
-        let controller = AuthManageController(
-            api: client, executor: executor, ports: ports, webCode: webCode, baichuan: AppTradeStartup.shared.baichuan,
-            ownership: ownership,
-            stillOwned: {
-                client.sessionGeneration == ownership.generation && client.invalidationTicket == ownership.epoch
-            }
-        )
+        let controller = makeManageController()
         pages[destination.id] = Page(purchase: nil, manage: controller, visible: true)
         refreshVisibility(path: router.path)
         let page = AuthManagePageConfig(controller: controller, texts: texts)
         let router = router
         page.onBack = { router.close(destination) }
-        // APP-12：统一客服出口（没接时打开帮助中心，与接入前一致）
         page.onContact = { [weak self] in
             if let customerService = self?.customerService {
                 customerService(AppTradeRoutes.authManage)
@@ -223,7 +213,22 @@ final class AppTrade {
         return page
     }
 
-    /// 页面真正出栈（AppSearch.lifetimes / 本类的栈观察）：执行器 leave 并注销。
+    private func makeManageController(isCurrent: @escaping @MainActor () -> Bool = { true }) -> AuthManageController {
+        // 页面构造时一次固定请求归属（APP-09 共性第 65 条）：之后换号的旧页面零发送
+        // 之后只比较（r3f NEW-04）：会话世代、作废世代仍是构造时的那一份；只读内存世代，不读令牌
+        let ownership = requestOwnership()
+        let client = client
+        return AuthManageController(
+            api: client, executor: executor, ports: ports, webCode: webCode, baichuan: AppTradeStartup.shared.baichuan,
+            ownership: ownership,
+            stillOwned: {
+                client.sessionGeneration == ownership.generation && client.invalidationTicket == ownership.epoch
+                    && isCurrent()
+            }
+        )
+    }
+
+    /// 路由离开时取消本页交易。
     func pageLeft(_ id: UUID) {
         guard let page = pages.removeValue(forKey: id) else { return }
         page.purchase?.leave()
@@ -278,6 +283,10 @@ extension AppTrade {
         }
         let top = path.last?.id ?? agentID
         for (id, page) in pages {
+            if page.fromWeb, id != top {
+                pageLeft(id)
+                continue
+            }
             let visible = sceneActive && id == top
             guard visible != page.visible else { continue }
             pages[id]?.visible = visible
@@ -354,33 +363,28 @@ extension AppTrade {
     }
 }
 
-/// 购买待办（BR-ID-10）：Router 的同一份本地记录（只存 1 条、10 分钟、完成一步重新计时、退出登录 / 切换环境清除），动作名 open_link。
-@MainActor
-final class RouterPurchasePending: PurchasePending {
-    private let router: Router
-
-    init(router: Router) {
-        self.router = router
+extension AppTrade {
+    var transactionBusy: Bool {
+        pages.values.contains { page in
+            page.fromWeb || page.purchase?.transactionBusy == true || page.manage?.state.busyPlatform != nil
+        }
     }
 
-    @discardableResult
-    func register(_ params: TradeObject) -> Bool {
-        router.registerAction(PurchasePendingKeys.action, params: params)
+    func canBeginOnPage(_ id: UUID) -> Bool {
+        sceneActive && router.path.last?.id == id && privacy.state.decision == .consented
     }
 
-    func peek() -> TradeObject? {
-        router.pendingAction(PurchasePendingKeys.action)
-    }
-
-    var held: Bool {
-        router.pendingHeld
-    }
-
-    func stepDone() {
-        router.markActionStepDone(PurchasePendingKeys.action)
-    }
-
-    func clear() {
-        router.clearAction(PurchasePendingKeys.action)
+    func authorizeFromPage(
+        _ id: UUID, platform: String, isCurrent: @escaping @MainActor () -> Bool
+    ) async -> PageAuthorizationResult {
+        guard !transactionBusy, canBeginOnPage(id), isCurrent(), loggedIn else { return .failed }
+        let controller = makeManageController(isCurrent: isCurrent)
+        pages[id] = Page(purchase: nil, manage: controller, visible: true, fromWeb: true)
+        defer {
+            if pages[id]?.manage === controller {
+                pageLeft(id)
+            }
+        }
+        return await controller.authorizeFromPage(platform)
     }
 }

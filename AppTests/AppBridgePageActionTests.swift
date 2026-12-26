@@ -6,7 +6,7 @@ import Router
 import XCTest
 
 extension BridgeDisabledMethodsWebTests {
-    private func pageHost(
+    func pageHost(
         _ app: MeAppFixture, _ web: AppWeb, _ test: DisabledMethodsFixture,
         update: String = BridgeUpdateState.supported
     ) throws -> BridgeHost {

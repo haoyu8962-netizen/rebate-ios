@@ -1,5 +1,6 @@
 import CouliNetwork
 import Foundation
+import Router
 import Trade
 
 /// 一个发起页的购买环境（PurchaseEnv）。
@@ -69,5 +70,36 @@ extension AppTrade {
     /// AppOrders 换掉 `jumpOrigin` / `jumpSource` 时不动它。
     static func requestCurrent(_ client: ApiClient) -> @MainActor (RequestOwnership) -> Bool {
         { client.sessionGeneration == $0.generation && client.invalidationTicket == $0.epoch }
+    }
+}
+
+/// 购买待办（BR-ID-10）：Router 的同一份本地记录（只存 1 条、10 分钟、完成一步重新计时、退出登录 / 切换环境清除），动作名 open_link。
+@MainActor
+final class RouterPurchasePending: PurchasePending {
+    private let router: Router
+
+    init(router: Router) {
+        self.router = router
+    }
+
+    @discardableResult
+    func register(_ params: TradeObject) -> Bool {
+        router.registerAction(PurchasePendingKeys.action, params: params)
+    }
+
+    func peek() -> TradeObject? {
+        router.pendingAction(PurchasePendingKeys.action)
+    }
+
+    var held: Bool {
+        router.pendingHeld
+    }
+
+    func stepDone() {
+        router.markActionStepDone(PurchasePendingKeys.action)
+    }
+
+    func clear() {
+        router.clearAction(PurchasePendingKeys.action)
     }
 }

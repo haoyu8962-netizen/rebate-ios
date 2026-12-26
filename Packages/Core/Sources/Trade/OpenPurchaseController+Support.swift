@@ -3,6 +3,11 @@ import Foundation
 import Generated
 
 extension OpenPurchaseController {
+    /// 03 §4.5：超时重试仍属这一次点击。已撤销的加载请求不再占住入口。
+    public var transactionBusy: Bool {
+        !left && (busy || state.phase == .timeout || ready != nil || awaitingAuthReturn)
+    }
+
     var busy: Bool {
         state.phase == .loading || state.dialog != nil || state.browserNotice
     }

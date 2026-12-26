@@ -80,7 +80,7 @@ extension BridgeHost {
         case "track.event":
             services.track(name: JSONKind.string(params, "name") ?? "")
         default:
-            .fail(BridgeCode.notSupported)
+            await dispatchTrade(method, params, owner: owner)
         }
     }
 

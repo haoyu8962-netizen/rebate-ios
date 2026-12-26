@@ -11,6 +11,8 @@ public enum BridgeCode {
     public static let notLoggedIn = 90401
     public static let notAllowed = 90403
     public static let gestureMissing = 90404
+    /// 03 §4.5、04 §9。桥字典尚无此码，不向网页披露进行中的交易内容。
+    public static let tradeBusy = 90409
     public static let nativeError = 90500
 }
 

@@ -200,6 +200,7 @@ struct CouliApp: App {
             network: network, config: config, privacy: privacy, routing: routing, login: login,
             writer: clipboard.writer
         ) { event, attribution in tracker.track(event, attribution: attribution) }
+        web.trade = trade
         // 购买弹层是剪贴板的敏感浮层（G12、H06）
         trade.onSensitiveOverlay = { [weak clipboard] in clipboard?.sensitiveOverlayShown() }
         clipboard.overlaySource = { [weak trade] in trade?.sensitiveOverlay }
