@@ -34,14 +34,15 @@ final class ConfigStoreBridgeOriginsTests: XCTestCase {
     private let originA = "https://h5-test.couliapp.cn"
     private let originB = "https://b.example.test:8443"
 
-    private func makeHarness(file: MemoryFile = MemoryFile(), env: String = "test") -> Harness {
+    private func makeHarness(file: MemoryFile = MemoryFile(), env: String = "test",
+                             bundled: String = DefaultConfig.json) -> Harness {
         let fetcher = ManualFetcher()
         let log = VerifyLog()
         let keys = signer.keys
         let store = ConfigStore(
             readFile: file.read, writeFile: file.write,
             fetcher: { etag, done in fetcher.calls.append((etag, done)) },
-            clock: { 1 }, bundled: DefaultConfig.json,
+            clock: { 1 }, bundled: bundled,
             verifyBridgeOrigins: { config, lastGood in
                 log.lastGoodVersions.append(lastGood)
                 let verdict = BridgeOriginsVerifier.verify(
@@ -217,7 +218,18 @@ final class ConfigStoreBridgeOriginsTests: XCTestCase {
         harness.store.onColdStart()
         try harness.respond(ConfigReply(kindRaw: ConfigReply.failure, bodyJson: nil, etag: nil))
         XCTAssertEqual(harness.store.sourceRaw, ConfigStore.sourceBundled)
-        XCTAssertTrue(harness.store.snapshotJson.contains("bridge_origins"), "包内默认应带占位 bridge_origins")
+        XCTAssertFalse(harness.store.snapshotJson.contains("bridge_origins"), "正式默认配置不带联调样例")
+        XCTAssertFalse(harness.store.snapshotJson.contains("help_links"))
+        XCTAssertEqual(harness.store.trustedOrigins, [])
+        XCTAssertNil(harness.store.trustedOriginsVersion)
+    }
+
+    func testEvenAnExplicitBundledPlaceholderIsUntrusted() throws {
+        let harness = makeHarness(bundled: try text(placeholderData))
+        harness.store.onColdStart()
+        try harness.respond(ConfigReply(kindRaw: ConfigReply.failure, bodyJson: nil, etag: nil))
+        XCTAssertEqual(harness.store.sourceRaw, ConfigStore.sourceBundled)
+        XCTAssertTrue(harness.store.snapshotJson.contains("bridge_origins"))
         XCTAssertEqual(harness.store.trustedOrigins, [], "包内占位 jws 被当成了白名单")
         XCTAssertNil(harness.store.trustedOriginsVersion)
     }
