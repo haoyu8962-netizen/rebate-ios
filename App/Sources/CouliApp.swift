@@ -123,24 +123,6 @@ struct CouliApp: App {
         MeLocalCleaner.register(withdrawal: PrivacyWithdrawalCleanup.registry)
     }
 
-    /// 隐私闸门（APP-02b）与推送令牌来源（APP-12 G17：Release 恒为无令牌；Debug 带 `-CouliFakePushToken` 时给测试令牌）。
-    private static func makePrivacy(
-        _ network: AppNetwork, agreements: AgreementLibrary?
-    ) -> (PrivacyController, PushTokenSource) {
-        let pushSource = makePushSource()
-        #if DEBUG
-        if let fixture = DebugPrivacyRenewal.controller(network) {
-            return (fixture, pushSource)
-        }
-        #endif
-        let privacy = PrivacyController(
-            agreements: agreements,
-            deviceRegistration: { done in network.registerDevice(done: done) },
-            deviceRetryHeld: { network.registry.rateLimited }, pushStart: { pushSource.start() }
-        )
-        return (privacy, pushSource)
-    }
-
     /// 「我的」、设置、隐私中心、关于、封禁说明与申诉、推送上报、统一客服出口（APP-12）：金额隐藏与订单、钱包页共用同一份本机偏好；复制只走剪贴板
     /// 统一写入口；统一客服出口替换登录页、授权管理、订单详情、钱包的「联系客服 → Help」占位；getMe 的读取截止时间与钱包实名查询、桥 auth.getUser
     /// 共用。改昵称、通知设置走真实接口；Debug / Staging 打开本机假服务时换成进程内的假后端。
@@ -294,6 +276,11 @@ struct CouliApp: App {
                 .environmentObject(home)
                 .environment(\.placementHome, home)
                 .onOpenURL { url in
+                    #if DEBUG && STAGING && COULI_BAICHUAN
+                    if AppTradeStartup.shared.stage?.adapter.handle(url) == true {
+                        return
+                    }
+                    #endif
                     routing.handle(url: url)
                 }
                 .onChange(of: environment.gate) { gate in
@@ -325,8 +312,33 @@ struct MeShopModules {
     }
 }
 
-/// 首页装配（APP-11 / APP-11v）：经生产工厂按当前构建装配；Debug 下首页视觉 UI 测试场景只换端口、时钟、图片与包内默认。
+/// 隐私与首页装配（APP-11 / APP-11v）：经生产工厂按当前构建装配；Debug 下首页视觉 UI 测试场景只换端口、时钟、图片与包内默认。
 private extension CouliApp {
+    /// 隐私闸门（APP-02b）与推送令牌来源（APP-12 G17：Release 恒为无令牌；Debug 带 `-CouliFakePushToken` 时给测试令牌）。
+    static func makePrivacy(
+        _ network: AppNetwork, agreements: AgreementLibrary?
+    ) -> (PrivacyController, PushTokenSource) {
+        let pushSource = makePushSource()
+        #if DEBUG
+        if let fixture = DebugPrivacyRenewal.controller(network) {
+            return (fixture, pushSource)
+        }
+        #endif
+        let privacy = PrivacyController(
+            agreements: agreements,
+            deviceRegistration: { done in network.registerDevice(done: done) },
+            deviceRetryHeld: { network.registry.rateLimited }, pushStart: { pushSource.start() }
+        )
+        #if DEBUG && STAGING && COULI_BAICHUAN
+        privacy.observeState { state in
+            if state.decision != .consented {
+                AppTradeStartup.shared.stage?.withdraw()
+            }
+        }
+        #endif
+        return (privacy, pushSource)
+    }
+
     /// 推送令牌来源（APP-12 G17）：Release 恒为无令牌（不初始化任何推送 SDK、不上报）；Debug / Staging 带启动参数时用假来源。
     static func makePushSource() -> PushTokenSource {
         #if DEBUG

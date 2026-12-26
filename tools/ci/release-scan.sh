@@ -191,6 +191,10 @@ HITS_LOG="$WORK/hits"
     echo "debugNoExternal"
     echo "CouliFakeTradeNoExternal"
     echo "CouliFakeInstalled"
+    # APP-23 只准隔离设备 Staging 工程。正式接入需另核验隐私、授权和端到端回调。
+    echo "StageBaichuan"
+    echo "AlibcTradeUltimateSDK"
+    echo "CLBaichuanAuthorize"
     echo "COULI_DEBUG_CLIPBOARD_APP07_IOS_4e1b9a"
     echo "CouliClipboardDiagnostics"
     echo "DebugClipboardEvaluation"
@@ -267,6 +271,13 @@ SCANNED=0
 while IFS= read -r -d '' file; do
     rel="${file#"$APP"/}"
     [ -r "$file" ] || fail_scan "无法读取 $rel"
+    case "$rel" in
+        */yw_1222_baichuan.jpg|yw_1222_baichuan.jpg|AlibabaAuthSDK.bundle/*|mtopsdk_configuration.plist)
+            echo "  命中：${rel}：隔离联调工程的百川资源"
+            echo "baichuan-stage-resource" >>"$HITS_LOG"
+            HITS=$((HITS + 1))
+            ;;
+    esac
     strings -a -n 4 "$file" >"$TEXT" || fail_scan "strings 处理 ${rel} 失败（退出 $?）"
     SCANNED=$((SCANNED + 1))
     profile=0
