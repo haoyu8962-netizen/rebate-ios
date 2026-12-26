@@ -66,7 +66,7 @@ extension BridgeDisabledMethodsWebTests {
     func testSignedDocumentCanPreviewAndTeardownClosesIt() async throws {
         let app = makeSigned()
         try await setConfig(app, disabled: [])
-        let web = makeWeb(app)
+        let web = await readyWeb(app)
         app.router.open(RouteRequest(route: "Help", from: .inApp))
         let container = try XCTUnwrap(app.router.path.last?.id)
         let controller = web.makeTrustedController(

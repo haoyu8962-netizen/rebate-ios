@@ -18,7 +18,7 @@ final class BridgeDisabledMethodsWebTests: MeTestCase {
     func testB2B5B6CapabilityListUpdatesOnExistingPageAfterConfigRefresh() async throws {
         let app = makeSigned()
         try await setConfig(app, disabled: ["clipboard.read"])
-        let web = makeWeb(app)
+        let web = await readyWeb(app)
         let controller = web.makeTrustedController(url: nil, fromForceUpdatePage: false, onClose: {})
         defer {
             controller.teardown()
@@ -52,7 +52,7 @@ final class BridgeDisabledMethodsWebTests: MeTestCase {
     func testProductionAppWebRejectsDisabledMethodThroughWebKitMessageChannel() async throws {
         let app = makeSigned()
         try await setConfig(app, disabled: ["app.getEnv"])
-        let web = makeWeb(app)
+        let web = await readyWeb(app)
         let controller = web.makeTrustedController(url: nil, fromForceUpdatePage: false, onClose: {})
         defer {
             controller.teardown()
@@ -96,6 +96,15 @@ final class BridgeDisabledMethodsWebTests: MeTestCase {
         app.config.store.onForeground()
         await waitUntil("新配置没有成为生效配置") { app.config.snapshotJson.contains(marker) }
         XCTAssertEqual(app.config.store.trustedOrigins, origins, "现签的 bridge_origins 没有成为可信源")
+    }
+
+    // 这些测试直接驱动 WKWebView.load，不经 TrustedWebController.start 的隔离恢复。
+    // 冷启动若仍在清理上次账号，先等生产协调器结算，避免把页面装在即将退役的 WKWebView 上。
+    func readyWeb(_ app: MeAppFixture) async -> AppWeb {
+        let web = makeWeb(app)
+        let settled = await web.whenAuthSettled()
+        XCTAssertTrue(settled, "可信网页加载前必须已完成会话隔离清理")
+        return web
     }
 
     func makeWeb(_ app: MeAppFixture) -> AppWeb {
