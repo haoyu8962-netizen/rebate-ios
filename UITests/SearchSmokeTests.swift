@@ -52,14 +52,14 @@ final class SearchSmokeTests: XCTestCase {
         XCTAssertTrue(SegmentedTab.searchPlatform(app, "pdd").exists)
         // A11yHitSearch：返回、【搜索】、排序、筛选胶囊命中区不小于 44pt。平台切换已换系统分段（界面规则 ios.md §1），
         // 段高由系统定（约 32），不再按 44 量每段；只验段在、可点（外层容器 minHeight 44 由布局保证）。
-        for id in ["search.back", "search.submit", "search.sort.relevance", "search.filter.coupon",
+        for id in ["search.back", "search.submit", "search.sort.menu", "search.filter.coupon",
                    "search.filter.price"] {
             assertHit(element(app, id), id)
         }
         XCTAssertTrue(SegmentedTab.searchPlatform(app, "taobao").isHittable, "平台段「淘宝」可点")
         SegmentedTab.searchPlatform(app, "jd").tap()
         XCTAssertTrue(element(app, "search.card.0").waitForExistence(timeout: 10))
-        element(app, "search.sort.final_price_asc").tap()
+        SearchSortMenu.selectPriceAscending(in: app)
         XCTAssertTrue(element(app, "search.card.0").waitForExistence(timeout: 10))
         element(app, "search.filter.coupon").tap()
         XCTAssertTrue(element(app, "search.card.0").waitForExistence(timeout: 10))
@@ -121,7 +121,7 @@ final class SearchSmokeTests: XCTestCase {
         XCTAssertTrue(element(app, "search.card.0").waitForExistence(timeout: 10))
         pause()
         save(app, "Search-tab-jd")
-        element(app, "search.sort.final_price_asc").tap()
+        SearchSortMenu.selectPriceAscending(in: app)
         pause()
         save(app, "Search-sort-price")
         element(app, "search.filter.coupon").tap()
@@ -370,5 +370,30 @@ extension SearchSmokeTests {
         XCTAssertTrue(chart.isHittable)
         XCTAssertLessThanOrEqual(chart.frame.width, 320)
         save(app, "trend-narrow")
+    }
+}
+
+/// #24 test-change：排序改为系统菜单。核对默认项、菜单内四个真实选项、选完后的按钮名称和可操作范围。
+@MainActor
+enum SearchSortMenu {
+    static let currentPrice = "券后价从低到高"
+
+    static func control(_ app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)["search.sort.menu"].firstMatch
+    }
+
+    static func selectPriceAscending(in app: XCUIApplication) {
+        let menu = control(app)
+        XCTAssertTrue(menu.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertEqual(menu.label, "综合排序")
+        XCTAssertTrue(menu.isHittable)
+        menu.tap()
+        let choice = app.buttons[currentPrice].firstMatch
+        XCTAssertTrue(choice.waitForExistence(timeout: 6), app.debugDescription)
+        for title in ["综合排序", "销量", currentPrice, "返利从高到低"] {
+            XCTAssertTrue(app.buttons[title].firstMatch.exists, title)
+        }
+        choice.tap()
+        UIWait.until("排序按钮显示已选项目") { menu.exists && menu.label == currentPrice && menu.isHittable }
     }
 }

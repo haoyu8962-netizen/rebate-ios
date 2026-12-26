@@ -56,39 +56,6 @@ struct NoticeBar: View {
     }
 }
 
-/// 筛选胶囊：视觉约 36 高，命中区 44（A11yHitSearch）。
-struct FilterChip: View {
-    let title: String
-    let selected: Bool
-    let showsChevron: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: CouliSpacing.s1) {
-                Text(verbatim: title)
-                    .fixedSize(horizontal: false, vertical: true)
-                if showsChevron {
-                    CouliIconView(.chevronDown, size: CouliComponentMetric.iconSmall, relativeTo: .footnote)
-                        .accessibilityHidden(true)
-                }
-            }
-            .couliFont(.footnote, weight: selected ? .couliSemibold : .regular)
-            .foregroundColor(selected ? CouliColor.brandEmphasis : CouliColor.textPrimary)
-            .padding(.horizontal, CouliSpacing.s3)
-            .padding(.vertical, CouliSpacing.s2)
-            .background(Capsule().fill(selected ? CouliColor.brandSubtle : CouliColor.backgroundSurface))
-            .overlay(
-                Capsule().strokeBorder(selected ? CouliColor.brandPrimary : CouliColor.borderSubtle, lineWidth: 1)
-            )
-            .frame(minWidth: CouliHitTarget.minimum, minHeight: CouliHitTarget.minimum)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? [.isSelected] : [])
-    }
-}
-
 /// 搜索历史与热词共用关键词提交入口。热词只在输入态存活，不写入页面恢复数据。
 struct SearchHistoryView: View {
     let texts: SearchTexts
@@ -114,7 +81,7 @@ struct SearchHistoryView: View {
                     }
                     CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: CouliSpacing.s1) {
                         ForEach(history.keywords, id: \.self) { keyword in
-                            FilterChip(title: keyword, selected: false, showsChevron: false) {
+                            FilterChip(title: keyword) {
                                 onPick(keyword)
                             }
                         }
@@ -132,7 +99,7 @@ struct SearchHistoryView: View {
                     CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: CouliSpacing.s1) {
                         ForEach(words.keywords.indices, id: \.self) { index in
                             let word = words.keywords[index]
-                            FilterChip(title: word, selected: false, showsChevron: false) {
+                            FilterChip(title: word) {
                                 guard hotWords === words, words.isCurrent() else { return }
                                 onPick(word)
                             }

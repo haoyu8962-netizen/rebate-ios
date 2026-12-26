@@ -20,14 +20,15 @@ public enum SearchKeys {
     public static let filterCoupon = "search.filter.coupon"
     public static let filterPrice = "search.filter.price"
     public static let filterPriceRange = "search.filter.price_range"
-    public static let filterPriceMinOnly = "search.filter.price_min_only"
-    public static let filterPriceMaxOnly = "search.filter.price_max_only"
-    public static let sheetMin = "search.filter.sheet.min"
-    public static let sheetMax = "search.filter.sheet.max"
-    public static let sheetNote = "search.filter.sheet.note"
+    public static let filterPriceMinOnly = "search.price.at_least"
+    public static let filterPriceMaxOnly = "search.price.at_most"
+    public static let sheetMin = "search.price.min_label"
+    public static let sheetMax = "search.price.max_label"
+    public static let sheetNote = "search.price.note"
     public static let sheetReset = "search.filter.sheet.reset"
     public static let sheetConfirm = "search.filter.sheet.confirm"
-    public static let sheetInvalid = "search.filter.sheet.invalid"
+    public static let sheetInvalid = "search.price.error.min_gt_max"
+    public static let sheetOutOfRange = "search.price.error.out_of_range"
     public static let sheetClose = "search.filter.sheet.close"
     public static let emptyTitle = "search.empty.title"
     public static let emptyMessage = "search.empty.message"
@@ -45,7 +46,7 @@ public enum SearchKeys {
     public static let buyTimeout = "buy.timeout"
 
     public static func sort(_ raw: String) -> String {
-        "search.sort." + raw
+        raw == "relevance" ? "search.sort.default" : "search.sort." + raw
     }
 }
 
@@ -119,6 +120,15 @@ public final class SearchPageConfig: ObservableObject {
     @Published public var priceDraftMin: String?
     @Published public var priceDraftMax: String?
     @Published public var showsPriceSheet = false
+    public var pricePresets: [SearchPricePreset] = SearchPricePreset.allCases
+
+    /// 关闭、点遮罩、读屏返回都舍弃未提交的输入。进程回收时面板仍开着才能恢复草稿。
+    func closePriceSheet() {
+        showsPriceSheet = false
+        priceDraftMin = nil
+        priceDraftMax = nil
+    }
+
     /// 视口顶部那张结果卡的序号（页面按实际视口记录，随页面状态持久化）。
     @Published public var scrollAnchor: Int?
     /// 锚点卡顶边相对视口顶边的偏移（pt，R3-01）。滚动中每帧都会变：不发布（不让整页每帧重画），变化后稍后合并保存。
@@ -218,8 +228,8 @@ public final class SearchPageConfig: ObservableObject {
         started = true
         if let restored {
             input = restored.input
-            priceDraftMin = restored.priceDraftMin
-            priceDraftMax = restored.priceDraftMax
+            priceDraftMin = restored.priceSheetOpen ? restored.priceDraftMin : nil
+            priceDraftMax = restored.priceSheetOpen ? restored.priceDraftMax : nil
             showsPriceSheet = restored.priceSheetOpen
             scrollAnchor = restored.scrollAnchor
             scrollOffset = restored.scrollOffset

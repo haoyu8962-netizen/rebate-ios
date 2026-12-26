@@ -10,7 +10,6 @@ extension SearchView {
                 tabsRow
             }
             if snapshot.phase != .idle, snapshot.phase != .unavailable {
-                sortRow
                 filterRow
             }
         }
@@ -116,40 +115,58 @@ extension SearchView {
         )
     }
 
-    private var sortRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: CouliSpacing.s1) {
-                ForEach(SearchSorts.all, id: \.self) { sort in
-                    let selected = sort == snapshot.sort
-                    Button {
-                        controller.selectSort(sort)
-                    } label: {
-                        Text(verbatim: texts.text(SearchKeys.sort(sort)))
-                            .couliFont(.footnote, weight: selected ? .couliSemibold : .regular)
-                            .foregroundColor(selected ? CouliColor.textPrimary : CouliColor.textSecondary)
-                            .fixedSize()
-                            .padding(.horizontal, CouliSpacing.s3)
-                            .frame(minWidth: CouliHitTarget.minimum, minHeight: CouliHitTarget.minimum)
-                    }
-                    .buttonStyle(CouliPlainButtonStyle(cornerRadius: CouliRadius.small))
-                    .disabled(snapshot.blocked)
-                    .accessibilityAddTraits(selected ? [.isSelected] : [])
-                    .accessibilityIdentifier("search.sort.\(sort)")
-                }
+    /// 共用画板「筛选与排序」：系统菜单一次只选一项，取值和执行器沿用接口支持的排序。
+    private var sortMenu: some View {
+        let current = texts.text(SearchKeys.sort(snapshot.sort))
+        let selection = Binding(
+            get: { snapshot.sort },
+            set: { sort in
+                guard !snapshot.blocked, sort != snapshot.sort else { return }
+                controller.selectSort(sort)
             }
-            .padding(.horizontal, CouliSpacing.s2)
+        )
+        return Menu {
+            Picker(selection: selection) {
+                ForEach(SearchSorts.all, id: \.self) { sort in
+                    Text(verbatim: texts.text(SearchKeys.sort(sort))).tag(sort)
+                }
+            } label: {
+                Text(verbatim: current)
+            }
+            .pickerStyle(.inline)
+        } label: {
+            HStack(spacing: CouliSpacing.s1) {
+                Text(verbatim: current)
+                    .couliFont(.footnote, weight: .couliSemibold)
+                    .fixedSize(horizontal: false, vertical: true)
+                CouliIconView(.chevronDown, size: CouliComponentMetric.iconSmall, relativeTo: .footnote)
+                    .accessibilityHidden(true)
+            }
+            .foregroundColor(CouliColor.textPrimary)
+            .couliHitTarget()
         }
+        .disabled(snapshot.blocked)
+        .accessibilityLabel(Text(verbatim: current))
+        .accessibilityIdentifier("search.sort.menu")
+        .accessibilityShowsLargeContentViewer { Text(verbatim: current) }
+    }
+
+    private var couponFilter: Binding<Bool> {
+        Binding(
+            get: { snapshot.hasCoupon },
+            set: { value in
+                guard !snapshot.blocked, value != snapshot.hasCoupon else { return }
+                controller.setFilters(hasCoupon: value, minFen: snapshot.priceMinFen, maxFen: snapshot.priceMaxFen)
+            }
+        )
     }
 
     private var filterRow: some View {
-        CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: 0) {
-            FilterChip(title: texts.text(SearchKeys.filterCoupon), selected: snapshot.hasCoupon, showsChevron: false) {
-                controller.setFilters(
-                    hasCoupon: !snapshot.hasCoupon, minFen: snapshot.priceMinFen, maxFen: snapshot.priceMaxFen
-                )
-            }
-            .disabled(snapshot.blocked)
-            .accessibilityIdentifier("search.filter.coupon")
+        CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: CouliSpacing.s1) {
+            sortMenu
+            FilterChip(title: texts.text(SearchKeys.filterCoupon), isOn: couponFilter)
+                .disabled(snapshot.blocked)
+                .accessibilityIdentifier("search.filter.coupon")
             FilterChip(
                 title: priceChipTitle,
                 selected: snapshot.priceMinFen != nil || snapshot.priceMaxFen != nil,

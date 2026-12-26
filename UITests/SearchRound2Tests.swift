@@ -59,6 +59,10 @@ final class SearchRound2Tests: XCTestCase, SearchResultsScrolling {
 
     /// 选中态：平台 `search.tab.<平台>` 已换系统分段，读系统段按钮的 isSelected（SegmentedTab）；其余按标识读。
     private func isSelected(_ app: XCUIApplication, _ id: String) -> Bool {
+        if id == "search.sort.final_price_asc" {
+            let menu = SearchSortMenu.control(app)
+            return menu.exists && menu.label == SearchSortMenu.currentPrice
+        }
         let prefix = "search.tab."
         guard id.hasPrefix(prefix) else { return element(app, id).isSelected }
         return SegmentedTab.searchPlatformSelected(app, String(id.dropFirst(prefix.count)))
@@ -94,7 +98,7 @@ final class SearchRound2Tests: XCTestCase, SearchResultsScrolling {
         SegmentedTab.searchPlatform(app, "jd").tap()
         waitForResults(app, selected: "search.tab.jd")
         XCTAssertTrue(element(app, "search.card.0").exists)
-        element(app, "search.sort.final_price_asc").tap()
+        SearchSortMenu.selectPriceAscending(in: app)
         waitForResults(app, selected: "search.sort.final_price_asc")
         XCTAssertTrue(element(app, "search.card.0").exists)
         for _ in 0..<3 {
@@ -124,7 +128,8 @@ final class SearchRound2Tests: XCTestCase, SearchResultsScrolling {
         restored.buttons["关闭"].firstMatch.tap()
         XCTAssertEqual(restored.textFields["search.field"].value as? String, "milk")
         XCTAssertTrue(isSelected(restored, "search.tab.jd"), "平台恢复")
-        XCTAssertTrue(element(restored, "search.sort.final_price_asc").isSelected, "排序恢复")
+        // #24 test-change：恢复后检查系统菜单正在展示的实际排序名称。
+        XCTAssertEqual(SearchSortMenu.control(restored).label, SearchSortMenu.currentPrice, "排序恢复")
         XCTAssertTrue(element(restored, "search.card.3").waitForExistence(timeout: 30), "结果按条件重新加载到锚点")
         // 等锚点对齐完成（首卡移出可点区域）再断言，替代固定 1 秒
         UIWait.until("回到锚点") { !element(restored, "search.card.0").isHittable }

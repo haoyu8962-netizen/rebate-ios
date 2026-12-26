@@ -96,7 +96,7 @@ public struct SearchView: View {
         }
         .couliSheet(
             isPresented: page.showsPriceSheet,
-            dismissOnScrim: { page.showsPriceSheet = false },
+            dismissOnScrim: page.closePriceSheet,
             restoreFocusTo: $priceChipFocused,
             sheet: { priceSheet }
         )
@@ -145,13 +145,13 @@ public struct SearchView: View {
             texts: texts,
             minText: Binding(get: { page.priceDraftMin ?? "" }, set: { page.priceDraftMin = $0 }),
             maxText: Binding(get: { page.priceDraftMax ?? "" }, set: { page.priceDraftMax = $0 }),
-            onClose: { page.showsPriceSheet = false },
+            presets: page.pricePresets,
+            canApply: !snapshot.blocked,
+            onClose: page.closePriceSheet,
             onApply: { min, max in
                 let applied = controller.setFilters(hasCoupon: snapshot.hasCoupon, minFen: min, maxFen: max)
                 if applied {
-                    page.priceDraftMin = nil
-                    page.priceDraftMax = nil
-                    page.showsPriceSheet = false
+                    page.closePriceSheet()
                 }
                 return applied
             }
@@ -159,7 +159,7 @@ public struct SearchView: View {
     }
 
     func openPriceSheet() {
-        // 草稿还在（上次没提交）就沿用；否则从当前筛选开始（共性 17）。
+        // 从当前生效的价格开始；面板打开期间的页面重建保留草稿。
         if page.priceDraftMin == nil, page.priceDraftMax == nil {
             page.priceDraftMin = snapshot.priceMinFen.map(SearchPriceInput.yuanText) ?? ""
             page.priceDraftMax = snapshot.priceMaxFen.map(SearchPriceInput.yuanText) ?? ""
