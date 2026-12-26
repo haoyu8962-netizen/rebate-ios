@@ -14,7 +14,7 @@ import UIKit
 ///   已下架 30141、信息失效 30143、缓存降级、价格不可用；拼多多 Tab 另有金额未知卡）。只看有券、价格区间、券后价排序在本机执行。
 /// - 详情：`tb:milk` 回 Product 画板的数据；`*:offshelf` → 30141；`*:expired` → 30143；其余按搜索卡数据。
 /// - 商品图（共性 22）：卡片 image 指向本机假图片地址（`DebugFakeSearchImages` 在本机生成图片回答，不连网）；
-///   「状态」样例里无返利卡的图片地址回 404（失败占位）、价格不可用卡 image 为 null（空占位）。
+///   「状态」样例先放一张应被过滤的无返利卡。保温杯图片回 404（失败占位），卷纸图片为 null（空占位）。
 enum DebugFakeSearch {
     static let marker = "COULI_FAKE_SEARCH_SERVER_APP06A_IOS_7c2d94"
 
@@ -162,9 +162,12 @@ enum DebugFakeSearch {
     private static func states(_ platform: String) -> [[String: Any]] {
         let pre = prefix(platform)
         var items: [[String: Any]] = [
-            card(platform, key: "\(pre):norebate", title: "无返利商品：家用保温杯 500ml",
+            card(platform, key: "\(pre):norebate", title: "无返利商品：过滤对照",
                  price: 5900, coupon: 1000, rebate: (0, 0), estNet: nil, tags: ["有券"], keys: ["price_basis"],
-                 basis: "no_rebate", cta: "btn.buy.no_rebate", image: DebugFakeSearchImages.brokenURL),
+                 basis: "no_rebate", cta: "btn.buy.no_rebate"),
+            card(platform, key: "\(pre):broken", title: "家用保温杯 500ml",
+                 price: 5900, coupon: 1000, rebate: (100, 100), estNet: 4800, tags: ["有券"],
+                 keys: ["price_basis", "rebate_estimate"], image: DebugFakeSearchImages.brokenURL),
             card(platform, key: "\(pre):offshelf", title: "已下架商品：电动牙刷", price: 19900, coupon: 0,
                  rebate: (500, 500), estNet: 19400, tags: [], keys: ["price_basis.general"]),
             card(platform, key: "\(pre):expired", title: "信息已失效的商品：猫粮 2kg", price: 6900, coupon: 0,
@@ -264,9 +267,11 @@ enum DebugFakeSearch {
         product["shop_name"] = "示例旗舰店"
         return Answer(code: 0, data: json(product))
     }
+}
 
-    // MARK: - 工具
+// MARK: - 工具
 
+extension DebugFakeSearch {
     // swiftlint:disable:next function_parameter_count
     private static func card(
         _ platform: String, key: String, title: String, price: Int, coupon: Int, rebate: (Int, Int), estNet: Int?,
@@ -290,9 +295,7 @@ enum DebugFakeSearch {
             "disclaimer_keys": keys, "availability": "ok",
         ]
     }
-}
 
-extension DebugFakeSearch {
     static func json(_ object: Any) -> String {
         guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else {
             return "{}"

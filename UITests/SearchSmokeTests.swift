@@ -203,7 +203,8 @@ final class SearchSmokeTests: XCTestCase {
         pause()
         save(app, "Product-2")
         let states = [
-            ("Product-no-rebate", "product.title", "保温杯"),
+            // #24 test-change BR-PRICE-08：首张有效卡有返利且图片 404，无返利卡不得出现在检索列表。
+            ("Product-image-failed", "product.title", "保温杯"),
             ("Product-off-shelf-30141", "product.offShelf", ""),
             ("Product-ref-expired-30143", "product.refExpired", ""),
             ("Product-stale", "product.title", "洗衣凝珠"),

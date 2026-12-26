@@ -165,8 +165,13 @@ final class SearchRound2Tests: XCTestCase {
         XCTAssertTrue(element(app, "product.image.loaded").waitForExistence(timeout: 10), "详情头图按 image 加载")
         app.buttons["返回"].firstMatch.tap()
         search(app, "states")
+        // #24 test-change BR-PRICE-08：过滤无返利对照卡后，首张可打开的正常报价卡命中图片 404。
         element(app, "search.card.0").tapCardBody()
-        XCTAssertTrue(element(app, "product.image.failed").waitForExistence(timeout: 10), "图片 404：占位")
+        let image = element(app, "product.image.failed")
+        XCTAssertTrue(image.waitForExistence(timeout: 10), "图片 404：占位")
+        XCTAssertEqual(image.elementType, .image)
+        XCTAssertEqual(image.label, "商品图片，家用保温杯 500ml")
+        XCTAssertFalse(element(app, "product.image.loaded").exists)
         app.terminate()
     }
 
