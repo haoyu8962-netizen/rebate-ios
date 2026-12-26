@@ -32,6 +32,8 @@ public final class LoginService {
     public var phoneBinding: PhoneBindingStore?
     /// 待绑定码（APP-17c）：App 注入进程内唯一的一份（AppLogin，G21）；nil = 没接，登录不带邀请码。
     public var pendingInvite: PendingInviteCode?
+    /// 只在登录提交时由 App 提供，受限登录不带设备侧业务偏好。
+    public var personalization: (@MainActor () -> LoginPersonalization?)?
     /// 本次尝试作废时（换号、取消、登录页出栈、登出）同步调用（APP-05b：第三方授权的等待随之终止）。
     var onAttemptInvalidated: [() -> Void] = []
 
@@ -193,13 +195,13 @@ public final class LoginService {
            let wire = InviteField.wireValue(invite, restricted: false) {
             body["invite_code"] = wire
         }
-        let text = Self.json(body)
+        let submission = LoginSubmission(body, personalization: restricted ? nil : personalization?())
         loggingIn = true
         let client = client
         let saved = SavedGeneration()
         let written = RequestWritten()
         let result = await run {
-            await client.send(ApiCall(operationId: LoginErrorMapper.loginBySms, body: text),
+            await client.send(ApiCall(operationId: LoginErrorMapper.loginBySms, body: submission.body),
                               isValid: { attempt.isValid }, onSessionSaved: { saved.record($0) },
                               onWritten: { written.record() })
         }
@@ -210,7 +212,8 @@ public final class LoginService {
         recordCommit(saved.value, phoneBound: true)
         switch result {
         case let .success(data, _, _):
-            return await loggedIn(Self.object(data), attempt: attempt, restricted: restricted)
+            let object = submission.response(data, saved: saved.value)
+            return await loggedIn(object, attempt: attempt, restricted: restricted)
         case let .failure(code, _, _, traceId, effect, _):
             guard attempt.isValid else { return LoginOutcome(LoginOutcome.stale) }
             let mapped = LoginErrorMapper.ofEffect(op: LoginErrorMapper.loginBySms, code: code, effect: effect)

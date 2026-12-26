@@ -155,7 +155,7 @@ public final class OAuthLoginService {
         }
         guard attempts.submit(handle) else { return OAuthOutcome(LoginOutcome.stale, provider: provider) }
         return await submit(
-            operation: operation, provider: provider, body: loginBody(attemptId, credential, consentAtMillis),
+            operation: operation, provider: provider, submission: loginBody(attemptId, credential, consentAtMillis),
             attempt: attempt, owner: owner
         )
     }
@@ -263,7 +263,8 @@ public final class OAuthLoginService {
     }
 
     /// 登录请求体：attempt_id + 规定的凭证字段 + 协议版本与勾选时刻（openapi LoginByWechatRequest / LoginByAppleRequest，多余字段 20001）。
-    private func loginBody(_ attemptId: String, _ credential: OAuthCredential, _ consentAtMillis: Int64) -> String {
+    private func loginBody(_ attemptId: String, _ credential: OAuthCredential,
+                           _ consentAtMillis: Int64) -> LoginSubmission {
         var body: [String: Any] = [
             "attempt_id": attemptId,
             "legal_versions": ["privacy": login.legalVersions.privacy, "agreement": login.legalVersions.agreement],
@@ -272,13 +273,14 @@ public final class OAuthLoginService {
         for (key, value) in credential.fields {
             body[key] = value
         }
-        return LoginService.json(body)
+        return LoginSubmission(body, personalization: restrictedAttempt ? nil : login.personalization?())
     }
 
     private func submit(
-        operation: String, provider: String, body: String, attempt: AttemptOwner, owner: RequestOwnership
+        operation: String, provider: String, submission: LoginSubmission, attempt: AttemptOwner, owner: RequestOwnership
     ) async -> OAuthOutcome {
         let client = login.client
+        let body = submission.body
         let saved = SavedGeneration()
         let result = await login.run {
             await client.send(
@@ -289,7 +291,8 @@ public final class OAuthLoginService {
         login.recordCommit(saved.value)
         switch result {
         case let .success(data, _, _):
-            return await loggedIn(LoginService.object(data), provider: provider, attempt: attempt, saved: saved.value)
+            let object = submission.response(data, saved: saved.value)
+            return await loggedIn(object, provider: provider, attempt: attempt, saved: saved.value)
         case let .failure(code, _, _, traceId, effect, _):
             guard attempt.isValid else { return OAuthOutcome(LoginOutcome.stale, provider: provider) }
             return errorOutcome(provider: provider, code: code, effect: effect, traceId: traceId)

@@ -44,6 +44,7 @@ final class SettingsVisualGuardTests: XCTestCase {
     /// （收藏 / 分享 / 补填邀请码要登录、推广状态读取与节流门）换成第 4 批合入后的哈希；其余六个文件哈希不变。
     func testLogicFilesByteIdentical() throws {
         // #24 test-change：会员邀请码临时预填及会话清理，不改变设置页状态或金额。
+        // #24 test-change：接入登录时的个性化偏好提供器，保留原设置页与账号状态清理。
         let pinned: [String: String] = [
             "Packages/Core/Sources/MeCore/SettingsController.swift":
                 "b44ec705274ea024a157f9aad274ad29eea7cbe79a8f44176921a208b0771bd4",
@@ -57,7 +58,7 @@ final class SettingsVisualGuardTests: XCTestCase {
                 "5ac5f71f68c7450b7e3c0aca9d129186334a0ff47e0b6f7de9d6ab6b266773d1",
             "Packages/Core/Sources/MeCore/MePageHost.swift":
                 "6fde193124dc276c23ebb436a26eae5fc2e90e7f0b8b5639361b51632351f843",
-            "App/Sources/Me/AppMe.swift": "a5c775ac9ceea3007ef0a4d4993bddfb85cf1873440be0952bfd3f0afc827c03",
+            "App/Sources/Me/AppMe.swift": "85be188ba39364e1031b0741ccebc144b47f7d2e4ac63627b44e4dc0b8867c49",
             "App/Sources/Me/AppMe+Pages.swift": "df7eca277b2eb4ace1617fe707dfd3a6db93a644921f91eec8ca1e2e2ca47237",
         ]
         for (path, expected) in pinned.sorted(by: { $0.key < $1.key }) {

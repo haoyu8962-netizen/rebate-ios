@@ -152,6 +152,7 @@ final class AppMe: ObservableObject {
     }
 
     private func wire(network: AppNetwork, login: AppLogin, update: AppUpdate) {
+        login.service.personalization = { [weak self] in self?.loginPreference() }
         network.source.personalizationOff = { [local] in local.personalizationOffNow }
         network.source
             .onRiskNotice = { [weak self] ticket, owner, stillValid in
