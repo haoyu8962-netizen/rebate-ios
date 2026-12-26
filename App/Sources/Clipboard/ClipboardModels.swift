@@ -11,11 +11,11 @@ struct ClipboardPrompt: Equatable {
 /// parse 或手动粘贴之后要在发起页上显示的东西（只在发起页仍是当前页时显示）。每次发布新编号（共性第 26 条），按钮回调按编号核对。
 struct ClipboardResult {
     enum Kind {
-        /// 轻提示（30131、30141、42901、5xxxx 带 trace6）。
+        /// 轻提示（30131、42901、5xxxx 带 trace6）。
         case notice(String)
         /// 30132：error.30132 加【用商品名搜索】，预填「」内或首行（G10、BR-TEXT-14）。
         case unrecognized(String, prefill: String?)
-        /// 多条结果：当前页弹层按搜索卡样式列出（G09）；行内 error_code 逐条按码处理（共性第 5 条）。
+        /// 单条停购提示或多条结果：当前页弹层按搜索卡样式列出（G09）；行内 error_code 逐条按码处理（共性第 5 条）。
         case cardList([ParseRow], traceId: String?)
         /// 网络失败（可重试的传输失败：timeout / disconnect / no_envelope）：提示 +【重试】（HomeClipboardResults-v3 ⑤），重试用本次已提取的片段。
         case networkFailed(String, retry: ParseRetry)
