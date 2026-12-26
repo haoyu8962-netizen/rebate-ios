@@ -11,8 +11,8 @@ struct InviteConfirmation {
 
 extension AppClipboard {
     /// BR-INV-04：提示条只在实际展示时记录 24 小时去重，不保存或上传剪贴板原文。
-    func offerInvite(_ code: String, hash: String, origin: String) {
-        guard !inviteHistory.recentlyPrompted(hash), origin == currentOrigin(),
+    func offerInvite(_ code: String, text: String, origin: String, autoTask: Bool) {
+        guard origin == currentOrigin(),
               deps.privacy() == .consented, overlayClear(), !blockActive else { return }
         let owner: MeIdentity?
         if deps.guest() {
@@ -25,7 +25,18 @@ extension AppClipboard {
                   me.inviteDecision(code).kindRaw == InviteLinkDecision.inviteBackfill else { return }
             owner = me.currentIdentity
         }
-        inviteHistory.record(hash)
+        let fingerprint = fingerprints.digest(text, create: true)
+        let decision = InviteDedupDecision.decide(
+            manual: !autoTask, entry: nil, fingerprint: fingerprint,
+            selfWritten: { ledger.hashes().contains($0) }, recentlyPrompted: inviteHistory.recentlyPrompted
+        )
+        guard decision.show else { return }
+        if decision.record, let fingerprint {
+            let saved = inviteHistory.record(fingerprint)
+            if autoTask, !saved {
+                return
+            }
+        }
         let context = InviteConfirmation(owner: owner, session: deps.sessionGeneration(), epoch: deps.networkEpoch())
         counter += 1
         result = ClipboardResult(id: counter, origin: origin, kind: .inviteConfirm(code: code), inviteContext: context)

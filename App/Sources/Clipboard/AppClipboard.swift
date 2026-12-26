@@ -94,6 +94,7 @@ final class AppClipboard: ObservableObject {
     let ledger: ClipboardWriteLedger
     /// 最近判定过的 changeCount（ios_change_seen，连同本次开机标识；取不到开机标识只放内存，D10-1753 ①）。
     let changeSeen: ClipboardBootScopedRecord
+    let fingerprints: ClipboardFingerprints
     let history: PromptHistory
     let inviteHistory: PromptHistory
     weak var inviteAccount: AppMe?
@@ -190,11 +191,13 @@ final class AppClipboard: ObservableObject {
         self.router = router
         self.deps = deps
         self.clock = clock
-        ledger = ClipboardWriteLedger(store: store, boot: boot)
+        fingerprints = ClipboardFingerprints(store: store)
+        try? fingerprints.removeLegacyRecords()
+        ledger = ClipboardWriteLedger(store: store, fingerprints: fingerprints, boot: boot)
         changeSeen = ClipboardBootScopedRecord(key: Self.lastChangeKey, store: store, boot: boot)
         history = PromptHistory(clock: clock, store: store)
         inviteHistory = PromptHistory(clock: clock, store: store, category: .invite)
-        writer = ClipboardWriter(system: system, ledger: ledger)
+        writer = ClipboardWriter(system: system, ledger: ledger, allowed: { deps.privacy() == .consented })
         parser = ParseInputService(api: api)
         path = router.path
         tab = router.tabRoot

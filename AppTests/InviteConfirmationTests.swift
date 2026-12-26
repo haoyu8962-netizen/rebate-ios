@@ -43,7 +43,9 @@ extension InviteLinkWiringTests {
         XCTAssertTrue(fixture.me.inviteBound)
         XCTAssertFalse(fixture.me.availableRoutes().contains("InviteBackfill"))
         XCTAssertNil(fixture.login.pendingInvite.peek())
-        XCTAssertTrue(app.inviteHistory.recentlyPrompted(ClipboardText.sha256(text)))
+        let digest = try XCTUnwrap(app.fingerprints.digest(text, create: false))
+        XCTAssertNotEqual(digest, ClipboardText.sha256(text))
+        XCTAssertTrue(app.inviteHistory.recentlyPrompted(digest))
         XCTAssertFalse(app.inviteHistory.stamps().contains { $0.hash.contains("K7M2QX") })
     }
 

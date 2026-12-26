@@ -181,6 +181,10 @@ private final class TestBoot: @unchecked Sendable {
 /// 只让 `_boot` 键写入失败的存储（模拟「值写成功、标识写失败」）。
 private final class BootKeyFailingStore: ClipboardHashStore, @unchecked Sendable {
     private let inner = MemoryClipboardHashStore()
+    var clipboardSalt: any ClipboardSaltStore {
+        inner.clipboardSalt
+    }
+
     var failBootWrites = false
 
     func read(_ key: String) -> String? {

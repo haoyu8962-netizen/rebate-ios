@@ -54,7 +54,7 @@ extension AppClipboard {
             MainActor.assumeIsolated { self?.sessionChanged() }
         }.store(in: &subscriptionsForWiring)
         records.onCleared = { [weak self] in self?.recordsCleared() }
-        // 切换环境：同步作废（清理注册表依次同步执行，在任何等待之前）；记录是设备级，不清。排在末尾：网络层作废在途请求、
+        // 切换环境：同步作废，并删除内容指纹和盐。设备级开关单独保留。排在末尾：网络层作废在途请求、
         // 桥调用作废仍在最前（APP-03a 共性第 35 条、APP-04 共性第 4 条）
         let cleaner = ClipboardInvalidationCleaner(clipboard: self)
         if environmentRegistry.registeredNames.contains(ClipboardInvalidationCleaner.name) {
@@ -78,6 +78,7 @@ final class ClipboardInvalidationCleaner: EnvironmentSwitchCleaning {
 
     func cleanForEnvironmentSwitch() throws {
         clipboard?.environmentSwitched()
+        try clipboard?.fingerprints.withdraw()
     }
 }
 
@@ -178,6 +179,7 @@ extension AppClipboard {
         guard state != .consented else { return }
         pendingInvite.clear()
         invalidateAll()
+        try? fingerprints.withdraw()
         try? ledger.clear()
         try? history.clear()
         try? inviteHistory.clear()
@@ -192,6 +194,7 @@ extension AppClipboard {
     /// 登录、退出、切换账号：作废提示条与在途 parse（待绑定码不清：第三方新号要留给 InviteBackfill 预填）。
     func sessionChanged() {
         invalidateAll()
+        try? history.clear()
     }
 
     /// 切换环境：作废全部、清待绑定码（APP-17c）。

@@ -3,6 +3,7 @@ import Clipboard
 import Config
 import Foundation
 import Privacy
+import SecureStore
 import UIKit
 
 /// 系统剪贴板（brief §3 iOS）：自动识别只用 changeCount 与 detectPatterns（probableWebURL、links）判断有没有链接，不调 detectValues、
@@ -32,6 +33,28 @@ final class UIKitSystemClipboard: SystemClipboard {
     }
 }
 
+/// 仅在完整模式首次需要记指纹时才创建。与账号令牌分开，不通过文件、备份或变更通知传递。
+struct KeychainClipboardSalt: ClipboardSaltStore {
+    private let secure: any SecureKeyValueStore
+    private let account = "clipboard.fingerprint.salt.v1"
+
+    init(secure: any SecureKeyValueStore = KeychainStore()) {
+        self.secure = secure
+    }
+
+    func loadSalt() throws -> Data? {
+        try secure.data(forAccount: account)
+    }
+
+    func saveSalt(_ data: Data) throws {
+        try secure.set(data, forAccount: account)
+    }
+
+    func eraseSalt() throws {
+        try secure.remove(account: account)
+    }
+}
+
 /// 剪贴板的本机记录（自写 hash、提示过的 hash 与时间、iOS 最近判定过与最近自写后的 changeCount 及各自的开机标识；不存原文）：Application Support 下一个小文件，
 /// 设备级（登录、退出、换账号、切换环境都不清）。写入经原子替换，失败抛错（共性第 14、23、25 条：确认落盘才算成功）。
 final class ClipboardFileStore: ClipboardHashStore, @unchecked Sendable {
@@ -42,7 +65,11 @@ final class ClipboardFileStore: ClipboardHashStore, @unchecked Sendable {
     private let lock = NSLock()
 
     /// `excludedFromBackup`：只有剪贴板记录文件不进备份（D10-1756）；开关文件 `clipboard-switch.json` 要随备份带走（关闭态本机保留），传 false。
-    init(file: ClientFile = ClientFile(name: ClipboardFileStore.fileName), excludedFromBackup: Bool = true) {
+    let clipboardSalt: any ClipboardSaltStore
+
+    init(file: ClientFile = ClientFile(name: ClipboardFileStore.fileName), excludedFromBackup: Bool = true,
+         clipboardSalt: any ClipboardSaltStore = MemoryClipboardSaltStore()) {
+        self.clipboardSalt = clipboardSalt
         self.file = file
         self.excludedFromBackup = excludedFromBackup
     }
@@ -118,11 +145,16 @@ final class ClipboardRecordsCleaner: EnvironmentSwitchCleaning {
     }
 
     func cleanForEnvironmentSwitch() throws {
-        try store.clear()
-        onCleared?()
+        defer { onCleared?() }
+        var failure: Error?
+        do { try store.clipboardSalt.eraseSalt() } catch { failure = error }
+        do { try store.clear() } catch { failure = error }
+        if let failure {
+            throw failure
+        }
     }
 
-    static let shared = ClipboardRecordsCleaner(store: ClipboardFileStore())
+    static let shared = ClipboardRecordsCleaner(store: ClipboardFileStore(clipboardSalt: KeychainClipboardSalt()))
 
     /// 登记进撤回同意的注册表（已登记过就不重复）。
     static func register(_ cleaner: ClipboardRecordsCleaner = shared,

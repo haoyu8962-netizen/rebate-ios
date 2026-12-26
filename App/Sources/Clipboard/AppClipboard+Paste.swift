@@ -89,7 +89,6 @@ extension AppClipboard {
         else { return }
         if let lookup, lookup.origin == ticket.origin, !ticket.autoTask {
             if let text, !text.isEmpty {
-                history.record(ClipboardText.sha256(text))
                 lookup.edit(text)
             }
             return
@@ -101,10 +100,6 @@ extension AppClipboard {
     ///   自写内容照常识别（BR-ID-16 细则「去重与自写排除只对自动任务……手动任务不读不写这两项缓存」，D10-420 / D10-593 J1）。
     func handlePaste(entry: String, text: String?, origin: String, autoTask: Bool = false) {
         let selfWritten = autoTask ? (text.map(ledger.contains) ?? false) : false
-        if let text, !text.isEmpty {
-            // 用户主动粘贴不套 24 小时去重，但同样记下（H02 同口径）
-            history.record(ClipboardText.sha256(text))
-        }
         let decision = ManualPasteAction.decide(
             entry: entry, text: text, rules: rules(), shareDomains: shareDomains(), selfWritten: selfWritten
         )
@@ -129,7 +124,7 @@ extension AppClipboard {
             }
         case ManualPasteAction.invite:
             if let code = decision.code, let text {
-                offerInvite(code, hash: ClipboardText.sha256(text), origin: origin)
+                offerInvite(code, text: text, origin: origin, autoTask: autoTask)
             }
         default:
             break
