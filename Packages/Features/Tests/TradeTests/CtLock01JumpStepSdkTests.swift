@@ -32,7 +32,8 @@ final class CtLock01JumpStepSdkTests: XCTestCase {
             return .launched
         }
 
-        func authorize() async -> BaichuanAuthResult {
+        // #24 test-change：CT-28 授权器签名接收本次 state 的公开 appKey。这里仍然只验证跳转步骤。
+        func authorize(appKey _: String) async -> BaichuanAuthResult {
             .failed
         }
     }

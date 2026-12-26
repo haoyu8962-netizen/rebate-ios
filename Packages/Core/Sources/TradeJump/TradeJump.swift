@@ -33,8 +33,8 @@ public protocol BaichuanAdapter: AnyObject {
     func retryInitIfFailed() -> Bool
     /// 用 SDK 打开推广链接（sdk 步骤的 value 原样交给 SDK）。
     func open(_ value: String) -> BaichuanOpenResult
-    /// SDK 授权（sdk_token）。
-    func authorize() async -> BaichuanAuthResult
+    /// 只使用服务端为本次 state 指定的联盟应用公开标识。不能回落到 SDK 的当前应用。
+    func authorize(appKey: String) async -> BaichuanAuthResult
 }
 
 /// 生产实现：没有百川 SDK、没有 AppKey（负责人未给，TODO(N-28)：AppKey 用占位，记 rule-gaps I-段），初始化一律失败。
@@ -77,7 +77,7 @@ public final class UnavailableBaichuan: BaichuanAdapter {
         .initFailed
     }
 
-    public func authorize() async -> BaichuanAuthResult {
+    public func authorize(appKey _: String) async -> BaichuanAuthResult {
         .failed
     }
 }
