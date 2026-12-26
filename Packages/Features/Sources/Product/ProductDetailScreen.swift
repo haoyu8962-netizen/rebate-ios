@@ -59,6 +59,7 @@ public final class ProductPageConfig: ObservableObject {
     public var pendingTrack: AnyView?
     public var priceTrend: PriceTrendController?
     public var feedback: ProductFeedbackController?
+    public var gallery: ProductGallerySource?
     public var favoriteEntry: (([String: Any]) -> AnyView?)?
 
     public init(controller: ProductDetailController, texts: SearchTexts) {
@@ -182,12 +183,7 @@ public struct ProductDetailScreen: View {
         let lines = disclaimerLines(mapping, view: view)
         return VStack(alignment: .leading, spacing: CouliSpacing.s3) {
             // 契约 image（共性 22）：完整显示（contain），加载中、为空、失败时显示占位底。
-            ProductDetailHero(
-                url: ProductImageSource.url(product["image"]),
-                accessibilityLabel: texts.format(ProductKeys.image, ["title": title]),
-                adLabel: adLabel,
-                grayscale: offShelf
-            )
+            ProductGallery(product: product, title: title, adLabel: adLabel, disabled: offShelf, config: config)
             ProductDetailCard(
                 mapping.data,
                 fetchedAt: mapping.quotedAt,

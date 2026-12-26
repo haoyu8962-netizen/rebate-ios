@@ -226,6 +226,7 @@ final class AppSearch: ObservableObject {
         let page = ProductPageConfig(controller: controller, texts: texts)
         page.priceTrend = trend
         page.feedback = feedback
+        page.gallery = ProductGallerySource(texts: AppShareTexts(), fetch: { try await ShareImageDownload.fetch($0) })
         page.favoriteEntry = favorite?.entry
         page.purchase = purchase
         page.pendingTrack = pending

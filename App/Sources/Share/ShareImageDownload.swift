@@ -22,7 +22,11 @@ final class ShareImageDownload: NSObject, URLSessionTaskDelegate {
         config.timeoutIntervalForResource = timeout
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-CouliFakeLoginServer") {
-            config.protocolClasses = [DebugFakeShareImages.self] + (config.protocolClasses ?? [])
+            var fakes: [AnyClass] = [DebugFakeShareImages.self, DebugFakeSearchImages.self]
+            if DebugFakeProductCards.isActive {
+                fakes.append(DebugFakeProductImages.self)
+            }
+            config.protocolClasses = fakes + (config.protocolClasses ?? [])
         }
         #endif
         return config

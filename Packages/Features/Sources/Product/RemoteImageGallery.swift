@@ -8,15 +8,21 @@ public struct RemoteImageGallery: View {
     private let urls: [URL]
     private let texts: SearchTexts
     private let onDismiss: () -> Void
+    private let onPage: (Int) -> Void
+    private let caption: ((Int) -> String)?
     @State private var current: Int
     @StateObject private var store: ShareImageStore
 
     public init(
-        urls: [URL], index: Int, texts: SearchTexts, store: ShareImageStore, onDismiss: @escaping () -> Void
+        urls: [URL], index: Int, texts: SearchTexts, store: ShareImageStore,
+        onPage: @escaping (Int) -> Void = { _ in }, caption: ((Int) -> String)? = nil,
+        onDismiss: @escaping () -> Void
     ) {
         self.urls = urls
         self.texts = texts
         self.onDismiss = onDismiss
+        self.onPage = onPage
+        self.caption = caption
         _current = State(initialValue: index)
         _store = StateObject(wrappedValue: store)
     }
@@ -52,8 +58,23 @@ public struct RemoteImageGallery: View {
             .foregroundColor(.white)
             .background(Color.black.opacity(0.6))
         }
+        .overlay(alignment: .bottom) {
+            if let caption {
+                Text(verbatim: caption(current))
+                    .couliFont(.body)
+                    .foregroundColor(.white)
+                    .padding(CouliSpacing.s2)
+                    .background(Color.black.opacity(0.6), in: Capsule())
+                    .padding(.bottom, CouliSpacing.s4)
+                    .allowsHitTesting(false)
+                    .accessibilityIdentifier("product.gallery.caption")
+            }
+        }
         .onAppear { store.preview(urls, at: current) }
-        .onChange(of: current) { store.preview(urls, at: $0) }
+        .onChange(of: current) {
+            onPage($0)
+            store.preview(urls, at: $0)
+        }
         .onDisappear { store.cancel() }
         .accessibilityElement(children: .contain)
         .accessibilityAction(.escape, onDismiss)

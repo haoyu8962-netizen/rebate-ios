@@ -20,8 +20,11 @@ public struct ProductDetailHero: View {
     private let adLabel: String?
     private let grayscale: Bool
     @State private var phase: ProductImagePhase = .none
+    private let onPhase: (ProductImagePhase) -> Void
 
-    public init(url: URL?, accessibilityLabel: String, adLabel: String? = nil, grayscale: Bool = false) {
+    public init(url: URL?, accessibilityLabel: String, adLabel: String? = nil, grayscale: Bool = false,
+                onPhase: @escaping (ProductImagePhase) -> Void = { _ in }) {
+        self.onPhase = onPhase
         self.url = url
         self.accessibilityLabel = accessibilityLabel
         self.adLabel = adLabel
@@ -63,6 +66,7 @@ public struct ProductDetailHero: View {
         }
         // UI 测试据此核对加载结果（成功显示图片、失败与为空显示占位）。
         .accessibilityIdentifier("product.image.\(phase.rawValue)")
+        .onChange(of: phase, perform: onPhase)
     }
 }
 

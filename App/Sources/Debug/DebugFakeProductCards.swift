@@ -128,6 +128,17 @@ enum DebugFakeProductCards {
 /// 注入卡的商品测试位图（与 AppTests 的 ProductVisualImages 同一画法），只接管 `img.example.test/product-v/…`。
 final class DebugFakeProductImages: URLProtocol {
     static let host = "img.example.test"
+    private static let lock = NSLock()
+    private nonisolated(unsafe) static var servedFailure = false
+
+    private static func firstAttempt(_ url: URL) -> Bool {
+        guard url.lastPathComponent == "second-try.png" else { return false }
+        lock.lock()
+        defer { lock.unlock() }
+        guard !servedFailure else { return false }
+        servedFailure = true
+        return true
+    }
 
     override static func canInit(with request: URLRequest) -> Bool {
         request.url?.host == host && request.url?.path.hasPrefix("/product-v/") == true
@@ -139,7 +150,7 @@ final class DebugFakeProductImages: URLProtocol {
 
     override func startLoading() {
         let url = request.url ?? URL(fileURLWithPath: "/")
-        let broken = url.path.hasSuffix("/broken.png")
+        let broken = url.path.hasSuffix("/broken.png") || Self.firstAttempt(url)
         let response = HTTPURLResponse(
             url: url, statusCode: broken ? 404 : 200, httpVersion: "HTTP/1.1",
             headerFields: ["Content-Type": broken ? "text/plain" : "image/png"]

@@ -101,6 +101,11 @@ enum SearchDraftTexts {
         "product.back": "返回",
         "product.ask_ai": "问问 AI",
         "product.image": "商品图片，{title}",
+        "product.gallery.open": "查看大图",
+        "image.name.main": "商品主图",
+        "image.name.other_n": "商品图 {n}",
+        "image.load_failed": "图片加载失败",
+        "image.tap_retry": "点一下重试",
         "product.research": "重新搜索",
         // 底栏组合胶囊左段【分享赚】（商品详情 v3，APP-13s；只在本构建能打开 ProductShare 时出现）
         "product.share": "分享赚",
