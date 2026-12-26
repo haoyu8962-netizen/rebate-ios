@@ -90,8 +90,8 @@ public final class ProductSharePageConfig: ObservableObject {
     }
 
     /// 复制一段文字：写成功给「已复制」轻提示（复制是本机结果，不代表已发给好友）。
-    func copy(_ text: String) {
-        guard !text.isEmpty, onCopy(text) else { return }
+    func copy(fullText: Bool) {
+        guard controller.copyToClipboard(fullText: fullText, write: onCopy) else { return }
         toast = CouliToastMessage(texts.text(ProductShareKeys.copied))
     }
 }
@@ -164,9 +164,11 @@ public struct ProductShareScreen<PreviewModifier: ViewModifier>: View {
                     .modifier(previewModifier)
             }
             .background(
-                SystemShareSheetHost(request: controller.handoff) { [controller] id, outcome in
+                SystemShareSheetHost(request: controller.handoff, isCurrent: { [weak controller] id in
+                    controller?.handoff?.id == id && controller?.sessionCurrent == true
+                }, onFinish: { [controller] id, outcome in
                     controller.finishHandoff(id, outcome: outcome)
-                }
+                })
             )
     }
 
@@ -178,7 +180,12 @@ public struct ProductShareScreen<PreviewModifier: ViewModifier>: View {
             failedView(reason)
         case .ready:
             if let materials = controller.materials {
-                ProductShareContent(config: config, controller: controller, materials: materials)
+                ProductShareContent(
+                    config: config,
+                    controller: controller,
+                    materials: materials,
+                    album: controller.album
+                )
             }
         }
     }
@@ -193,8 +200,11 @@ public struct ProductShareScreen<PreviewModifier: ViewModifier>: View {
                 .foregroundColor(CouliColor.textPrimary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-            CouliButton(texts.text(ProductShareKeys.cancel), kind: .text, action: config.onBack)
-                .accessibilityIdentifier("share.generating.cancel")
+            CouliButton(texts.text(ProductShareKeys.cancel), kind: .text) {
+                controller.cancelGeneration()
+                config.onBack()
+            }
+            .accessibilityIdentifier("share.generating.cancel")
         }
         .padding(CouliSpacing.s6)
         .accessibilityElement(children: .contain)

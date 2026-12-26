@@ -134,6 +134,9 @@ final class AppShare {
             fallbackBasis: { coupon in texts.text(coupon ? "price_basis" : "price_basis.general") }
         )
         wireAlbum(controller, destination.id)
+        controller.onInteraction = { [weak web] action in
+            web?.tracker.track(Self.event(action))
+        }
         controller.onMinor = { [weak self] in self?.me?.promotionBlocked = true }
         lifetimes.register(destination) { [weak controller] in
             controller?.leave()

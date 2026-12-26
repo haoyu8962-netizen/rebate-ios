@@ -9,6 +9,7 @@ struct ProductShareContent: View {
     let config: ProductSharePageConfig
     @ObservedObject var controller: ShareController
     let materials: ShareMaterials
+    @ObservedObject var album: ShareAlbum
     /// 键盘弹起（编辑文案）时收起底栏：编辑期间底栏的按钮本来都不可用，让出高度给编辑框（键盘弹起时编辑区可见，规格 §6）。
     @State private var keyboardShown = false
 
@@ -120,7 +121,8 @@ struct ProductShareContent: View {
                 VStack(spacing: CouliSpacing.s2) { secondaryButtons }
             }
             CouliButton(
-                texts.text(ProductShareKeys.systemShare), isEnabled: controller.canAct && controller.handoff == nil,
+                texts.text(ProductShareKeys.systemShare),
+                isEnabled: controller.canAct && controller.handoff == nil && !album.saving,
                 fillsWidth: true, leadingIcon: .link
             ) {
                 controller.startHandoff()
@@ -146,12 +148,12 @@ struct ProductShareContent: View {
             texts.text(materials.tpwd != nil ? ProductShareKeys.copyTpwdOnly : ProductShareKeys.copyLinkOnly),
             kind: .secondary, isEnabled: controller.canAct, fillsWidth: true, mutedWhenDisabled: true
         ) {
-            config.copy(controller.code)
+            config.copy(fullText: false)
         }
         .accessibilityIdentifier("share.copyCode")
         CouliButton(texts.text(ProductShareKeys.copyText), kind: .secondary, isEnabled: controller.canAct,
                     fillsWidth: true, mutedWhenDisabled: true) {
-            config.copy(controller.text)
+            config.copy(fullText: true)
         }
         .accessibilityIdentifier("share.copyText")
     }

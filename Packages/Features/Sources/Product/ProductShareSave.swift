@@ -37,7 +37,7 @@ struct ProductShareSave: View {
             let images = selected.compactMap(store.data)
             guard images.count == selected.count else { return }
             album.start(images, single: preview != nil, isCurrent: { [weak controller] in
-                controller?.canAct == true
+                controller?.sessionCurrent == true
             }, notify: { [weak config] key, args in
                 guard let config else { return }
                 config.toast = CouliToastMessage(config.texts.format(key, args))
