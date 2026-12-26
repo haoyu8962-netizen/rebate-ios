@@ -13,6 +13,7 @@ import plistlib
 import re
 import sys
 from pathlib import Path
+from xml.parsers.expat import ExpatError
 
 import agreements
 import production
@@ -109,11 +110,25 @@ def source_blockers():
         yield OWNER, f"界面文案还有 {len(drafts)} 个文件标着「{DRAFT_MARK}」"
 
 
+def privacy_blockers(app):
+    """Compare the compiled plist with the reviewed source, allowing XML or binary encoding."""
+    name = "PrivacyInfo.xcprivacy"
+    try:
+        with (app / name).open("rb") as file:
+            installed = plistlib.load(file)
+        with (ROOT / "App/Resources" / name).open("rb") as file:
+            source = plistlib.load(file)
+        if not isinstance(installed, dict) or not installed.get("NSPrivacyCollectedDataTypes"):
+            yield DEV, "安装包隐私清单没有列出收集的数据"
+        elif plistlib.dumps(installed) != plistlib.dumps(source):
+            yield DEV, "安装包隐私清单与源码中的数据种类、用途、追踪或系统 API 声明不一致"
+    except (OSError, ValueError, TypeError, OverflowError, plistlib.InvalidFileException, ExpatError):
+        yield DEV, "隐私清单缺失或无法读取，请核对源码和已签名的安装包"
+
+
 def bundle_blockers(app):
     with open(app / "Info.plist", "rb") as file:
         info = plistlib.load(file)
-    with open(app / "PrivacyInfo.xcprivacy", "rb") as file:
-        privacy = plistlib.load(file)
     with open(ROOT / "contracts/snapshot/contracts/apps.json", encoding="utf-8") as file:
         inbound = json.load(file)["inbound"]
     base = read("App/Config/Base.xcconfig")
@@ -144,8 +159,7 @@ def bundle_blockers(app):
         yield DEV, "没有相册用途说明"
     if info.get("ITSAppUsesNonExemptEncryption") is not False:
         yield DEV, "没有声明加密出口合规"
-    if not privacy.get("NSPrivacyCollectedDataTypes"):
-        yield DEV, "隐私清单没有列出收集的数据"
+    yield from privacy_blockers(app)
     if not info.get("CFBundleIcons", {}).get("CFBundlePrimaryIcon"):
         yield DEV, "没有 App 图标"
 

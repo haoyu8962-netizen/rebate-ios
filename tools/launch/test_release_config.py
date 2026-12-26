@@ -36,5 +36,33 @@ class ReleaseKeysTests(TestCase):
                 self.assertEqual(any("验签公钥" in text for _, text in messages), rejected)
 
 
+class ReleasePrivacyTests(TestCase):
+    def test_packaged_declarations_match_for_both_encodings_and_reject_drift(self):
+        name = "PrivacyInfo.xcprivacy"
+        source = plistlib.loads((check.ROOT / "App/Resources" / name).read_bytes())
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Path(tmp)
+            manifest = app / name
+            self.assertTrue(list(check.privacy_blockers(app)))
+            for fmt in (plistlib.FMT_XML, plistlib.FMT_BINARY):
+                manifest.write_bytes(plistlib.dumps(source, fmt=fmt))
+                self.assertEqual([], list(check.privacy_blockers(app)))
+            collection = source["NSPrivacyCollectedDataTypes"]
+            first = dict(collection[0], NSPrivacyCollectedDataTypeLinked=False)
+            purposes = dict(collection[0], NSPrivacyCollectedDataTypePurposes=[])
+            for change in (
+                {"NSPrivacyTracking": True}, {"NSPrivacyTracking": 0},
+                {"NSPrivacyTrackingDomains": ["example.test"]}, {"NSPrivacyAccessedAPITypes": []},
+                {"NSPrivacyCollectedDataTypes": collection[1:]},
+                {"NSPrivacyCollectedDataTypes": [first, *collection[1:]]},
+                {"NSPrivacyCollectedDataTypes": [purposes, *collection[1:]]},
+            ):
+                manifest.write_bytes(plistlib.dumps(dict(source, **change)))
+                self.assertTrue(list(check.privacy_blockers(app)))
+            for raw in (b"", b"<?xml version='1.0'?><plist>", plistlib.dumps([]), plistlib.dumps({})):
+                manifest.write_bytes(raw)
+                self.assertTrue(list(check.privacy_blockers(app)))
+
+
 if __name__ == "__main__":
     main()
