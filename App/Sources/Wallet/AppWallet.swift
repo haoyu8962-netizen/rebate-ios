@@ -1,3 +1,4 @@
+import ClientCore
 import Clipboard
 import Combine
 import CouliNetwork
@@ -268,19 +269,20 @@ final class AppWallet: ObservableObject, WalletEnv {
         refreshRealname(nil)
     }
 
-    /// 实名单独同意的 version（D10-887 ①）：/v1/config.legal.privacy.version；取不到用本机已同意的隐私政策版本，再取不到用包内默认配置。
+    /// 实名单独同意的 version（D10-887 ①）：/v1/config.legal.privacy.version；取不到用本机已同意的隐私政策版本，再取不到用包内的隐私政策副本。
     func idVerificationConsentVersion() -> Int {
-        let legal = configObject("legal")
-        if let version = ((legal?["privacy"] as? [String: Any])?["version"] as? NSNumber)?.intValue, version >= 1 {
-            return version
+        if config.store.sourceRaw != ConfigStore.sourceBundled,
+           let effective = try? JSONSerialization.jsonObject(with: Data(config.snapshotJson.utf8)) as? [String: Any],
+           let legal = effective["legal"] as? [String: Any],
+           let version = (legal["privacy"] as? [String: Any])?["version"] as? NSNumber,
+           CFGetTypeID(version) != CFBooleanGetTypeID(), !CFNumberIsFloatType(version),
+           version.int64Value >= 1, version.int64Value <= Int32.max {
+            return version.intValue
         }
         if let consented = routing.privacy.consentedVersion, consented >= 1 {
             return consented
         }
-        let bundled = DefaultConfig.json.data(using: .utf8)
-            .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
-        let privacy = (bundled?["legal"] as? [String: Any])?["privacy"] as? [String: Any]
-        return max(1, (privacy?["version"] as? NSNumber)?.intValue ?? 1)
+        return BundledLegal.loginVersions.privacy
     }
 
     func sensitiveOverlay(_ showing: Bool) {

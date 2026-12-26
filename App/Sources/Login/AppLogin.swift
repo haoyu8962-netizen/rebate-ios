@@ -81,7 +81,7 @@ final class AppLogin: ObservableObject {
             markBelow: { update.on10405(minSupported: nil) },
             stateChanged: { [weak routing] resume in routing?.sessionStateChanged(resumePending: resume) }
         )
-        service = LoginService(client: network.client, host: host)
+        service = LoginService(client: network.client, host: host, legal: BundledLegal.loginVersions)
         // 共性 9：登录页确定出栈的同步出口立即作废本次尝试。
         host.watchLoginPage(service)
         let client = network.client

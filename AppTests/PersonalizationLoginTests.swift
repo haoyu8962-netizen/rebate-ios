@@ -28,6 +28,17 @@ final class PersonalizationLoginTests: MeTestCase {
         return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(request.body.utf8)) as? [String: Any])
     }
 
+    func testLoginReportsOfferedDocumentsEvenIfTheConfigExampleIsDifferent() async throws {
+        let fixture = make(account: nil)
+        let bundle = try XCTUnwrap(BundledAgreements.current)
+        let privacy = try XCTUnwrap(bundle.document(type: "privacy"))
+        let agreement = try XCTUnwrap(bundle.document(type: "agreement"))
+        let body = try await logIn(fixture, off: nil)
+        let versions = try XCTUnwrap(body["legal_versions"] as? [String: Int])
+        XCTAssertEqual(versions, ["privacy": Int(privacy.version), "agreement": Int(agreement.version)])
+        XCTAssertEqual(String(privacy.version), BundledLegal.privacyPolicyVersion)
+    }
+
     func testLocalOptOutSentAndRetainedWithOlderServer() async throws {
         let fixture = make(account: nil)
         XCTAssertTrue(fixture.local.setPersonalization(false, now: timestamp))
