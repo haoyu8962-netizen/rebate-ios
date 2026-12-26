@@ -31,9 +31,10 @@ extension ApiClient {
         if let streamed = agentResponse(outcome, ready: ready, options: options) {
             return streamed
         }
-        guard case let .response(_, headers, body) = outcome, let envelope = Envelope.parse(body) else {
+        guard case let .response(status, headers, body) = outcome, let envelope = Envelope.parse(body) else {
             return transportFailure(outcome, ready, options.held)
         }
+        Self.envelopeSink?.record(operation.operationId, status: status, envelope: envelope)
         if envelope.code == 0 {
             return await finishSuccess(operation, envelope, ready, options, headers: headers)
         }

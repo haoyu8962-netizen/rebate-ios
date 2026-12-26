@@ -148,6 +148,48 @@ final class CtLock02BridgeSignedOperationsTests: MeTestCase {
         XCTAssertTrue(sent.body.contains("1234567890"), "请求体原样代发")
         XCTAssertTrue(sent.query.isEmpty)
     }
+
+    func testEnvelopePreservesHTTPStatusAndBusinessCodeWithoutHeaders() async throws {
+        let key = "POST /v1/orders/claims"
+        let created = #"{"code":0,"msg":"ok","data":{"accepted":true},"trace_id":"test-accepted"}"#
+        let invalid = #"{"code":20001,"msg":"invalid","data":null,"trace_id":"test-invalid"}"#
+        script.on(
+            key, .http(status: 201, body: created, headers: ["X-Local-Only": "do-not-forward"]),
+            .http(status: 422, body: invalid, headers: [:])
+        )
+        let fixture = make()
+        let host = signedOnlyHost(fixture.client)
+        for (status, expected) in [(201, created), (422, invalid)] {
+            let box = SignedReplyBox()
+            let raw = #"{"v":1,"id":"h\#(status)","method":"net.signedRequest","params":{"method":"POST","#
+                + #""path":"/v1/orders/claims","body":{"platform":"pdd","order_no":"123","paid_date":"2026-10-06"}}}"#
+            host.handle(raw: raw, origin: Self.origin, isMainFrame: true, userGesture: true) { box.value = $0 }
+            await waitUntil("未收到 \(status) 的回复") { box.value != nil }
+            let json = try XCTUnwrap(box.value)
+            XCTAssertEqual(box.code, BridgeCode.ok)
+            let data = try XCTUnwrap(AppWeb.object(json)?["data"] as? [String: Any])
+            XCTAssertEqual(Set(data.keys), ["body", "status"])
+            XCTAssertEqual(data["status"] as? Int, status)
+            XCTAssertEqual(data["body"] as? NSDictionary, AppWeb.object(expected) as NSDictionary?)
+            XCTAssertFalse(json.contains("do-not-forward"))
+        }
+        XCTAssertEqual(requests("POST", "/v1/orders/claims").count, 2)
+    }
+
+    func testInvalidatedOrMissingResponseNeverGetsSuccessfulEnvelope() async {
+        script.on("POST /v1/orders/claims", .http(status: 502, body: "<html>gateway</html>", headers: [:]), .disconnect)
+        let fixture = make()
+        let invalid = BridgeCallValidity()
+        invalid.revoke()
+        for (index, validity) in [invalid, BridgeCallValidity(), BridgeCallValidity()].enumerated() {
+            let reply = await AppBridgeServices.signedRequest(
+                client: fixture.client, method: "POST", path: "/v1/orders/claims", bodyJson: "{}", validity: validity
+            )
+            XCTAssertNotEqual(reply.code, BridgeCode.ok)
+            XCTAssertNil(reply.data)
+            XCTAssertEqual(requests("POST", "/v1/orders/claims").count, index)
+        }
+    }
 }
 
 @MainActor

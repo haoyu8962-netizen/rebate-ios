@@ -154,6 +154,7 @@ struct Envelope {
     let msg: String
     let data: Any?
     let traceId: String?
+    let containsData: Bool
 
     static func parse(_ body: Data) -> Envelope? {
         guard let root = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
@@ -163,7 +164,55 @@ struct Envelope {
             return nil
         }
         let data = root["data"].flatMap { $0 is NSNull ? nil : $0 }
-        return Envelope(code: code, msg: msg, data: data, traceId: JSONFields.string(root, "trace_id"))
+        return Envelope(code: code, msg: msg, data: data, traceId: JSONFields.string(root, "trace_id"),
+                        containsData: root["data"] != nil)
+    }
+}
+
+/// APP-04 桥代发需要的响应元数据。只在实际收到统一外壳时产生，不传响应头或原始报文。
+public struct ApiEnvelopeInfo: Sendable {
+    public let status: Int
+    public let message: String
+    public let containsData: Bool
+}
+
+/// 仅观察本次操作。并发调用各自独立，恢复过程中其他操作的响应不能覆盖原请求。
+final class EnvelopeInfoSink: @unchecked Sendable {
+    private let operationId: String
+    private let lock = NSLock()
+    private var info: ApiEnvelopeInfo?
+
+    init(_ operationId: String) {
+        self.operationId = operationId
+    }
+
+    func record(_ operation: String, status: Int, envelope: Envelope) {
+        guard operationId == operation else { return }
+        lock.withLock {
+            info = ApiEnvelopeInfo(status: status, message: envelope.msg, containsData: envelope.containsData)
+        }
+    }
+
+    var last: ApiEnvelopeInfo? {
+        lock.withLock { info }
+    }
+}
+
+extension ApiClient {
+    @TaskLocal static var envelopeSink: EnvelopeInfoSink?
+
+    /// 沿用原有的撤销、重试和会话检查。只有正常结算的成功或业务错误能向调用者提供元数据。
+    public func sendWithEnvelopeInfo(
+        _ call: ApiCall, isValid: @escaping @Sendable () -> Bool
+    ) async -> (ApiResult, ApiEnvelopeInfo?) {
+        let sink = EnvelopeInfoSink(call.operationId)
+        let result = await Self.$envelopeSink.withValue(sink) {
+            await send(call, isValid: isValid)
+        }
+        switch result {
+        case .success, .failure: return (result, sink.last)
+        default: return (result, nil)
+        }
     }
 }
 

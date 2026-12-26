@@ -6,6 +6,8 @@ final class WalletStubProtocol: URLProtocol, @unchecked Sendable {
     enum Reply {
         /// 统一外壳：code、data 的 JSON 文本、响应头。
         case envelope(code: Int, data: String, headers: [String: String])
+        /// 指定真实的 HTTP 状态与响应体，区分 HTTP 状态、业务错误及没有外壳的网关错误。
+        case http(status: Int, body: String, headers: [String: String])
         /// 传输失败（断连）：没有统一外壳。
         case disconnect
         /// 挂起，等 `release` 给出真正的回答。
@@ -114,7 +116,9 @@ final class WalletStubProtocol: URLProtocol, @unchecked Sendable {
             client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
         case let .envelope(code, data, headers):
             let text = "{\"code\":\(code),\"msg\":\"\",\"data\":\(data),\"trace_id\":\"stub-trace-0123456789ab\"}"
-            let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers)
+            answer(.http(status: 200, body: text, headers: headers))
+        case let .http(status, text, headers):
+            let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)
             client?.urlProtocol(self, didReceive: response ?? URLResponse(), cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: Data(text.utf8))
             client?.urlProtocolDidFinishLoading(self)
