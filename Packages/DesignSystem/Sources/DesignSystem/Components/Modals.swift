@@ -1,7 +1,5 @@
 import SwiftUI
 
-// MARK: - Dialog / Sheet
-
 /// 弹窗按钮。
 public struct CouliDialogAction {
     public let title: String
@@ -136,10 +134,8 @@ public struct CouliDialog: View {
     }
 }
 
-/// 底部半屏（GUIDE §3「半屏」）：上两角圆角 24、把手、标题 → 关闭 → 正文 → 操作；模态，焦点进标题。
-/// 正文放不下时只有正文滚动，头部与 `actions` 固定可见。
-/// `showsTitle == false`（APP-11v HomeClipboardCard-v3：单张识别卡无标题）：只有把手与右上关闭，标题不画也不另读一遍，
-/// 只作为半屏容器的读屏名（进入半屏时读一次）；打开焦点落到关闭。
+/// 底部半屏（GUIDE §3）。头部与操作区固定，正文可滚动。编辑表单用 alwaysScrollBody 保持键盘焦点。
+/// 无标题时（APP-11v 单卡识别）用标题标识半屏，只显示把手和关闭按钮，打开时聚焦关闭按钮。
 public struct CouliSheet<Content: View, Actions: View>: View {
     private let title: String
     private let closeLabel: String
@@ -150,6 +146,7 @@ public struct CouliSheet<Content: View, Actions: View>: View {
     private let closeID: String?
     private let probeID: String?
     private let topPadding: CGFloat
+    private let alwaysScrollBody: Bool
     private let onClose: () -> Void
     private let content: Content
     private let actions: Actions
@@ -170,6 +167,7 @@ public struct CouliSheet<Content: View, Actions: View>: View {
         closeID: String? = nil,
         probeID: String? = nil,
         topPadding: CGFloat = CouliSpacing.s3,
+        alwaysScrollBody: Bool = false,
         onClose: @escaping () -> Void,
         @ViewBuilder content: () -> Content,
         @ViewBuilder actions: () -> Actions
@@ -183,6 +181,7 @@ public struct CouliSheet<Content: View, Actions: View>: View {
         self.closeID = closeID
         self.probeID = probeID
         self.topPadding = topPadding
+        self.alwaysScrollBody = alwaysScrollBody
         self.onClose = onClose
         self.content = content()
         self.actions = actions()
@@ -227,7 +226,7 @@ public struct CouliSheet<Content: View, Actions: View>: View {
                     .modifier(SheetOptionalIdentifier(id: closeID))
                 }
             }
-            ScrollingBody {
+            ScrollingBody(alwaysScroll: alwaysScrollBody) {
                 VStack(alignment: .leading, spacing: CouliSpacing.s4) { content }
                     .frame(maxWidth: .infinity, alignment: .leading)
             }

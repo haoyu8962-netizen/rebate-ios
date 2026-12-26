@@ -9,10 +9,10 @@ public struct TrendQuote: Equatable, Sendable {
 
     public init(product: [String: Any], platform: String) {
         let pdd = platform == "pdd" ? ".pdd" : ""
-        let coupon = (ProductPriceTrend.fen(product["coupon_fen"]) ?? 0) > 0
+        let coupon = (JSON.nonnegativeFen(product["coupon_fen"]) ?? 0) > 0
         suffix = pdd + (coupon ? "" : ".general")
         currentFen = ProductDetailState.priceUnavailable(product)
-            ? nil : ProductPriceTrend.fen(product["final_price_fen"])
+            ? nil : JSON.nonnegativeFen(product["final_price_fen"])
     }
 
     public var titleKey: String {
@@ -44,14 +44,6 @@ public struct ProductPriceTrend: Equatable, Sendable {
         static let source = "source_key"
     }
 
-    // NSNumber 会把布尔值和浮点数桥接成整数。金额只接受未溢出的 JSON 整数。
-    fileprivate static func fen(_ value: Any?) -> Int64? {
-        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
-              !["d", "f"].contains(String(cString: number.objCType)),
-              let amount = Int64(number.stringValue), amount >= 0 else { return nil }
-        return amount
-    }
-
     private static func day(_ raw: String, calendar: Calendar) -> Date? {
         let parts = raw.split(separator: "-", omittingEmptySubsequences: false)
         guard parts.map(\.utf8.count) == [4, 2, 2],
@@ -71,19 +63,19 @@ public struct ProductPriceTrend: Equatable, Sendable {
             guard let date = row["date"] as? String, let time = day(date, calendar: calendar),
                   let offset = calendar.dateComponents([.day], from: first, to: time).day,
                   offset > (result.last?.offsetDays ?? -1), offset < 30,
-                  let price = fen(row["final_price_fen"]) else { return nil }
+                  let price = JSON.nonnegativeFen(row["final_price_fen"]) else { return nil }
             result.append(Point(id: date, offsetDays: offset, fen: price))
         }
         return result
     }
 
     static func parse(_ data: Data?, platform: String) -> PriceTrendPhase? {
-        guard let body = JSON.parse(data), fen(body["window_days"]) == 30,
+        guard let body = JSON.parse(data), JSON.nonnegativeFen(body["window_days"]) == 30,
               let rows = body["points"] as? [[String: Any]], rows.count <= 30,
               let key = body[Field.source] as? String else { return nil }
         let prefix = platform == "pdd" ? "price_trend.source.pdd" : "price_trend.source"
         guard key == prefix || key == prefix + ".general" else { return nil }
-        let mode = fen(body[Field.mode])
+        let mode = JSON.nonnegativeFen(body[Field.mode])
         if let raw = body[Field.mode], !(raw is NSNull), mode == nil {
             return nil
         }

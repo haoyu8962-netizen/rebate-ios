@@ -359,3 +359,34 @@ extension SearchWiringTests {
         XCTAssertEqual(routing.router.path.map(\.readonly), [true, true], "unknown：只读打开")
     }
 }
+
+extension SearchWiringTests {
+    func testFeedbackUsesDefaultOnAndRespectsStrictRemoteFlag() {
+        XCTAssertTrue(AppSearch.feedbackEnabled(features: nil))
+        XCTAssertTrue(AppSearch.feedbackEnabled(features: "{}"))
+        XCTAssertTrue(AppSearch.feedbackEnabled(features: #"{"flags":{"product_feedback":true}}"#))
+        for value in ["false", "null", "1", "\"true\""] {
+            XCTAssertFalse(AppSearch.feedbackEnabled(features: "{\"flags\":{\"product_feedback\":\(value)}}"))
+        }
+    }
+
+    func testPoppingProductCancelsFeedbackAndDiscardsNote() throws {
+        let (search, routing) = makeSearch()
+        _ = try openSearchThenDetail(routing.router)
+        let page = search.productPage(try XCTUnwrap(routing.router.path.last))
+        page.controller.startSeeded([
+            "product_key": "jd:milk", "platform": "jd", "availability": "ok", "link_id": "l1",
+            "price_fen": 2450, "coupon_fen": 450, "final_price_fen": 2000,
+            "quoted_at": "2026-12-24T08:00:00+08:00",
+        ])
+        let feedback = try XCTUnwrap(page.feedback)
+        XCTAssertTrue(feedback.visible)
+        feedback.open()
+        feedback.edit("不会跨商品保留")
+        XCTAssertTrue(feedback.presented)
+        routing.router.path.removeLast()
+        XCTAssertFalse(feedback.presented)
+        XCTAssertEqual(feedback.note, "")
+        XCTAssertFalse(feedback.visible)
+    }
+}

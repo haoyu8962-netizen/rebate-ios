@@ -58,6 +58,7 @@ public final class ProductPageConfig: ObservableObject {
     /// Orders 功能模块；nil = 不显示。
     public var pendingTrack: AnyView?
     public var priceTrend: PriceTrendController?
+    public var feedback: ProductFeedbackController?
 
     public init(controller: ProductDetailController, texts: SearchTexts) {
         self.controller = controller
@@ -202,6 +203,9 @@ public struct ProductDetailScreen: View {
             if let trend = config.priceTrend, trend.matches(product) {
                 PriceTrendPanel(controller: trend, quote: TrendQuote(product: product, platform: trend.platform),
                                 texts: texts)
+            }
+            if !offShelf, let feedback = config.feedback {
+                ProductFeedbackEntry(controller: feedback, texts: texts)
             }
             if !offShelf, !lines.isEmpty {
                 ProductDetailDisclaimer(lines: lines)

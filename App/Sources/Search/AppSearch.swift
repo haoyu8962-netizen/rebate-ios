@@ -197,12 +197,10 @@ final class AppSearch: ObservableObject {
         )
         let trade = trade
         let destinationId = destination.id
-        let trend = PriceTrendController(api: client, platform: controller.platform,
-                                         productKey: controller.productKey) {
-            guard privacy.state.decision == .consented, readable() else { return nil }
-            return client.currentOwnership(credentialsReadable: false).sessionOnly
-        }
-        lifetimes.register(destination) { [weak controller, weak trend] in
+        let trend = priceTrend(controller)
+        let feedback = productFeedback(controller, id: destinationId)
+        lifetimes.register(destination) { [weak controller, weak trend, weak feedback] in
+            feedback?.leave()
             controller?.leave()
             trend?.leave()
             trade?.pageLeft(destinationId)
@@ -214,6 +212,7 @@ final class AppSearch: ObservableObject {
         }
         let page = ProductPageConfig(controller: controller, texts: texts)
         page.priceTrend = trend
+        page.feedback = feedback
         page.purchase = purchase
         page.pendingTrack = orders?.pendingSlot(for: destination, purchase: purchase, trade: trade)
         let router = router
@@ -249,5 +248,62 @@ final class AppSearch: ObservableObject {
             page.canShare = share.shareable
             page.onShare = { product in share.open(from: product, origin: destinationId) }
         }
+    }
+}
+
+extension AppSearch {
+    private func priceTrend(_ controller: ProductDetailController) -> PriceTrendController {
+        PriceTrendController(api: client, platform: controller.platform,
+                             productKey: controller.productKey) { [client, privacy, readable] in
+            guard privacy.state.decision == .consented, readable() else { return nil }
+            return client.currentOwnership(credentialsReadable: false).sessionOnly
+        }
+    }
+
+    /// 缺省开启，服务端明确关停时隐藏入口并作废打开的反馈。
+    static func feedbackEnabled(features: String?) -> Bool {
+        guard let features else { return true }
+        guard let raw = try? JSONSerialization.jsonObject(with: Data(features.utf8)) as? [String: Any] else {
+            return false
+        }
+        guard let values = raw["flags"] else { return true }
+        guard let flags = values as? [String: Any] else { return false }
+        guard let value = flags["product_feedback"] else { return true }
+        guard let flag = value as? NSNumber, CFGetTypeID(flag) == CFBooleanGetTypeID() else { return false }
+        return flag.boolValue
+    }
+
+    private func productFeedback(_ detail: ProductDetailController, id: UUID) -> ProductFeedbackController {
+        let feedback = ProductFeedbackController(
+            api: client, config: config,
+            currentOwner: { [weak self] in
+                guard let self, privacy.state.decision == .consented, readable(),
+                      Self.feedbackEnabled(features: config.store.value(key: "features")) else { return nil }
+                return client.currentOwnership(credentialsReadable: true)
+            },
+            currentQuote: { [weak detail, texts] in
+                guard let detail, let product = detail.snapshot.product,
+                      product["platform"] as? String == detail.platform,
+                      product["product_key"] as? String == detail.productKey else { return nil }
+                let card = ProductCardMapper.map(product, texts: texts.text, buyEnabled: detail.canBuy)
+                let data = ProductCardMapper.applyPurchaseStatus(
+                    card.data, statusRaw: detail.snapshot.purchase.rawValue, texts: texts.text
+                )
+                return ProductFeedbackQuote(
+                    product: product, showingSingleRebate: data.rebate.kind == .amount && !data.rebateNotLaunched
+                )
+            }
+        )
+        feedback.applyRefresh = { [weak detail] fresh, quote in
+            detail?.updateProduct { current in
+                guard current["link_id"] as? String == quote.linkId else { return current }
+                return fresh
+            }
+        }
+        feedback.onSent = { [weak self] in
+            guard let self, router.path.last?.id == id else { return }
+            toast = CouliToastMessage(texts.text("feedback.sent"))
+        }
+        return feedback
     }
 }

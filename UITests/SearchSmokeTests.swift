@@ -9,7 +9,7 @@ final class SearchSmokeTests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private func launch(_ extra: [String] = []) -> XCUIApplication {
+    func launch(_ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments += [
             "-CouliPrivacyPreset", "consented", "-CouliFakeLoginServer", "-CouliUpdateReset", "1",
@@ -20,12 +20,12 @@ final class SearchSmokeTests: XCTestCase {
         return app
     }
 
-    private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {
+    func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {
         app.descendants(matching: .any)[id].firstMatch
     }
 
     /// 首页搜索框 → Search，输入关键词并搜索，等第一张卡（或给定元素）出现。
-    private func search(_ app: XCUIApplication, _ keyword: String, waitFor id: String = "search.card.0") {
+    func search(_ app: XCUIApplication, _ keyword: String, waitFor id: String = "search.card.0") {
         if !app.textFields["search.field"].exists {
             element(app, "home.search").tap()
         }
@@ -76,7 +76,7 @@ final class SearchSmokeTests: XCTestCase {
         }
     }
 
-    private func save(_ app: XCUIApplication, _ name: String) {
+    func save(_ app: XCUIApplication, _ name: String) {
         let shot = app.screenshot()
         let attachment = XCTAttachment(screenshot: shot)
         attachment.name = name
@@ -263,7 +263,7 @@ final class SearchSmokeTests: XCTestCase {
     }
 }
 
-private extension SearchSmokeTests {
+extension SearchSmokeTests {
     func openCard(_ app: XCUIApplication, _ index: Int) {
         let card = element(app, "search.card.\(index)")
         reveal(app, card, relativeY: 0.1) // 与 tapCardBody 的点击位置一致

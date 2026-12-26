@@ -31,6 +31,14 @@ enum JSON {
         return number.boolValue
     }
 
+    // NSNumber 会把布尔值和浮点数桥接成整数。金额只接受未溢出的 JSON 整数。
+    static func nonnegativeFen(_ value: Any?) -> Int64? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+              !["d", "f"].contains(String(cString: number.objCType)),
+              let amount = Int64(number.stringValue), amount >= 0 else { return nil }
+        return amount
+    }
+
     /// 真正的 JSON 整数（不把布尔、小数当整数）。
     static func int64(_ value: Any?) -> Int64? {
         guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else {

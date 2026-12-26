@@ -130,7 +130,8 @@ final class DebugFakeLoginServer: URLProtocol {
         // APP-08：订单场景（DebugFakeOrders）先于其他场景；offline 开关时按传输失败结束（断网演示）。
         // APP-11v-b：首页视觉「网络失败」场景的剪贴板 parse 按断网结束（传输失败），与订单断网同一出口
         // APP-13s：分享（DebugFakeShare）同一出口；「回包丢失」按断网结束（服务端已建好记录，同键重试重放）
-        if let orders = DebugFakeShare.reply(for: request)
+        if let orders = DebugFakeFeedback.reply(request, body: body)
+            ?? DebugFakeShare.reply(for: request)
             ?? DebugHomeVisual.parseReply(method: request.httpMethod ?? "GET", path: path, query: query) {
             answerOrders(orders)
             return
