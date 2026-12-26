@@ -289,7 +289,7 @@ private extension ConfigStore {
     }
 
     func loadLKG() {
-        guard let text = try? readFile(), let file = LKGFile.decode(text) else {
+        guard let text = try? readFile(), let file = LKGFile.decode(text, verify: verifiedOrigins) else {
             freshness = nil
             lkg = nil
             lastGoodPatterns = nil
@@ -300,15 +300,15 @@ private extension ConfigStore {
         lkg = Layer(document: file.document, etag: file.etag)
         lastGoodPatterns = file.lastGoodPatterns ?? file.document.value(at: "link_patterns")
             .flatMap(ConfigResolver.completePatterns)
-        // 带完整 bridge_origins_last_good 的 LKG 是本 App 验过后才写的，直接用；没有（升级前的旧 LKG）或形状不完整时
-        // 用 LKG 文档现验一次（不带上次可用），通过才用，否则为空。
-        lastGoodOrigins = file.lastGoodOrigins ?? verifiedOrigins(file.document, lastGoodVersion: nil)
+        // 解码时在当前运行环境复验，旧缓存的明文名单和版本号不直接生效。
+        lastGoodOrigins = file.lastGoodOrigins
     }
 
     /// 用注入的验签闭包验一份文档的 bridge_origins；通过返回新的上次可用，不通过为 nil。
     func verifiedOrigins(_ document: ConfigDocument, lastGoodVersion: Int?) -> BridgeOriginsLastGood? {
-        verifyBridgeOrigins(document.object, lastGoodVersion)
-            .map { BridgeOriginsLastGood(version: $0.version, origins: $0.origins) }
+        guard let accepted = verifyBridgeOrigins(document.object, lastGoodVersion),
+              let jws = BridgeOriginsLastGood.signedValue(document) else { return nil }
+        return BridgeOriginsLastGood(version: accepted.version, origins: accepted.origins, jws: jws)
     }
 
     func fetch(ifNoneMatch: String?) {

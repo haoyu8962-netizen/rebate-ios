@@ -6,7 +6,7 @@ import Foundation
 public extension ConfigStore {
     /// 可信 H5 源（N-22）：上次可用（验签通过）的 bridge_origins 白名单的 origins；没有为 `[]`。
     /// - 200 新配置：用当前上次可用的 version 验新文档，通过才替换；不通过保留原值（失败值不写成上次可用，AC-S1-180 ②）。
-    /// - 冷启动：LKG 带完整 `bridge_origins_last_good` 直接用；没有或形状不完整时用 LKG 文档现验，通过才用。
+    /// - 冷启动：上次可用的签名原文及 LKG 文档均按当前环境、公钥复验，不使用落盘的明文版本和域名。
     /// - 304、拉取失败：不变（不重新验签）；切换环境：清空。包内默认配置不验（占位 jws 必然验不过）→ 空。
     /// 变化随生效文档的变化经 `observe` 通知。
     var trustedOrigins: [String] {
@@ -19,32 +19,31 @@ public extension ConfigStore {
     }
 }
 
-/// 上次可用白名单（LKG 文件字段 `bridge_origins_last_good: {"version": n, "origins": [...]}`）。
+/// 明文字段仅用于兼容旧版本。当前版本只接受验签器从签名原文还原的内容。
 struct BridgeOriginsLastGood {
     let version: Int
     let origins: [String]
+    let jws: String
 
     var object: [String: Any] {
-        ["version": version, "origins": origins]
+        ["version": version, "origins": origins, "jws": jws]
     }
 
-    /// 形状完整（version 为 ≥ 0 的整数、origins 为非空字符串数组）才算；否则 nil（按没有处理，回落现验）。
-    static func decode(_ value: Any?) -> BridgeOriginsLastGood? {
-        guard let object = value as? [String: Any],
-              let number = object["version"] as? NSNumber,
-              CFGetTypeID(number) != CFBooleanGetTypeID(), !CFNumberIsFloatType(number),
-              let items = object["origins"] as? [Any], !items.isEmpty
-        else {
-            return nil
+    static func signedValue(_ document: ConfigDocument) -> String? {
+        (document.object["bridge_origins"] as? [String: Any])?["jws"] as? String
+    }
+
+    /// 新文档可能只有其他配置生效，可信来源仍沿用上次验证成功的一份。
+    /// 先还原已签名的版本基准，再按线上更新规则验不同的文档，避免离线时版本倒退。
+    static func restore(_ saved: Any?, document: ConfigDocument,
+                        verify: (ConfigDocument, Int?) -> BridgeOriginsLastGood?) -> BridgeOriginsLastGood? {
+        guard let jws = (saved as? [String: Any])?["jws"] as? String, !jws.isEmpty,
+              jws != signedValue(document) else {
+            return verify(document, nil)
         }
-        let version = number.intValue
-        let origins = items.compactMap { $0 as? String }
-        guard version >= 0, number.compare(NSNumber(value: version)) == .orderedSame,
-              origins.count == items.count
-        else {
-            return nil
-        }
-        return BridgeOriginsLastGood(version: version, origins: origins)
+        let previous = ConfigDocument(object: ["bridge_origins": ["jws": jws]])
+        let baseline = verify(previous, nil)
+        return verify(document, baseline?.version) ?? baseline
     }
 }
 
@@ -73,19 +72,22 @@ struct LKGFile {
         return ConfigDocument.encode(object)
     }
 
-    static func decode(_ text: String?) -> LKGFile? {
+    static func decode(_ text: String?, verify: (ConfigDocument, Int?) -> BridgeOriginsLastGood?) -> LKGFile? {
         guard let root = ConfigDocument.parse(text),
               root.object["v"] as? Int == version,
               let data = root.object["data"] as? [String: Any]
         else {
             return nil
         }
+        let document = ConfigDocument(object: data)
         return LKGFile(
-            document: ConfigDocument(object: data),
+            document: document,
             etag: root.object["etag"] as? String,
             savedAt: ConfigFreshness.positiveInteger(root.object["saved_at"]) ?? 0,
             lastGoodPatterns: root.object["link_patterns_last_good"].flatMap(ConfigResolver.completePatterns),
-            lastGoodOrigins: BridgeOriginsLastGood.decode(root.object["bridge_origins_last_good"])
+            lastGoodOrigins: BridgeOriginsLastGood.restore(
+                root.object["bridge_origins_last_good"], document: document, verify: verify
+            )
         )
     }
 }

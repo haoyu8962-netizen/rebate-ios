@@ -35,10 +35,10 @@ final class ConfigStoreBridgeOriginsTests: XCTestCase {
     private let originB = "https://b.example.test:8443"
 
     private func makeHarness(file: MemoryFile = MemoryFile(), env: String = "test",
-                             bundled: String = DefaultConfig.json) -> Harness {
+                             bundled: String = DefaultConfig.json, keys supplied: ConfigSignKeys? = nil) -> Harness {
         let fetcher = ManualFetcher()
         let log = VerifyLog()
-        let keys = signer.keys
+        let keys = supplied ?? signer.keys
         let store = ConfigStore(
             readFile: file.read, writeFile: file.write,
             fetcher: { etag, done in fetcher.calls.append((etag, done)) },
@@ -72,6 +72,7 @@ final class ConfigStoreBridgeOriginsTests: XCTestCase {
         let saved = try XCTUnwrap(lastGood(in: harness.file), "LKG 文件缺 bridge_origins_last_good")
         XCTAssertEqual(saved["version"] as? Int, 3)
         XCTAssertEqual(saved["origins"] as? [String], [originA])
+        XCTAssertNotNil(saved["jws"] as? String)
         XCTAssertEqual(seen.last, [originA], "白名单变化要通知订阅者")
         token.cancel()
     }
@@ -138,10 +139,12 @@ final class ConfigStoreBridgeOriginsTests: XCTestCase {
 
     func testColdStartUsesPersistedLastGood() throws {
         let file = MemoryFile()
-        file.value = try lkgText(data: placeholderData, lastGood: ["version": 7, "origins": [originA]])
+        // #24 test-change FU-IOS-N22-S3：冷启动时复验保留的签名文档，版本回退以验过的版本为准。
+        let proof = try signer.jws(version: 7, origins: [originA])
+        file.value = try lkgText(data: placeholderData, lastGood: ["version": 7, "origins": [originA], "jws": proof])
         let harness = makeHarness(file: file)
         harness.store.onColdStart()
-        XCTAssertEqual(harness.store.trustedOrigins, [originA], "带字段的 LKG 应直接可用")
+        XCTAssertEqual(harness.store.trustedOrigins, [originA], "有签名且复验通过的 LKG 应离线可用")
         XCTAssertEqual(harness.store.trustedOriginsVersion, 7)
         try harness.respond(ok(try document("m1", version: 6, origins: [originB])))
         XCTAssertEqual(try XCTUnwrap(harness.log.lastGoodVersions.last), 7, "回退基准应是 LKG 里的 version")
@@ -243,6 +246,58 @@ final class ConfigStoreBridgeOriginsTests: XCTestCase {
         harness.store.onForeground()
         try harness.respond(ConfigReply(kindRaw: ConfigReply.failure, bodyJson: nil, etag: nil))
         XCTAssertEqual(harness.store.trustedOrigins, [originA], "拉取失败改了白名单")
+    }
+}
+
+// MARK: - FU-IOS-N22-S3
+
+extension ConfigStoreBridgeOriginsTests {
+    func testColdStartOnlyUsesVerifiedOriginsAndVersion() throws {
+        let file = MemoryFile()
+        let proof = try signer.jws(version: 9, origins: [originA])
+        let old = try object(try document("older", version: 8, origins: [originB]))
+        file.value = try lkgText(data: old, lastGood: ["version": 1, "origins": [originB], "jws": proof])
+        let harness = makeHarness(file: file)
+        harness.store.onColdStart()
+        XCTAssertEqual(harness.store.trustedOrigins, [originA])
+        XCTAssertEqual(harness.store.trustedOriginsVersion, 9)
+        XCTAssertEqual(harness.log.lastGoodVersions, [nil, 9])
+    }
+
+    func testColdStartPlaintextIsNeverEnoughAndRefreshRecovers() throws {
+        let file = MemoryFile()
+        file.value = try lkgText(data: placeholderData, lastGood: ["version": 7, "origins": [originA]])
+        let harness = makeHarness(file: file)
+        harness.store.onColdStart()
+        XCTAssertTrue(harness.store.trustedOrigins.isEmpty)
+        XCTAssertNil(harness.store.trustedOriginsVersion)
+        try harness.respond(ok(try document("now", version: 10, origins: [originB])))
+        let next = makeHarness(file: file)
+        next.store.onColdStart()
+        XCTAssertEqual(next.store.trustedOrigins, [originB])
+        XCTAssertEqual(next.log.lastGoodVersions, [nil], "同一份签名只验一次")
+    }
+
+    func testPersistedProofCannotMoveAcrossEnvironmentsOrSurviveRemovedKeys() throws {
+        let saved = try acceptedHarness(version: 3, origins: [originA])
+        let changed = makeHarness(file: saved.file, env: "staging")
+        changed.store.onColdStart()
+        XCTAssertNil(changed.store.trustedOriginsVersion)
+        XCTAssertEqual(changed.store.trustedOrigins, [])
+        let refreshed = makeHarness(file: saved.file, keys: ConfigSignKeys.parse(""))
+        refreshed.store.onColdStart()
+        XCTAssertNil(refreshed.store.trustedOriginsVersion)
+        XCTAssertTrue(refreshed.store.trustedOrigins.isEmpty)
+    }
+
+    func testLegacyFileRetainsSignedDocumentWhenNewProofIsMissing() throws {
+        let file = MemoryFile()
+        let data = try object(try document("legacy", version: 4, origins: [originA]))
+        file.value = try lkgText(data: data, lastGood: ["version": 5, "origins": [originB]])
+        let harness = makeHarness(file: file)
+        harness.store.onColdStart()
+        XCTAssertEqual(harness.store.trustedOrigins, [originA])
+        XCTAssertEqual(harness.store.trustedOriginsVersion, 4)
     }
 }
 

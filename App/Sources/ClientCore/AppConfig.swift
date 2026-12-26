@@ -196,9 +196,20 @@ final class AppConfig: ObservableObject {
 enum AppConfigLog {
     static let logger = Logger(subsystem: "com.couli.app", category: "config")
 
-    /// bridge_origins 验签不过（N-22）：只写 reason、kid（截到 64 个字符）与运行环境。
+    /// 仅记录公开标识中的 ASCII 字母数字、点、下划线和连字符，不把原始头或控制符写入系统日志。
+    static func publicKeyLabel(_ kid: String?) -> String {
+        guard let kid, !kid.isEmpty else { return "-" }
+        let label = kid.utf8.prefix(64).map { byte -> UInt8 in
+            switch byte {
+            case 45, 46, 48...57, 65...90, 95, 97...122: byte
+            default: 95
+            }
+        }
+        return String(bytes: label, encoding: .utf8) ?? "-"
+    }
+
     static func originsRejected(reason: String, kid: String?, env: String) {
-        let kidText = kid.map { String($0.prefix(64)) } ?? "-"
+        let kidText = publicKeyLabel(kid)
         let detail = "reason=\(reason) kid=\(kidText) env=\(env)"
         logger.warning("config: bridge_origins rejected \(detail, privacy: .public)")
     }
