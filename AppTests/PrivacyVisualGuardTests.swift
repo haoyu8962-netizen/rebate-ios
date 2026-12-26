@@ -45,9 +45,10 @@ final class PrivacyVisualGuardTests: XCTestCase {
         // #24 test-change：注册后补报首启同意，撤回前作废补报，收集清单改用契约的 collect_list。
         // #24 test-change：网页客服入口增加并发与归属核对，退出后旧回调不再弹窗。链接、资金和隐私页面不变，见 WebSupportLifetimeTests。
         // #24 test-change：同意记录按送审稿次与正式文档隔离，送审稿不触发正式同意补报。见 PrivacyDocumentContextTests。
+        // #24 test-change：失败回滚使用上次生效的偏好时刻，保留原有的界面和业务顺序。
         let pinned: [String: String] = [
             "Packages/Core/Sources/MeCore/PrivacyCenterController.swift":
-                "169c0fd5898e35114c258a9c3f024c74485a75b30cb2b4a99895fb46b7c63472",
+                "7d0c084646a4d47ddd6579d78aef19f6882ae64505b30edda4a4b645172ab7d2",
             "Packages/Core/Sources/MeCore/PrivacyCenterView.swift":
                 "3ca4c944c2124cc61183e81709ed26f067b98a4519a680c2696fbc2aa1554dd8",
             "Packages/Core/Sources/MeCore/AboutController.swift":

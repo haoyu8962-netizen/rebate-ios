@@ -120,7 +120,7 @@ public final class PrivacyCenterController: ObservableObject {
         let toggle = PersonalizationToggle(
             on: on, previous: deps.local.map { !$0.personalizationOffNow } ?? state.personalizationOn,
             // 已知小概率：切换时本机读不出切换时刻（nil）而随后写成功，失败回滚会把真实时刻写成 0（D10-1847 认，不改）
-            serial: deps.personalization.toggled(), previousAt: deps.local?.personalizationChangedAt
+            serial: deps.personalization.toggled(), previousAt: deps.local?.activePersonalizationChangedAt
         )
         deps.local?.setPersonalization(on, now: now)
         state.personalizationOn = on

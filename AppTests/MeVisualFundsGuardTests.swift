@@ -55,6 +55,7 @@ final class MeVisualFundsGuardTests: XCTestCase {
         // #24 test-change：仅为个性化偏好增加版本与回写检查，通知条与资产字段无变化。
         // #24 test-change：BR-ID-04 增加登录方式枚举与本机读写，保留通知、资产和个性化设置原有逻辑。
         // #24 test-change：网页客服入口增加并发与归属核对，退出后旧回调不再弹窗。链接、资金和隐私页面不变，见 WebSupportLifetimeTests。
+        // #24 test-change：分开持久化切换时刻与内存中的有效时刻，磁盘失败时分别测试，资产展示未改。
         let pinned: [String: String] = [
             "Packages/Core/Sources/MeCore/MeView.swift":
                 "6be108e275b39b7bc61e875e7adc4f3ad496a31f5eb6becb18fa8f6f84bb9ef9",
@@ -63,7 +64,7 @@ final class MeVisualFundsGuardTests: XCTestCase {
             "Packages/Core/Sources/MeCore/MePresentation.swift":
                 "3e51563efb9e7aee25f7ed5c0d4fc3883110b080c96d8f3172cc0fc223ae0609",
             "Packages/Core/Sources/MeCore/MeLocalStore.swift":
-                "8fd2c7dbe8c51809fd96d0786cfde4180b81b5bfe5571d4503a5000306647bef",
+                "1208789c279f22f4796f6731bf823ea0a20e295befdf82e51ae8250fc3d797f5",
             "Packages/Core/Sources/MeCore/PushReportPolicy.swift":
                 "8823ef5d27bb49952aee206bc09ac064c1c0114edf86554d5d8031db66c4200a",
             "Packages/Core/Sources/MeCore/CustomerServiceEntry.swift":

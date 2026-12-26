@@ -139,8 +139,14 @@ public final class MeLocalStore: @unchecked Sendable {
         return value
     }
 
+    /// 与 personalizationOn 同一口径，只反映已写入磁盘的记录。
     public var personalizationChangedAt: Int64? {
-        unsavedSwitch ?? number(Self.keyPersonalizationAt)
+        number(Self.keyPersonalizationAt)
+    }
+
+    /// 与当前请求头配套。写入失败时仍保留用户在本进程中实际切换的时间。
+    public var activePersonalizationChangedAt: Int64? {
+        unsavedSwitch ?? personalizationChangedAt
     }
 
     /// 切换个性化（本机先保存，用户意愿优先，brief §2.5）；返回是否落盘。网络头按新值立即生效（落盘失败也生效，本进程内）。

@@ -71,6 +71,23 @@ final class PersonalizationLoginTests: MeTestCase {
         XCTAssertEqual(fixture.local.guideClosedAt, 9)
     }
 
+    func testUnsavedSwitchAndLoginHeaderUseSameChoiceAndTime() async throws {
+        let fixture = make(account: nil)
+        let local = fixture.local
+        XCTAssertTrue(local.setPersonalization(true, now: 1))
+        fixture.localFile.failWrite = true
+        defer { fixture.localFile.failWrite = false }
+        XCTAssertFalse(local.setPersonalization(false, now: timestamp))
+        XCTAssertTrue(local.personalizationOn)
+        XCTAssertEqual(local.personalizationChangedAt, 1)
+        XCTAssertTrue(local.personalizationOffNow)
+        XCTAssertEqual(local.activePersonalizationChangedAt, timestamp)
+        let body = try await logIn(fixture, off: nil)
+        let preference = try XCTUnwrap(body["personalization"] as? [String: Any])
+        XCTAssertEqual(preference["off"] as? Bool, true)
+        XCTAssertEqual(preference["switched_at"] as? String, "2023-11-14T22:13:20.123Z")
+    }
+
     func testRestrictedLoginNeverSendsOrAppliesPreferences() async throws {
         let fixture = make(account: nil)
         XCTAssertTrue(fixture.local.setPersonalization(false, now: timestamp))

@@ -167,15 +167,24 @@ final class HomePageApiLockTests: XCTestCase {
     func testCodeCountdownSubstitutesN() throws {
         XCTAssertEqual(DefaultTexts.text("login.code.countdown"), "{n} 秒后可重新获取", "前提：新锁的契约文案")
         XCTAssertEqual(LoginDraftTexts.format("login.code.countdown", ["n": "59"]), "59 秒后可重新获取")
-        for path in [
-            "Packages/Features/Sources/Login/LoginView+Code.swift",
-            "Packages/Features/Sources/Login/BindPhoneView+Fields.swift",
-            "Packages/Features/Sources/Wallet/StepUpSheet.swift",
-        ] {
-            let text = try SourceScan.read(path)
-            XCTAssertNil(text.range(of: "\"sec\""), "\(path) 仍按 sec 代入倒计时")
-            XCTAssertNotNil(text.range(of: "\"n\""), "\(path) 没有按 n 代入倒计时")
+        // #24 test-change：APP-17 两个入口共用 LoginWaitCopy，逐一检查接线，再检查实际插值点。
+        let login = "Packages/Features/Sources/Login/"
+        let callers = [
+            ("LoginView+Code.swift", "LoginWaitCopy.format(seconds: remaining, first: model.step == .phone"),
+            ("BindPhoneView+Fields.swift", "LoginWaitCopy.format(seconds: remaining, first: false"),
+        ]
+        for (path, invocation) in callers {
+            let text = try SourceScan.read(login + path)
+            XCTAssertFalse(text.contains("\"sec\""))
+            XCTAssertTrue(text.contains(invocation), path)
         }
+        let formatter = try SourceScan.read(login + "LoginPieces.swift")
+        XCTAssertTrue(formatter.contains("LoginKeys.codeCountdown"))
+        XCTAssertTrue(formatter.contains(#"texts.format(key, ["n": String(max(0, seconds))])"#))
+        XCTAssertFalse(formatter.contains("\"sec\""))
+        let stepUp = try SourceScan.read("Packages/Features/Sources/Wallet/StepUpSheet.swift")
+        XCTAssertTrue(stepUp.contains("\"n\""))
+        XCTAssertFalse(stepUp.contains("\"sec\""))
     }
 
     /// 包内 withdraw.sla_text 随新锁为 BR-TEXT-07 原文（服务端不下发时资金页显示的时效句）。

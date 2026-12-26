@@ -7,7 +7,7 @@ extension AppMe {
     func loginPreference() -> LoginPersonalization? {
         guard privacy.routerPrivacy == .consented, credentialsReadable(),
               client.isolatedSessionScope == nil else { return nil }
-        let switchedAt = local.personalizationChangedAt
+        let switchedAt = local.activePersonalizationChangedAt
         let revision = local.personalizationRevision
         return LoginPersonalization(off: local.personalizationOffNow,
                                     switchedAt: switchedAt) { [weak self] off, saved in
