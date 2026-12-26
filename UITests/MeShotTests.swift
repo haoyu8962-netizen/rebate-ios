@@ -292,6 +292,36 @@ extension MeShotTests {
         XCTAssertTrue(element(app, "settings.logout").waitForExistence(timeout: 10))
     }
 
+    func testChangePhoneDonePreservesDigitsAndRequiresExplicitActions() {
+        let app = openPhoneChange()
+        defer { app.terminate() }
+        let primary = app.buttons["phoneChange.primary"]
+        func edit(_ key: String, _ text: String) {
+            let field = app.textFields[key]
+            XCTAssertTrue(field.waitForExistence(timeout: 6))
+            field.tap()
+            field.typeText(text)
+            let done = app.buttons["input.keyboard.done"]
+            XCTAssertTrue(done.waitForExistence(timeout: 5))
+            XCTAssertEqual(done.label, "完成")
+            XCTAssertLessThanOrEqual(primary.frame.maxY, done.frame.minY)
+            XCTAssertTrue(done.isHittable)
+            done.tap()
+            UIWait.until("换号页完成只收起键盘", ceiling: 5) { !app.keyboards.firstMatch.exists && !done.exists }
+            XCTAssertTrue(field.exists)
+            XCTAssertFalse(element(app, "phoneChange.done").exists)
+        }
+        edit("phoneChange.oldCode", "123456")
+        XCTAssertTrue(primary.isEnabled)
+        primary.tap()
+        edit("phoneChange.newPhone", "13900001234")
+        XCTAssertFalse(primary.isEnabled)
+        tap(app, "phoneChange.getCode")
+        edit("phoneChange.newCode", "123456")
+        XCTAssertTrue(primary.isEnabled)
+        XCTAssertFalse(element(app, "phoneChange.done").exists)
+    }
+
     func testChangePhoneBackDoesNotSubmit() {
         let app = verifyOldPhone()
         let phone = app.textFields["phoneChange.newPhone"]

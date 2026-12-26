@@ -30,11 +30,13 @@ struct PhoneChangeView: View {
                     .padding([.horizontal, .bottom], CouliSpacing.s4)
                     .meContentWidth()
                 }
+                .scrollDismissesKeyboard(.interactively)
                 bottomBar(state, actions, safeBottom: proxy.safeAreaInsets.bottom)
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("phoneChange.page")
+        .couliNumericKeyboardDone(texts.text("login.keyboard.done"), active: focus != nil) { focus = nil }
         .couliDialog(isPresented: state.dialog != nil) {
             dialog(state.dialog ?? .unavailable(id: 0), actions)
         }
@@ -126,15 +128,20 @@ struct PhoneChangeView: View {
                 locked: state.submitting, identifier: "phoneChange.newPhone", onClear: { actions.newPhone("") }
             ))
         } else {
-            TextField(texts.text("phone_change.new_label"), text: phone)
-                .couliFont(.body, monospacedDigits: true)
-                .focused($focus, equals: .newPhone)
-                .accessibilityLabel(Text(verbatim: texts.text("phone_change.new_label")))
-                .accessibilityHint(Text(verbatim: error ?? ""))
-                .accessibilityIdentifier("phoneChange.newPhone")
-                .padding(.horizontal, CouliSpacing.s3)
-                .frame(maxWidth: .infinity, minHeight: CouliHitTarget.minimum)
-                .background(fieldBorder(error: error != nil, focused: focus == .newPhone))
+            let label = texts.text("phone_change.new_label")
+            CouliTextField.phoneInput(
+                label,
+                text: phone,
+                prompt: Text(verbatim: label).foregroundColor(CouliColor.textSecondary)
+            )
+            .couliFont(.body, monospacedDigits: true)
+            .focused($focus, equals: .newPhone)
+            .accessibilityLabel(Text(verbatim: texts.text("phone_change.new_label")))
+            .accessibilityHint(Text(verbatim: error ?? ""))
+            .accessibilityIdentifier("phoneChange.newPhone")
+            .padding(.horizontal, CouliSpacing.s3)
+            .frame(maxWidth: .infinity, minHeight: CouliHitTarget.minimum)
+            .background(fieldBorder(error: error != nil, focused: focus == .newPhone))
         }
     }
 
@@ -161,18 +168,21 @@ struct PhoneChangeView: View {
 
     private func codeField(_ code: String, field: PhoneChangeField, spoken: String, error: String?,
                            onChange: @escaping @MainActor @Sendable (String) -> Void) -> some View {
-        TextField(texts.text("bind_phone.code.placeholder"), text: Binding(get: { code }, set: onChange))
-            .couliFont(.body, monospacedDigits: true)
-            .keyboardType(.numberPad)
-            .textContentType(.oneTimeCode)
-            .focused($focus, equals: field)
-            .accessibilityLabel(Text(verbatim: texts.text("step_up.code_label")))
-            .accessibilityValue(Text(verbatim: spoken))
-            .accessibilityHint(Text(verbatim: error ?? ""))
-            .accessibilityIdentifier(field == .oldCode ? "phoneChange.oldCode" : "phoneChange.newCode")
-            .padding(.horizontal, CouliSpacing.s3)
-            .frame(maxWidth: .infinity, minHeight: CouliHitTarget.minimum)
-            .background(fieldBorder(error: error != nil, focused: focus == field))
+        let prompt = Text(verbatim: texts.text("bind_phone.code.placeholder")).foregroundColor(CouliColor.textSecondary)
+        return TextField(text: Binding(get: { code }, set: onChange), prompt: prompt) {
+            Text(verbatim: texts.text("step_up.code_label"))
+        }
+        .couliFont(.body, monospacedDigits: true)
+        .keyboardType(.numberPad)
+        .textContentType(.oneTimeCode)
+        .focused($focus, equals: field)
+        .accessibilityLabel(Text(verbatim: texts.text("step_up.code_label")))
+        .accessibilityValue(Text(verbatim: spoken))
+        .accessibilityHint(Text(verbatim: error ?? ""))
+        .accessibilityIdentifier(field == .oldCode ? "phoneChange.oldCode" : "phoneChange.newCode")
+        .padding(.horizontal, CouliSpacing.s3)
+        .frame(maxWidth: .infinity, minHeight: CouliHitTarget.minimum)
+        .background(fieldBorder(error: error != nil, focused: focus == field))
     }
 
     // MARK: - 底部主按钮栏（键盘弹起时随栏上移）
