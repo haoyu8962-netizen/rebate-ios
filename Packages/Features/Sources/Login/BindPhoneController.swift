@@ -20,6 +20,7 @@ public struct BindPhoneHooks {
     /// 左上角返回：出栈本实例（未绑定离开的待办恢复由 App 在出栈的同步出口统一处理）。
     public var back: (UUID) -> Void = { _ in }
     /// 统一客服出口（44001 申诉、30414）。
+    public var smsHelp: (UUID) -> Void = { _ in }
     public var contactService: () -> Void = {}
     /// 读屏播报（App 接 UIAccessibility；测试记下）。
     public var announce: (String) -> Void = { _ in }
@@ -78,6 +79,7 @@ public final class BindPhoneController: ObservableObject {
     let texts: LoginTexts
     let hooks: BindPhoneHooks
 
+    @Published public internal(set) var enteringCode = false
     @Published public internal(set) var phone = ""
     @Published public internal(set) var code = "" {
         didSet {
@@ -221,6 +223,7 @@ public final class BindPhoneController: ObservableObject {
         ticker?.cancel()
         ticker = nil
         phone = ""
+        enteringCode = false
         code = ""
         dialog = nil
         pending = nil
@@ -243,69 +246,6 @@ public final class BindPhoneController: ObservableObject {
             guard let self, outcome == .bound(true) else { return }
             boundArrived(.resumeOnly)
         }
-    }
-
-    // MARK: - 输入
-
-    var normalizedPhone: String? {
-        PhoneNumber.normalize(phone).normalized
-    }
-
-    public func setPhone(_ value: String) {
-        guard alive, value != phone else { return }
-        phone = value
-        phoneError = nil
-        formGen += 1
-        // 换号：旧号码的并号凭据随弹窗作废（R1-05）
-        if case .merge = dialog {
-            dialog = nil
-        }
-        // 换号：旧号码的倒计时结束不播报（共性第 17 条）；新号码按自己的截止时间显示
-        if let armed = armedEnd, armed.phone != normalizedPhone {
-            armedEnd = nil
-        }
-        now = service.clock()
-        restartTicker()
-    }
-
-    public func clearPhone() {
-        setPhone("")
-    }
-
-    public func setCode(_ value: String) {
-        guard alive else { return }
-        let clean = CodeInput.sanitize(value)
-        guard clean != code else { return }
-        code = clean
-        codeError = nil
-    }
-
-    // MARK: - 显示
-
-    /// 当前号码距可以再发码还有几秒（倒计时或 42901）。
-    public var resendRemaining: Int {
-        guard let phone = normalizedPhone else { return 0 }
-        return service.smsRemainingSec(owner, phone: phone, now: now)
-    }
-
-    public var canSendCode: Bool {
-        alive && !sending && resendRemaining == 0 && pending == nil && dialog == nil
-    }
-
-    /// 【绑定】可点：号码合法、6 位码齐全、没有待确认、不在 phoneGate 禁用期、不在提交中。
-    public var canSubmit: Bool {
-        alive && normalizedPhone != nil && CodeInput.accept(code)
-            .complete && !submitting && pending == nil && dialog == nil
-            && !pendingUnreadable && !service.writeGated(owner)
-    }
-
-    /// 待确认卡的【确认上一次提交】/【放弃上一次提交】可点：不在处理中、不在 phoneGate 禁用期（R1-03，与【绑定】同一禁用状态）。
-    public var pendingActionsEnabled: Bool {
-        alive && !pendingBusy && !service.writeGated(owner)
-    }
-
-    public var inputsLocked: Bool {
-        pending != nil
     }
 
     func text(_ key: String) -> String {

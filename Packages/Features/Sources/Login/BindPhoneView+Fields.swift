@@ -5,31 +5,63 @@ import SwiftUI
 extension BindPhoneView {
     // MARK: - 表单
 
-    var formCard: some View {
+    var phoneStep: some View {
         VStack(alignment: .leading, spacing: CouliSpacing.s4) {
+            if !dynamicTypeSize.isAccessibilitySize {
+                phoneNotes
+            }
+            if let card = controller.pending {
+                BindPendingCardView(card: card, controller: controller, texts: texts)
+            }
             phoneField
-            codeField
+                .couliCard()
+                .keyboardPrimaryAnchor(Self.fieldAnchor, extends: KeyboardPrimary.margin)
+            if controller.resendRemaining > 0 {
+                Text(verbatim: countdown)
+                    .couliFont(.footnote, monospacedDigits: true)
+                    .foregroundColor(CouliColor.textSecondary)
+                    .accessibilityIdentifier("bindPhone.countdown")
+            }
+            if dynamicTypeSize.isAccessibilitySize {
+                phoneNotes
+            }
         }
-        .couliCard()
+        .padding(.top, CouliSpacing.s2)
+    }
+
+    @ViewBuilder private var phoneNotes: some View {
+        Text(verbatim: text("invite.bind_phone_guide.benefit"))
+            .couliFont(.body)
+            .foregroundColor(CouliColor.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+        mergeHint
+    }
+
+    private var mergeHint: some View {
+        HStack(alignment: .top, spacing: CouliSpacing.s2) {
+            CouliIconView(.info, size: CouliComponentMetric.iconMedium)
+                .foregroundColor(CouliColor.textSecondary)
+                .accessibilityHidden(true)
+            Text(verbatim: text("invite.bind_phone_guide.merge_hint"))
+                .couliFont(.body)
+                .foregroundColor(CouliColor.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(CouliSpacing.s3)
+        .background(
+            RoundedRectangle(cornerRadius: CouliRadius.button, style: .continuous).fill(CouliColor.backgroundMuted)
+        )
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("bindPhone.info")
     }
 
     var locked: Bool {
-        controller.inputsLocked
+        controller.inputsLocked || controller.submitting
     }
 
-    /// 粘贴带来的换行不进号码。
     static func singleLine(_ value: String) -> String {
         value.filter { !$0.isNewline }
-    }
-
-    func fieldBox(error: Bool) -> some View {
-        RoundedRectangle(cornerRadius: CouliRadius.button, style: .continuous)
-            .strokeBorder(error ? CouliColor.statusErrorText : (locked ? CouliColor.borderSubtle : CouliColor
-                    .borderControl))
-            .background(
-                RoundedRectangle(cornerRadius: CouliRadius.button, style: .continuous)
-                    .fill(locked ? CouliColor.backgroundMuted : CouliColor.backgroundSurface)
-            )
     }
 
     var phoneField: some View {
@@ -65,33 +97,72 @@ extension BindPhoneView {
         }
     }
 
-    var codeField: some View {
-        VStack(alignment: .leading, spacing: CouliSpacing.s2) {
-            Text(verbatim: text(LoginKeys.codeLabel))
-                .couliFont(.body)
-                .foregroundColor(CouliColor.textSecondary)
-                .accessibilityHidden(true)
-            // 窄屏、200% 字号放不下时「获取验证码 / N 秒后重新获取」换到输入下方（ViewThatFits），换成有描边的次按钮（D10-1223）；
-            // 框内的按钮字按最长的倒计时文案占宽，发码前后不换排法
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: CouliSpacing.s2) {
-                    codeInput
-                    Rectangle().fill(CouliColor.borderSubtle).frame(width: 1, height: CouliSpacing.s6)
-                        .accessibilityHidden(true)
-                    sendButton(boxed: true).fixedSize()
+    private var countdown: String {
+        LoginWaitCopy.format(seconds: controller.resendRemaining, first: false, texts: texts)
+    }
+
+    var bottomBar: some View {
+        Group {
+            if guided {
+                if dynamicTypeSize.isAccessibilitySize || controller.canReopenCode {
+                    VStack(spacing: CouliSpacing.s2) {
+                        advanceButton
+                        skipButton
+                    }
+                } else {
+                    HStack(spacing: CouliSpacing.s3) {
+                        skipButton
+                        advanceButton
+                    }
                 }
-                .background(fieldBox(error: controller.codeError != nil))
-                VStack(alignment: .leading, spacing: CouliSpacing.s2) {
-                    codeInput.background(fieldBox(error: controller.codeError != nil))
-                    sendButton(boxed: false)
-                }
+            } else {
+                advanceButton
             }
-            // 两种排法下这一块的下沿都是【获取验证码】的下沿；锚点挂在这里，不随 ViewThatFits 的候选重复出现
-            .background(GeometryReader { geometry in
-                Color.clear.preference(key: BindPhoneFieldRowWidthKey.self, value: geometry.size.width)
-            })
-            .onPreferenceChange(BindPhoneFieldRowWidthKey.self) { fieldRowWidth = $0 }
-            .keyboardPrimaryAnchor(Self.getCodeAnchor, extends: getCodeExtendsForTier)
+        }
+        .keyboardPinnedBar()
+        .onPreferenceChange(KeyboardBarTopKey.self) { barTop = $0 }
+    }
+
+    private var skipButton: some View {
+        CouliButton(text("invite.bind_phone_guide.skip"), kind: .secondary,
+                    isEnabled: !controller.submitting && !controller.pendingBusy, fillsWidth: true,
+                    action: controller.back)
+            .accessibilityIdentifier("bindPhone.skip")
+    }
+
+    private var advanceButton: some View {
+        CouliButton(
+            text(controller.canReopenCode ? LoginKeys.codeContinue : LoginKeys.getCode),
+            isLoading: controller.sending, isEnabled: controller.canAdvance,
+            fillsWidth: true, action: controller.advanceFromPhone
+        )
+        .overlay {
+            if !controller.canAdvance {
+                RoundedRectangle(cornerRadius: CouliRadius.button, style: .continuous)
+                    .strokeBorder(CouliColor.borderControl, lineWidth: CouliComponentMetric.controlBorderWidth)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        .accessibilityIdentifier("bindPhone.getCode")
+    }
+
+    var codeStep: some View {
+        VStack(alignment: .leading, spacing: CouliSpacing.s4) {
+            Text(verbatim: texts.format(LoginKeys.codeSentTo, [
+                "phone": controller.normalizedPhone.map(PhoneNumber.masked) ?? "",
+            ]))
+            .couliFont(.body)
+            .foregroundColor(CouliColor.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("bindPhone.sentTo")
+            CodeCells(
+                code: controller.code, hasError: controller.codeError != nil, label: text(LoginKeys.codeLabel),
+                binding: Binding(get: { controller.code }, set: controller.inputCode),
+                focused: $codeFocused, identifier: "bindPhone.code"
+            )
+            .disabled(!controller.acceptsDigits)
+            .keyboardPrimaryAnchor(Self.fieldAnchor, extends: KeyboardPrimary.margin)
             if let error = controller.codeError {
                 Text(verbatim: error)
                     .couliFont(.footnote)
@@ -100,69 +171,48 @@ extension BindPhoneView {
                     .accessibilityFocused($a11y, equals: .codeError)
                     .accessibilityIdentifier("bindPhone.codeError")
             }
-        }
-    }
-
-    var codeInput: some View {
-        TextField(
-            text: Binding(get: { controller.code }, set: controller.setCode),
-            prompt: Text(verbatim: text(BindPhoneKeys.codePlaceholder))
-        ) {
-            Text(verbatim: text(LoginKeys.codeLabel))
-        }
-        .couliFont(.title, monospacedDigits: true)
-        .foregroundColor(CouliColor.textPrimary)
-        .keyboardType(.numberPad)
-        .textContentType(.oneTimeCode)
-        .disabled(locked)
-        .padding(.leading, CouliSpacing.s3)
-        .frame(minHeight: CouliComponentMetric.controlMinHeight + CouliSpacing.s1)
-        .focused($focus, equals: .code)
-        .accessibilityLabel(Text(verbatim: text(LoginKeys.codeLabel)))
-        .accessibilityHint(Text(verbatim: controller.codeError ?? ""))
-        .accessibilityIdentifier("bindPhone.code")
-    }
-
-    var sendTitle: String {
-        let remaining = controller.resendRemaining
-        return remaining > 0
-            ? LoginWaitCopy.format(seconds: remaining, first: false, texts: texts) : text(LoginKeys.getCode)
-    }
-
-    /// 【获取验证码】：`boxed` 留在验证码框内右侧（与正常字号同样的强调色字，按最长文案占宽）；否则在框下方，
-    /// 用有描边的次按钮（明确的按钮外观，高 ≥ 44pt，整行宽）。
-    @ViewBuilder func sendButton(boxed: Bool) -> some View {
-        if boxed {
-            Button(action: controller.sendCode) {
-                ZStack {
-                    Text(verbatim: LoginWaitCopy.format(seconds: 3600 * 88, first: false, texts: texts))
-                        .couliFont(.body, monospacedDigits: true)
-                        .hidden()
-                    Text(verbatim: sendTitle)
-                        .couliFont(.body, monospacedDigits: true)
-                        .foregroundColor(controller.canSendCode ? CouliColor.brandEmphasis : CouliColor.textSecondary)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: CouliSpacing.s2) {
+                    helpButton.fixedSize()
+                    Spacer(minLength: 0)
+                    resendButton.fixedSize()
                 }
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, CouliSpacing.s3)
-                .frame(minHeight: CouliHitTarget.minimum)
-                .contentShape(Rectangle())
+                VStack(alignment: .leading, spacing: CouliSpacing.s1) {
+                    helpButton
+                    resendButton
+                }
             }
-            .buttonStyle(CouliPlainButtonStyle())
-            .disabled(!controller.canSendCode)
-            .accessibilityLabel(Text(verbatim: sendTitle))
-            .accessibilityIdentifier("bindPhone.getCode")
-        } else {
-            CouliButton(sendTitle, kind: .secondary, size: .compact, isEnabled: controller.canSendCode,
-                        fillsWidth: true, action: controller.sendCode)
-                .accessibilityIdentifier("bindPhone.getCode")
+            if controller.submitting || controller.sending {
+                ProgressView().accessibilityIdentifier("bindPhone.busy")
+            }
         }
+        .padding(.top, CouliSpacing.s4)
+        .onAppear { codeFocused = controller.dialog == nil }
     }
-}
 
-/// 发码行宽度（D10-2492：区分「320 宽」档）。
-struct BindPhoneFieldRowWidthKey: PreferenceKey {
-    static let defaultValue: CGFloat? = nil
-    static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) {
-        value = nextValue() ?? value
+    private var helpButton: some View {
+        Button(action: controller.helpWithSMS) {
+            Text(verbatim: text(LoginKeys.codeHelp))
+                .couliFont(.body)
+                .foregroundColor(CouliColor.brandEmphasis)
+                .couliHitTarget()
+        }
+        .buttonStyle(CouliPlainButtonStyle())
+        .disabled(controller.submitting)
+        .accessibilityIdentifier("bindPhone.codeHelp")
+    }
+
+    private var resendButton: some View {
+        let enabled = controller.acceptsDigits && controller.canSendCode
+        return Button(action: controller.resend) {
+            Text(verbatim: controller.resendRemaining > 0 ? countdown : text(LoginKeys.codeResend))
+                .couliFont(.body, monospacedDigits: true)
+                .foregroundColor(enabled ? CouliColor.brandEmphasis : CouliColor.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .couliHitTarget()
+        }
+        .buttonStyle(CouliPlainButtonStyle())
+        .disabled(!enabled)
+        .accessibilityIdentifier("bindPhone.resend")
     }
 }

@@ -50,9 +50,8 @@ enum LoginDraftTexts {
         "login.wechat.short": "微信",
         "login.provider.wechat": "微信",
         "login.provider.apple": "Apple",
-        // ---- APP-05b：LoginBindPhoneGuide 按钮（标题、正文用契约 invite.bind_phone_guide.*）
-        "invite.bind_phone_guide.skip": "暂不",
-        "invite.bind_phone_guide.go": "去绑定",
+        // APP-17：仅第三方新号引导有跳过入口，其余取契约 invite.bind_phone_guide.*。
+        "invite.bind_phone_guide.skip": "暂不绑定",
         // ---- APP-05b：BindPhone / BindPhoneMerge（说明条用契约 invite.bind_phone_guide.body，并号正文用契约 error.30411.mergeable）
         "bind_phone.title": "绑定手机号",
         "bind_phone.code.placeholder": "6 位验证码",

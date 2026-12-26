@@ -116,6 +116,7 @@ public extension BindPhoneController {
             armDeadline(normalized, deadline)
         }
         if announce {
+            enterCodeStep(normalized)
             hooks.announce(texts.format(LoginKeys.codeSentTo, ["phone": PhoneNumber.masked(normalized)]))
         }
     }
@@ -185,8 +186,13 @@ public extension BindPhoneController {
         case let .field(field, textKey, clearCode):
             // 换号后的旧字段错误丢弃（20003 不清掉新号码的验证码）；同号换码后，旧码的验证码错误不显示在新码上、不清新码（R2-03）
             if sameForm, field != "code" || codeCurrent(form), permitted(ticket) {
-                fieldError(field, textKey, clearCode: clearCode)
+                fieldError(field, textKey, clearCode: clearCode || enteringCode)
             }
+        case let .notice(key, _) where key == "error.30411" && enteringCode && form != nil:
+            if sameForm, permitted(ticket) {
+                fieldError("phone", key, clearCode: true)
+            }
+            refreshPending()
         default:
             applyOther(action, ticket: ticket)
         }
@@ -236,6 +242,9 @@ public extension BindPhoneController {
                 code = ""
             }
         } else {
+            if enteringCode {
+                returnToPhone()
+            }
             phoneError = text(key)
         }
         fieldEvent = BindFieldEvent(id: nextId(), field: field)
@@ -260,6 +269,9 @@ public extension BindPhoneController {
                 pendingUnreadable = false
                 pendingBusy = false
                 let summary = LoginService.object(record.summary.data(using: .utf8))
+                if enteringCode {
+                    returnToPhone()
+                }
                 pending = BindPendingCard(
                     key: record.key, maskedPhone: summary["phone"] as? String ?? "",
                     submittedAtMillis: record.createdAtMillis
@@ -353,6 +365,9 @@ public extension BindPhoneController {
     /// 【取消】：不并号、不保存会话，留在本页，手机号与验证码保留。
     func cancelMerge(dialogId: Int) {
         guard alive, case let .merge(_, _, id) = dialog, id == dialogId else { return }
+        if enteringCode {
+            code = ""
+        }
         dialog = nil
     }
 

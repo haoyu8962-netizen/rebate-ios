@@ -8,7 +8,7 @@ import Session
 import Trade
 import UIKit
 
-/// 第三方新号的绑手机引导（LoginBindPhoneGuide；BR-INV-03 细则 ①）。`session` 是第三方登录保存后的会话世代，`id` 是弹窗实例编号。
+/// 第三方新号的绑手机引导（LoginBindPhoneGuide；BR-INV-03 细则 ①）。`session` 是第三方登录保存后的会话世代，`id` 是引导实例编号。
 struct BindGuide: Equatable {
     let session: UInt64
     let provider: String
@@ -58,7 +58,8 @@ extension AppLogin {
         // 第三方新号：登录页关闭后盖在恢复页上弹引导（不新增路由，rule-gaps 22 同口径）
         host.onBindGuide = { [weak self] session, provider in
             guard let self else { return }
-            if purchaseLogin {
+            guard session == client.sessionGeneration else { return }
+            if purchaseLogin || !bindGuideEnabled {
                 routing.router.releasePendingHold(.resumeOnly, session: session)
                 return
             }
@@ -128,7 +129,7 @@ extension AppLogin {
         }
     }
 
-    /// 未绑定就离开绑手机页（引导【去绑定】之后，暂缓仍在）：释放并只恢复（BR-INV-03 细则 ①、共性第 3 条）。在本次栈变更发布之后执行。
+    /// 未绑定就离开绑手机页（引导【暂不绑定】，暂缓仍在）：释放并只恢复（BR-INV-03 细则 ①、共性第 3 条）。在本次栈变更发布之后执行。
     private func leftUnbound(_ entry: BindPhoneEntry) {
         let generation = entry.controller.owner.request.generation
         guard routing.router.pendingHeld, phone.bound(generation: generation) != true else { return }
@@ -176,6 +177,11 @@ extension AppLogin {
         }
         // 返回：只出栈本实例；未绑定离开的待办恢复交给出栈的同步出口（pathChanged → leftUnbound），与侧滑返回同一处理
         hooks.back = { id in router.path.removeAll { $0.id == id } }
+        hooks.smsHelp = { [weak self] id in
+            guard let self, sceneActive, !routing.mustShowForceUpdate, router.path.last?.id == id else { return }
+            let params = Self.helpParams(in: appConfig?.store.value(key: "help_links.login_help"))
+            router.open(RouteRequest(route: "Help", values: params, from: .inApp))
+        }
         hooks.contactService = { [weak self] in
             if let customerService = self?.customerService {
                 customerService(RoutePolicy.bindPhone)
@@ -212,16 +218,27 @@ extension AppLogin {
         routing.router.pendingAction(PurchasePendingKeys.action)?["kind"] as? String == PurchasePendingKeys.kindLogin
     }
 
-    /// 【暂不】/ 关闭：释放暂缓并只恢复（不重置计时，共性第 3 条）。
+    /// BR-INV-21 缺配置默认开启。只有服务端明确给出 false 才关闭。
+    var bindGuideEnabled: Bool {
+        appConfig?.store.value(key: "invite.bind_phone_guide") != "false"
+    }
+
     func skipBindGuide(_ id: Int) {
         guard let guide = bindGuide, guide.id == id else { return }
         bindGuide = nil
         routing.router.releasePendingHold(.resumeOnly, session: guide.session)
     }
 
-    /// 【去绑定】：暂缓继续，经 Router 打开 BindPhone（已登记的路由）；打不开（会话已变等）按【暂不】处理。
+    /// 登录成功后的整页引导保留来源，无法展示时只恢复原动作。
     func goBindPhone(_ id: Int) {
         guard let guide = bindGuide, guide.id == id else { return }
+        guard guide.session == client.sessionGeneration, !purchaseLogin, bindGuideEnabled,
+              client.isolatedSessionScope == Session.SessionScope.full,
+              routing.privacy.routerPrivacy == .consented, !routing.mustShowForceUpdate,
+              phone.bound(generation: guide.session) != true else {
+            skipBindGuide(id)
+            return
+        }
         bindGuide = nil
         let decision = routing.router.open(RouteRequest(route: RoutePolicy.bindPhone, from: .inApp))
         if decision.opensPage, let top = routing.router.path.last, top.route == RoutePolicy.bindPhone {

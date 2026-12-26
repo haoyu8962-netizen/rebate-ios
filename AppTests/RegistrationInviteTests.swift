@@ -208,3 +208,34 @@ extension RegistrationInviteTests {
         XCTAssertNotNil(fixture.router.pendingAction(PurchasePendingKeys.action))
     }
 }
+
+extension RegistrationInviteTests {
+    func testConfigDisablesBindGuideAndReleasesPendingHold() async {
+        script.ok("GET /v1/config", #"{"kf":{},"invite":{"bind_phone_guide":false}}"#)
+        let fixture = make(phoneKnown: false)
+        await fixture.loadConfig()
+        let generation = fixture.client.sessionGeneration
+        fixture.router.holdPending(session: generation)
+        fixture.login.host.presentBindGuide(session: generation, provider: "apple")
+        XCTAssertFalse(fixture.login.bindGuideEnabled)
+        XCTAssertNil(fixture.login.bindGuide)
+        XCTAssertFalse(fixture.router.pendingHeld)
+        XCTAssertFalse(fixture.router.path.contains { $0.route == RoutePolicy.bindPhone })
+    }
+
+    func testOlderSessionCannotReplaceNewGuide() throws {
+        let fixture = make(phoneKnown: false)
+        let generation = fixture.client.sessionGeneration
+        fixture.login.host.presentBindGuide(session: generation, provider: "apple")
+        let current = try XCTUnwrap(fixture.login.bindGuide)
+        fixture.login.host.presentBindGuide(session: generation &+ 1, provider: "wechat")
+        fixture.login.goBindPhone(current.id + 1)
+        XCTAssertEqual(fixture.login.bindGuide, current)
+        fixture.login.goBindPhone(current.id)
+        let route = try XCTUnwrap(fixture.router.path.last)
+        XCTAssertEqual(route.route, RoutePolicy.bindPhone)
+        XCTAssertEqual(fixture.login.guidedBinding, route.id)
+        fixture.router.close(route)
+        XCTAssertNil(fixture.login.guidedBinding)
+    }
+}

@@ -42,6 +42,7 @@ struct CodeCells: View {
     let label: String
     let binding: Binding<String>
     let focused: FocusState<Bool>.Binding
+    var identifier = "login.code"
     @State private var width: CGFloat = 0
     @ScaledMetric(relativeTo: .title) private var scaled: CGFloat = 100
 
@@ -93,7 +94,7 @@ struct CodeCells: View {
             .focused(focused)
             .accessibilityLabel(Text(verbatim: label))
             .accessibilityValue(Text(verbatim: code))
-            .accessibilityIdentifier("login.code")
+            .accessibilityIdentifier(identifier)
         }
         .frame(maxWidth: .infinity)
         .background(

@@ -20,18 +20,18 @@ extension FuLoginKeyboardAvoidTests {
         let field = app.textFields["bindPhone.phone"]
         guard need(field, 5, "\(ctx)：缺手机号框 bindPhone.phone") else { return }
         let button = app.buttons["bindPhone.getCode"]
-        let submit = app.buttons["bindPhone.submit"]
+        let skip = app.buttons["bindPhone.skip"]
         geometry = { [unowned self] in
-            geometryLine(app, field: field, primary: button, bar: [submit], top: bindPhoneTopBarBottom(app))
+            geometryLine(app, field: field, primary: button, bar: [button, skip], top: bindPhoneTopBarBottom(app))
         }
         type(field, "13800005678")
-        guard check(app, page, tier, button), need(submit, 5, "\(ctx)：缺钉底提交栏 bindPhone.submit") else { return }
+        guard check(app, page, tier, button), need(skip, 5, "\(ctx)：缺暂不绑定按钮") else { return }
         if let geometry {
             print("KBDGEOM|bind|\(tier)|\(geometry())")
         }
         XCTAssertFalse(Self.narrowBind(page, tier), "\(ctx)：本档不得按极端档放宽")
-        checkAboveBar(ctx, button, barTop: barTop([submit]), floor: Self.margin(page, tier))
-        checkFieldVisible(app, page, tier, field, within: (bindPhoneTopBarBottom(app), barTop([submit])))
+        checkAboveBar(ctx, field, barTop: barTop([button, skip]), floor: Self.margin(page, tier))
+        checkFieldVisible(app, page, tier, field, within: (bindPhoneTopBarBottom(app), barTop([button, skip])))
     }
 
     /// APP-17：大字和窄屏没有手动邀请码框，手机号页保留协议、帮助，获取验证码可滚动访问。

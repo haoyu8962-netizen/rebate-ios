@@ -18,7 +18,7 @@ final class AppLogin: ObservableObject {
     /// 页顶轻提示（邀请绑定结果、10405 提示等：登录页已关闭后仍要显示的）。
     @Published var toast: CouliToastMessage?
     /// 第三方新账号从引导进入的绑定实例，普通绑定、并号和购买登录均不出补填步骤。
-    var guidedBinding: UUID?
+    @Published var guidedBinding: UUID?
     var offerAfterBind: ((UInt64) -> Bool)?
 
     let service: LoginService
@@ -49,7 +49,7 @@ final class AppLogin: ObservableObject {
     let phoneSync: PhoneBindingSync
     let oauth: OAuthLoginService
     let bind: BindPhoneService
-    /// 第三方新号的绑手机引导（LoginBindPhoneGuide）：盖在恢复页上；nil = 不显示。
+    /// 第三方新号登录后待推入的绑手机引导实例，登录页离栈后交给路由。
     @Published var bindGuide: BindGuide?
     /// 绑手机页的导航实例（按 RouteDestination.id）。
     var bindEntries: [UUID: BindPhoneEntry] = [:]

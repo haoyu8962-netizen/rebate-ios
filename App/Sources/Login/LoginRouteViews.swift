@@ -15,6 +15,12 @@ struct LoginRouteView: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationBarBackButtonHidden(true)
             .id(destination.id)
+            .onDisappear {
+                // 登录离栈完成后再推引导，避免 NavigationStack 在返回动画中收到第二次路径更新。
+                guard let guide = login.bindGuide,
+                      !login.routing.router.path.contains(where: { $0.route == RoutePolicy.login }) else { return }
+                login.goBindPhone(guide.id)
+            }
     }
 }
 
@@ -25,27 +31,10 @@ struct BindPhoneRouteView: View {
     @EnvironmentObject private var login: AppLogin
 
     var body: some View {
-        BindPhoneScreen(entry: login.bindEntry(for: destination), texts: login.texts)
+        let guided = login.guidedBinding == destination.id
+        BindPhoneScreen(entry: login.bindEntry(for: destination), texts: login.texts, guided: guided)
             .toolbar(.hidden, for: .navigationBar)
             .navigationBarBackButtonHidden(true)
             .debugRouteMarker(destination)
-    }
-}
-
-/// 第三方新号的绑手机引导（LoginBindPhoneGuide；BR-INV-03 细则 ①）：标题、正文用契约 invite.bind_phone_guide.*；【暂不】/【去绑定】。
-/// 点遮罩不关闭（按钮关闭）。首次购买前的提示句（body_before_buy）要识别购买类待办与已读状态，未做（rule-gaps 21 同口径，iOS I06）。
-@MainActor
-enum BindGuideDialog {
-    static func make(_ login: AppLogin, guide: BindGuide) -> CouliDialog {
-        CouliDialog(
-            title: LoginDraftTexts.text("invite.bind_phone_guide.title"),
-            message: LoginDraftTexts.text("invite.bind_phone_guide.body"),
-            primary: CouliDialogAction(LoginDraftTexts.text("invite.bind_phone_guide.go")) {
-                login.goBindPhone(guide.id)
-            },
-            secondary: CouliDialogAction(LoginDraftTexts.text("invite.bind_phone_guide.skip")) {
-                login.skipBindGuide(guide.id)
-            }
-        )
     }
 }

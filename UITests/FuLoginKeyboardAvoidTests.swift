@@ -22,7 +22,7 @@ final class FuLoginKeyboardAvoidTests: XCTestCase {
     ]
     private static let minMargin: CGFloat = 12
     /// 栏上沿 = 底栏最上面按钮 minY − 12（D10-2472：两页底栏顶部留白都是 s3 = 12）。底栏按钮：登录页 login.getCode /
-    /// 绑手机 bindPhone.submit。验证码步只检查验证码行与求助、重发入口。
+    /// 绑手机的获取验证码与暂不绑定。验证码步只检查验证码行与求助、重发入口。
     private static let barTopAllowance: CGFloat = 12
     private static let sameTolerance: CGFloat = 1 // 「位置不变」的容差（S2-1）
     private static let narrowTopSlack: CGFloat = 20 // 仅绑手机 320+AXXXL：目标 18，断言含 2pt 容差（D10-2496）
@@ -81,7 +81,7 @@ final class FuLoginKeyboardAvoidTests: XCTestCase {
         }
     }
 
-    /// 绑手机手机号步：微信登录 →【去绑定】进绑手机页，聚焦 bindPhone.phone 输入手机号后，主按钮【获取验证码】bindPhone.getCode
+    /// 绑手机手机号步：新号微信登录直接进绑手机页，聚焦 bindPhone.phone 输入手机号后，主按钮【获取验证码】bindPhone.getCode
     /// 不滚动即在键盘以上、可点、余量 ≥ 12，且离钉底提交栏上沿 ≥ 12（按钮始终在滚动内容里）；手机号框整块在顶栏之下、栏上沿
     /// 之上；默认档手机号框不动；键盘收起后【获取验证码】只有一个、不在底栏、在手机号框之下或同一行右侧。
     func testBindPhonePhoneStepGetCodeAboveKeyboard() {
@@ -93,26 +93,26 @@ final class FuLoginKeyboardAvoidTests: XCTestCase {
             let field = app.textFields["bindPhone.phone"]
             guard need(field, 5, "\(page)/\(tier)：缺手机号框 bindPhone.phone") else { continue }
             let button = app.buttons["bindPhone.getCode"]
-            let submit = app.buttons["bindPhone.submit"]
+            let skip = app.buttons["bindPhone.skip"]
             let ctx = "\(page)/\(tier)"
             _ = settle("\(ctx)：聚焦前手机号框位置停稳", [field])
             let fieldBefore = field.frame
             geometry = Self.narrowBind(page, tier) ? { [unowned self] in
                 "field=\(text(field.frame))|getCode=\(text(button.frame))|topBar=\(bindPhoneTopBarBottom(app))|"
-                    + "barTop=\(barTop([submit]))|kbd=\(text(app.keyboards.firstMatch.frame))"
+                    + "barTop=\(barTop([button, skip]))|kbd=\(text(app.keyboards.firstMatch.frame))"
             } : nil
             type(field, Self.phone)
-            if check(app, page, tier, button), need(submit, 5, "\(ctx)：缺钉底提交栏 bindPhone.submit") {
+            if check(app, page, tier, button), need(skip, 5, "\(ctx)：缺暂不绑定按钮") {
                 if let geometry {
                     print("KBDGEOM|bind|w320-AXXXL|\(geometry())")
                 }
-                checkAboveBar(ctx, button, barTop: barTop([submit]), floor: Self.margin(page, tier))
-                checkFieldVisible(app, page, tier, field, within: (bindPhoneTopBarBottom(app), barTop([submit])))
+                checkAboveBar(ctx, field, barTop: barTop([button, skip]), floor: Self.margin(page, tier))
+                checkFieldVisible(app, page, tier, field, within: (bindPhoneTopBarBottom(app), barTop([button, skip])))
                 if tier == "normal" {
                     checkFieldUnmoved(page, tier, field, fieldBefore)
                 }
             }
-            let scene = KeyboardScene(page: "bindPhone.page", field: field, bar: [submit])
+            let scene = KeyboardScene(page: "bindPhone.page", field: field, bar: [button, skip])
             if checkRestored(app, ctx, "bindPhone.getCode", scene) {
                 checkOrderBelow(ctx, upper: field, lower: button, sameRowRight: true)
             }
@@ -164,12 +164,7 @@ extension FuLoginKeyboardAvoidTests {
         let agree = app.buttons["同意并登录"]
         guard need(agree, 5, "\(page)/\(tier)：没有协议确认框") else { return false }
         agree.tap()
-        let bind = app.buttons["去绑定"]
-        guard need(bind, 10, "\(page)/\(tier)：没有【去绑定】") else { return false }
-        if !bind.isHittable {
-            app.swipeUp()
-        }
-        bind.tap()
+        guard need(app.buttons["bindPhone.skip"], 10, "\(page)/\(tier)：没有整页引导") else { return false }
         return need(element(app, "bindPhone.page"), 10, "\(page)/\(tier)：没有进绑手机页")
     }
 
@@ -364,10 +359,14 @@ extension FuLoginKeyboardAvoidTests {
             XCTFail("\(ctx)：页面 \(layout.page) 里找不到滚动区，无法判定主按钮是否在底栏")
             return true
         }
-        XCTAssertTrue(
-            main.descendants(matching: .button)[id].exists,
-            "\(ctx)：键盘收起后 \(id) 仍在底栏（不在滚动内容里）；按钮 frame=\(text(button.frame)) 滚动区=\(text(main.frame))"
-        )
+        if layout.page == "bindPhone.page" {
+            // APP-17 整页引导的两个动作固定在底部，登录页的主动作仍在滚动内容里。
+            XCTAssertTrue(button.isHittable)
+            XCTAssertTrue(layout.bar.allSatisfy { $0.exists && $0.isHittable })
+            XCTAssertLessThanOrEqual(layout.field.frame.maxY, barTop(layout.bar))
+        } else {
+            XCTAssertTrue(main.descendants(matching: .button)[id].exists, "\(ctx)：主按钮应在滚动内容里")
+        }
         return true
     }
 
