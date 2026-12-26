@@ -25,11 +25,13 @@ struct PlacementVisibility: UIViewRepresentable {
         private var watcher: Task<Void, Never>?
         private var tracker = ExposureTracker(sectionId: "", slot: 0)
         private var didReport = false
+        private var start = ContinuousClock.now
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
             stop()
             guard window != nil, !didReport else { return }
+            start = .now
             watcher = Task { @MainActor [weak self] in
                 while !Task.isCancelled, self?.sample() == true {
                     try? await Task.sleep(for: .milliseconds(100))
@@ -45,7 +47,9 @@ struct PlacementVisibility: UIViewRepresentable {
 
         private func sample() -> Bool {
             guard let window, !didReport else { return false }
-            let millis = Int64(ProcessInfo.processInfo.systemUptime * 1000)
+            // 只计算本次挂载的可见间隔，不读取或传出设备开机时刻。
+            let elapsed = start.duration(to: .now).components
+            let millis = elapsed.seconds * 1000 + elapsed.attoseconds / 1_000_000_000_000_000
             guard tracker.onVisible(tMs: millis, ratio: fraction(in: window), stay: 0) else { return true }
             didReport = true
             report?()
