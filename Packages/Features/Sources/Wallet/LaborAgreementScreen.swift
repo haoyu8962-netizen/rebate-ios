@@ -3,7 +3,7 @@ import DesignSystem
 import SwiftUI
 import WalletCore
 
-/// 劳务协议页的回调（渲染时取出这份协议的身份，共性第 59、63 条）。
+/// 劳务协议页的回调（渲染时取出这份协议的身份、版本与摘要，共性第 59、63 条）。
 @MainActor
 public struct LaborActions {
     public let toggle: () -> Void
@@ -12,10 +12,9 @@ public struct LaborActions {
     public let recheck: () -> Void
 
     public static func make(_ controller: LaborAgreementController, _ snapshot: LaborSnapshot) -> LaborActions {
-        let owner = snapshot.owner
-        return LaborActions(
-            toggle: { [weak controller] in controller?.toggle(owner: owner) },
-            sign: { [weak controller] in controller?.sign(owner: owner) },
+        LaborActions(
+            toggle: { [weak controller] in controller?.toggle(on: snapshot) },
+            sign: { [weak controller] in controller?.sign(snapshot) },
             retry: { [weak controller] in controller?.retry() },
             recheck: { [weak controller] in controller?.recheckIdentity() }
         )
@@ -23,7 +22,7 @@ public struct LaborActions {
 }
 
 /// 劳务协议签署（LaborAgreement 路由，只有 in_app；设计稿 LaborAgreement）：全文可滚动、可被读屏完整读到；勾选默认不勾；签署成功后出栈回
-/// Withdraw（不重放）。Release 全文区「协议正文暂未提供」、按钮置灰（G02）。
+/// Withdraw（不重放）。正文由服务端下发；没有后端时全文区「协议正文暂未提供」、按钮置灰。
 public struct LaborAgreementScreen: View {
     @ObservedObject var controller: LaborAgreementController
     @ObservedObject var gate: RetryAfterGate
@@ -48,9 +47,14 @@ public struct LaborAgreementScreen: View {
         ) {
             ScrollView {
                 VStack(alignment: .leading, spacing: CouliSpacing.s3) {
-                    RecordText(texts.text("labor.intro"), style: .footnote, color: CouliColor.textSecondary,
-                               probe: "labor.intro")
-                        .padding(.horizontal, CouliSpacing.s1)
+                    if let notice = snapshot.updateNotice {
+                        NoticeBar(text: notice.message(texts), noticeId: notice.id, identifier: "labor.updated",
+                                  tone: .warning)
+                    } else {
+                        RecordText(texts.text("labor.intro"), style: .footnote, color: CouliColor.textSecondary,
+                                   probe: "labor.intro")
+                            .padding(.horizontal, CouliSpacing.s1)
+                    }
                     agreement(snapshot, actions)
                     RecordText(texts.text("labor.signed_note"), style: .caption, color: CouliColor.textSecondary,
                                probe: "labor.signedNote")
@@ -116,10 +120,10 @@ public struct LaborAgreementScreen: View {
                 ProgressView()
                     .accessibilityLabel(Text(verbatim: texts.text("wallet.loading")))
             case .error:
-                if let error = snapshot.error {
-                    NoticeBar(text: error.message(texts), noticeId: error.id, retryTitle: texts.text("wallet.retry"),
-                              retry: actions.retry, identifier: "labor.error", tone: .error)
-                }
+                // 身份暂时未知时没有具体错误（IdentityDeferral）：照样给「加载失败」与【重试】，不留空白页
+                NoticeBar(text: snapshot.error?.message(texts) ?? texts.text("wallet.load_failed"),
+                          noticeId: snapshot.error?.id ?? 0, retryTitle: texts.text("wallet.retry"),
+                          retry: actions.retry, identifier: "labor.error", tone: .error)
             case .content:
                 fullText(snapshot.text ?? "")
             }

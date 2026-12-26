@@ -8,7 +8,7 @@ enum WithdrawVisualBaseline {
     /// WalletCore 全部源文件（除文案表 WalletDraftTable*.swift、WalletTexts.swift）。
     static let logicFiles: [String: String] = [
         "Packages/Core/Sources/WalletCore/FieldErrorCue.swift": "d1265d63d9feb678eb36aad43ab771821dc5ad2839d116fb4e65e4d9a42b1610",
-        "Packages/Core/Sources/WalletCore/LaborAgreementController.swift": "ac2d90de5660218fa134f98fc3c71aa6d0c3a815c02e0776765cd069bc84b40a",
+        "Packages/Core/Sources/WalletCore/LaborAgreementController.swift": "739b5a2f874bc11fcc936f91a431fb5c331dd7fff116988eb1fc049551b9ebec",
         "Packages/Core/Sources/WalletCore/PayoutAccountController+Form.swift": "8722cbb2fa6574cb28749f969175a0038430b159862c2ad7ae9a1ecb599ac6fd",
         "Packages/Core/Sources/WalletCore/PayoutAccountController.swift": "17048962fcd7545a80d1912859378ec359b67556bb2b009fa68089dbebe75902",
         "Packages/Core/Sources/WalletCore/PayoutLogic.swift": "9f9bfaf6e4602d80147af6e96389ae2b2d7c127ef51bea7fa42ab3867b7aea8d",

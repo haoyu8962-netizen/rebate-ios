@@ -129,18 +129,20 @@ class PayoutVisualTestCase: WithdrawVisualTestCase {
         await waitUntil("提交没有结束", file: file, line: line) { host.realName?.state.submitting == false }
     }
 
-    /// 打开劳务协议页。`backend` = false：Release 形态。
+    /// 打开劳务协议页。`backend` = false：没有协议后端（显式 `installBackends(labor: nil)`，「暂未提供」）。
     @discardableResult
     func openLabor(backend: Bool = true, canvas: WithdrawVisualHost.Canvas = .init(), waitFor: String? = "labor.intro",
                    needProbes: Bool = true, phase: LaborSnapshot.Phase? = .content, motion: Bool = false,
-                   prepare: (VisualLaborBackend) -> Void = { _ in }, file: StaticString = #filePath,
+                   prepare: (VisualLaborBackend) throws -> Void = { _ in }, file: StaticString = #filePath,
                    line: UInt = #line) async throws -> (WithdrawVisualHost, UIImage) {
         let host = try await freshPage(payout: "empty")
         if backend {
             let fake = try VisualLaborBackend()
             laborBackend = fake
-            prepare(fake)
+            try prepare(fake)
             host.wallet.installBackends(realname: nil, labor: fake)
+        } else {
+            host.wallet.installBackends(realname: nil, labor: nil)
         }
         try await host.show(WalletRoutes.laborAgreement, canvas)
         await waitUntil("劳务页没有打开", file: file, line: line) { host.laborPage != nil }
