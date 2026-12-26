@@ -219,8 +219,7 @@ struct ShareHubRouteView: View {
                 .frame(height: 300).frame(maxHeight: .infinity, alignment: .top)
                 .ignoresSafeArea(edges: .top)
         }
-        .navigationTitle(texts.text("hub.title"))
-        .navigationBarTitleDisplayMode(.inline)
+        .couliInlineTitle(texts.text("hub.title"))
         .onAppear {
             if !destination.readonly, search.share.available, me.canPromote {
                 clipboard.beginShareSelection(destination.id.uuidString)

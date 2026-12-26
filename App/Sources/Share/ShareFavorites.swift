@@ -89,8 +89,7 @@ struct ShareFavoriteEntry: View {
                         confirmed = row
                         shown = false
                     }
-                    .navigationTitle(texts.text("hub.favorites"))
-                    .navigationBarTitleDisplayMode(.inline)
+                    .couliInlineTitle(texts.text("hub.favorites"))
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
                             Button(texts.text("share.cancel")) { confirmed = nil; shown = false }

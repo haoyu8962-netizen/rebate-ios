@@ -120,8 +120,7 @@ public struct ProductShareScreen<PreviewModifier: ViewModifier>: View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(CouliColor.backgroundCanvas.ignoresSafeArea())
-            .navigationTitle(Text(verbatim: texts.text(ProductShareKeys.title)))
-            .navigationBarTitleDisplayMode(.inline)
+            .couliInlineTitle(texts.text(ProductShareKeys.title))
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("share.page")
             .task { controller.start() }

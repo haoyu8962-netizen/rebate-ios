@@ -11,7 +11,6 @@ public struct CouliFormSheet<Content: View, Actions: View>: View {
     private let content: Content
     private let actions: Actions
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.colorScheme) private var scheme
 
     public init(title: String, closeLabel: String, closeID: String? = nil, expand: Bool = false,
                 onClose: @escaping () -> Void,
@@ -44,16 +43,8 @@ public struct CouliFormSheet<Content: View, Actions: View>: View {
                     .background(CouliColor.backgroundSurface)
             }
             .background(CouliColor.backgroundSurface)
-            .navigationTitle(Text(verbatim: title))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarColorScheme(scheme, for: .navigationBar)
+            .couliInlineTitle(title)
             .toolbar {
-                ToolbarItem(placement: .principal) {
-                    Text(verbatim: title)
-                        .couliFont(.body, weight: .couliSemibold)
-                        .foregroundColor(CouliColor.textPrimary)
-                        .accessibilityAddTraits(.isHeader)
-                }
                 ToolbarItem(placement: .cancellationAction) {
                     Button(action: onClose) {
                         CouliIconView(.close)

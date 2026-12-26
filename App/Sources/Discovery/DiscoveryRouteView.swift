@@ -36,8 +36,7 @@ struct DiscoveryRouteView: View {
                                       me: me, search: search)
             }
         }
-        .navigationTitle(ranked ? DiscoveryTexts.rank : DiscoveryTexts.saved)
-        .navigationBarTitleDisplayMode(.inline)
+        .couliInlineTitle(ranked ? DiscoveryTexts.rank : DiscoveryTexts.saved)
     }
 
     private var canShow: Bool {

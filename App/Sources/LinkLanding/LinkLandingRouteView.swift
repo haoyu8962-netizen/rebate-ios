@@ -15,8 +15,7 @@ struct LinkLandingRouteView: View {
 
     var body: some View {
         LinkDestination(destination: destination, me: me, search: search)
-            .navigationTitle(AppSearchTexts().text("link_landing.title"))
-            .navigationBarTitleDisplayMode(.inline)
+            .couliInlineTitle(AppSearchTexts().text("link_landing.title"))
     }
 }
 

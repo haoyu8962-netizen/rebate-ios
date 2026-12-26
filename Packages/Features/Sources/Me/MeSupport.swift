@@ -79,8 +79,7 @@ extension View {
 
     /// 二级页的系统导航栏（行内标题；返回按钮由系统给，读屏、侧滑返回照系统）。
     func meNavigation(_ title: String) -> some View {
-        navigationTitle(Text(verbatim: title))
-            .navigationBarTitleDisplayMode(.inline)
+        couliInlineTitle(title)
             .toolbar(.visible, for: .navigationBar)
     }
 

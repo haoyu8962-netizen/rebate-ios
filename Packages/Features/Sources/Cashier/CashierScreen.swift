@@ -9,7 +9,6 @@ public struct CashierScreen: View {
     @ObservedObject var controller: CashierController
     @ObservedObject var gate: RetryAfterGate
     @Environment(\.scenePhase) private var phase
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) var dismiss
     @State private var confirmingCancel = false
     let copy: CashierCopy
@@ -55,18 +54,8 @@ public struct CashierScreen: View {
             .padding(CouliSpacing.s4)
         }
         .background(CouliColor.backgroundCanvas.ignoresSafeArea())
-        .navigationTitle(Text(verbatim: text(selecting ? "title" : "result")))
-        .navigationBarTitleDisplayMode(.inline)
+        .couliInlineTitle(text(selecting ? "title" : "result"))
         .toolbar(.visible, for: .navigationBar)
-        .toolbarColorScheme(scheme, for: .navigationBar)
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                Text(verbatim: text(selecting ? "title" : "result"))
-                    .couliFont(.body, weight: .couliSemibold)
-                    .foregroundColor(CouliColor.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-            }
-        }
         .privacySensitive()
         .alert(Text(verbatim: text("switch_title")), isPresented: switching) {
             Button(role: .cancel, action: controller.keepChannel) { Text(verbatim: text("keep")) }

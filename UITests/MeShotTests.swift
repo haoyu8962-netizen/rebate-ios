@@ -110,6 +110,24 @@ final class MeShotTests: XCTestCase, TradeUITest {
         resetFakeSession()
     }
 
+    private func checkSettingsAgreement(_ app: XCUIApplication) {
+        tap(app, "settings.row.agreement")
+        pause()
+        save(app, "SettingsAgreementSheet")
+        element(app, "settings.agreement.privacy").tap()
+        // #24 test-change：设置页和首启使用同一份可离线阅读的协议，核对类型、正文目录、版本和系统返回。
+        XCTAssertTrue(element(app, "settings.page").waitForNonExistence(timeout: 10), "应离开设置页")
+        XCTAssertTrue(element(app, "agreement.offline.privacy").waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, "agreement.outline").exists)
+        XCTAssertTrue(element(app, "agreement.version").exists)
+        XCTAssertFalse(element(app, "web.trusted.webview").exists)
+        let back = app.navigationBars["隐私政策"].buttons.firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 5) && back.isHittable, "协议页应有返回按钮")
+        save(app, "SettingsPrivacyPolicy")
+        back.tap()
+        XCTAssertTrue(element(app, "settings.page").waitForExistence(timeout: 10), "返回一次应回到设置")
+    }
+
     func testShotsSettings() throws {
         try requireShots()
         var app = me()
@@ -117,17 +135,7 @@ final class MeShotTests: XCTestCase, TradeUITest {
         XCTAssertTrue(element(app, "settings.logout").waitForExistence(timeout: 10))
         pause()
         save(app, "Settings")
-        tap(app, "settings.row.agreement")
-        pause()
-        save(app, "SettingsAgreementSheet")
-        element(app, "settings.agreement.privacy").tap()
-        // 协议页隐藏了系统导航栏，和 PrivacyVisualUITests 一样点网页容器的返回。
-        let back = app.buttons.matching(NSPredicate(format: "label IN %@", ["Back", "返回"])).firstMatch
-        XCTAssertTrue(element(app, "settings.page").waitForNonExistence(timeout: 10), "应离开设置页")
-        XCTAssertTrue(element(app, "web.trusted.webview").waitForExistence(timeout: 10), "应进入协议页的网页容器")
-        XCTAssertTrue(back.waitForExistence(timeout: 5), "协议页应有返回按钮")
-        back.tap()
-        XCTAssertTrue(element(app, "settings.page").waitForExistence(timeout: 10), "返回一次应回到设置")
+        checkSettingsAgreement(app)
         tap(app, "settings.row.clear_cache")
         pause()
         save(app, "SettingsClearCache")

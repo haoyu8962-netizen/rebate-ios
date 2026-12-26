@@ -104,8 +104,7 @@ struct DeleteAccountBody: View {
             .frame(maxWidth: .infinity)
         }
         .background(CouliColor.backgroundCanvas.ignoresSafeArea())
-        .navigationTitle(texts.text("deletion.title"))
-        .navigationBarTitleDisplayMode(.inline)
+        .couliInlineTitle(texts.text("deletion.title"))
         .accessibilityIdentifier("deletion.page")
         .couliDialog(isPresented: flowState.abandonConfirmKey != nil, restoreFocusTo: applyFocused) {
             CouliDialog(

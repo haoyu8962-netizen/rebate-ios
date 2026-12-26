@@ -126,8 +126,7 @@ struct InviteBackfillRouteView: View {
             .frame(maxWidth: .infinity)
         }
         .background(CouliColor.backgroundCanvas.ignoresSafeArea())
-        .navigationTitle(texts.text(registration == nil ? "hub.backfill" : "invite.post_login.title"))
-        .navigationBarTitleDisplayMode(.inline)
+        .couliInlineTitle(texts.text(registration == nil ? "hub.backfill" : "invite.post_login.title"))
         .onReceive(me.inviteBindGate.$blocked) { blocked = $0 }
         .onAppear {
             guard owner == nil else { return }

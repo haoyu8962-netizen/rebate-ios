@@ -50,8 +50,7 @@ struct BundledAgreementView: View {
                 .padding(CouliSpacing.s4)
             }
             .background(CouliColor.backgroundCanvas.ignoresSafeArea())
-            .navigationTitle(document.title)
-            .navigationBarTitleDisplayMode(.inline)
+            .couliInlineTitle(document.title)
             .toolbar(.visible, for: .navigationBar)
             .toolbar {
                 if !document.chapterIndices.isEmpty {
