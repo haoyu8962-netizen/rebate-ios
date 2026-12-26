@@ -1,7 +1,6 @@
 import Foundation
 
-/// TradeJump 模块（APP-06b）：联盟 SDK 的适配层。本任务不引入任何联盟 SDK（任务书 §2.3：百川、京东、拼多多 SDK 均不引入），
-/// 只有接口与「不可用」实现；跳转方案执行器在 Core 的 Trade 模块。
+/// 联盟能力和授权生命周期。SDK 二进制由 App 层按构建类型提供，跳转执行器在 Trade 模块。
 public enum TradeJumpModule {}
 
 /// 百川拉起结果（BR-ATTR-27 淘宝行）。
@@ -37,8 +36,7 @@ public protocol BaichuanAdapter: AnyObject {
     func authorize(appKey: String) async -> BaichuanAuthResult
 }
 
-/// 生产实现：没有百川 SDK、没有 AppKey（负责人未给，TODO(N-28)：AppKey 用占位，记 rule-gaps I-段），初始化一律失败。
-/// sdk 步骤因此记 sdk_init_failed 并降级到下一步；sdk_token 授权不可用。
+/// 还没有开放本机 SDK 回调的构建保留网页授权和后续跳转步骤。
 @MainActor
 public final class UnavailableBaichuan: BaichuanAdapter {
     /// TODO(N-28)：负责人提供百川 AppKey 后替换（不臆造）。
