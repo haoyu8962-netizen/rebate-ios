@@ -39,13 +39,18 @@ final class PrivacyController: ObservableObject {
     private let clock: () -> Int64
     private let store: any PrivacyStore
 
-    /// - Parameter pushStart: 推送初始化步骤（APP-12 G17：只启动 PushTokenSource，Release 为空操作）；不改初始化顺序。
+    /// - Parameters:
+    ///   - deviceRetryHeld: 现在不能提前补设备注册（上一次注册被 42901 限流，BR-ID-11）。
+    ///   - networkRecovery: 网络恢复监听（BR-ID-11），由闸门在第一次注册失败后启动、撤回同意时停止。
+    ///   - pushStart: 推送初始化步骤（APP-12 G17：只启动 PushTokenSource，Release 为空操作）；不改初始化顺序。
     init(
         store: any PrivacyStore = UserDefaultsPrivacyStore(),
         clock: @escaping () -> Int64 = PendingActionStore.wallClockMillis,
         bundledPolicyVersion: String = BundledLegal.privacyPolicyVersion,
         withdrawalRunner: WithdrawalCleanupRunner = PrivacyWithdrawalCleanup.runner,
         deviceRegistration: ((@escaping (Bool) -> Void) -> Void)? = nil,
+        deviceRetryHeld: @escaping () -> Bool = { false },
+        networkRecovery: any NetworkRecoveryMonitoring = NetworkRecoveryMonitor(),
         pushStart: @escaping @MainActor () -> Void = {}
     ) {
         self.clock = clock
@@ -68,6 +73,8 @@ final class PrivacyController: ObservableObject {
             // 设备注册（APP-03b，AppNetwork.registerDevice → DeviceRegistry）：异步完成，失败按闸门的退避重试。
             gate.registerDeviceRegistration(deviceRegistration)
         }
+        gate.deviceRetryHeld = deviceRetryHeld
+        gate.networkRecovery = networkRecovery
         let now = clock()
         gate.coldStart(now: now)
         state = gate.state(now: now)
@@ -141,6 +148,11 @@ final class PrivacyController: ObservableObject {
     /// 切换环境后重新注册设备（AppNetwork 在环境变化时调用；只在本同意周期已初始化时生效）。
     func restartDeviceRegistration() {
         gate.restartDeviceRegistration()
+    }
+
+    /// 点登录 / 获取验证码时设备还没注册、请求没发出（AppNetwork 通知）：退避等待期间提前补一次注册（BR-ID-11）。
+    func loginDeviceMissing() {
+        gate.retryDeviceRegistrationEarly(.loginTap)
     }
 
     /// 登记结论变化的观察者：立即收到一次当前状态，之后每次变化都收到。

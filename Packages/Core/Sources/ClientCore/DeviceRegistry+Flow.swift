@@ -1,8 +1,23 @@
 import CouliNetwork
 import Foundation
 
+/// 一次注册任务的归属票据：注册表的清理世代 + ApiClient 的作废世代（在开始时一起取下）。撤回同意、切换环境任一
+/// 发生后票据失效：不再读标识、不再发送（发送守卫按 ApiClient 世代校验，不会被重新绑定到当前环境）、结果不落盘。
+struct RegistrationTicket: Sendable {
+    let epoch: UInt64
+    let clientEpoch: UInt64?
+}
+
 /// 设备注册的请求流程与 10402 重新注册（`DeviceRegistry` 的一部分）。
 extension DeviceRegistry {
+    /// 注册过于频繁（限流）。
+    static let rateLimitedCode = 42901
+
+    /// 上一次注册被 42901 限流：不提前补注册，照原退避等（BR-ID-11；App 接 `PrivacyGate.deviceRetryHeld`）。
+    public var rateLimited: Bool {
+        lock.withLock { lastResultRateLimited }
+    }
+
     /// 10402（X-Device-Id 无效）：重新注册 1 次。被拒的 device_id 已被换掉（别的调用已重新注册过）时直接返回 true；
     /// 同一个被拒 device_id 的窗口正在进行时并入。返回 true 表示本机此刻有新凭据，ApiClient 沿用原键重放 1 次。
     ///
@@ -217,9 +232,23 @@ extension DeviceRegistry {
         guard isCurrent(startEpoch), await allowed(), isCurrent(startEpoch) else {
             return .cancelled
         }
+        noteRateLimit(result, epoch: startEpoch)
         return await handle(
             result, hash: hash, idSource: source, ticket: ticket, rereadAllowed: rereadAllowed, live: live
         )
+    }
+
+    /// 记下这次注册的结果是不是 42901；作废后到达的不记。
+    func noteRateLimit(_ result: ApiResult, epoch startEpoch: UInt64) {
+        var limited = false
+        if case let .failure(code, _, _, _, _, _) = result {
+            limited = code == Self.rateLimitedCode
+        }
+        lock.withLock {
+            if epoch == startEpoch {
+                lastResultRateLimited = limited
+            }
+        }
     }
 
     /// 已核对世代的注册结果：成功先落盘；20001 记下被拒哈希并至多重读一次；其余按失败。
