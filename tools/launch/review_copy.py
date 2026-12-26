@@ -12,7 +12,7 @@ import check
 
 EXTRA = ("App/Sources/Agent/AgentDraftTexts.swift", "Packages/Core/Sources/HomeCore/HomeTextDrafts.swift")
 DICT = "contracts/snapshot/contracts/texts.default.json"
-KEY = re.compile(r'"([\w.-]+)"\s*:\s*("(?:[^"\\\n]|\\.)*")')
+KEY = re.compile(r'"([\w.-]+)"\s*:\s*("""\n[\s\S]*?\n[ \t]*"""|"(?!")(?:[^"\\\n]|\\.)*"|""(?!"))')
 STRING = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
 NAME = re.compile(r'\b(?:let|func)\s+([\w]+)')
 HAN = re.compile(r'[\u3400-\u9fff]')
@@ -29,6 +29,12 @@ def digest(text):
 
 def decode(literal):
     # Keep Swift interpolation visible for the reviewer.
+    if literal.startswith('"""'):
+        _, *body, end = literal.split("\n")
+        indent = end[:-3]
+        if any(line and not line.startswith(indent) for line in body):
+            raise ValueError("多行 Swift 文案缩进不一致，需人工检查")
+        return "\n".join(decode('"' + line[len(indent):] + '"') for line in body)
     return json.loads(literal.replace('\\(', '\\\\('))
 
 

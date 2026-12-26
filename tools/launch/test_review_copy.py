@@ -46,6 +46,31 @@ class ReviewCopyTests(unittest.TestCase):
             self.assertIn(data["version"], content)
             self.assertNotIn("<script src=", content)
 
+    def test_paragraphs_in_consent_are_reviewed_as_one_value(self):
+        source = check.ROOT / "App/Sources/Agent/AgentDraftTexts.swift"
+        sample = ('    "notice": """\n'
+                  '    第一段\n\n'
+                  '      缩进两格\\n下一行\n'
+                  '    """,\n'
+                  '    "check": "单独确认",')
+        rows = list(review_copy.extract(source, sample))
+        self.assertEqual(["notice", "check"], [r["key"] for r in rows])
+        self.assertEqual("第一段\n\n  缩进两格\n下一行", rows[0]["value"])
+        self.assertTrue(rows[1]["source"].endswith("#6"))
+        self.assertNotEqual(rows[0]["id"], list(review_copy.extract(source, sample.replace("下一行", "修订")))[0]["id"])
+
+    def test_second_draft_distinguishes_withdrawal_deletion_and_waiver(self):
+        items = {r["key"]: r["value"] for r in review_copy.inventory()["rows"] if r["section"] != "契约对照"}
+        for text in ["阿里云内容安全", "通义千问", "190 天", "support@couliapp.com", "不会自动删除"]:
+            self.assertIn(text, items["notice"])
+        self.assertIn("不会自动删除", items["agent.draft.withdraw.confirm_body"])
+        self.assertIn("阿里云", items["realname.consent.item2"])
+        self.assertIn("隔离", items["realname.consent.body"])
+        self.assertIn("依法须保留", items["deletion.notice.5"])
+        self.assertIn("勾选放弃并完成注销", items["deletion.notice.6"])
+        self.assertIn("{cooling_days}", items["deletion.notice.2"])
+        self.assertIn("{process_workdays}", items["deletion.notice.4"])
+
 
 if __name__ == "__main__":
     unittest.main()
