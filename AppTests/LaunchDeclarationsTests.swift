@@ -30,7 +30,7 @@ final class LaunchDeclarationsTests: XCTestCase {
         XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "ITSAppUsesNonExemptEncryption") as? Bool, false)
     }
 
-    /// 隐私清单如实列出收集的数据：不得为空，全部关联用户、不追踪；随埋点上报的四项另标统计用途。
+    /// 隐私清单如实列出收集的数据：不得为空，全部关联用户、不追踪；随埋点上报的标统计用途。
     func testPrivacyManifestListsCollectedData() throws {
         let url = try XCTUnwrap(Bundle.main.url(forResource: "PrivacyInfo", withExtension: "xcprivacy"))
         let plist = try XCTUnwrap(
@@ -41,18 +41,35 @@ final class LaunchDeclarationsTests: XCTestCase {
         let names = items.compactMap { ($0[prefix] as? String).map { String($0.dropFirst(prefix.count)) } }
         XCTAssertEqual(names, [
             "PhoneNumber", "Name", "PaymentInfo", "UserID", "DeviceID", "PurchaseHistory", "SearchHistory",
-            "ProductInteraction", "OtherUserContent", "OtherDataTypes",
+            "BrowsingHistory", "ProductInteraction", "OtherUserContent", "OtherDataTypes",
         ])
         for item in items {
             XCTAssertEqual(item[prefix + "Linked"] as? Bool, true)
             XCTAssertEqual(item[prefix + "Tracking"] as? Bool, false)
             let name = (item[prefix] as? String).map { String($0.dropFirst(prefix.count)) } ?? ""
-            let tracked = ["UserID", "DeviceID", "SearchHistory", "ProductInteraction"].contains(name)
+            let tracked = ["UserID", "DeviceID", "BrowsingHistory", "ProductInteraction"].contains(name)
             XCTAssertEqual(
                 item[prefix + "Purposes"] as? [String],
-                [prefix + "PurposeAppFunctionality"] + (tracked ? [prefix + "PurposeAnalytics"] : []), name
+                (name == "BrowsingHistory" ? [] : [prefix + "PurposeAppFunctionality"])
+                    + (tracked ? [prefix + "PurposeAnalytics"] : []), name
             )
         }
+    }
+
+    /// 埋点字段一变就要重新核对隐私清单：registered_domain 是浏览过的网站（已报 BrowsingHistory）；其余不含搜索词与个人信息。
+    func testTrackedFieldsAreTheOnesTheManifestWasCheckedAgainst() throws {
+        let data = try Data(contentsOf: SourceScan.root()
+            .appendingPathComponent("contracts/snapshot/specs/events.json"))
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let events = try XCTUnwrap(root["events"] as? [String: [String: Any]])
+        let fields = Set(events.values.flatMap { ($0["fields"] as? [String: Any] ?? [:]).keys })
+        XCTAssertEqual(fields.sorted(), [
+            "attempt_id", "bridge_version", "category", "code", "config_version", "dropped_count", "duration_ms",
+            "entry", "expected", "failure_reason", "frame", "h5_release", "hit", "installed", "kind", "link_id",
+            "message_id", "method", "outcome", "page_version", "phase", "reason", "received", "registered_domain",
+            "result", "route", "run_id", "schema_version", "sdk_error_code", "sdk_open_by", "step", "type",
+            "union_platform", "version",
+        ])
     }
 
     /// 正式包的自有 scheme：契约 apps.json 给 iOS 登记的、Info.plist 的 #else 分支声明的是同一个（解析配置见 D03）。
