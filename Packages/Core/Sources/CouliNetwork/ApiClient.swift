@@ -287,6 +287,7 @@ public final class ApiClient: @unchecked Sendable {
         var boundAccount: String?
         /// 作废请求：10001 / 10004 / 10005 只引导。
         var guideOnlyPrerequisites = false
+        var privacyRetried = false
         /// 本次逻辑调用已用掉 10401 校时重签（至多 1 次；与前置动作重放的预算 isReplay 分开计，R2-05）。
         var resigned = false
         /// 并号是用户确认后才可执行的会话切换。普通 send 和桥不能代发。

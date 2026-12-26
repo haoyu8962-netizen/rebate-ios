@@ -236,6 +236,9 @@ extension ApiClient {
             settleHeld(options, kind: PendingKeyStore.envelopeKind(envelope.code))
             return .localReject(reason: reason)
         case let .effect(value):
+            if let next = await privacyReplay(value, exchange) {
+                return await run(replayCall, operation, isReplay: exchange.isReplay, options: next)
+            }
             effect = value
         case let .cleared(value):
             effect = value
