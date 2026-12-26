@@ -111,7 +111,7 @@ let package = Package(
             ],
             exclude: ["__Snapshots__"]
         ),
-        // Codex 先写的向量测试（specs/login-vectors.json、specs/oauth-login-vectors.json）与登录、第三方登录、绑手机集成测试
+        // Codex 先写的向量测试（login-vectors.json、oauth-login-vectors.json）与登录、第三方登录、绑手机集成测试
         // （本地 URLProtocol 假服务）。
         .testTarget(
             name: "LoginTests",

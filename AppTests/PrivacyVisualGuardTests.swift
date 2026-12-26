@@ -76,12 +76,13 @@ final class PrivacyVisualGuardTests: XCTestCase {
             "App/Sources/Me/AppMe+Flows.swift":
                 "efd86a151200e1860f488bce4da5de1848d2008468943500ca975967c84526d5",
             // #24 test-change：170d8faec 增加 Android 和鸿蒙网络状态权限，iOS 对应权限表逐项未变。
+            // #24 DSX-140 锁定共享样例和设计配色。me 仅格式与两组诊断排除词的排列变化，权限条目未改。
             "contract.lock":
-                "1f49ec415fba434caa29a7add921f5dddb0fb72669e6e863a889830620c470b6",
+                "b1116bebfefeeb566fc0df47703e9b13d85c5ee9067cade7f4da2ef08a8239f0",
             "contracts/snapshot/specs/system-permissions.json":
                 "4abcef2e8c00bc12922650daecc0f1d72cba87480b45e102a80be3dad92f191e",
-            "specs/me-vectors.json":
-                "c40b21e1e9da5a12c0ba5b2401f593c3fb258d4e8a46d028b4c8485b64dff05d",
+            "contracts/snapshot/specs/client/me-vectors.json":
+                "d63b7360d7fc1ff421929ec622ea82063ad095a60ac3a8b6bfa756e15d2cba3b",
         ]
         for (path, expected) in pinned.sorted(by: { $0.key < $1.key }) {
             XCTAssertEqual(digest(try read(path)), expected, "\(path) 被改（brief §0.1）")

@@ -13,7 +13,8 @@ enum SnapshotKit {
         while !FileManager.default.fileExists(atPath: directory.appendingPathComponent("contract.lock").path) {
             directory = directory.deletingLastPathComponent()
         }
-        let data = try Data(contentsOf: directory.appendingPathComponent("specs/home-sdui-vectors.json"))
+        let data = try Data(contentsOf: directory
+            .appendingPathComponent("contracts/snapshot/specs/client/home-sdui-vectors.json"))
         let root = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         return try XCTUnwrap(root["goldenPages"] as? [String: Any])
     }

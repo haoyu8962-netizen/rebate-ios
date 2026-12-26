@@ -103,7 +103,7 @@ struct PendingInviteSetVectors: Decodable {
             }
             directory = parent
         }
-        let url = directory.appendingPathComponent("specs/login-vectors.json")
+        let url = directory.appendingPathComponent("contracts/snapshot/specs/client/login-vectors.json")
         return try JSONDecoder().decode(Manifest.self, from: Data(contentsOf: url)).pendingInviteSet
     }
 }

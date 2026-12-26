@@ -30,7 +30,8 @@ enum HomeVisualFiles {
         let manifest = try JSONDecoder().decode(Manifest.self, from: Data(contentsOf: root.appendingPathComponent(
             "specs/home-visual-cases.json"
         )))
-        let data = try Data(contentsOf: root.appendingPathComponent("specs/home-sdui-vectors.json"))
+        let data = try Data(contentsOf: root
+            .appendingPathComponent("contracts/snapshot/specs/client/home-sdui-vectors.json"))
         XCTAssertEqual(SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(), manifest.fixtureSHA256)
         // FU-X-CLIP-DEFAULT-ON（test-change）：剪贴板用途说明弹层停用（变更记录 §2 第 1、5 行），HomeClipboardConsent-v3 两例删除，44 → 42
         XCTAssertEqual(manifest.cases.count, 42)
@@ -40,7 +41,8 @@ enum HomeVisualFiles {
     }
 
     static func request(_ item: HomeVisualCase, overrides: HomeVisualRequestOverrides = .init()) throws -> String {
-        let data = try Data(contentsOf: root.appendingPathComponent("specs/home-sdui-vectors.json"))
+        let data = try Data(contentsOf: root
+            .appendingPathComponent("contracts/snapshot/specs/client/home-sdui-vectors.json"))
         let root = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         let pages = try XCTUnwrap(root["goldenPages"] as? [String: Any])
         var page = try XCTUnwrap(pages[item.page] as? [String: Any])

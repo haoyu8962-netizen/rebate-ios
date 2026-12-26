@@ -20,7 +20,8 @@ enum HomeVectors {
             guard parent.path != directory.path else { throw failure("向上找不到 contract.lock") }
             directory = parent
         }
-        let url = directory.appendingPathComponent("specs").appendingPathComponent(filename)
+        let folder = filename == "home-sdui-vectors.json" ? "contracts/snapshot/specs/client" : "specs"
+        let url = directory.appendingPathComponent(folder).appendingPathComponent(filename)
         return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? JSONObject, "向量根不是对象")
     }
 

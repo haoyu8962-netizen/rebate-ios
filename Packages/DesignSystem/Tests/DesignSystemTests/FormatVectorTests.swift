@@ -304,7 +304,7 @@ final class FormatVectorTests: XCTestCase {
 
     private func loadVectors() throws -> FormatVectors {
         let root = try repositoryRoot()
-        let url = root.appendingPathComponent("specs/format-vectors.json")
+        let url = root.appendingPathComponent("contracts/snapshot/specs/client/format-vectors.json")
         // 金额直接解码为 Int64，禁止通过 Double/NSNumber.doubleValue 中转。
         let vectors = try JSONDecoder().decode(
             FormatVectors.self,

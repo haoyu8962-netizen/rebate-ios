@@ -4,13 +4,14 @@ import Foundation
 import MeCore
 import XCTest
 
-/// fixture 自身：三端同一份（与 Android e9fdd94 逐字节）、过生产规则、判据先正后反。底版就绿。
+/// fixture 自身：三端同一份（#24 DSX-140 按分发清单的排版取摘要，JSON 逐值等同 Android e9fdd94）、过生产规则、判据先正后反。底版就绿。
 @MainActor
 final class PrivacyVisualFixtureTests: XCTestCase {
     func testSameBytesAsAndroid() throws {
-        let url = WalletVisualData.repo().appendingPathComponent("specs/privacy-visual-vectors.json")
+        let url = WalletVisualData.repo()
+            .appendingPathComponent("contracts/snapshot/specs/client/privacy-visual-vectors.json")
         let digest = try SHA256.hash(data: Data(contentsOf: url)).map { String(format: "%02x", $0) }.joined()
-        XCTAssertEqual(digest, "9306dfda11365c910dce4829dd7fb7b7e7bb8ee10779093048f7a63826936605")
+        XCTAssertEqual(digest, "ba1cc1bee7b92d2dabddc742f72532fdb909e6ea380d361d0e99547a5016be5b")
     }
 
     func testClockAndBoards() throws {

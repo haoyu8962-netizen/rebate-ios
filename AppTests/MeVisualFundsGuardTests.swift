@@ -130,13 +130,14 @@ final class MeVisualFundsGuardTests: XCTestCase {
         }
     }
 
-    /// `specs/me-vectors.json` 已有 25 组逐字节不变（visualMe 之前的全部字节，尾部逗号是追加时带来的）。
+    /// `contracts/snapshot/specs/client/me-vectors.json` 已有 25 组逐字节不变（visualMe 之前的全部字节，尾部逗号是追加时带来的）。
+    /// #24 DSX-140 以统一分发格式计摘要。除两组排除词列表顺序外，原有各组的输入输出值未改变。
     func testExistingVectorsByteIdentical() throws {
-        let data = try read("specs/me-vectors.json")
+        let data = try read("contracts/snapshot/specs/client/me-vectors.json")
         let marker = Data("  \"visualMe\": {".utf8)
         let cut = try XCTUnwrap(data.range(of: marker), "缺 visualMe").lowerBound
         XCTAssertEqual(digest(data[data.startIndex..<cut]),
-                       "96d9a9d6333e48c350df050f745c49126008655fb04594c317152d03c01ec464", "已有向量被改（G-M18）")
+                       "a65b1e2e7e71deefccf56821302a2fe3fca665f7bfb751ba7b38eb8481066d59", "已有向量被改（G-M18）")
     }
 
     /// 草稿表只新增（me.amount_shown，G-M16）：去掉这一行后与底版逐字节一致。

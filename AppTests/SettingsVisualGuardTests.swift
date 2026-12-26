@@ -82,13 +82,14 @@ final class SettingsVisualGuardTests: XCTestCase {
     }
 
     /// 已有向量（含 visualMe）逐字节不变；visualSettings 与 Android 合入版逐字节相同。
+    /// #24 DSX-140 各段改按三端同一清单的字节格式计摘要，visualSettings 值未变。
     func testVectorsByteIdentical() throws {
-        let data = try read("specs/me-vectors.json")
+        let data = try read("contracts/snapshot/specs/client/me-vectors.json")
         let cut = try XCTUnwrap(data.range(of: Data("  \"visualSettings\": {".utf8)), "缺 visualSettings").lowerBound
         XCTAssertEqual(digest(data[data.startIndex..<cut]),
-                       "17aaa182f561c50793f5b8ec241c2e9dd3c1a1b859d8492bea70d0f984144e0b", "已有向量被改（G-S18）")
+                       "66423f94a0b6eb994ace23be595e5ef4eb1eac765e63ba8dee72a0bf333b2c40", "已有向量被改（G-S18）")
         XCTAssertEqual(digest(data[cut..<data.endIndex]),
-                       "700839b8500a1a2627fa6c3280de450d5c1bfc7f9c27ec6eb8fc3894ac40695b",
+                       "4b43df58ac91767709f8314ab3704b8df8dd9dadd45f306891cf54a2b3a65d68",
                        "visualSettings 与 Android 不一致")
     }
 

@@ -556,12 +556,16 @@ class TokenSegments(unittest.TestCase):
         with open(self.tokens_path(), encoding="utf-8") as f:
             doc = json.load(f)
         body = self.tokens_swift()
-        self.assertIn('public static let version: Swift.String = "0.5.3"', body)
+        self.assertIn('public static let version: Swift.String = "0.5.4"', body)
         colors, dark = swift_table(body, "colors"), swift_table(body, "colorsDark")
         self.assertIsNotNone(dark, "缺 colorsDark 段")
         self.assertEqual(set(colors), set(dark))
         self.assertEqual(colors["overlay.scrim"], "#28251F66")
         self.assertEqual(dark["overlay.scrim"], "#0000008C")
+        # #24 DSX-140。新版只新增十个首页叠卡色，固定插画底深浅色相同。
+        self.assertEqual(sum(key.startswith("deck.") for key in colors), 10)
+        self.assertEqual(colors["deck.lookup.start"], "#073D39")
+        self.assertEqual(dark["deck.lookup.start"], "#073D39")
         ints, numbers = swift_table(body, "component"), swift_table(body, "componentNumber")
         self.assertIsNotNone(numbers, "缺 componentNumber 段")
         self.assertEqual(numbers, {"checkbox.max-scale": 1.5})

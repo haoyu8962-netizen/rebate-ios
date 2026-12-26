@@ -15,119 +15,119 @@
     {
       "name": "current_callback_submits",
       "steps": [
-        {"op": "create", "attempt": "a"},
-        {"op": "launch", "attempt": "a"},
-        {"op": "callback", "attempt": "a", "seq": 1},
-        {"op": "submit", "attempt": "a"}
+        { "op": "create", "attempt": "a" },
+        { "op": "launch", "attempt": "a" },
+        { "op": "callback", "attempt": "a", "seq": 1 },
+        { "op": "submit", "attempt": "a" }
       ],
-      "expect": {"submitted": ["a"], "dropped": []}
+      "expect": { "submitted": ["a"], "dropped": [] }
     },
     {
       "name": "same_attempt_submits_once",
       "steps": [
-        {"op": "create", "attempt": "a"},
-        {"op": "launch", "attempt": "a"},
-        {"op": "callback", "attempt": "a", "seq": 1},
-        {"op": "submit", "attempt": "a"},
-        {"op": "submit", "attempt": "a"}
+        { "op": "create", "attempt": "a" },
+        { "op": "launch", "attempt": "a" },
+        { "op": "callback", "attempt": "a", "seq": 1 },
+        { "op": "submit", "attempt": "a" },
+        { "op": "submit", "attempt": "a" }
       ],
-      "expect": {"submitted": ["a"], "dropped": []}
+      "expect": { "submitted": ["a"], "dropped": [] }
     },
     {
       "name": "cancel_drops_late_callback",
       "steps": [
-        {"op": "create", "attempt": "a"},
-        {"op": "launch", "attempt": "a"},
-        {"op": "cancel"},
-        {"op": "callback", "attempt": "a", "seq": 1},
-        {"op": "submit", "attempt": "a"}
+        { "op": "create", "attempt": "a" },
+        { "op": "launch", "attempt": "a" },
+        { "op": "cancel" },
+        { "op": "callback", "attempt": "a", "seq": 1 },
+        { "op": "submit", "attempt": "a" }
       ],
-      "expect": {"submitted": [], "dropped": [{"attempt": "a", "seq": 1}]}
+      "expect": { "submitted": [], "dropped": [{ "attempt": "a", "seq": 1 }] }
     },
     {
       "name": "cancel_between_callback_and_submit",
       "steps": [
-        {"op": "create", "attempt": "a"},
-        {"op": "launch", "attempt": "a"},
-        {"op": "callback", "attempt": "a", "seq": 1},
-        {"op": "cancel"},
-        {"op": "submit", "attempt": "a"}
+        { "op": "create", "attempt": "a" },
+        { "op": "launch", "attempt": "a" },
+        { "op": "callback", "attempt": "a", "seq": 1 },
+        { "op": "cancel" },
+        { "op": "submit", "attempt": "a" }
       ],
-      "expect": {"submitted": [], "dropped": []}
+      "expect": { "submitted": [], "dropped": [] }
     },
     {
       "name": "leave_drops_late_callback",
       "steps": [
-        {"op": "create", "attempt": "a"},
-        {"op": "launch", "attempt": "a"},
-        {"op": "leave"},
-        {"op": "callback", "attempt": "a", "seq": 1},
-        {"op": "submit", "attempt": "a"}
+        { "op": "create", "attempt": "a" },
+        { "op": "launch", "attempt": "a" },
+        { "op": "leave" },
+        { "op": "callback", "attempt": "a", "seq": 1 },
+        { "op": "submit", "attempt": "a" }
       ],
-      "expect": {"submitted": [], "dropped": [{"attempt": "a", "seq": 1}]}
+      "expect": { "submitted": [], "dropped": [{ "attempt": "a", "seq": 1 }] }
     },
     {
       "name": "leave_between_callback_and_submit",
       "steps": [
-        {"op": "create", "attempt": "a"},
-        {"op": "launch", "attempt": "a"},
-        {"op": "callback", "attempt": "a", "seq": 1},
-        {"op": "leave"},
-        {"op": "submit", "attempt": "a"}
+        { "op": "create", "attempt": "a" },
+        { "op": "launch", "attempt": "a" },
+        { "op": "callback", "attempt": "a", "seq": 1 },
+        { "op": "leave" },
+        { "op": "submit", "attempt": "a" }
       ],
-      "expect": {"submitted": [], "dropped": []}
+      "expect": { "submitted": [], "dropped": [] }
     },
     {
       "name": "timeout_drops_late_callback",
       "steps": [
-        {"op": "create", "attempt": "a"},
-        {"op": "launch", "attempt": "a"},
-        {"op": "timeout"},
-        {"op": "callback", "attempt": "a", "seq": 1},
-        {"op": "submit", "attempt": "a"}
+        { "op": "create", "attempt": "a" },
+        { "op": "launch", "attempt": "a" },
+        { "op": "timeout" },
+        { "op": "callback", "attempt": "a", "seq": 1 },
+        { "op": "submit", "attempt": "a" }
       ],
-      "expect": {"submitted": [], "dropped": [{"attempt": "a", "seq": 1}]}
+      "expect": { "submitted": [], "dropped": [{ "attempt": "a", "seq": 1 }] }
     },
     {
       "name": "timeout_between_callback_and_submit",
       "steps": [
-        {"op": "create", "attempt": "a"},
-        {"op": "launch", "attempt": "a"},
-        {"op": "callback", "attempt": "a", "seq": 1},
-        {"op": "timeout"},
-        {"op": "submit", "attempt": "a"}
+        { "op": "create", "attempt": "a" },
+        { "op": "launch", "attempt": "a" },
+        { "op": "callback", "attempt": "a", "seq": 1 },
+        { "op": "timeout" },
+        { "op": "submit", "attempt": "a" }
       ],
-      "expect": {"submitted": [], "dropped": []}
+      "expect": { "submitted": [], "dropped": [] }
     },
     {
       "name": "leave_then_new_attempt",
       "steps": [
-        {"op": "create", "attempt": "a"},
-        {"op": "launch", "attempt": "a"},
-        {"op": "leave"},
-        {"op": "create", "attempt": "b"},
-        {"op": "launch", "attempt": "b"},
-        {"op": "callback", "attempt": "a", "seq": 1},
-        {"op": "submit", "attempt": "a"},
-        {"op": "callback", "attempt": "b", "seq": 1},
-        {"op": "submit", "attempt": "b"}
+        { "op": "create", "attempt": "a" },
+        { "op": "launch", "attempt": "a" },
+        { "op": "leave" },
+        { "op": "create", "attempt": "b" },
+        { "op": "launch", "attempt": "b" },
+        { "op": "callback", "attempt": "a", "seq": 1 },
+        { "op": "submit", "attempt": "a" },
+        { "op": "callback", "attempt": "b", "seq": 1 },
+        { "op": "submit", "attempt": "b" }
       ],
-      "expect": {"submitted": ["b"], "dropped": [{"attempt": "a", "seq": 1}]}
+      "expect": { "submitted": ["b"], "dropped": [{ "attempt": "a", "seq": 1 }] }
     },
     {
       "name": "cancel_then_new_attempt",
       "steps": [
-        {"op": "create", "attempt": "a"},
-        {"op": "launch", "attempt": "a"},
-        {"op": "cancel"},
-        {"op": "create", "attempt": "b"},
-        {"op": "launch", "attempt": "b"},
-        {"op": "callback", "attempt": "a", "seq": 2},
-        {"op": "submit", "attempt": "a"},
-        {"op": "callback", "attempt": "b", "seq": 1},
-        {"op": "submit", "attempt": "b"}
+        { "op": "create", "attempt": "a" },
+        { "op": "launch", "attempt": "a" },
+        { "op": "cancel" },
+        { "op": "create", "attempt": "b" },
+        { "op": "launch", "attempt": "b" },
+        { "op": "callback", "attempt": "a", "seq": 2 },
+        { "op": "submit", "attempt": "a" },
+        { "op": "callback", "attempt": "b", "seq": 1 },
+        { "op": "submit", "attempt": "b" }
       ],
-      "expect": {"submitted": ["b"], "dropped": [{"attempt": "a", "seq": 2}]}
+      "expect": { "submitted": ["b"], "dropped": [{ "attempt": "a", "seq": 2 }] }
     }
   ],
   "loginResult": [
@@ -150,7 +150,7 @@
         },
         "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
       },
-      "expect": {"routeRaw": "done", "saveSession": true}
+      "expect": { "routeRaw": "done", "saveSession": true }
     },
     {
       "name": "wechat_new_user_default_guide",
@@ -171,7 +171,7 @@
         },
         "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
       },
-      "expect": {"routeRaw": "bind_phone_guide", "saveSession": true}
+      "expect": { "routeRaw": "bind_phone_guide", "saveSession": true }
     },
     {
       "name": "apple_existing_user",
@@ -192,7 +192,7 @@
         },
         "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
       },
-      "expect": {"routeRaw": "done", "saveSession": true}
+      "expect": { "routeRaw": "done", "saveSession": true }
     },
     {
       "name": "apple_new_user_default_guide",
@@ -213,60 +213,213 @@
         },
         "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
       },
-      "expect": {"routeRaw": "bind_phone_guide", "saveSession": true}
+      "expect": { "routeRaw": "bind_phone_guide", "saveSession": true }
     }
   ],
   "loginError": [
-    {"name": "wechat_invalid_credential", "provider": "wechat", "code": 20004, "expect": {"actionRaw": "reauthorize", "textKey": "error.20004"}},
-    {"name": "wechat_provider_unavailable", "provider": "wechat", "code": 50305, "data": {"provider": "wechat"}, "expect": {"actionRaw": "provider_unavailable", "textKey": "error.50305"}},
-    {"name": "wechat_invalid_request", "provider": "wechat", "code": 20001, "data": {"fields": ["attempt_id"]}, "expect": {"actionRaw": "field_error", "textKey": "error.20001"}},
-    {"name": "wechat_registration_blocked", "provider": "wechat", "code": 44001, "expect": {"actionRaw": "risk_blocked", "textKey": "error.44001"}},
-    {"name": "wechat_restricted_no_account", "provider": "wechat", "code": 10405, "data": {"reason": "no_account", "min_supported_version": "2.0.0"}, "expect": {"actionRaw": "force_update", "textKey": "error.10405.no_account"}},
-    {"name": "wechat_attempt_storage_failure", "provider": "wechat", "code": 50001, "expect": {"actionRaw": "service_error", "textKey": "error.50001", "showTrace6": true}},
-    {"name": "wechat_rate_limited", "provider": "wechat", "code": 42901, "expect": {"actionRaw": "retry_after", "textKey": "error.42901"}},
-    {"name": "apple_invalid_credential", "provider": "apple", "code": 20004, "expect": {"actionRaw": "reauthorize", "textKey": "error.20004"}},
-    {"name": "apple_provider_unavailable", "provider": "apple", "code": 50305, "data": {"provider": "apple"}, "expect": {"actionRaw": "provider_unavailable", "textKey": "error.50305"}},
-    {"name": "apple_invalid_request", "provider": "apple", "code": 20001, "data": {"fields": ["attempt_id"]}, "expect": {"actionRaw": "field_error", "textKey": "error.20001"}},
-    {"name": "apple_registration_blocked", "provider": "apple", "code": 44001, "expect": {"actionRaw": "risk_blocked", "textKey": "error.44001"}},
-    {"name": "apple_restricted_no_account", "provider": "apple", "code": 10405, "data": {"reason": "no_account", "min_supported_version": "2.0.0"}, "expect": {"actionRaw": "force_update", "textKey": "error.10405.no_account"}},
-    {"name": "apple_attempt_storage_failure", "provider": "apple", "code": 50001, "expect": {"actionRaw": "service_error", "textKey": "error.50001", "showTrace6": true}},
-    {"name": "apple_rate_limited", "provider": "apple", "code": 42901, "expect": {"actionRaw": "retry_after", "textKey": "error.42901"}}
+    {
+      "name": "wechat_invalid_credential",
+      "provider": "wechat",
+      "code": 20004,
+      "expect": { "actionRaw": "reauthorize", "textKey": "error.20004" }
+    },
+    {
+      "name": "wechat_provider_unavailable",
+      "provider": "wechat",
+      "code": 50305,
+      "data": { "provider": "wechat" },
+      "expect": { "actionRaw": "provider_unavailable", "textKey": "error.50305" }
+    },
+    {
+      "name": "wechat_invalid_request",
+      "provider": "wechat",
+      "code": 20001,
+      "data": { "fields": ["attempt_id"] },
+      "expect": { "actionRaw": "field_error", "textKey": "error.20001" }
+    },
+    {
+      "name": "wechat_registration_blocked",
+      "provider": "wechat",
+      "code": 44001,
+      "expect": { "actionRaw": "risk_blocked", "textKey": "error.44001" }
+    },
+    {
+      "name": "wechat_restricted_no_account",
+      "provider": "wechat",
+      "code": 10405,
+      "data": { "reason": "no_account", "min_supported_version": "2.0.0" },
+      "expect": { "actionRaw": "force_update", "textKey": "error.10405.no_account" }
+    },
+    {
+      "name": "wechat_attempt_storage_failure",
+      "provider": "wechat",
+      "code": 50001,
+      "expect": { "actionRaw": "service_error", "textKey": "error.50001", "showTrace6": true }
+    },
+    {
+      "name": "wechat_rate_limited",
+      "provider": "wechat",
+      "code": 42901,
+      "expect": { "actionRaw": "retry_after", "textKey": "error.42901" }
+    },
+    {
+      "name": "apple_invalid_credential",
+      "provider": "apple",
+      "code": 20004,
+      "expect": { "actionRaw": "reauthorize", "textKey": "error.20004" }
+    },
+    {
+      "name": "apple_provider_unavailable",
+      "provider": "apple",
+      "code": 50305,
+      "data": { "provider": "apple" },
+      "expect": { "actionRaw": "provider_unavailable", "textKey": "error.50305" }
+    },
+    {
+      "name": "apple_invalid_request",
+      "provider": "apple",
+      "code": 20001,
+      "data": { "fields": ["attempt_id"] },
+      "expect": { "actionRaw": "field_error", "textKey": "error.20001" }
+    },
+    {
+      "name": "apple_registration_blocked",
+      "provider": "apple",
+      "code": 44001,
+      "expect": { "actionRaw": "risk_blocked", "textKey": "error.44001" }
+    },
+    {
+      "name": "apple_restricted_no_account",
+      "provider": "apple",
+      "code": 10405,
+      "data": { "reason": "no_account", "min_supported_version": "2.0.0" },
+      "expect": { "actionRaw": "force_update", "textKey": "error.10405.no_account" }
+    },
+    {
+      "name": "apple_attempt_storage_failure",
+      "provider": "apple",
+      "code": 50001,
+      "expect": { "actionRaw": "service_error", "textKey": "error.50001", "showTrace6": true }
+    },
+    {
+      "name": "apple_rate_limited",
+      "provider": "apple",
+      "code": 42901,
+      "expect": { "actionRaw": "retry_after", "textKey": "error.42901" }
+    }
   ],
   "wechatButton": [
-    {"name": "ios_missing_unavailable", "platform": "ios", "installed": false, "adapterAvailable": false, "expect": {"visible": false}},
-    {"name": "ios_missing_available", "platform": "ios", "installed": false, "adapterAvailable": true, "expect": {"visible": false}},
-    {"name": "ios_installed_unavailable", "platform": "ios", "installed": true, "adapterAvailable": false, "expect": {"visible": false}},
-    {"name": "ios_installed_available", "platform": "ios", "installed": true, "adapterAvailable": true, "expect": {"visible": true}},
-    {"name": "android_missing_unavailable", "platform": "android", "installed": false, "adapterAvailable": false, "expect": {"visible": false}},
-    {"name": "android_missing_available", "platform": "android", "installed": false, "adapterAvailable": true, "expect": {"visible": false}},
-    {"name": "android_installed_unavailable", "platform": "android", "installed": true, "adapterAvailable": false, "expect": {"visible": false}},
-    {"name": "android_installed_available", "platform": "android", "installed": true, "adapterAvailable": true, "expect": {"visible": true}},
-    {"name": "harmony_missing_unavailable", "platform": "harmony", "installed": false, "adapterAvailable": false, "expect": {"visible": false}},
-    {"name": "harmony_missing_available", "platform": "harmony", "installed": false, "adapterAvailable": true, "expect": {"visible": false}},
-    {"name": "harmony_installed_unavailable", "platform": "harmony", "installed": true, "adapterAvailable": false, "expect": {"visible": false}},
-    {"name": "harmony_installed_available", "platform": "harmony", "installed": true, "adapterAvailable": true, "expect": {"visible": true}}
+    {
+      "name": "ios_missing_unavailable",
+      "platform": "ios",
+      "installed": false,
+      "adapterAvailable": false,
+      "expect": { "visible": false }
+    },
+    {
+      "name": "ios_missing_available",
+      "platform": "ios",
+      "installed": false,
+      "adapterAvailable": true,
+      "expect": { "visible": false }
+    },
+    {
+      "name": "ios_installed_unavailable",
+      "platform": "ios",
+      "installed": true,
+      "adapterAvailable": false,
+      "expect": { "visible": false }
+    },
+    {
+      "name": "ios_installed_available",
+      "platform": "ios",
+      "installed": true,
+      "adapterAvailable": true,
+      "expect": { "visible": true }
+    },
+    {
+      "name": "android_missing_unavailable",
+      "platform": "android",
+      "installed": false,
+      "adapterAvailable": false,
+      "expect": { "visible": false }
+    },
+    {
+      "name": "android_missing_available",
+      "platform": "android",
+      "installed": false,
+      "adapterAvailable": true,
+      "expect": { "visible": false }
+    },
+    {
+      "name": "android_installed_unavailable",
+      "platform": "android",
+      "installed": true,
+      "adapterAvailable": false,
+      "expect": { "visible": false }
+    },
+    {
+      "name": "android_installed_available",
+      "platform": "android",
+      "installed": true,
+      "adapterAvailable": true,
+      "expect": { "visible": true }
+    },
+    {
+      "name": "harmony_missing_unavailable",
+      "platform": "harmony",
+      "installed": false,
+      "adapterAvailable": false,
+      "expect": { "visible": false }
+    },
+    {
+      "name": "harmony_missing_available",
+      "platform": "harmony",
+      "installed": false,
+      "adapterAvailable": true,
+      "expect": { "visible": false }
+    },
+    {
+      "name": "harmony_installed_unavailable",
+      "platform": "harmony",
+      "installed": true,
+      "adapterAvailable": false,
+      "expect": { "visible": false }
+    },
+    {
+      "name": "harmony_installed_available",
+      "platform": "harmony",
+      "installed": true,
+      "adapterAvailable": true,
+      "expect": { "visible": true }
+    }
   ],
   "appleButton": [
-    {"name": "ios", "platform": "ios", "expect": {"visible": true}},
-    {"name": "android", "platform": "android", "expect": {"visible": false}},
-    {"name": "harmony", "platform": "harmony", "expect": {"visible": false}}
+    { "name": "ios", "platform": "ios", "expect": { "visible": true } },
+    { "name": "android", "platform": "android", "expect": { "visible": false } },
+    { "name": "harmony", "platform": "harmony", "expect": { "visible": false } }
   ],
   "bindPhone": [
     {
       "name": "bind_succeeded",
       "response": {
         "operation": "bindPhone",
-        "body": {"code": 0, "msg": "", "data": {}, "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"}
+        "body": {
+          "code": 0,
+          "msg": "",
+          "data": {},
+          "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+        }
       },
-      "expect": {"actionRaw": "done"}
+      "expect": { "actionRaw": "done" }
     },
     {
       "name": "occupied_not_mergeable",
       "error": {
         "operation": "bindPhone",
-        "body": {"code": 30411, "msg": "", "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"}
+        "body": { "code": 30411, "msg": "", "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b" }
       },
-      "expect": {"actionRaw": "error", "textKey": "error.30411"}
+      "expect": { "actionRaw": "error", "textKey": "error.30411" }
     },
     {
       "name": "occupied_mergeable_requires_confirmation",
@@ -275,11 +428,11 @@
         "body": {
           "code": 30411,
           "msg": "",
-          "data": {"reason": "mergeable", "merge_ticket": "example-merge-ticket"},
+          "data": { "reason": "mergeable", "merge_ticket": "example-merge-ticket" },
           "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
         }
       },
-      "expect": {"actionRaw": "merge_confirm", "textKey": "error.30411.mergeable"}
+      "expect": { "actionRaw": "merge_confirm", "textKey": "error.30411.mergeable" }
     },
     {
       "name": "phone_invalid",
@@ -288,44 +441,44 @@
         "body": {
           "code": 20001,
           "msg": "",
-          "data": {"fields": ["phone"], "reason": "phone_invalid"},
+          "data": { "fields": ["phone"], "reason": "phone_invalid" },
           "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
         }
       },
-      "expect": {"actionRaw": "error", "textKey": "error.20001.phone_invalid"}
+      "expect": { "actionRaw": "error", "textKey": "error.20001.phone_invalid" }
     },
     {
       "name": "wrong_bind_code",
       "error": {
         "operation": "bindPhone",
-        "body": {"code": 20002, "msg": "", "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"}
+        "body": { "code": 20002, "msg": "", "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b" }
       },
-      "expect": {"actionRaw": "error", "textKey": "error.20002"}
+      "expect": { "actionRaw": "error", "textKey": "error.20002" }
     },
     {
       "name": "expired_bind_code",
       "error": {
         "operation": "bindPhone",
-        "body": {"code": 20003, "msg": "", "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"}
+        "body": { "code": 20003, "msg": "", "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b" }
       },
-      "expect": {"actionRaw": "error", "textKey": "error.20003"}
+      "expect": { "actionRaw": "error", "textKey": "error.20003" }
     },
     {
       "name": "phone_blacklisted",
       "error": {
         "operation": "bindPhone",
-        "body": {"code": 44001, "msg": "", "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"}
+        "body": { "code": 44001, "msg": "", "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b" }
       },
-      "expect": {"actionRaw": "error", "textKey": "error.44001"}
+      "expect": { "actionRaw": "error", "textKey": "error.44001" }
     },
     {
       "name": "bind_rate_limited",
       "error": {
         "operation": "bindPhone",
-        "body": {"code": 42901, "msg": "", "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"},
-        "headers": {"Retry-After": "90"}
+        "body": { "code": 42901, "msg": "", "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b" },
+        "headers": { "Retry-After": "90" }
       },
-      "expect": {"actionRaw": "retry_after", "textKey": "error.42901"}
+      "expect": { "actionRaw": "retry_after", "textKey": "error.42901" }
     },
     {
       "name": "bind_sms_accepted",
@@ -335,43 +488,43 @@
         "body": {
           "code": 0,
           "msg": "",
-          "data": {"resend_after_sec": 60, "expires_in_sec": 300},
+          "data": { "resend_after_sec": 60, "expires_in_sec": 300 },
           "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
         }
       },
-      "expect": {"actionRaw": "retry_after"}
+      "expect": { "actionRaw": "retry_after" }
     },
     {
       "name": "bind_sms_rate_limited",
       "error": {
         "operation": "sendSmsCode",
         "purpose": "bind",
-        "body": {"code": 42901, "msg": "", "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"},
-        "headers": {"Retry-After": "90"}
+        "body": { "code": 42901, "msg": "", "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b" },
+        "headers": { "Retry-After": "90" }
       },
-      "expect": {"actionRaw": "retry_after", "textKey": "error.42901"}
+      "expect": { "actionRaw": "retry_after", "textKey": "error.42901" }
     },
     {
       "name": "bind_sms_provider_timeout",
       "error": {
         "operation": "sendSmsCode",
         "purpose": "bind",
-        "body": {"code": 50401, "msg": "", "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"}
+        "body": { "code": 50401, "msg": "", "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b" }
       },
-      "expect": {"actionRaw": "error", "textKey": "error.50401"}
+      "expect": { "actionRaw": "error", "textKey": "error.50401" }
     }
   ],
   "merge": [
     {
       "name": "cancel_before_request",
       "decision": "cancel",
-      "expect": {"resultRaw": "cancelled", "saveSession": false}
+      "expect": { "resultRaw": "cancelled", "saveSession": false }
     },
     {
       "name": "confirm_ticket_or_conditions_invalid",
       "decision": "confirm",
-      "response": {"code": 30411, "msg": "", "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"},
-      "expect": {"resultRaw": "rejected", "saveSession": false}
+      "response": { "code": 30411, "msg": "", "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b" },
+      "expect": { "resultRaw": "rejected", "saveSession": false }
     }
   ],
   "gaps": [

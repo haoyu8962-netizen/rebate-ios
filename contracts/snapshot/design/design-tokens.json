@@ -2,8 +2,8 @@
   "schemaVersion": "couli.tokens.v1",
   "metadata": {
     "name": "凑狸",
-    "version": "0.5.3",
-    "date": "2026-11-25",
+    "version": "0.5.4",
+    "date": "2026-12-18",
     "status": "project baseline",
     "theme": "light",
     "modes": [
@@ -12,7 +12,7 @@
     ],
     "darkThemePhase": "MVP",
     "colorSpace": "sRGB",
-    "description": "当前项目使用的品牌与界面基线；2026-10-04 按设计方向第三轮调整 App 页面底、返利强调、平台来源标签与图片占位（docs/changes/20261004-设计方向第三轮.md）；2026-10-18 v0.4.0 按 00 D35 给每个颜色与阴影令牌补深色取值（dark 字段，value 仍为浅色）并新增组件令牌 T1–T12（docs/changes/20261018-深色令牌进唯一源.md）；2026-11-05 v0.5.0 按商品详情 v3 新增标题前平台文字标签的四个实底色 color.platform.tag.*（淘宝、天猫、京东、拼多多）与主图浮层控件底 color.overlay.on-image（docs/changes/20261105-商品详情v3定稿.md）；同日 v0.5.1 补平台文字标签圆角 radius.tag 与店铺头像圆角 radius.avatar（只加键，不改已有值）。已应用于根目录品牌配置、交付素材与品牌预览，不代表原生接入、Icon Composer 或真机验收完成。App 图标外观变体独立于 UI 主题。；2026-11-07 v0.5.2 新增 Web 动效令牌 motion.*（时长、缓动、轻提示停留、骨架微光与防闪、减弱动态替代；只供 H5 与管理后台，原生三端按平台默认动效、不读这些数，00 D37、编排裁定 D10-837；docs/changes/20261107-Web动效令牌.md）（只加键，不改已有值）；2026-11-25 v0.5.3 App 页面底 color.background.canvas 由 #F2EEE6 改为近中性暖白 #F6F5F3，同一层级的浅色一起改为同色调的近中性值：background.muted 与 status.pending.background #F2F1EF、background.placeholder 与 button.primary.disabled.background #EBEAE7、border.subtle 与 source.border #E6E5E3（负责人 2026-11-25 在六个候选里选定，docs/changes/20261125-App页面底改近中性.md）；深色取值与 admin-canvas 不变；只改取值、不加键，用补丁号以免占用 DSX-02 预留的 v0.6.0",
+    "description": "当前项目使用的品牌与界面基线；2026-10-04 按设计方向第三轮调整 App 页面底、返利强调、平台来源标签与图片占位（docs/changes/20261004-设计方向第三轮.md）；2026-10-18 v0.4.0 按 00 D35 给每个颜色与阴影令牌补深色取值（dark 字段，value 仍为浅色）并新增组件令牌 T1–T12（docs/changes/20261018-深色令牌进唯一源.md）；2026-11-05 v0.5.0 按商品详情 v3 新增标题前平台文字标签的四个实底色 color.platform.tag.*（淘宝、天猫、京东、拼多多）与主图浮层控件底 color.overlay.on-image（docs/changes/20261105-商品详情v3定稿.md）；同日 v0.5.1 补平台文字标签圆角 radius.tag 与店铺头像圆角 radius.avatar（只加键，不改已有值）。已应用于根目录品牌配置、交付素材与品牌预览，不代表原生接入、Icon Composer 或真机验收完成。App 图标外观变体独立于 UI 主题。；2026-11-07 v0.5.2 新增 Web 动效令牌 motion.*（时长、缓动、轻提示停留、骨架微光与防闪、减弱动态替代；只供 H5 与管理后台，原生三端按平台默认动效、不读这些数，00 D37、编排裁定 D10-837；docs/changes/20261107-Web动效令牌.md）（只加键，不改已有值）；2026-11-25 v0.5.3 App 页面底 color.background.canvas 由 #F2EEE6 改为近中性暖白 #F6F5F3，同一层级的浅色一起改为同色调的近中性值：background.muted 与 status.pending.background #F2F1EF、background.placeholder 与 button.primary.disabled.background #EBEAE7、border.subtle 与 source.border #E6E5E3（负责人 2026-11-25 在六个候选里选定，docs/changes/20261125-App页面底改近中性.md）；深色取值与 admin-canvas 不变；只改取值、不加键，用补丁号以免占用 DSX-02 预留的 v0.6.0；2026-12-18 v0.5.4 新增首页叠卡插画底 color.deck.*：查返利、订单、新手指南三张卡各 start / end / glow，另加弧线纹理 line，共 10 个；固定深色底、深浅色同值，取值来自第 4 批界面高保真稿（负责人 2026-12-18 确认加进令牌）；只加键、不改已有值，用补丁号以免占用 DSX-02 预留的 v0.6.0",
     "cssFontBase": 16,
     "sources": [
       "https://developer.apple.com/design/human-interface-guidelines/color",
@@ -366,6 +366,74 @@
           "value": "#C44820",
           "dark": "#C44820",
           "description": "红点 / 数字角标底（T4）；深色仍用狸橙，白字 4.89:1（#E0673C 只有 3.40:1）"
+        }
+      },
+      "deck": {
+        "lookup": {
+          "start": {
+            "type": "color",
+            "value": "#073D39",
+            "dark": "#073D39",
+            "description": "首页叠卡「查返利」插画底的线性渐变起点（墨绿）；固定深色底，配 color.text.inverse 白字 12.10:1；深浅色同值，不随系统模式反转（2026-12-18 v0.5.4，第 4 批界面高保真稿）"
+          },
+          "end": {
+            "type": "color",
+            "value": "#086054",
+            "dark": "#086054",
+            "description": "首页叠卡「查返利」插画底的线性渐变终点；白字 7.47:1；深浅色同值"
+          },
+          "glow": {
+            "type": "color",
+            "value": "#3CAD94",
+            "dark": "#3CAD94",
+            "description": "首页叠卡「查返利」右上角的光晕，从角上向外渐隐到透明、叠在渐变之上；本身不是文字底色（纯色时白字只有 2.76:1），文字压在光晕较亮处的可读性以各端截图验收为准；深浅色同值"
+          }
+        },
+        "orders": {
+          "start": {
+            "type": "color",
+            "value": "#14344E",
+            "dark": "#14344E",
+            "description": "首页叠卡「订单」插画底的线性渐变起点（藏蓝）；固定深色底，配 color.text.inverse 白字 12.88:1；深浅色同值，不随系统模式反转（2026-12-18 v0.5.4，第 4 批界面高保真稿）"
+          },
+          "end": {
+            "type": "color",
+            "value": "#11314B",
+            "dark": "#11314B",
+            "description": "首页叠卡「订单」插画底的线性渐变终点；白字 13.42:1；深浅色同值"
+          },
+          "glow": {
+            "type": "color",
+            "value": "#39789E",
+            "dark": "#39789E",
+            "description": "首页叠卡「订单」右上角的光晕，从角上向外渐隐到透明、叠在渐变之上；本身不是文字底色（纯色时白字只有 4.82:1），文字压在光晕较亮处的可读性以各端截图验收为准；深浅色同值"
+          }
+        },
+        "guide": {
+          "start": {
+            "type": "color",
+            "value": "#55220D",
+            "dark": "#55220D",
+            "description": "首页叠卡「新手指南」插画底的线性渐变起点（棕橙）；固定深色底，配 color.text.inverse 白字 12.96:1；深浅色同值，不随系统模式反转（2026-12-18 v0.5.4，第 4 批界面高保真稿）"
+          },
+          "end": {
+            "type": "color",
+            "value": "#94220E",
+            "dark": "#94220E",
+            "description": "首页叠卡「新手指南」插画底的线性渐变终点；白字 8.42:1；深浅色同值"
+          },
+          "glow": {
+            "type": "color",
+            "value": "#DB531C",
+            "dark": "#DB531C",
+            "description": "首页叠卡「新手指南」右上角的光晕，从角上向外渐隐到透明、叠在渐变之上；本身不是文字底色（纯色时白字只有 3.99:1），文字压在光晕较亮处的可读性以各端截图验收为准；深浅色同值"
+          }
+        },
+        "line": {
+          "type": "color",
+          "value": "#FFFFFF1A",
+          "dark": "#FFFFFF1A",
+          "description": "首页叠卡插画底上的同心弧线纹理；白色 10%（八位十六进制 #RRGGBBAA），只作装饰线、不承载文字；深浅色同值"
         }
       }
     },

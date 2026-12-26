@@ -148,6 +148,16 @@ class HostedVerify(unittest.TestCase):
         with self.assertRaises(ValueError):
             program({"part": "app1", "select": ["A/Bad;exit"]})
 
+    def test_hosted_build_runs_lock_checks_before_splitting_test_jobs(self):
+        build = program()
+        check = build[build.index("check_lock() {"):].split("\n}", 1)[0]
+        for path in ("tools/contracts/sync.sh", "tools/testing/sync-home-goldens.py", "tools/contracts/check_lag.py"):
+            self.assertEqual(check.count(f'"$ROOT/{path}"'), 1, path)
+        invocation = 'step "快照与 contract.lock 一致（按锁定提交重建核对）" check_lock'
+        self.assertEqual(build.count(invocation), 1)
+        for entry in plan(enumeration(), True, True)["include"]:
+            self.assertNotIn(invocation, program(entry))
+
     def test_same_count_different_identifiers_fails(self):
         expected = plan(enumeration(), False, False)["include"][0]
         with self.assertRaises(ValueError):

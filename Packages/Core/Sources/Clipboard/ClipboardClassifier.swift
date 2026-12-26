@@ -149,7 +149,9 @@ public enum ClipboardClassifier {
         if length > rules.maxLength {
             return reasonTooLong
         }
-        if length <= rules.pureAlnumMaxLength, text.range(of: "^[A-Za-z0-9]+$", options: .regularExpression) != nil {
+        // BR-ID：纯字母或纯数字。混排不是这两类，仍须通过排除词和商品链接检查。
+        if length <= rules.pureAlnumMaxLength,
+           text.range(of: #"\A(?:[A-Za-z]+|[0-9]+)\z"#, options: .regularExpression) != nil {
             return reasonPureAlnum
         }
         if rules.excludedWords.contains(where: { !$0.isEmpty && text.contains($0) }) {

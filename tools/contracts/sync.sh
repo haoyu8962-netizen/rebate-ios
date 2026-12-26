@@ -211,6 +211,9 @@ for f in \
     take "$RP_REPO" "$RP_COMMIT" "$f" "$(json_name "$f")"
 done
 
+# DSX-140 的分发清单按原文件的字节数与摘要核对，不能通过 normalize_json 重排。
+python3 -I -B "$ROOT/tools/contracts/client_vectors.py" "$RP_REPO" "$RP_COMMIT" "$OUT/specs/client"
+
 echo "design tokens $DT_COMMIT"
 take "$DT_REPO" "$DT_COMMIT" "$DT_PATH" "design/design-tokens.json"
 

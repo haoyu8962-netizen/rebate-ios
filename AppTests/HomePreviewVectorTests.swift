@@ -3,7 +3,8 @@
 import Foundation
 import XCTest
 
-/// specs/home-sdui-vectors.json 的 `preview` 组（G24）。HomePreviewPolicy 只在 App 的 Debug / Staging 源码里（类名含 debug_only 路由名，
+/// contracts/snapshot/specs/client/home-sdui-vectors.json 的 `preview` 组（G24）。HomePreviewPolicy 只在 App 的 Debug / Staging
+/// 源码里（类名含 debug_only 路由名，
 /// 不能进包），所以执行器放在这里；写法照 Codex 原稿：Router 丢弃多余参数，只把 page_key / token 交给策略，返回 screenRaw / pageKey / token
 /// 与五个副作用布尔值，逐项比较。
 final class HomePreviewVectorTests: XCTestCase {

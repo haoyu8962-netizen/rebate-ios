@@ -4,14 +4,14 @@ import Foundation
 import Generated
 import XCTest
 
-/// #24 test-change：iOS 1.0.0 升锁 170d8faec（CT-02ze 等），令牌锁保持 c404003。
-/// 保留全部 25 个文件的独立逐字节校验。同步工具还从对应的 git 提交重建一次，避免只校验本地文件。
+/// #24 test-change：iOS 1.0.0 升锁 170d8faec（CT-02ze 等），DSX-140 增锁 10 份共享向量并升级设计令牌至 07d8543。
+/// 保留全部 35 个文件的独立逐字节校验。同步工具还从对应的 git 提交重建一次，避免只校验本地文件。
 /// 本组另核对草稿占位符与契约同名键、倒计时插值和提现到账说明。
 final class HomePageApiLockTests: XCTestCase {
     static let lockedCommit = "170d8faec424d338cf1a80ce7b037ff9048eb417"
     /// DS-02-iOS-1 按 #24 换值：令牌锁升到 couli f088f04（v0.5.1，D10-665 ①）；安卓、鸿蒙 TOKENS-PIPE 升到同一提交；
     /// FU-IOS-TOKENS-V053（#24，D10-3258）再升到 couli c404003（v0.5.3）。
-    static let designLockCommit = "c404003bbecdff2c67f3e744d81a5ee92e5043ce"
+    static let designLockCommit = "07d85430b3e07ea1419ec2e6f3e26eae97b6507a"
 
     /// 从锁定提交按 YAML 1.2 的 off 语义转写。重新计算后另外核过 LoginPersonalization.required 与 iOS 权限。
     static let sameNameHashes: [String: String] = [
@@ -46,9 +46,29 @@ final class HomePageApiLockTests: XCTestCase {
         "contracts/texts.default.json":
             "276513680901108c114bf34b27d50a0c896621216741711cc447e9c6abe9dea7",
         "design/design-tokens.json":
-            "58b5e1ff8a0481381cf428b284d38b2a96b5128641912acf37d54e7e6cf63c93",
+            "2b01a9da691021ede617de57ab9ab0bd030fe7028ae3954a977ad9fd8d42b8ea",
         "specs/app-stores.json":
             "19ad122d9cf7b92044819edd30c615f4f111668a0388eea28814394e130822cf",
+        "specs/client/clipboard-candidates-vectors.json":
+            "a97c2f124ff6196676f92bbd66f096f6cbd5500950a0af197a47464321966e74",
+        "specs/client/clipboard-vectors.json":
+            "01b01f0172c25954ea397402f5a9cdef742a5f024bae1e150a01b07ed4d113d7",
+        "specs/client/format-vectors.json":
+            "69e1fbd9bf6044ae4ec844686d0afcbb2c6526d682de2143404c8d8205021a98",
+        "specs/client/home-sdui-vectors.json":
+            "ad1668e89b8f1e4d32773ae7adabfec5ee206dfeb5b1880e720e22352c69bf5d",
+        "specs/client/login-vectors.json":
+            "1c400c92741824cbb6890e161b95cebb90ff0e8c7e9c1b66af9e8b2da1eeb2e1",
+        "specs/client/me-vectors.json":
+            "d63b7360d7fc1ff421929ec622ea82063ad095a60ac3a8b6bfa756e15d2cba3b",
+        "specs/client/oauth-login-vectors.json":
+            "9c7611b341a843fe1a97cd45913ca3796d4a50f9ca3832cc643b0caca78aa85f",
+        "specs/client/order-vectors.json":
+            "8bf935d528a1d1cf447a9ac9371a18a5b01285da6d8052549f3c8746798bc74d",
+        "specs/client/privacy-visual-vectors.json":
+            "ba1cc1bee7b92d2dabddc742f72532fdb909e6ea380d361d0e99547a5016be5b",
+        "specs/client/risk-appeal-visual-vectors.json":
+            "28cf2d63714c368304bd06fe6d7cb7634eb3fc9a50a05675b594205d9df07ac5",
         "specs/client-public-ids.json":
             "1ef9e57a1a77dc849899ec72f53d7911ff57b6583cb3eaf78527a3bc6fb9f7b3",
         "specs/client-security-baseline.json":
@@ -77,10 +97,10 @@ final class HomePageApiLockTests: XCTestCase {
         let lock = try lock()
         XCTAssertEqual((lock["rebate_platform"] as? [String: Any])?["commit"] as? String, Self.lockedCommit)
         XCTAssertEqual((lock["design_tokens"] as? [String: Any])?["commit"] as? String, Self.designLockCommit,
-                       "design_tokens 锁在 c404003（D10-3148）")
+                       "design_tokens 锁在 07d8543（DSX-140）")
     }
 
-    /// 25 个快照先比对锁定摘要，再从文件重算摘要。
+    /// 35 个快照先比对锁定摘要，再从文件重算摘要。
     func testSnapshotFilesMatchThePinnedContractByteForByte() throws {
         let files = try XCTUnwrap(try lock()["files"] as? [String: String])
         XCTAssertEqual(files, Self.sameNameHashes, "contract.lock files 与已审核的摘要不一致")
@@ -104,8 +124,11 @@ final class HomePageApiLockTests: XCTestCase {
         }
         XCTAssertEqual(try digest("network-vectors.json"),
                        "ac5220c17cc31ee0660eeed80e90cedec87d091261cd35116bb958ff1bf4f160")
-        XCTAssertEqual(try digest("home-sdui-vectors.json"),
-                       "53f478fb6473d2d5d985df703c4820ab2d72b5735b2ea5d5a552bb6762efce74")
+        // DSX-140：原 53f478fb 与共享版 JSON 内容完全一致，改以三端共同分发的字节为准。
+        let home = try SourceScan.root()
+            .appendingPathComponent("contracts/snapshot/specs/client/home-sdui-vectors.json")
+        let homeHash = SHA256.hash(data: try Data(contentsOf: home)).map { String(format: "%02x", $0) }.joined()
+        XCTAssertEqual(homeHash, Self.sameNameHashes["specs/client/home-sdui-vectors.json"])
         let wallet = try String(contentsOf: root.appendingPathComponent("wallet-vectors.json"), encoding: .utf8)
             .components(separatedBy: "\n")
         XCTAssertTrue(wallet[242].hasPrefix(#"    {"name":"G03_G07_payee_daily_count","blockCode":30303,"#))

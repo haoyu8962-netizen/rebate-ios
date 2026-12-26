@@ -690,10 +690,9 @@ check_lock() {
         echo "只想核对 lock files 哈希可单独运行 tools/contracts/sync.sh --check-hashes-only（不算完整一致性检查）。" >&2
         return 1
     fi
-    echo "rebate-platform：$rp_dir"
-    echo "couli：$dt_dir"
     REBATE_PLATFORM_DIR="$rp_dir" COULI_DIR="$dt_dir" "$ROOT/tools/contracts/sync.sh" --check || return 1
     REBATE_PLATFORM_DIR="$rp_dir" python3 "$ROOT/tools/testing/sync-home-goldens.py" --check || return 1
+    python3 -I -B "$ROOT/tools/contracts/check_lag.py" "$rp_dir" "$dt_dir" || return 1
     echo "锁定提交 $(lock_field rebate_platform.commit | cut -c1-12) 重建逐字节相同、files 哈希相同"
 }
 
