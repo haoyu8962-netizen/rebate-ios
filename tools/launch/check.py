@@ -6,6 +6,7 @@
 只读仓库；给了 Release 包时另核对包里的实际声明。有「拦住」的项退出 1，读不到文件或解析失败退出 2。
 它是发布前的门槛，不进 verify.sh：资料没给齐时日常开发不该变红。
 """
+from hashlib import sha256
 import json
 import plistlib
 import re
@@ -19,6 +20,29 @@ OWNER, DEV, LEGAL = "负责人", "开发", "法务"
 # 直接影响用户授权或财产的草稿文案：单独列出，要逐句定稿（规划 06 Q-F1、Q-F4、Q-F14）。
 LEGAL_TEXT = re.compile(r'"((?:privacy|deletion|labor|realname|clipboard\.consent|perm)\.[\w.]+)"\s*:')
 DRAFT_MARK = "不得提审"
+# 生产当前和备用公钥指纹（#45 的交接原件，SPKI DER）。换钥需一同更新此表和 N22BridgeOriginsWiringTests。
+PRODUCTION_KEYS = {
+    "config-prod-2026-12a": "b3ea8331393995fb730ed299b0420298f239223785b425f7bdf772c14a8c240d",
+    "config-prod-2026-12b": "965e55158e64f986f3f0feecbc8b3860d7f6ab05c9d8c5a029cf22bc4ee44522",
+}
+
+
+def trusted_keys(spec):
+    """只比对已核对的公钥指纹，不在预检日志中输出任何密钥原文。"""
+    if not isinstance(spec, str):
+        return False
+    items = [item for item in re.split(r"[,\s]+", spec.strip()) if item]
+    if len(items) != len(PRODUCTION_KEYS):
+        return False
+    entries = {}
+    for item in items:
+        fields = item.split(":")
+        if len(fields) != 3 or fields[0] != "prod" or fields[1] in entries:
+            return False
+        if not re.fullmatch("[0-9a-fA-F]{182}", fields[2]):
+            return False
+        entries[fields[1]] = sha256(bytes.fromhex(fields[2])).hexdigest()
+    return entries == PRODUCTION_KEYS
 
 
 def read(path):
@@ -53,8 +77,8 @@ def source_blockers():
         yield OWNER, "正式接口域名还是占位地址，正式包连不上服务"
     if not setting(base, "DEVELOPMENT_TEAM"):
         yield OWNER, "没有 Apple 开发者 Team ID，不能签名和上传"
-    if not setting(base, "COULI_CONFIG_SIGN_KEYS_PROD"):
-        yield OWNER, "缺少生产环境配置验签公钥，帮助和在线协议等可信网页不可用"
+    if not trusted_keys(setting(base, "COULI_CONFIG_SIGN_KEYS_PROD")):
+        yield OWNER, "生产配置验签公钥缺失或与已核对的两把公钥不一致"
     if not re.fullmatch(r"[1-9][0-9]+", setting(base, "COULI_APP_STORE_ID")):
         yield DEV, "缺少 App Store 数字 ID，无法打开更新目标"
     if agreements.check() != "published":
@@ -91,6 +115,8 @@ def bundle_blockers(app):
     ]:
         if info.get(field) != expected:
             yield DEV, f"{field} 与正式版本配置不一致"
+    if not trusted_keys(info.get("CouliConfigSignKeys")):
+        yield DEV, "安装包未正确包含生产环境的当前和备用验签公钥"
     installed = app / agreements.RESOURCE.name
     if not installed.is_file() or installed.read_bytes() != agreements.RESOURCE.read_bytes():
         yield DEV, "安装包内协议缺失或与当前审核版本不一致"
