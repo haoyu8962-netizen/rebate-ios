@@ -50,6 +50,7 @@ private struct AgentRouteContent: View {
     @EnvironmentObject private var router: Router
     @EnvironmentObject private var clipboard: AppClipboard
     @EnvironmentObject private var search: AppSearch
+    @EnvironmentObject private var me: AppMe
 
     var body: some View {
         if let purchase = page.purchase {
@@ -111,13 +112,27 @@ private struct AgentRouteContent: View {
             consent: AgentDraftTexts.consent,
             paste: AnyView(AgentPasteEntry(clipboard: clipboard)),
             pasteResult: AnyView(SearchPasteResult(clipboard: clipboard, origin: AppClipboard.agentOrigin)),
-            shortcuts: shortcuts, heroArt: heroArt
+            shortcuts: shortcuts, heroArt: heroArt, card: cards(hidden: hidden).content
         ))
     }
 
     // 品牌插画沿用首页查返利卡的资源；稿里的商品照片是演示样本，不入库。
     private var heroArt: AnyView {
         AnyView(Image(decorative: "rebate-ticket").resizable().scaledToFit())
+    }
+
+    private func cards(hidden: Bool) -> AgentCardBuilder {
+        AgentCardBuilder(hidden: hidden, act: { action in
+            guard page.canAct else { return }
+            switch action {
+            case .login: router.open(RouteRequest(route: RoutePolicy.login, from: .inApp))
+            case .bindPhone: router.open(RouteRequest(route: RoutePolicy.bindPhone, from: .inApp))
+            case .service: me.cs.open(from: AppSearchRoutes.agentChat)
+            case let .order(id):
+                router.open(RouteRequest(route: "OrderDetail", values: ["order_id": .string(id)], from: .inApp))
+            case let .guide(route): router.open(RouteRequest(route: route, from: .agentCard))
+            }
+        })
     }
 
     private var shortcuts: [AgentShortcut] {

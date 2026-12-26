@@ -104,12 +104,15 @@ public enum JumpPlanRunner {
 }
 
 /// link_jump 的事件业务字段（specs/events.json；03 §4.5、§4.7）：每一步一条，不排序、不去重；phase=purchase 带本次 open 响应的
-/// attempt_id 与（替换后的）link_id、duration_ms、installed；startup 只有 phase / union_platform / step / result。步骤的 value
+/// attempt_id 与（替换后的）link_id、duration_ms、installed，淘宝百川步骤另带 sdk_open_by；startup 只有 phase / union_platform / step /
+/// result。步骤的 value
 /// （完整推广 URL、口令）一律不上报（02 §12.6）。auth_jump 不上报（AuthJumpPlan：不是购买外跳）。缺编号的 purchase 步骤不上报。
 public enum LinkJumpEvents {
     public static let phasePurchase = "purchase"
     public static let phaseStartup = "startup"
-    private static let purchaseFields = ["union_platform", "step", "result", "duration_ms", "installed"]
+    private static let purchaseFields = [
+        "union_platform", "step", "result", "sdk_open_by", "duration_ms", "installed",
+    ]
     private static let startupFields = ["union_platform", "step", "result"]
 
     public static func build(

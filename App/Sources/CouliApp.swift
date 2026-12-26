@@ -139,16 +139,19 @@ struct CouliApp: App {
 
     /// 「我的」、设置、隐私中心、关于、封禁说明与申诉、推送上报、统一客服出口（APP-12）：金额隐藏与订单、钱包页共用同一份本机偏好；复制只走剪贴板
     /// 统一写入口；统一客服出口替换登录页、授权管理、订单详情、钱包的「联系客服 → Help」占位；getMe 的读取截止时间与钱包实名查询、桥 auth.getUser
-    /// 共用。Debug / Staging 打开本机假服务时接上改昵称、通知设置的假后端（Release 没有，G01、G02）。
+    /// 共用。改昵称、通知设置走真实接口；Debug / Staging 打开本机假服务时换成进程内的假后端。
     private static func makeAccount(
         _ web: AppWeb, _ login: AppLogin, _ update: AppUpdate, _ shop: MeShopModules, _ pushSource: PushTokenSource
     ) -> (wallet: AppWallet, me: AppMe) {
         let wallet = makeWallet(web, login, shop.clipboard, shop.orders)
         var system: MeSystemPorts = IOSMeSystem(permissions: web.permissions)
-        var backends: (nickname: NicknameBackend?, notify: NotifyBackend?) = (nil, nil)
+        let api = web.network.client
+        var backends: (nickname: NicknameBackend?, notify: NotifyBackend?) = (
+            ContractNicknameBackend(api: api), ContractNotifyBackend(api: api)
+        )
         #if DEBUG
         system = DebugMeSystem.wrap(system)
-        backends = DebugFakeMe.backends()
+        backends = DebugFakeMe.backends() ?? backends
         #endif
         let me = AppMe(
             network: web.network, routing: web.routing, config: web.config, login: login, update: update,

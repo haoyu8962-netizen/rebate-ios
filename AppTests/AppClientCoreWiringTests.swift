@@ -317,24 +317,3 @@ private final class FailingCleaner: EnvironmentSwitchCleaning {
         throw Failure()
     }
 }
-
-/// R2-03：生产空实现 sink（TODO(N-20)）明确结束票据，定时重试多次失败后票据数不增长。
-final class AppTrackerProductionSinkTests: XCTestCase {
-    func testProductionSinkFinishesTicketsOnRepeatedFailures() {
-        var text: String?
-        let queue = TrackerQueue(
-            readFile: { text }, writeFile: { text = $0 }, sink: { _ in false }, privacy: TrackerQueue.consented,
-            userId: { nil }, currentDeviceId: { "device-t" }, platform: "ios", appVersion: "1.2.0",
-            channel: "appstore", sessionId: "session-t", clock: { 1_790_661_600_000 }, canUpload: { true },
-            ticketedSink: AppTracker.productionSink
-        )
-        XCTAssertTrue(queue.track(event: ClientEvents.appLaunch(page: "Home")))
-
-        for _ in 0..<5 {
-            queue.flush()
-        }
-
-        XCTAssertEqual(queue.outstandingTickets, 0)
-        XCTAssertEqual(queue.queueSize, 1, "空实现不冒充已上报")
-    }
-}

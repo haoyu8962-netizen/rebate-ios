@@ -24,7 +24,8 @@
 #     APP-02c：契约 openapi 的 check 响应示例只在 Debug / Staging 编译，调试面板引用它）
 #   - 快照 routes.json 里 debug_only 为 true 的路由名（长名字直接可见；不超过 15 字节的短名字会被 Swift
 #     内联进指令、strings 看不到，所以靠上一条标记兜底，verify.sh 用优化过的 Staging 包证明标记命中）
-#   - 调试授权项 get-task-allow（也查代码签名里的授权）
+#   - 调试授权项 get-task-allow：普通文件里出现这个名字就拦；代码签名里的授权和描述文件 embedded.mobileprovision
+#     按实际值判断——为 true 拦，为 false 放行（上架签名的包两处都写着 false），读不出布尔值按扫描出错退出 2
 #   - 测试深链 scheme couli-debug（APP-02a：Info.plist 只在 Debug / Staging 声明，App 的深链配置也只在 #if DEBUG 里）
 #   - 桥一致性页（APP-04，03 §5.5；APP-04 三端共性第 2 条）：标记 COULI_BRIDGE_CONFORMANCE_APP04_7d41c2
 #     （App/Sources/Debug/DebugBridgeConformance.swift）、类名 DebugBridgeConformance、启动参数 CouliBridgeConformance、
@@ -97,6 +98,27 @@ has_match() {
     return "$status"
 }
 
+# debug_entitlement <说明> <plist 文件> [外层键]：读 get-task-allow 的实际值，为 true 返回 0，为 false 返回 1。
+# 解析失败、没有这一项、值不是布尔，都按扫描出错退出 2，不当作「不可调试」。不要放进 $(…) 或管道里调用。
+debug_entitlement() {
+    python3 -c '
+import plistlib, sys
+with open(sys.argv[1], "rb") as fh:
+    data = plistlib.load(fh)
+if len(sys.argv) > 2:
+    data = data[sys.argv[2]]
+value = data["get-task-allow"]
+if not isinstance(value, bool):
+    sys.exit("get-task-allow 不是布尔值：%r" % (value,))
+print("true" if value else "false")
+' "${@:2}" >"$WORK/entitlement" || fail_scan "读不出$1里的 get-task-allow"
+    case "$(cat "$WORK/entitlement")" in
+        true) return 0 ;;
+        false) return 1 ;;
+        *) fail_scan "$1里的 get-task-allow 结果无法识别" ;;
+    esac
+}
+
 SELF_TEST=0
 EXPECTS=()
 while [ $# -gt 0 ]; do
@@ -116,7 +138,7 @@ done
 APP="$1"
 [ -d "$APP" ] || fail_scan "找不到 $APP"
 [ -f "$ROUTES" ] || fail_scan "找不到 $ROUTES"
-for tool in strings grep find python3 codesign sort mktemp; do
+for tool in strings grep find python3 codesign security sort mktemp; do
     command -v "$tool" >/dev/null 2>&1 || fail_scan "找不到工具 $tool"
 done
 
@@ -239,9 +261,21 @@ while IFS= read -r -d '' file; do
     [ -r "$file" ] || fail_scan "无法读取 $rel"
     strings -a -n 4 "$file" >"$TEXT" || fail_scan "strings 处理 ${rel} 失败（退出 $?）"
     SCANNED=$((SCANNED + 1))
+    profile=0
+    if [ "${file##*/}" = "embedded.mobileprovision" ]; then
+        profile=1
+        security cms -D -i "$file" >"$WORK/profile.plist" || fail_scan "解不开描述文件 ${rel}"
+        if debug_entitlement "描述文件 ${rel} " "$WORK/profile.plist" Entitlements; then
+            echo "  命中：${rel}：get-task-allow 为 true"
+            echo "get-task-allow" >>"$HITS_LOG"
+            HITS=$((HITS + 1))
+        fi
+    fi
     has_match "文件 ${rel} " -F -o -f "$PATTERNS" "$TEXT" >"$FOUND" || continue # 1：无匹配，正常
     sort -u "$FOUND" >"$FOUND.sorted" || fail_scan "sort 失败"
     while IFS= read -r m; do
+        # 描述文件里必然有这个名字，上面已按实际值判断；其他检查项照拦。
+        [ "$profile" -eq 1 ] && [ "$m" = "get-task-allow" ] && continue
         echo "  命中：${rel}：${m}"
         echo "$m" >>"$HITS_LOG"
         HITS=$((HITS + 1))
@@ -270,9 +304,13 @@ done <"$FOUND"
 # 代码签名里的授权。未签名的包（通用设备构建 CODE_SIGNING_ALLOWED=NO）没有授权可查。
 if entitlements="$(codesign -d --entitlements - "$APP" 2>&1)"; then
     if has_match "代码签名授权 " -F -q -- "get-task-allow" <<<"$entitlements"; then
-        echo "  命中：代码签名授权含 get-task-allow"
-        echo "get-task-allow" >>"$HITS_LOG"
-        HITS=$((HITS + 1))
+        codesign -d --entitlements - --xml "$APP" >"$WORK/entitlements.plist" 2>/dev/null ||
+            fail_scan "codesign 读取授权的 XML 失败"
+        if debug_entitlement "代码签名授权" "$WORK/entitlements.plist"; then
+            echo "  命中：代码签名授权 get-task-allow 为 true"
+            echo "get-task-allow" >>"$HITS_LOG"
+            HITS=$((HITS + 1))
+        fi
     fi
 elif ! has_match "codesign 未签名提示 " -F -q -- "not signed at all" <<<"$entitlements"; then
     fail_scan "codesign 读取授权失败：$entitlements"

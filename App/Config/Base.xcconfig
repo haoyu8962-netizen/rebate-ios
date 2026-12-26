@@ -3,9 +3,8 @@
 
 // 三套配置同一个 Bundle ID（02 §3.2，TECH-08）。
 PRODUCT_BUNDLE_IDENTIFIER = com.couli.app
-// Team ID 未给定，占位留空：见 ../couli-runs/NATIVE/needs.md N-04。
-// 现阶段只做模拟器构建与 CODE_SIGNING_ALLOWED=NO 的通用设备构建。
-DEVELOPMENT_TEAM =
+// 公司开发者团队。证书与描述文件由负责人确认后再生成，不入库；检查只做模拟器构建与 CODE_SIGNING_ALLOWED=NO 的通用设备构建。
+DEVELOPMENT_TEAM = N284WV925S
 CODE_SIGN_STYLE = Automatic
 
 // routes.json 的 since 以 1.0.0 为首发版本；低于它时所有路由都按「版本过低」进升级提示（APP-02a）。

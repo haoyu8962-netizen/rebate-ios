@@ -97,24 +97,24 @@ final class AgentChatTests: XCTestCase {
 
     func testConsentIsExplicitBoundToVersionAndReplaysAtMostOnce() async throws {
         let remote = FakeAgent()
-        remote.answers = [consent, ok(), ok(#"{"session":null}"#), ok(#"{"session_id":"s"}"#)]
+        remote.answers = [consent, ok(), ok(), ok(#"{"session":null}"#), ok(#"{"session_id":"s"}"#)]
         remote.turns = [[.end(consent)]]
         let chat = AgentChatController(remote: remote, availability: enabled)
         await chat.open()
-        XCTAssertFalse(chat.needsConsent)
+        XCTAssertTrue(chat.needsConsent, "首次进入就要单独同意（BR-ID-14）")
         await chat.submit("耳机")
-        XCTAssertTrue(chat.needsConsent)
-        XCTAssertTrue(remote.exchanges.isEmpty)
+        XCTAssertTrue(remote.exchanges.isEmpty, "弹窗没答之前不发送")
         await chat.answerConsent(false)
-        XCTAssertTrue(chat.messages.isEmpty)
-        XCTAssertEqual(remote.operations, ["getCurrentAgentSession"])
+        XCTAssertTrue(chat.messages.isEmpty && !chat.needsConsent && chat.consentDeclined)
+        await chat.declining?.value
+        XCTAssertEqual(remote.operations, ["getCurrentAgentSession", "recordConsent"])
         await chat.submit("耳机")
         await chat.answerConsent(true)
         XCTAssertEqual(
             remote.operations,
-            ["getCurrentAgentSession", "recordConsent", "getCurrentAgentSession", "createAgentSession"]
+            ["getCurrentAgentSession", "recordConsent", "recordConsent", "getCurrentAgentSession", "createAgentSession"]
         )
-        let payload = try json(remote.calls.first { $0.operationId == "recordConsent" }?.body)
+        let payload = try json(remote.calls.last { $0.operationId == "recordConsent" }?.body)
         XCTAssertEqual(payload["channel"] as? String, "agent_sheet")
         XCTAssertEqual(payload["version"] as? Int, 5)
         XCTAssertEqual(payload["type"] as? String, "ai_third_party")
@@ -368,11 +368,12 @@ extension AgentChatTests {
         remote.turns = [answer]
         let chat = AgentChatController(remote: remote, availability: enabled)
         await chat.open()
-        await chat.submit("耳机")
         await chat.answerConsent(true)
         XCTAssertEqual(remote.operations, [
             "getCurrentAgentSession", "recordConsent", "getCurrentAgentSession", "listAgentSessionMessages",
         ])
+        XCTAssertTrue(remote.exchanges.isEmpty, "进页同意只恢复对话，不替用户发送")
+        await chat.submit("耳机")
         XCTAssertEqual(remote.exchanges.map(\.0), ["s"])
         XCTAssertEqual(chat.messages.map(\.text), ["之前的问题", "耳机", "一二"])
     }

@@ -38,7 +38,9 @@ struct AgentMessageRow: View {
                         .padding(.trailing, CouliSpacing.s4)
                 }
                 ForEach(message.cards) { card in
-                    if card.products.isEmpty {
+                    if let content = card.info.flatMap(actions.card) {
+                        AgentInfoCardView(content: content)
+                    } else if card.products.isEmpty {
                         notice(card)
                     } else {
                         ForEach(card.products) { product in AgentProductRow(product: product, actions: actions) }

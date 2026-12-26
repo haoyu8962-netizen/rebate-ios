@@ -24,15 +24,17 @@ final class DebugCapabilitiesTests: XCTestCase {
         }
     }
 
-    func testEveryEnvironmentUsesInvalidPlaceholderHosts() {
+    func testEveryEnvironmentUsesItsOwnHosts() {
         XCTAssertEqual(AppEnvironment.selectable.map(\.id), ["local", "test", "staging", "prod"])
         for environment in AppEnvironment.selectable {
             for url in [environment.endpoints.apiBaseURL, environment.endpoints.h5BaseURL] {
                 XCTAssertEqual(url.scheme, "https")
-                // #24 test-change（FU-X-STAGING-HOSTS-ios）：staging 改连真实主机，只换这一行的期望；local / test / prod 原样
-                if environment.id == "staging" {
+                switch environment.id {
+                case "staging":
                     XCTAssertTrue(["api-stg.couliapp.cn", "h5-stg.couliapp.cn"].contains(url.host ?? ""), "\(url)")
-                } else {
+                case "prod":
+                    XCTAssertTrue(["api.couliapp.com", "h5.couliapp.com"].contains(url.host ?? ""), "\(url)")
+                default:
                     XCTAssertTrue(url.host?.hasSuffix(".\(environment.id).couli.invalid") ?? false, "\(url)")
                 }
             }

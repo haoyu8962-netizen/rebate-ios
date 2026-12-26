@@ -8,6 +8,7 @@ final class DisabledMethodsPageServer: @unchecked Sendable {
     private let queue = DispatchQueue(label: "couli.test.fx24-pages")
     private let lock = NSLock()
     private var heldPath: String?
+    private var failing: [String: Int] = [:]
     private var heldConnection: NWConnection?
     private var connections: [NWConnection] = []
     private var startContinuation: CheckedContinuation<Void, Never>?
@@ -58,6 +59,11 @@ final class DisabledMethodsPageServer: @unchecked Sendable {
 
     func holdResponse(for path: String) {
         lock.withLock { heldPath = path }
+    }
+
+    /// 指定路径回这个状态码（nil 恢复 200）。
+    func setStatus(_ status: Int?, for path: String) {
+        lock.withLock { failing[path] = status }
     }
 
     func releaseResponse() {
@@ -120,14 +126,15 @@ final class DisabledMethodsPageServer: @unchecked Sendable {
                 return true
             }
             if !held {
-                respond(connection)
+                respond(connection, status: path.flatMap { path in lock.withLock { failing[path] } })
             }
         }
     }
 
-    private func respond(_ connection: NWConnection) {
+    private func respond(_ connection: NWConnection, status: Int? = nil) {
         let html = Self.page
-        let response = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n"
+        let line = status.map { "\($0) Error" } ?? "200 OK"
+        let response = "HTTP/1.1 \(line)\r\nContent-Type: text/html; charset=utf-8\r\n"
             + "Cache-Control: private, max-age=600\r\nContent-Length: \(html.utf8.count)\r\n"
             + "Connection: close\r\n\r\n" + html
         connection.send(content: Data(response.utf8), completion: .contentProcessed { _ in connection.cancel() })

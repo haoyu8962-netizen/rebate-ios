@@ -9,6 +9,8 @@
 #   R5 旧占位 staging.couli.invalid 不再是期望项：只含旧占位的合成包 --self-test --expect -stg.couliapp.cn 退出 1
 #   R6 剪贴板调试计数的最近判定记录（FU-IOS-CLIP-DIAG-REASON）：只含类型名 DebugClipboardEvaluation（裸名、Swift 重整名
 #      两种形态各一包）→ 扫描退出 1；含它的 Debug 形态包 --self-test --expect DebugClipboardEvaluation 退出 0，去掉它退出 1
+#   R7 调试授权 get-task-allow 按实际值判断：代码签名、描述文件两处各自为 true → 退出 1，都为 false → 退出 0；
+#      描述文件解不开、缺这一项、值不是布尔 → 退出 2；普通文件里出现这个名字、false 的描述文件带别的检查项 → 照样退出 1
 # 只用合成文件，不碰真实构建产物；verify.sh 在 lint 阶段真跑这一步（跳过算失败）。兼容 macOS 自带 bash 3.2。
 set -uo pipefail
 
@@ -119,6 +121,75 @@ expect 0 "R6 Debug 形态 --self-test --expect DebugClipboardEvaluation" --self-
 app="$(make_app r6-missing)"
 put_utf8 "$app" COULI_DEBUG_CLIPBOARD_APP07_IOS_4e1b9a
 expect 1 "R6 去掉类型名后 --self-test --expect DebugClipboardEvaluation" --self-test --expect DebugClipboardEvaluation "$app"
+
+# plist_dict <内容>：包成一份 plist
+plist_dict() {
+    printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict>%s</dict></plist>\n' "$1"
+}
+
+# sign_app <app> <true|false>：换上真的 Mach-O，再用本机临时签名写进 get-task-allow
+sign_app() {
+    cp /usr/bin/true "$1/Fake" && plist_dict "<key>get-task-allow</key><$2/>" >"$WORK/ent.plist" &&
+        codesign --force --sign - --entitlements "$WORK/ent.plist" "$1" 2>"$WORK/codesign.log" || {
+        cat "$WORK/codesign.log"
+        exit 2
+    }
+}
+
+# put_profile <目录> <Entitlements 的内容> [外层附加内容]：用一次性自签证书合成描述文件（CMS 包着 plist，与真的同一形态）
+openssl req -x509 -newkey rsa:2048 -nodes -keyout "$WORK/key.pem" -out "$WORK/cert.pem" -days 2 -subj /CN=fake \
+    2>/dev/null || { echo "合成测试证书失败"; exit 2; }
+put_profile() {
+    mkdir -p "$1" && plist_dict "<key>Entitlements</key><dict>$2</dict>${3:-}" >"$WORK/profile.plist" &&
+        openssl smime -sign -binary -nodetach -outform der -signer "$WORK/cert.pem" -inkey "$WORK/key.pem" \
+            -in "$WORK/profile.plist" -out "$1/embedded.mobileprovision" || exit 2
+}
+DENY="<key>get-task-allow</key><false/>"
+ALLOW="<key>get-task-allow</key><true/>"
+
+app="$(make_app r7-sign-false)"
+sign_app "$app" false
+expect 0 "R7 代码签名为 false 放行" "$app"
+
+app="$(make_app r7-sign-true)"
+sign_app "$app" true
+expect 1 "R7 代码签名为 true" "$app"
+expect 0 "R7 代码签名为 true 时 --self-test --expect get-task-allow" --self-test --expect get-task-allow "$app"
+
+app="$(make_app r7-store)"
+put_profile "$app" "$DENY"
+sign_app "$app" false
+expect 0 "R7 上架形态（签名与描述文件都为 false）放行" "$app"
+
+app="$(make_app r7-profile-true)"
+put_profile "$app" "$ALLOW"
+sign_app "$app" false
+expect 1 "R7 只有描述文件为 true" "$app"
+
+app="$(make_app r7-nested)"
+put_profile "$app" "$DENY"
+put_profile "$app/PlugIns/Fake.appex" "$ALLOW"
+expect 1 "R7 扩展里的描述文件为 true" "$app"
+
+app="$(make_app r7-other)"
+put_profile "$app" "$DENY" "<key>Name</key><string>couli-debug</string>"
+expect 1 "R7 描述文件为 false 但带别的检查项" "$app"
+
+app="$(make_app r7-text)"
+put_utf8 "$app" get-task-allow
+expect 1 "R7 普通文件里出现 get-task-allow" "$app"
+
+app="$(make_app r7-junk)"
+printf 'junk get-task-allow' >"$app/embedded.mobileprovision"
+expect 2 "R7 描述文件解不开" "$app"
+
+app="$(make_app r7-missing)"
+put_profile "$app" ""
+expect 2 "R7 描述文件缺 get-task-allow" "$app"
+
+app="$(make_app r7-string)"
+put_profile "$app" "<key>get-task-allow</key><string>false</string>"
+expect 2 "R7 描述文件的 get-task-allow 不是布尔值" "$app"
 
 if [ "$FAILS" -gt 0 ]; then
     echo "release-scan staging 主机用例：${FAILS} / ${COUNT} 不符"

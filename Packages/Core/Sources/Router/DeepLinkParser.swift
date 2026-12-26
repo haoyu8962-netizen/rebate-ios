@@ -2,7 +2,7 @@ import Foundation
 import Generated
 
 /// 入站链接配置：自定义 scheme 与 `l.<主域>` 链接域名（apps.json 入站回调类，03 §4.4、§4.5）。
-/// 由调用方传入，解析器不内建任何 scheme 或域名（apps.json inbound 当前为空，needs N-05）。
+/// 由调用方传入，解析器不内建任何 scheme 或域名。
 public struct DeepLinkConfig: Sendable, Equatable {
     public let schemes: [String]
     public let hosts: [String]

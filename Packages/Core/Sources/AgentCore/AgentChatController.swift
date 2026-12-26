@@ -11,6 +11,8 @@ public final class AgentChatController: ObservableObject {
     @Published public internal(set) var expired = false
     @Published public internal(set) var unavailable = false
     @Published public internal(set) var needsConsent = false
+    /// 用户点过【暂不使用】，或同意没登记上：页面只留说明与【重新同意】（BR-ID-14），登记成功后才清掉。
+    @Published public internal(set) var consentDeclined = false
     @Published public internal(set) var context: AgentContext?
     @Published public internal(set) var problem: String?
     @Published public internal(set) var offerSearch = false
@@ -49,7 +51,11 @@ public final class AgentChatController: ObservableObject {
     var generation = 0
     var invalid = false
     var awaitingPermission = false
+    /// 刚登记完同意、正在恢复对话：这时再被拒不连着弹第二次。
+    var settlingConsent = false
     var opened = false
+    /// 还在路上的【暂不使用】记录。换对话、换身份都不取消它。
+    var declining: Task<Void, Never>?
     var pending: Outgoing?
     var transmission: Task<Void, Never>?
 
@@ -114,7 +120,7 @@ public final class AgentChatController: ObservableObject {
         reset()
     }
 
-    private func reset() {
+    func reset() {
         generation += 1
         opening?.cancel()
         opening = nil
@@ -173,44 +179,6 @@ public final class AgentChatController: ObservableObject {
         } else {
             await start(pending, afterConsent: false)
         }
-    }
-
-    func requestPermission() {
-        awaitingPermission = true
-        guard availability.consentVersion != nil else {
-            problem = "agent.unavailable_hint"
-            return
-        }
-        needsConsent = true
-    }
-
-    public func answerConsent(_ accepted: Bool) async {
-        guard needsConsent, !busy, !invalid, let pending, let version = availability.consentVersion else { return }
-        needsConsent = false
-        guard accepted else {
-            self.pending = nil
-            return
-        }
-        let epoch = generation
-        guard let body = Self.encode([
-            "type": "ai_third_party", "version": version, "accepted": true,
-            "channel": "agent_sheet", "client_at": ISO8601DateFormatter().string(from: Date()),
-        ]) else { return }
-        busy = true
-        let result = await remote.request(ApiCall(operationId: "recordConsent", body: body))
-        guard generation == epoch else { return }
-        busy = false
-        guard current(epoch) else { return }
-        guard case .success = result else {
-            problem = "agent.action_failed"
-            return
-        }
-        awaitingPermission = false
-        if !opened {
-            await open()
-            guard current(epoch), opened, !expired, self.pending?.id == pending.id else { return }
-        }
-        await start(pending, afterConsent: true)
     }
 
     func start(_ outgoing: Outgoing, afterConsent: Bool) async {
@@ -279,21 +247,11 @@ public final class AgentChatController: ObservableObject {
 }
 
 extension AgentChatController {
-    private func consentRejected(interactive: Bool, afterConsent: Bool) {
-        awaitingPermission = true
-        if interactive, !afterConsent {
-            requestPermission()
-        }
-        if afterConsent {
-            problem = "agent.action_failed"
-        }
-    }
-
     func rejected(_ result: ApiResult, interactive: Bool, afterConsent: Bool = false) {
         if case let .failure(code, _, data, _, _, _) = result {
             switch code {
             case 10004 where Self.dictionary(data)?["consent_type"] as? String == "ai_third_party":
-                consentRejected(interactive: interactive, afterConsent: afterConsent)
+                consentRejected(afterConsent: afterConsent)
                 return
             case 30501: unavailable = true
             case 30502:

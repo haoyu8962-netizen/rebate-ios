@@ -4,66 +4,6 @@ import Generated
 /// 埋点事件构造函数：events.yaml 的生成物（`Generated.TrackerEvents`），业务代码只能调用这里的函数（TECH-21）。
 public typealias ClientEvents = TrackerEvents
 
-/// 一个上报批次的发送归属票据（APP-03b iOS R1-05，F-AND-12）：交给 sink 时签发，撤回同意、切换环境（队列清理世代
-/// 变化）时作废，并调用 sink 登记的取消动作。接上真实 sink（TODO(N-20)）时：sink 只登记、不做同步 IO 地完成交接；
-/// 实际发送前核对 `isValid`，并以 `clientTicket` 经 `ApiClient.send(_:ticket:)` 发送（ApiClient 按它做调用归属守卫）。
-public final class TrackerUploadTicket: @unchecked Sendable {
-    /// 签发时队列的清理世代。
-    public let generation: UInt64
-    /// 签发时 ApiClient 的作废世代（撤回同意、切换环境时 +1）；没有接 ApiClient 时为 nil。
-    public let clientTicket: UInt64?
-    private let lock = NSLock()
-    private var cancelled = false
-    private var finished = false
-    private var cancelHandlers: [@Sendable () -> Void] = []
-
-    init(generation: UInt64, clientTicket: UInt64?) {
-        self.generation = generation
-        self.clientTicket = clientTicket
-    }
-
-    /// 仍可发送（没被作废）。
-    public var isValid: Bool {
-        lock.withLock { !cancelled }
-    }
-
-    /// sink 登记它安排的发送任务的取消动作；票据已作废时立即调用。
-    public func onCancel(_ handler: @escaping @Sendable () -> Void) {
-        let runNow: Bool = lock.withLock {
-            if cancelled {
-                return true
-            }
-            cancelHandlers.append(handler)
-            return false
-        }
-        if runNow {
-            handler()
-        }
-    }
-
-    /// sink 的发送已结束（成功或失败）：队列不再持有它。
-    public func finish() {
-        lock.withLock {
-            finished = true
-            cancelHandlers.removeAll()
-        }
-    }
-
-    var isOutstanding: Bool {
-        lock.withLock { !cancelled && !finished }
-    }
-
-    func cancel() {
-        let handlers: [@Sendable () -> Void] = lock.withLock {
-            cancelled = true
-            let all = cancelHandlers
-            cancelHandlers.removeAll()
-            return all
-        }
-        handlers.forEach { $0() }
-    }
-}
-
 /// 埋点队列（03 §4.7）：采集、持久化、批量上报。
 ///
 /// - 只在隐私「已同意」时采集与上报；未同意、基本模式不采集、不上报（BR-ID-11）。隐私离开「已同意」（撤回同意）时
@@ -72,11 +12,14 @@ public final class TrackerUploadTicket: @unchecked Sendable {
 /// - 公共字段：event_id、name、client_at（ISO 8601 带时区）、session_id、device_id、user_id（游客为空，采集时定下，
 ///   登录后不回写）、platform、app_version、channel、page、spm、trace_id；事件自身字段与公共字段同级。
 /// - device_id 采集时还没有（设备尚未注册）的，上报前补上当前的；仍没有就先不上报。
-/// - 队列持久化（离线可恢复），上限 500 条：满了拒收新事件（TODO(N-21): 溢出丢旧还是丢新未规定，这里丢新）。
-/// - 每满 10 条触发一次上报（另由 `TrackerUploadTimer` 每 10 秒触发）；每批最多 10 条，sink 返回 true 才从队列移除
+/// - 队列持久化（离线可恢复），上限 500 条：满了先腾掉别的账号最旧的一条（它们要等那个账号再登录才报得出去，不能
+///   一直占着），没有可腾的就拒收新事件（TODO(N-21): 溢出丢旧还是丢新未规定，这里丢新）。
+/// - 每满 10 条触发一次上报（另由 `TrackerUploadTimer` 每 10 秒触发）；每批最多 10 条，被受理才从队列移除
 ///   （先写文件再改内存；写文件失败时保留在队列，下次重发，服务端按 event_id 去重）。失败即停，等下一次触发。
+/// - 按账号分批（`TrackerQueue+Upload.swift`）：服务端只按令牌认人，一批只放同一个 user_id 的事件；别的账号的留着等它再登录。
 /// - 强更检查没有结果（检查中、未知）时只入队不上报（`canUpload` 为 false）。
-/// - 上报经可注入的 sink（[事件 JSON]、发送票据 → 是否全部成功）。清理世代变化时作废并取消已交接批次的票据。TODO(N-20): openapi 里没有 /v1/events，生产 sink 是空实现。
+/// - 上报经可注入的 `uploader`（生产：联网，结果稍后回来；同一时刻只报一批）或 `sink`（同步给出结果）。清理世代变化时作废并取消
+///   已交接批次的票据，迟到的结果不写回。
 ///
 /// 不是线程安全的：生产代码只在主线程使用（App 的 AppTracker 是 @MainActor）。
 public final class TrackerQueue {
@@ -84,33 +27,45 @@ public final class TrackerQueue {
     public static let batchSize = 10
     public static let consented = "consented"
 
+    /// 一批事件怎么交出去。
+    enum Delivery {
+        /// 同步给出结果：true 即移出队列（票据可以晚些结束）。
+        case sink(([String], TrackerUploadTicket) -> Bool)
+        /// 结果稍后在主线程回来：true = 服务端已受理，这时才移出队列。
+        case uploader(Uploader)
+    }
+
+    public typealias Uploader = (
+        _ events: [String], _ ticket: TrackerUploadTicket, _ done: @escaping (_ accepted: Bool) -> Void
+    ) -> Void
+
     private let readFile: () throws -> String?
     private let writeFile: (String?) throws -> Void
-    private let sink: ([String], TrackerUploadTicket) -> Bool
-    private let clientTicket: () -> UInt64?
+    let delivery: Delivery
+    let clientTicket: () -> UInt64?
     /// 已交给 sink、还没结束的批次票据：清理世代变化时全部作废并取消。
-    private var outstanding: [TrackerUploadTicket] = []
-    private let userId: () -> String?
-    private let currentDeviceId: () -> String?
+    var outstanding: [TrackerUploadTicket] = []
+    let userId: () -> String?
+    let currentDeviceId: () -> String?
     private let platform: String
     private let appVersion: String
     private let channel: String?
     private let sessionId: String
     private let clock: () -> Int64
-    private let canUpload: () -> Bool
+    let canUpload: () -> Bool
     private let newEventId: () -> String
 
-    private var privacy: String
-    private var events: [String] = []
+    var privacy: String
+    var events: [String] = []
     /// 清队列时删文件失败：之后再试；确认清空前不加载、不采集、不上报旧队列。
     private var clearPending = false
     /// 持久化的「待清理」标记（读：是否在；写：置上 / 去掉）。删文件失败时置上，下次创建队列先清理再说。
     private let readClearMarker: () -> Bool
     private let writeClearMarker: (Bool) throws -> Void
     /// 交给 sink 之前的外部发送守卫（App：隐私已同意、凭据可读、环境就绪；撤回与切换环境共用）。
-    private let uploadGuard: () -> Bool
+    let uploadGuard: () -> Bool
     /// 清理世代：清队列、隐私变化时 +1。取出的批次交给 sink 前再核对，撤回后不提交（APP-03b 共性 16）。
-    private var generation: UInt64 = 0
+    var generation: UInt64 = 0
 
     /// 生产入口：device_id 每次取当前值（设备注册后才有）。
     public init(
@@ -131,15 +86,16 @@ public final class TrackerQueue {
         writeClearMarker: @escaping (Bool) throws -> Void = { _ in },
         uploadGuard: @escaping () -> Bool = { true },
         ticketedSink: (([String], TrackerUploadTicket) -> Bool)? = nil,
+        uploader: Uploader? = nil,
         clientTicket: @escaping () -> UInt64? = { nil }
     ) {
         self.readFile = readFile
         self.writeFile = writeFile
         // 只收批次的 sink：同步返回即结束，票据随即释放。
-        self.sink = ticketedSink ?? { batch, ticket in
+        delivery = uploader.map(Delivery.uploader) ?? .sink(ticketedSink ?? { batch, ticket in
             defer { ticket.finish() }
             return sink(batch)
-        }
+        })
         self.clientTicket = clientTicket
         self.privacy = privacy
         self.userId = userId
@@ -204,12 +160,12 @@ public final class TrackerQueue {
     @discardableResult
     public func track(event: TrackEvent, attribution: TrackAttribution?) -> Bool {
         guard settlePendingClear(), privacy == Self.consented, event.missingRequired.isEmpty,
-              events.count < Self.capacity,
+              let kept = roomForOne(),
               let packet = encode(event, attribution: attribution)
         else {
             return false
         }
-        let next = events + [packet]
+        let next = kept + [packet]
         guard persist(next) else {
             return false
         }
@@ -218,41 +174,6 @@ public final class TrackerQueue {
             flush()
         }
         return true
-    }
-
-    /// 上报（每批最多 10 条，失败即停）。未同意、强更检查没有结果时不上报。
-    public func flush() {
-        guard settlePendingClear() else {
-            return
-        }
-        while privacy == Self.consented, canUpload(), !events.isEmpty {
-            let taken = generation
-            let count = min(Self.batchSize, events.count)
-            guard let batch = withDeviceId(Array(events.prefix(count))) else {
-                return
-            }
-            // 交给 sink 前再核对一次原始世代与发送守卫：取出之后撤回同意或切换环境的批次不提交。
-            guard taken == generation, privacy == Self.consented, uploadGuard() else {
-                return
-            }
-            let ticket = TrackerUploadTicket(generation: taken, clientTicket: clientTicket())
-            outstanding.append(ticket)
-            let accepted = sink(batch, ticket)
-            // 票据生命周期（APP-03b 共性 26）：sink 同步拒收的批次立即结束票据；已结束（含同步完成）的票据立即移除，
-            // 只保留确实还在发送中的。否则定时重试每次失败都会留下一张票据，持续累积。
-            if !accepted {
-                ticket.finish()
-            }
-            outstanding.removeAll { !$0.isOutstanding }
-            guard accepted else {
-                return
-            }
-            let remaining = Array(events.dropFirst(count))
-            guard persist(remaining) else {
-                return
-            }
-            events = remaining
-        }
     }
 
     /// 隐私状态变化（consented / not_decided / basic_mode）：离开「已同意」立即清空队列。
@@ -300,14 +221,14 @@ public final class TrackerQueue {
     }
 
     /// 有未完成的清理时先重试；仍清不掉返回 false（不采集、不上报）。
-    private func settlePendingClear() -> Bool {
+    func settlePendingClear() -> Bool {
         if clearPending || readClearMarker() {
             clearQueue()
         }
         return !clearPending
     }
 
-    private func persist(_ next: [String]) -> Bool {
+    func persist(_ next: [String]) -> Bool {
         let text = next.isEmpty ? nil : Self.encodeFile(next)
         guard next.isEmpty || text != nil else {
             return false
@@ -349,26 +270,6 @@ public final class TrackerQueue {
             object["trace_id"] = trace
         }
         return ConfigDocument.encode(object)
-    }
-
-    /// 没有 device_id 的事件补上当前的；当前也没有时返回 nil（先不上报）。
-    private func withDeviceId(_ batch: [String]) -> [String]? {
-        var result: [String] = []
-        for packet in batch {
-            guard var object = ConfigDocument.parse(packet)?.object else {
-                continue
-            }
-            if (object["device_id"] as? String)?.isEmpty ?? true {
-                guard let device = currentDeviceId(), !device.isEmpty else {
-                    return nil
-                }
-                object["device_id"] = device
-                result.append(ConfigDocument.encode(object) ?? packet)
-            } else {
-                result.append(packet)
-            }
-        }
-        return result
     }
 }
 

@@ -303,6 +303,8 @@ public final class ApiClient: @unchecked Sendable {
         /// 每次请求确实写出后回调（含重放；只做记录）。本地拒绝不等于没发出：收到响应后又被作废的也按本地拒绝结束，
         /// 要判断「从没发出」只能看它（BR-INV-04 待绑定码放回）。nil = 不需要。
         var onWritten: (@Sendable () -> Void)?
+        /// 后台单次发送（`sendDetached`）；nil = 普通调用。
+        var detached: DetachedOwner?
         /// 逻辑调用开始时取的导航票据（APP-12 G09）：只在第一次 `run` 取一次，重放、续发沿用。
         var navTicket: UInt64?
         var navTicketTaken = false

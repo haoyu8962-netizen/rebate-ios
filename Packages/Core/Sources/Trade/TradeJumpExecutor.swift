@@ -16,7 +16,7 @@ public protocol JumpPorts: AnyObject {
     func copy(_ text: String) -> Bool
 }
 
-/// link_jump 上报口（App 接 Tracker 本地队列，上报 sink 仍为 TODO(N-20)）：参数是 `LinkJumpEvents.build` 的一条业务字段。
+/// link_jump 上报口（App 接 Tracker 本地队列，由 AppEventsUploader 上报）：参数是 `LinkJumpEvents.build` 的一条业务字段。
 @MainActor
 public protocol LinkJumpSink: AnyObject {
     func report(_ fields: TradeObject)
@@ -187,10 +187,14 @@ public final class TradeJumpExecutor {
         }
         // 已执行的步骤：本次尝试没被替代、没离开就上报（共性第 40 条：与「允许开始下一步」分开）
         if let identity = context.identity, JumpTypes.known.contains(type), context.mayReport() {
-            let fields: TradeObject = [
+            var fields: TradeObject = [
                 "phase": LinkJumpEvents.phasePurchase, "union_platform": context.platform, "step": type,
                 "result": result, "duration_ms": max(0, elapsedMillis() - started), "installed": context.installed,
             ]
+            // 淘宝百川步骤必带打开方式的原值，缺了服务端不收这条（events.yaml link_jump.sdk_open_by）；SDK 不可用也一样带
+            if type == JumpTypes.sdk, let openBy = TJSON.string(TJSON.object(step["sdk"])?["open_by"]) {
+                fields["sdk_open_by"] = openBy
+            }
             report(identity, fields)
         }
         return result

@@ -239,7 +239,7 @@ extension ApiClient {
         let replayCall = withKey(call, ready.idempotencyKey)
         var effect: ErrorEffect
         var cleared = false
-        switch await pipelineAction(mapped, data, exchange) {
+        switch await nextAction(mapped, data, exchange) {
         case .replay:
             return await run(replayCall, operation, isReplay: true, options: options)
         case let .end(reason):

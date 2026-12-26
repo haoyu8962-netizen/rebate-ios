@@ -62,6 +62,12 @@ extension TrustedWebController: WKNavigationDelegate, WKUIDelegate {
             decisionHandler(.cancel)
             return
         }
+        // 自己的页面服务回了 4xx / 5xx：不摆服务器的错误正文，显示可重试的错误页（取消后的策略取消错误不收回失败态）。
+        if WebContainerSupport.isErrorDocument(response) {
+            loadFailed = true
+            decisionHandler(.cancel)
+            return
+        }
         decisionHandler(WebContainerSupport.isDownload(response) ? .cancel : .allow)
     }
 

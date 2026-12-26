@@ -288,21 +288,21 @@ staging_has_debug_capabilities() {
     }
 }
 
-# Release 包的 Info.plist 不声明任何 URL scheme（占位 scheme 不进正式包，needs N-05；APP-02a）。
-release_has_no_url_types() {
-    local plist="$PRODUCTS/Release-iphonesimulator/Couli.app/Info.plist" out status
-    [ -f "$plist" ] || { echo "找不到 $plist"; return 1; }
-    out="$(/usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes" "$plist" 2>&1)"
-    status=$?
-    if [ "$status" -eq 0 ]; then
-        echo "Release 包声明了 CFBundleURLTypes：$out"
-        return 1
-    fi
-    grep_status -qF "Does Not Exist" <<<"$out"
-    case $? in
-        0) echo "ok：Release 包没有 CFBundleURLTypes" ;;
-        *) echo "读取 Release Info.plist 失败：$out"; return 1 ;;
-    esac
+# Release 包的上架声明：自有 scheme 只有契约 apps.json 登记的 couli；相册用途说明、出口合规、隐私清单收集项都在（tools/launch/check.py）。
+# 源码一侧的缺口（Team ID、正式验签公钥、文案定稿等）要等资料，不在这里拦，所以只看 bundle_blockers。
+# 单独运行整套预检：python3 tools/launch/check.py [Couli.app]。
+# 包读不出来时 check.py 抛错，这一步随之失败，不当作通过。
+release_launch_declarations() {
+    python3 - "$PRODUCTS/Release-iphonesimulator/Couli.app" <<'PY'
+import pathlib, sys
+sys.path.insert(0, "tools/launch")
+import check
+found = list(check.bundle_blockers(pathlib.Path(sys.argv[1])))
+for _, text in found:
+    print("Release 包声明不对：" + text)
+print("ok：Release 包的上架声明齐全" if not found else "共 %d 项" % len(found))
+sys.exit(1 if found else 0)
+PY
 }
 
 # Generated 包按 Release 配置（-O、不定义 DEBUG）跑一致性测试，走 ContractConformanceTests 的 #else 分支：
@@ -730,7 +730,7 @@ if [ "$FAST" -eq 0 ]; then
     step "Staging 包带调试面板与 debug_only 路由表" staging_has_debug_capabilities
     step "build Release（模拟器）" xcb -configuration Release -destination "$SIM_BUILD_DEST" build
     step "release-scan Release 包" tools/ci/release-scan.sh "$PRODUCTS/Release-iphonesimulator/Couli.app"
-    step "Release 包不声明 URL scheme" release_has_no_url_types
+    step "Release 包的上架声明" release_launch_declarations
     step "release-scan 工具失败时必须失败（假 strings 返回 127）" release_scan_tool_failure
     step "release-scan 授权检查 grep 出错时必须失败（假 grep 返回 2）" release_scan_grep_failure
     DEST="$(pick_simulator)" || { RESULTS+=("FAIL  选择模拟器"); echo "$DEST"; summary; exit 1; }
