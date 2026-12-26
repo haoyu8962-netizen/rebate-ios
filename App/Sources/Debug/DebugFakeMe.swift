@@ -59,10 +59,11 @@ final class DebugFakeMe: @unchecked Sendable {
 
     /// 回答「我的」类路径（与封禁时的白名单外拦截）；不是本服务的为 nil。
     func answer(method: String, path: String, body: [String: Any]) -> (code: Int, data: String)? {
-        if let reply = DebugPrivacyRenewal.shared.answer(method, path, body) {
+        let state = options
+        if let reply = DebugPrivacyRenewal.shared.answer(method, path, body)
+            ?? DebugCopyFile.answer(method: method, path: path, mode: state["copies"]) {
             return reply
         }
-        let state = options
         let banned = state["me"] == "banned" || state["me"] == "appealing"
         if banned, !Self.allowedPaths.contains(where: { path == $0 || path.hasPrefix($0 + "/") }) {
             return (10006, "null")

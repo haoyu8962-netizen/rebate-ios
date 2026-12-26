@@ -33,7 +33,7 @@ final class AppMe: ObservableObject {
     static let help = "Help"
     static let recordConsent = "recordConsent"
     static let loginOnly: Set<String> = [
-        riskNotice, appeal, DiscoveryFeed.favorites, AppShare.hub, AppShare.route, "InviteBackfill",
+        riskNotice, appeal, DiscoveryFeed.favorites, AppShare.hub, AppShare.route, "InviteBackfill", PersonalCopy.route,
     ]
 
     let client: ApiClient

@@ -109,6 +109,7 @@ struct CouliApp: App {
     /// 须在启动对账之前登记的清理项：撤回同意要清的凭证（切换环境时同样要清，两边共用占位清理器）；剪贴板 hash 记录的撤回清理
     /// （APP-07：在启动对账重试上次没清干净的撤回之前登记，只进撤回同意的注册表）。
     private static func registerEarlyCleaners() {
+        CopyFileTransfer.removeLeftovers()
         PrivacyWithdrawalCleanup.registerForEnvironmentSwitch(.shared)
         // F-X-25：可信容器 Web 数据的待清理标记（启动阶段的撤回补清、换装环境清理也要登记；AppWeb 建好后换成协调器版本）
         TrustedWebAuthCleaner.registerEarly()

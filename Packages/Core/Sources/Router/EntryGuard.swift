@@ -134,6 +134,10 @@ public enum EntryGuard {
                 reason: GuardReason.pushEntryFallback
             )
         }
+        // BR-WDR-01 仅允许当前收到 10010 的原生页面发起，不能通过网页桥或恢复待办触发。
+        if request.route == "Reverify", source != .inApp {
+            return reject(GuardReason.entryNotAllowed)
+        }
         // Agent 卡片：只开 agent_guide=true 的路由，且不带参数（BR-ID-10 Agent 页面引导卡）。
         if source == .agentCard {
             guard spec.agentGuide else {

@@ -115,6 +115,10 @@ public struct RiskNoticeScreen: View {
                     withdrawals(state, actions)
                     upheld(model, state, actions)
                     note(model)
+                    if let deadline = state.copyDeadline, RiskLayout.isBanned(model.layoutRaw) {
+                        RiskCopyButton(controller: controller, deadline: deadline)
+                            .id(deadline)
+                    }
                     CouliButton(
                         texts
                             .text(model.primaryRaw == RiskNoticeView
@@ -309,6 +313,28 @@ private struct RiskDigitsText: View {
                 .couliFont(style, monospacedDigits: true)
                 .foregroundColor(color)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+private struct RiskCopyButton: View {
+    @ObservedObject var controller: RiskNoticeController
+    let deadline: Int64
+    @State private var expired = false
+
+    var body: some View {
+        if !expired, deadline > controller.deps.env.displayNowMillis() {
+            CouliButton(controller.deps.texts.text("risk_notice.data_copy_entry"), kind: .secondary, fillsWidth: true) {
+                controller.openCopies(deadline: deadline)
+            }
+            .accessibilityIdentifier("risk.copy")
+            .task(id: deadline) {
+                let wait = max(0, deadline - controller.deps.env.displayNowMillis())
+                do { try await Task.sleep(for: .milliseconds(wait)) } catch { return }
+                if !Task.isCancelled {
+                    expired = true
+                }
+            }
         }
     }
 }

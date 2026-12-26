@@ -27,6 +27,7 @@ enum RouteViewRegistry {
             "Settings": { AnyView(MeRouteView(destination: $0)) },
             "PrivacyCenter": { AnyView(MeRouteView(destination: $0)) },
             "About": { AnyView(MeRouteView(destination: $0)) },
+            "DataCopy": { AnyView(MeRouteView(destination: $0)) },
             "RiskNotice": { AnyView(MeRouteView(destination: $0)) },
             "Appeal": { AnyView(MeRouteView(destination: $0)) },
             // APP-13a-1：注销页（Features/Me），正常与受限会话共用。

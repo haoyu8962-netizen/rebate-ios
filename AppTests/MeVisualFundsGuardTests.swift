@@ -58,6 +58,7 @@ final class MeVisualFundsGuardTests: XCTestCase {
         // #24 test-change：分开持久化切换时刻与内存中的有效时刻，磁盘失败时分别测试，资产展示未改。
         // #24 test-change：仅首次进入复用相同登录身份的冷启动读取。序号、金额、手动刷新和离开撤销规则保留，见 StartupProfileReadTests。
         // #24 test-change：APP-20 只替换更多服务组，保留未配置和基本模式的固定格子，账户、金额及协议路由不变。见 PlacementUITests。
+        // #24 test-change：只追加个人信息副本键源，不改资产、提现或设置文案。
         let pinned: [String: String] = [
             "Packages/Core/Sources/MeCore/MeView.swift":
                 "6be108e275b39b7bc61e875e7adc4f3ad496a31f5eb6becb18fa8f6f84bb9ef9",
@@ -77,7 +78,7 @@ final class MeVisualFundsGuardTests: XCTestCase {
                 "1dc86bf83229d4c5e5395dafb196a02c246b46e6846a763e82fc5979a78ce43d",
             "App/Sources/Me/AppMe+Env.swift": "9035e8f64fd546cbc241204482471c023b122c94883f2b696d1847bd21792d35",
             "App/Sources/Me/AppMe+Flows.swift": "efd86a151200e1860f488bce4da5de1848d2008468943500ca975967c84526d5",
-            "App/Sources/Me/AppMeTexts.swift": "8d696683f1cf48dbe271770c368659581d54db44aac39f8c12cb10150792db01",
+            "App/Sources/Me/AppMeTexts.swift": "bd4268c92f55cdc45141cc66478246204fe13abe29f2723febfd80ea1eda0747",
             "App/Sources/Me/MeRouteViews.swift": "0987ab0d550ca36349ac6b68c43701791dd36cb7031868c5212cc2cd80118528",
             "App/Sources/Me/MeSystem.swift": "e7dc880181250359f034368ef803ac2b75d0a33e620fcd644aaf480f063ffbaa",
         ]

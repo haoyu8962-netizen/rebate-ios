@@ -66,6 +66,8 @@ extension AppMe {
             let controller = AboutController(deps: deps)
             return MePageEntry(route: route, appeared: {}, rebuild: { _ in }, leave: { controller.leave() },
                                screen: { AnyView(AboutScreen(controller: controller)) }, controller: { controller })
+        case PersonalCopy.route:
+            return makeCopiesEntry(destination)
         case Self.riskNotice:
             let controller = RiskNoticeController(deps: deps, identity: computeIdentity(), page: id)
             return MePageEntry(route: route, appeared: { controller.load() }, rebuild: { _ in controller.leave() },
@@ -232,5 +234,23 @@ final class MeSessionCleaner: EnvironmentSwitchCleaning {
     ) {
         withdrawal.replace(MeSessionCleaner(kind: .withdrawal, owner: owner))
         environmentSwitch.replace(MeSessionCleaner(kind: .environment, owner: owner))
+    }
+}
+
+extension AppMe {
+    private func makeCopiesEntry(_ destination: RouteDestination) -> MePageEntry {
+        let id = destination.id
+        let controller = DataCopyController(
+            deps: deps, identity: computeIdentity(), page: id,
+            isVisible: { [weak self] in
+                guard let self else { return false }
+                return sceneActive && router.path.last?.id == id && !destination.readonly
+            },
+            transfer: { url in try await CopyFileTransfer.download(url) }
+        )
+        return MePageEntry(route: PersonalCopy.route, appeared: { controller.load() },
+                           rebuild: { _ in controller.leave() }, leave: { controller.leave() },
+                           screen: { AnyView(DataCopyScreen(controller: controller)) },
+                           controller: { controller })
     }
 }
