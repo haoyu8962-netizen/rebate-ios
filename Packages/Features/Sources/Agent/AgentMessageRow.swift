@@ -67,6 +67,7 @@ struct AgentMessageRow: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("agent.message.assistant")
         }
     }
@@ -117,8 +118,11 @@ struct AgentMessageRow: View {
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
             let reported = chat.reported.contains(message.id)
-            Button(text(reported ? "agent.report.reported" : "agent.report.entry"), action: report)
-                .disabled(reported)
+            Button(action: report) {
+                Text(verbatim: text(reported ? "agent.report.reported" : "agent.report.entry"))
+                    .couliHitTarget()
+            }
+            .disabled(reported)
         }
         .foregroundColor(CouliColor.textSecondary)
     }

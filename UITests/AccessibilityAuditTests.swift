@@ -11,6 +11,7 @@ final class AccessibilityAuditTests: XCTestCase {
         app.launchArguments = ["-CouliPrivacyPreset", "consented", "-CouliFakeLoginServer",
                                "-CouliHideDebugInfo", "1", "-CouliUpdateReset", "1", "-CouliHomeTestReset", "1"]
         app.launchEnvironment["COULI_TEST_AGENT_ENTRY"] = "enabled"
+        app.launchEnvironment["COULI_TEST_AGENT_CONVERSATION"] = "existing"
         app.launch()
         XCTAssertTrue(ShellTabBar.bar(app).waitForExistence(timeout: 25))
     }

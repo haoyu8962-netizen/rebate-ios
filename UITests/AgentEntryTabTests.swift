@@ -28,6 +28,7 @@ final class AgentEntryTabTests: HomeVisualUITestCase {
         scene.height = Int(screen.height)
         app.launchEnvironment["COULI_HOME_VISUAL_REQUEST"] = try HomeVisualFiles.request(scene)
         app.launchEnvironment["COULI_TEST_AGENT_ENTRY"] = mode
+        app.launchEnvironment["COULI_TEST_AGENT_CONVERSATION"] = "existing"
         app.launch()
         XCTAssertTrue(element("home.visual.ready").waitForExistence(timeout: 20))
         let title = agent ? "AI 助手" : "搜索"
