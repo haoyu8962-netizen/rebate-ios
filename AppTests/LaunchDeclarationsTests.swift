@@ -63,13 +63,25 @@ final class LaunchDeclarationsTests: XCTestCase {
         let root = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         let events = try XCTUnwrap(root["events"] as? [String: [String: Any]])
         let fields = Set(events.values.flatMap { ($0["fields"] as? [String: Any] ?? [:]).keys })
+        // #24 test-change：v7 新增分享交接渠道、步骤和保存计数，仍是 ProductInteraction。
+        // 不允许带上分享文案、口令、商品或图片地址，即使字段名恰好被其他事件使用。
         XCTAssertEqual(fields.sorted(), [
-            "attempt_id", "bridge_version", "category", "code", "config_version", "dropped_count", "duration_ms",
-            "entry", "expected", "failure_reason", "frame", "h5_release", "hit", "installed", "kind", "link_id",
-            "message_id", "method", "outcome", "page_version", "phase", "reason", "received", "registered_domain",
-            "result", "route", "run_id", "schema_version", "sdk_error_code", "sdk_open_by", "step", "type",
-            "union_platform", "version",
+            "attempt_id", "bridge_version", "cancelled", "category", "code", "config_version", "dropped_count",
+            "duration_ms", "entry", "expected", "failed", "failure_reason", "frame", "h5_release", "handoff_channel",
+            "hit", "installed", "kind", "link_id", "message_id", "method", "outcome", "page_version", "phase", "reason",
+            "received", "registered_domain", "result", "route", "run_id", "schema_version", "sdk_error_code",
+            "sdk_open_by", "stage", "step", "succeeded", "total", "type", "union_platform", "version",
         ])
+        let share = events.filter { $0.key.hasPrefix("share_") }
+        let expected = [
+            "share_generate": ["result"], "share_copy": ["kind"], "share_cancel": ["stage"],
+            "share_handoff": ["handoff_channel", "result"],
+            "share_save_images": ["cancelled", "failed", "succeeded", "total"],
+        ]
+        XCTAssertEqual(share.mapValues { ($0["fields"] as? [String: Any] ?? [:]).keys.sorted() }, expected)
+        for value in (share["share_save_images"]?["fields"] as? [String: [String: Any]] ?? [:]).values {
+            XCTAssertEqual(value["type"] as? String, "integer")
+        }
     }
 
     /// 正式包的自有 scheme：契约 apps.json 给 iOS 登记的、Info.plist 的 #else 分支声明的是同一个（解析配置见 D03）。
