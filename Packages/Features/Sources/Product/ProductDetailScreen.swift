@@ -59,6 +59,7 @@ public final class ProductPageConfig: ObservableObject {
     public var pendingTrack: AnyView?
     public var priceTrend: PriceTrendController?
     public var feedback: ProductFeedbackController?
+    public var favoriteEntry: (([String: Any]) -> AnyView?)?
 
     public init(controller: ProductDetailController, texts: SearchTexts) {
         self.controller = controller
@@ -276,6 +277,12 @@ public struct ProductDetailScreen: View {
         }
     }
 
+    private var agentEntry: some View {
+        ProductBarEntry(icon: .chat, title: texts.text(ProductKeys.askAI), probeID: "product.askAI",
+                        action: config.onAskAI)
+            .accessibilityIdentifier("product.askAI")
+    }
+
     private func barRow(
         _ product: [String: Any], mapping: ProductCardMapping, state: BuyButtonState, notInstalled: Bool,
         copyTpwd: Bool
@@ -287,10 +294,15 @@ public struct ProductDetailScreen: View {
         // 【分享赚】（商品详情 v3 组合胶囊左段）：只在本构建能打开 ProductShare 时画；下架不画。
         let onShare = config.canShare(product) ? config.onShare : nil
         return ProductBottomBarLayout {
-            if config.showAgent {
-                ProductBarEntry(icon: .chat, title: texts.text(ProductKeys.askAI), probeID: "product.askAI",
-                                action: config.onAskAI)
-                    .accessibilityIdentifier("product.askAI")
+            if let favorite = config.favoriteEntry?(product) {
+                HStack(spacing: CouliSpacing.s1) {
+                    if config.showAgent {
+                        agentEntry
+                    }
+                    favorite
+                }
+            } else if config.showAgent {
+                agentEntry
             }
             if let onShare {
                 HStack(spacing: 0) {

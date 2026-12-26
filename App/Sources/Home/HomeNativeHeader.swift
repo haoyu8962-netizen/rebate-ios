@@ -47,7 +47,6 @@ struct HomeNativeHeader: View {
                 if let owner {
                     HomePromotionRow(home: home, config: home.config, repo: me.deps.repo, owner: owner)
                 }
-                HomeRankEntry(config: home.config)
                 guest
             }
             // 资料未到时分享区没有子视图。由常驻的首页头部发起读取，两边的会员身份都就绪后再取。

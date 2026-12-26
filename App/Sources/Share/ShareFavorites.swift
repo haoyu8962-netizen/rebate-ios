@@ -6,7 +6,7 @@ import SwiftUI
 
 extension DiscoveryFeed.Row {
     @MainActor func isFreshFavorite(now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
-        guard !invalid, rank == nil, let age = card["age_sec"] as? NSNumber,
+        guard !unavailable, rank == nil, let age = card["age_sec"] as? NSNumber,
               CFGetTypeID(age) != CFBooleanGetTypeID(), !CFNumberIsFloatType(age),
               (0...300).contains(age.intValue), now >= received, AppShare.validCard(card) else { return false }
         return now - received + age.doubleValue <= 300
@@ -35,7 +35,7 @@ struct FavoriteFilter {
     func visible(_ rows: [DiscoveryFeed.Row]) -> [DiscoveryFeed.Row] {
         let query = SearchQuery.normalizeKeyword(title)
         return rows.filter {
-            (platform == nil || $0.platform == platform) &&
+            !$0.unavailable && (platform == nil || $0.platform == platform) &&
                 (query.isEmpty || $0.title.localizedCaseInsensitiveContains(query))
         }
     }

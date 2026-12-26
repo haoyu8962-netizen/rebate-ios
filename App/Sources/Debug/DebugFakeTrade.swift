@@ -98,7 +98,7 @@ enum DebugFakeTrade {
     // MARK: - 回答
 
     static func answer(path: String, query: [String: String], request: URLRequest, body: [String: Any]) -> Answer? {
-        if path.hasPrefix("/v1/products/"), path.contains(":t-") {
+        if path.hasPrefix("/v1/products/"), path.contains(":t-"), !path.hasSuffix("/price-trend") {
             let key = String(path.dropFirst("/v1/products/".count)).removingPercentEncoding ?? ""
             return product(key).map { Answer(code: 0, data: DebugFakeSearch.json($0)) }
         }
@@ -298,7 +298,7 @@ enum DebugFakeTrade {
 // MARK: - 商品
 
 extension DebugFakeTrade {
-    private static func product(_ key: String) -> [String: Any]? {
+    static func product(_ key: String) -> [String: Any]? {
         let parts = key.split(separator: ":", maxSplits: 1).map(String.init)
         guard parts.count == 2 else { return nil }
         let scenario = parts[1]

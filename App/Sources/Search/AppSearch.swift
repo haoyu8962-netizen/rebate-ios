@@ -39,6 +39,7 @@ final class AppSearch: ObservableObject {
     @Published var toast: CouliToastMessage?
 
     let history = SearchHistory()
+    let favorites = FavoriteUpdates()
     let texts = AppSearchTexts()
     private let client: ApiClient
     private let config: AppConfig
@@ -199,7 +200,9 @@ final class AppSearch: ObservableObject {
         let destinationId = destination.id
         let trend = priceTrend(controller)
         let feedback = productFeedback(controller, id: destinationId)
-        lifetimes.register(destination) { [weak controller, weak trend, weak feedback] in
+        let favorite = favoriteAction(controller, destination: destination)
+        lifetimes.register(destination) { [weak controller, weak trend, weak feedback, weak favorite] in
+            favorite?.leave()
             feedback?.leave()
             controller?.leave()
             trend?.leave()
@@ -213,17 +216,10 @@ final class AppSearch: ObservableObject {
         let page = ProductPageConfig(controller: controller, texts: texts)
         page.priceTrend = trend
         page.feedback = feedback
+        page.favoriteEntry = favorite?.entry
         page.purchase = purchase
         page.pendingTrack = orders?.pendingSlot(for: destination, purchase: purchase, trade: trade)
-        let router = router
-        page.onBack = { router.close(destination) }
-        page.onResearch = {
-            router.close(destination)
-            if router.path.last?.route != AppSearchRoutes.search {
-                router.open(RouteRequest(route: AppSearchRoutes.search, from: .inApp))
-            }
-        }
-        wireAgentAndShare(page, destination: destination)
+        wireProductActions(page, destination: destination)
         // 购买（APP-06b）：open 流程、TradeJump、JumpTip、AuthSheet、link_jump 上报都在 OpenPurchaseController。
         let spm = AppSearchSpm.detail(destination, path: router.path)
         page.onBuyIntent = { [weak purchase] product in purchase?.buy(product, spm: spm) }
@@ -232,8 +228,15 @@ final class AppSearch: ObservableObject {
     }
 
     /// 详情页的问 AI（带商品上下文）与【分享赚】入口。
-    private func wireAgentAndShare(_ page: ProductPageConfig, destination: RouteDestination) {
+    private func wireProductActions(_ page: ProductPageConfig, destination: RouteDestination) {
         let router = router
+        page.onBack = { router.close(destination) }
+        page.onResearch = {
+            router.close(destination)
+            if router.path.last?.route != AppSearchRoutes.search {
+                router.open(RouteRequest(route: AppSearchRoutes.search, from: .inApp))
+            }
+        }
         page.showAgent = config.agentAccess.available
         page.onAskAI = {
             let values: [String: JSONValue] = destination.params["product_key"].map {
@@ -305,5 +308,22 @@ extension AppSearch {
             toast = CouliToastMessage(texts.text("feedback.sent"))
         }
         return feedback
+    }
+}
+
+extension AppSearch {
+    private func favoriteAction(_ controller: ProductDetailController,
+                                destination: RouteDestination) -> DetailFavorite? {
+        guard !destination.readonly, DetailFavorite.available(router),
+              let target = FavoriteTarget(platform: controller.platform, key: controller.productKey) else { return nil }
+        return DetailFavorite(
+            target: target, origin: destination.id, client: client, privacy: privacy,
+            router: router, updates: favorites, readable: readable
+        ) { [weak self] key in
+            let label = DiscoveryTexts.text(key)
+            let success = key == "favorite.added" || key == "favorite.removed"
+            self?.toast = CouliToastMessage(label.isEmpty ? DiscoveryTexts.text("favorite.failed") : label,
+                                            icon: success ? .success : .info)
+        }
     }
 }

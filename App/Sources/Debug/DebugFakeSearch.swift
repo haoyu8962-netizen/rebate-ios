@@ -130,7 +130,7 @@ enum DebugFakeSearch {
         return result
     }
 
-    private static func first(_ platform: String) -> [[String: Any]] {
+    static func first(_ platform: String) -> [[String: Any]] {
         let pre = prefix(platform)
         return [
             card(platform, key: "\(pre):milk", title: "全脂纯牛奶 250ml × 24 盒 整箱装 早餐奶 学生奶 送礼礼盒款 生产日期新鲜",
@@ -145,7 +145,7 @@ enum DebugFakeSearch {
         ]
     }
 
-    private static func second(_ platform: String) -> [[String: Any]] {
+    static func second(_ platform: String) -> [[String: Any]] {
         let pre = prefix(platform)
         return [
             card(platform, key: "\(pre):paper", title: "抽纸 3 层 120 抽 × 24 包 家用整箱装",
@@ -251,6 +251,7 @@ enum DebugFakeSearch {
             var product = card(platform, key: key, title: "全脂纯牛奶 250ml × 24 盒 整箱装 早餐奶 学生奶", price: 5678,
                                coupon: 1000, rebate: (123, 234), estNet: 4555, tags: ["有券"],
                                keys: ["price_basis", "rebate_estimate"])
+            product["favorited"] = DebugFakeFavorites.shared.saved(key)
             product["shop_name"] = "乳品生活旗舰店"
             product["shop_type"] = "tmall"
             return Answer(code: 0, data: json(product))
@@ -259,6 +260,7 @@ enum DebugFakeSearch {
         guard var product = all.first(where: { ($0["product_key"] as? String) == key }) else {
             return Answer(code: 30143, data: "{}")
         }
+        product["favorited"] = DebugFakeFavorites.shared.saved(key)
         product["shop_name"] = "示例旗舰店"
         return Answer(code: 0, data: json(product))
     }
@@ -352,49 +354,6 @@ final class DebugFakeSearchImages: URLProtocol {
 private extension DebugFakeSearch {
     private static func prefix(_ platform: String) -> String {
         ["taobao": "tb", "jd": "jd", "pdd": "pdd"][platform] ?? platform
-    }
-
-    static func discovery(_ path: String, _ query: [String: String]) -> Answer? {
-        guard path == "/v1/rank/hot" || path == "/v1/me/favorites" else { return nil }
-        let rank = path == "/v1/rank/hot"
-        let mode = UserDefaults.standard.string(forKey: "CouliFakeDiscovery")
-        if mode == "unavailable" {
-            return Answer(code: 50304, data: json(["reason": "rank_unavailable"]))
-        }
-        if mode == "error" {
-            return Answer(code: 50401, data: "{}")
-        }
-        let platform = query["platform"] ?? "taobao"
-        let page2 = query["cursor"] != nil
-        let cards = page2 ? second(platform) : first(platform)
-        var data: [String: Any] = ["next_cursor": NSNull()]
-        if !page2, mode != "empty" {
-            data["next_cursor"] = "debug-page-two"
-        }
-        if rank {
-            data["channel"] = "debug_" + platform
-            data["notice_key"] = "rank.notice"
-            data["categories"] = [["category_id": "daily", "name": "日常好物"]]
-            let offset = page2 ? first(platform).count : 0
-            data["items"] = cards.enumerated().map { index, card -> [String: Any] in
-                var value = card
-                if index == 1 {
-                    value["availability"] = "off_shelf"
-                }
-                return ["rank": offset + index + 1, "sales_text": NSNull(), "product_card": value]
-            }
-        } else {
-            data["items"] = cards.enumerated().map { index, card -> [String: Any] in
-                let invalid = index == 1
-                let selected = invalid ? card.filter { ["title", "image"].contains($0.key) } : card
-                return ["platform": platform, "product_key": card["product_key"] ?? "", "invalid": invalid,
-                        "favorited_at": "2026-12-05T01:00:00Z", "product_card": selected]
-            }
-        }
-        if mode == "empty" {
-            data["items"] = []
-        }
-        return Answer(code: 0, data: json(data), delay: mode == "slow" ? 3 : 0.3)
     }
 }
 #endif

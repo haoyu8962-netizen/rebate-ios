@@ -222,6 +222,7 @@ struct CouliApp: App {
         // 商品详情视觉 UI 测试的只读记录（APP-06v-b 评审 r1：open 的 no_rebate、礼貌播报）
         DebugPurchaseLog.install()
         #endif
+        search.favorites.attach(login: login, routing: routing, client: network.client)
         search.clipboard = clipboard
         search.share.web = web
         return (clipboard, search)

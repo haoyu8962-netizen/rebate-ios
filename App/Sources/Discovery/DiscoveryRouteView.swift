@@ -12,25 +12,12 @@ extension AppMe {
     }
 }
 
-struct HomeRankEntry: View {
-    @ObservedObject var config: AppConfig
-    @EnvironmentObject private var me: AppMe
-    var body: some View {
-        if me.availableRoutes().contains(DiscoveryFeed.ranking), !me.rankPlatforms.isEmpty {
-            CouliButton(DiscoveryTexts.rank, kind: .secondary, fillsWidth: true, leadingIcon: .barChart) {
-                guard me.router.path.isEmpty, me.router.tabRoot.route == "Home", me.sceneActive,
-                      me.availableRoutes().contains(DiscoveryFeed.ranking), !me.rankPlatforms.isEmpty else { return }
-                me.open(DiscoveryFeed.ranking, params: [:], from: nil)
-            }
-            .accessibilityIdentifier("home.hotRank")
-        }
-    }
-}
-
 struct DiscoveryRouteView: View {
     let destination: RouteDestination
-    @EnvironmentObject private var me: AppMe
-    @EnvironmentObject private var config: AppConfig
+    @EnvironmentObject var me: AppMe
+    @EnvironmentObject var config: AppConfig
+    @EnvironmentObject private var search: AppSearch
+
     private var ranked: Bool {
         destination.route == DiscoveryFeed.ranking
     }
@@ -45,14 +32,12 @@ struct DiscoveryRouteView: View {
             } else if !canShow {
                 Text(verbatim: AppShareTexts().text("hub.session"))
             } else {
-                DiscoveryList(destination: destination, owner: me.currentIdentity, platforms: platforms,
-                              initial: selected, gate: ranked ? me.rankReadGate : me.favoriteReadGate)
-                    .id(me.currentIdentity.key + "|" + platforms.joined(separator: ","))
+                DiscoveryShoppingPage(destination: destination, platforms: platforms, initial: selected,
+                                      me: me, search: search)
             }
         }
         .navigationTitle(ranked ? DiscoveryTexts.rank : DiscoveryTexts.saved)
         .navigationBarTitleDisplayMode(.inline)
-        .accessibilityIdentifier(ranked ? "discovery.rank" : "discovery.favorites")
     }
 
     private var canShow: Bool {
@@ -66,25 +51,40 @@ struct DiscoveryList: View {
     let destination: RouteDestination
     let owner: MeIdentity
     let platforms: [String]
-    @EnvironmentObject private var me: AppMe
-    @EnvironmentObject private var config: AppConfig
-    @EnvironmentObject private var clipboard: AppClipboard
+    @EnvironmentObject var me: AppMe
+    @EnvironmentObject var config: AppConfig
+    @EnvironmentObject var clipboard: AppClipboard
     @Environment(\.scenePhase) private var scene
     @ObservedObject var gate: RetryAfterGate
     let choose: ((DiscoveryFeed.Row) -> Void)?
+    let shopping: DiscoveryShopping?
+    @EnvironmentObject var search: AppSearch
+    @State var selection = FavoriteSelection()
+    @State var confirming = false
+    @State var toast: CouliToastMessage?
+    @State var didDelete = false
+    @State var revision: UInt64?
     @State private var filter = FavoriteFilter()
+    @State private var unavailablePlatforms = Set<String>()
+
+    var retryOffered: Bool {
+        guard let platform = feed.platform else { return true }
+        return !unavailablePlatforms.contains(platform)
+    }
+
     @State private var expired = false
-    @State private var feed: DiscoveryFeed
+    @State var feed: DiscoveryFeed
     @State private var request = UUID()
-    @State private var error: String?
-    @State private var loading = true
-    @State private var loaded = false
-    private let texts = AppSearchTexts()
+    @State var error: String?
+    @State var loading = true
+    @State var loaded = false
+    let texts = AppSearchTexts()
 
     init(destination: RouteDestination, owner: MeIdentity, platforms: [String], initial: String?,
-         gate: RetryAfterGate, choose: ((DiscoveryFeed.Row) -> Void)? = nil) {
+         gate: RetryAfterGate, shopping: DiscoveryShopping? = nil, choose: ((DiscoveryFeed.Row) -> Void)? = nil) {
         self.gate = gate
         self.choose = choose
+        self.shopping = shopping
         self.destination = destination
         self.owner = owner
         self.platforms = platforms
@@ -97,18 +97,16 @@ struct DiscoveryList: View {
                 if let platform = feed.platform {
                     filters(platform)
                 }
+                if manager, !unavailable.isEmpty {
+                    FavoritesBanner(count: unavailable.count, enabled: canChange) {
+                        ask(.unavailable)
+                    }
+                }
                 if choose != nil {
-                    FavoriteRows(rows: feed.rows, filter: $filter, expired: $expired)
+                    FavoriteRows(rows: visible, filter: $filter, expired: $expired)
                 } else {
-                    ForEach(Array(feed.rows.enumerated()), id: \.offset) { index, row in
-                        DiscoveryCard(
-                            row: row,
-                            status: clipboard.purchaseSource?.purchaseStatus(platform: row.platform),
-                            canSearch: SearchTabs.resolve(config.searchStatusLayers()).contains(row.platform)
-                        ) {
-                            open(row)
-                        }
-                        .accessibilityIdentifier("discovery.row.\(index)")
+                    ForEach(Array(visible.enumerated()), id: \.offset) { index, row in
+                        item(row, index: index)
                     }
                 }
                 footer
@@ -119,9 +117,13 @@ struct DiscoveryList: View {
         }
         .background(CouliColor.backgroundCanvas)
         .safeAreaInset(edge: .bottom) {
-            if let choose, let row = filter.selection(in: feed.rows) {
+            if selection.managing {
+                FavoriteManagementBar(selection: $selection, rows: visible, disabled: !canChange) {
+                    ask(.selected)
+                }
+            } else if let choose, let row = filter.selection(in: visible) {
                 FavoriteCommit(row: row, cancel: { filter.selected = nil }, confirm: {
-                    guard current, row.isFreshFavorite(), filter.selection(in: feed.rows)?.id == row.id else {
+                    guard current, row.isFreshFavorite(), filter.selection(in: visible)?.id == row.id else {
                         filter.selected = nil
                         expired = true
                         return
@@ -140,10 +142,14 @@ struct DiscoveryList: View {
                 request = UUID()
             }
         }
-        .toolbar {
-            Button(DiscoveryTexts.reload) { reset(feed.platform) }
-                .disabled(loading || gate.blocked)
-                .accessibilityLabel(DiscoveryTexts.reload)
+        .navigationBarBackButtonHidden(selection.busy)
+        .toolbar { toolbar }
+        .modifier(FavoriteDeleteAlert(show: $confirming, selection: $selection))
+        .couliToast($toast)
+        .task(id: selection.deleting.first?.id) { await deleteFirst() }
+        .onAppear {
+            shopping?.binding = $feed
+            refreshFavorites()
         }
     }
 
@@ -151,7 +157,7 @@ struct DiscoveryList: View {
     private func filters(_ platform: String) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: CouliSpacing.s2) {
-                ForEach(platforms, id: \.self) { code in
+                ForEach(platforms.filter { !unavailablePlatforms.contains($0) }, id: \.self) { code in
                     let label = texts.text("platform.tag." + code)
                     CouliButton(label.isEmpty ? code : label, kind: platform == code ? .primary : .secondary,
                                 size: .compact, isEnabled: !gate.blocked) {
@@ -190,11 +196,24 @@ struct DiscoveryList: View {
                 ProgressView()
             } else if let error {
                 Text(verbatim: gate.blocked ? DiscoveryTexts.retryLater : error)
-                CouliButton(DiscoveryTexts.retry, kind: .secondary, isEnabled: !gate.blocked) { fetch() }
+                if retryOffered {
+                    CouliButton(DiscoveryTexts.retry, kind: .secondary, isEnabled: !gate.blocked) { fetch() }
+                }
             } else if loaded, feed.cursor != nil {
                 CouliButton(DiscoveryTexts.more, kind: .secondary) { fetch() }
-            } else if loaded, feed.rows.isEmpty {
-                Text(verbatim: feed.platform == nil ? texts.text("favorites.empty") : DiscoveryTexts.empty)
+            } else if loaded, manager, feed.rows.isEmpty {
+                FavoritesEmpty {
+                    guard current, !selection.busy else { return }
+                    me.router.open(RouteRequest(route: RoutePolicy.home, from: .inApp))
+                }
+            } else if loaded, visible.isEmpty, feed.platform != nil {
+                Text(verbatim: DiscoveryTexts.text("rank.empty.title")).couliFont(.body, weight: .couliSemibold)
+                Text(verbatim: DiscoveryTexts.text("rank.empty.desc")).couliFont(.footnote)
+                if feed.category != nil {
+                    category(nil, DiscoveryTexts.text("rank.empty.all_categories"))
+                }
+            } else if loaded, visible.isEmpty, choose != nil {
+                Text(verbatim: texts.text("favorites.empty"))
             } else if loaded {
                 Text(verbatim: DiscoveryTexts.refreshed).couliFont(.footnote)
             }
@@ -204,7 +223,7 @@ struct DiscoveryList: View {
         .padding(.vertical, CouliSpacing.s4)
     }
 
-    private var current: Bool {
+    var current: Bool {
         guard me.router.path.last?.id == destination.id, me.sceneActive, !me.routing.mustShowForceUpdate,
               me.isCurrent(owner), owner.request != nil,
               !owner.member || me.sessionScope() == "full" else { return false }
@@ -216,11 +235,13 @@ struct DiscoveryList: View {
                 && PromotionEntry.available(me, route: AppShare.hub) && me.availableRoutes()
                 .contains(DiscoveryFeed.favorites)
         }
-        return owner.member && destination.route == DiscoveryFeed.favorites
+        return owner.member && !destination.readonly && destination.route == DiscoveryFeed.favorites
+            && me.availableRoutes().contains(DiscoveryFeed.favorites)
     }
 
-    private func reset(_ platform: String?) {
-        guard current, !gate.active else { return }
+    func reset(_ platform: String?) {
+        guard current, !gate.active, !selection.busy else { return }
+        selection = FavoriteSelection()
         filter = FavoriteFilter()
         expired = false
         feed = DiscoveryFeed(platform: platform)
@@ -228,7 +249,7 @@ struct DiscoveryList: View {
     }
 
     private func fetch(again: Bool = false) {
-        guard current, !gate.active else { return }
+        guard current, !gate.active, !selection.busy else { return }
         if again {
             loaded = false
         }
@@ -258,20 +279,38 @@ struct DiscoveryList: View {
         switch result {
         case let .success(data, _, _):
             if feed.append(data) {
+                if feed.platform == nil {
+                    revision = search.favorites.revision
+                }
                 loaded = true
             } else {
                 error = DiscoveryTexts.error
             }
         case let .failure(code, _, data, _, _, _):
-            let obj = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
-            error = code == 50304 && obj?["reason"] as? String == "rank_unavailable" ? DiscoveryTexts
-                .absent : DiscoveryTexts.error
+            loadFailed(code, data: data)
         default: error = DiscoveryTexts.error
         }
     }
+}
 
-    private func open(_ row: DiscoveryFeed.Row) {
-        guard current, let live = feed.rows.first(where: { $0.id == row.id && $0.rank == row.rank }),
+extension DiscoveryList {
+    private func loadFailed(_ code: Int, data: Data?) {
+        let obj = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        guard code == 50304, let platform = feed.platform else {
+            error = DiscoveryTexts.error
+            return
+        }
+        let name = texts.text("platform.tag." + platform)
+        error = texts.format("error.50304.rank_unavailable", ["platform_name": name])
+        if obj?["reason"] as? String == "rank_unavailable" {
+            unavailablePlatforms.insert(platform)
+            feed = DiscoveryFeed(platform: platform)
+        }
+    }
+
+    func open(_ row: DiscoveryFeed.Row) {
+        guard current, !selection.busy, !selection.managing,
+              let live = visible.first(where: { $0.id == row.id && $0.rank == row.rank }),
               live.detail == row.detail, live.keyword == row.keyword else { return }
         if let params = row.detail {
             me.open("ProductDetail", params: params, from: destination.id)
