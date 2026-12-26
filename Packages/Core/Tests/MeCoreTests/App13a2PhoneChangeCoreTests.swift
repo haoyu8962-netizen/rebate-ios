@@ -38,10 +38,10 @@ final class App13a2PhoneChangeCoreTests: XCTestCase {
         }
     }
 
-    /// D10-2203 ⑤（守卫）：Release 闸 since 为 nil；没接的环境缺省不可用。
+    /// #24 test-change：D10-2203 ⑤ 通过后只开 1.0.0，没接好依赖的环境仍不可用。
     @MainActor
-    func testEntryClosedByDefault() {
-        XCTAssertNil(PhoneChangeEntry.sinceIOS)
+    func testDetachedEntryClosedByDefault() {
+        XCTAssertEqual(PhoneChangeEntry.sinceIOS, "1.0.0")
         XCTAssertFalse(DetachedMeEnv.shared.phoneChangeAvailable())
     }
 
@@ -58,5 +58,18 @@ final class App13a2PhoneChangeCoreTests: XCTestCase {
         XCTAssertEqual(row(false)?.clickable, true)
         XCTAssertEqual(row(false)?.route, "BindPhone")
         XCTAssertEqual(row(nil)?.clickable, false)
+    }
+}
+
+extension App13a2PhoneChangeCoreTests {
+    func testPhoneChangeConfigurationUsesExactBooleanAndHonorsBothSources() {
+        let key = "account.phone_change_enabled"
+        XCTAssertFalse(PhoneChangeEntry.disabled(in: nil))
+        XCTAssertFalse(PhoneChangeEntry.disabled(in: ["flags": [key: true]]))
+        XCTAssertFalse(PhoneChangeEntry.disabled(in: ["flags": [key: 0]]))
+        XCTAssertFalse(PhoneChangeEntry.disabled(in: ["flags": [key: "false"]]))
+        XCTAssertTrue(PhoneChangeEntry.disabled(in: ["flags": [key: false]]))
+        XCTAssertTrue(PhoneChangeEntry.disabled(in: ["account": ["phone_change_enabled": false]]))
+        XCTAssertTrue(PhoneChangeEntry.disabled(in: ["account": ["phone_change_enabled": false], "flags": [key: true]]))
     }
 }

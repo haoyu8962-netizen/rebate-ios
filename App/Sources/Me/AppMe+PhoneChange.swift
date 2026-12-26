@@ -10,7 +10,7 @@ import WalletCore
 
 /// APP-13a-2 换手机号的 App 接线（D10-2203）：
 /// - 入口闸（⑤）：Release 判据 `PhoneChangeEntry.sinceIOS` 非 nil 且本端版本不低于它（与 `availableRoutes` 同一个 `versionAtLeast`）；
-///   B1-20b 部署前 since 为 nil，Release 恒关。Debug / Staging 有覆盖（启动参数或测试赋值）用覆盖，缺省同 Release（关）；
+///   Debug / Staging 可用启动参数或测试赋值覆盖；默认和 Release 一样，配置显式关闭时只提示联系客服。
 /// - 依赖（①②）：换号子页经 `AppPhoneChangePorts` 拿钱包二次验证依赖（与提现 / 收款 / 注销面板同一份 WalletDeps）与绑手机端口
 ///   （BindPhoneService 适配：phoneGate、bind 截止时间、未决通知、成功结算与 BindPhone 页同一份）。
 extension AppMe {

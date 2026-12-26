@@ -1,7 +1,7 @@
 #if DEBUG
 import Foundation
 
-/// 换手机号（APP-13a-2）的本机假服务分支（只在 Debug / Staging 编译；入口另由 `-CouliFakeMe phone_change=on` 打开，Release 恒关）。
+/// 换手机号（APP-13a-2）的本机假服务分支（只在 Debug / Staging 编译；入口默认与 Release 一致）。
 /// 区分首次绑定与更换：带 X-Step-Up-Token 的一定是更换；不带的，只有换号假服务打开（`-CouliFakeMe phone_change=on` 或给了
 /// `-CouliFakeOAuth change=…`）且假账号已绑手机时才按「更换但没带 token」回 10003（真实服务端对已绑号同样回 10003，不能直接判成功，
 /// 评审 S2-2 / S3-6）；其余照旧走首次绑定那一支（行为不变）。第 1 步与 10003 面板的发码 / 验证仍由 DebugFakeWallet 回答

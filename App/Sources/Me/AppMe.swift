@@ -78,7 +78,7 @@ final class AppMe: ObservableObject {
     /// 换号子页的外部依赖（APP-13a-2：`connect(wallet:)` 之后才有；见 AppMe+PhoneChange）。
     var phoneChangeLink: AppPhoneChangePorts?
     #if DEBUG
-    /// Debug / Staging 的换号入口覆盖（启动参数 `-CouliFakeMe phone_change=on`；测试直接赋值）。nil = 按 Release 判据（缺省关）。
+    /// Debug / Staging 的换号入口覆盖（启动参数 `-CouliFakeMe phone_change=on`；测试直接赋值）。nil = 按 Release 版本与配置判定。
     var phoneChangeOverride: Bool?
     #endif
 

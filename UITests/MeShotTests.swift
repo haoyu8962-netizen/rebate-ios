@@ -249,3 +249,67 @@ final class MeShotTests: XCTestCase, TradeUITest {
         resetFakeSession()
     }
 }
+
+extension MeShotTests {
+    /// 只替换网络，不覆盖发布版本的换号入口或账号状态。
+    private func openPhoneChange(_ result: String = "ok") -> XCUIApplication {
+        let app = me("", ["-CouliFakeOAuth", "change=" + result])
+        tap(app, "me.settings")
+        tap(app, "settings.row.phone")
+        XCTAssertTrue(app.textFields["phoneChange.oldCode"].waitForExistence(timeout: 10))
+        tap(app, "phoneChange.getCode")
+        return app
+    }
+
+    private func verifyOldPhone() -> XCUIApplication {
+        let app = openPhoneChange()
+        let code = app.textFields["phoneChange.oldCode"]
+        code.tap()
+        code.typeText("123456")
+        let next = app.buttons["phoneChange.primary"]
+        UIWait.until("旧号验证码输完可继续", ceiling: 5) { next.isEnabled }
+        next.tap()
+        XCTAssertTrue(app.textFields["phoneChange.newPhone"].waitForExistence(timeout: 10))
+        return app
+    }
+
+    func testChangePhoneRequiresFinalConfirmation() {
+        let app = verifyOldPhone()
+        let phone = app.textFields["phoneChange.newPhone"]
+        phone.tap()
+        phone.typeText("13900001234")
+        tap(app, "phoneChange.getCode")
+        let code = app.textFields["phoneChange.newCode"]
+        code.tap()
+        code.typeText("123456")
+        let primary = app.buttons["phoneChange.primary"]
+        UIWait.until("新号验证码输完等待确认", ceiling: 5) { primary.exists && primary.isEnabled }
+        XCTAssertTrue(code.exists)
+        XCTAssertFalse(element(app, "phoneChange.done").exists)
+        primary.tap()
+        XCTAssertTrue(element(app, "phoneChange.done").waitForExistence(timeout: 10))
+        primary.tap()
+        XCTAssertTrue(element(app, "settings.logout").waitForExistence(timeout: 10))
+    }
+
+    func testChangePhoneBackDoesNotSubmit() {
+        let app = verifyOldPhone()
+        let phone = app.textFields["phoneChange.newPhone"]
+        phone.tap()
+        phone.typeText("13900001234")
+        tap(app, "me.subpage.back")
+        XCTAssertTrue(app.textFields["phoneChange.oldCode"].waitForExistence(timeout: 5))
+        XCTAssertFalse(phone.exists)
+        tap(app, "me.subpage.back")
+        XCTAssertTrue(element(app, "settings.logout").waitForExistence(timeout: 10))
+    }
+
+    func testChangePhoneDisabledDuringVerification() {
+        let app = openPhoneChange("30414_sms")
+        XCTAssertTrue(app.staticTexts["暂不支持自助更换手机号，请联系客服"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["联系客服"].exists)
+        app.buttons["知道了"].tap()
+        XCTAssertTrue(element(app, "settings.logout").waitForExistence(timeout: 10))
+        XCTAssertFalse(app.textFields["phoneChange.oldCode"].exists)
+    }
+}
