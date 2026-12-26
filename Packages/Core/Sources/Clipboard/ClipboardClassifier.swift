@@ -166,7 +166,8 @@ public enum ClipboardClassifier {
     public static func inviteTriggered(
         _ text: String, shareDomains: [String], rules: ClipboardRules = .defaults
     ) -> Bool {
-        ClipboardText.nfkc(text).contains(rules.inviteKeyword)
+        guard ClipboardText.canScan(text) else { return false }
+        return ClipboardText.nfkc(text).contains(rules.inviteKeyword)
             || ClipboardText.links(text).contains { inviteLanding($0, shareDomains: shareDomains) }
     }
 

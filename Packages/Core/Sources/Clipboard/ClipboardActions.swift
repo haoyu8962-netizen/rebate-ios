@@ -228,6 +228,12 @@ public enum ManualPasteAction {
             return ManualPasteDecision(actionRaw: fillInvite, code: code)
         }
         guard let text, !text.isEmpty else { return ManualPasteDecision(actionRaw: openSearchTyping) }
+        guard ClipboardText.canScan(text) else {
+            return ManualPasteDecision(
+                actionRaw: searchPrefill,
+                textKey: ParseResultAction.key(ParseResultAction.unrecognized)
+            )
+        }
         let links = ClipboardClassifier.productLinks(text, shareDomains: shareDomains, rules: rules)
         if !selfWritten, ClipboardClassifier.productRejection(text, links: links, rules: rules) == nil {
             return ManualPasteDecision(

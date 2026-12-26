@@ -120,3 +120,39 @@ final class ClipboardCandidatesTests: XCTestCase {
         }
     }
 }
+
+extension ClipboardCandidatesTests {
+    func testTitlesDoNotIncludeFormattedPhoneNumbersOrSensitiveFields() {
+        let safe = "https://u.jd.com/demo"
+        let sensitive = [
+            "姓名１３８００１３８０００短信", "号码 138 0013 8000", "区号 010-5555-5555",
+            "尾号 １２３‑４５６", "动态码 1234", "收件人 小明", "密码 Qw789", "提取码 ABCX",
+            "支付 ١٢٣٤٥٦", "路径 /ＣＺ１２３４", "提示 123\u{200B}456",
+        ]
+        for title in sensitive {
+            let text = "\(safe) 「\(title)」"
+            XCTAssertEqual(ClipboardText.uploadText(links: [safe], text: text, maxLinks: 1), safe)
+            XCTAssertNil(ClipboardText.productTitleHint(text))
+        }
+        let title = "儿童牛奶 250ml × 24盒"
+        XCTAssertEqual(ClipboardText.uploadText(links: [safe], text: "\(safe) 「\(title)」", maxLinks: 1),
+                       "\(safe)\n\(title)")
+    }
+
+    func testNestedAccountLinksAndOversizedInputDoNotProduceCandidates() {
+        for url in [
+            "https://m.jd.com/item?url=https%3A%2F%2Ftest.invalid%2F%3Fauth_code%3Dexample",
+            "https://u.jd.com/item?mobile=example",
+            "https://e.tb.cn/item#form?session_id=example",
+        ] {
+            XCTAssertTrue(ClipboardCandidate.extract(url, rules: .defaults, shareDomains: []).isEmpty)
+        }
+        let oversized = "https://u.jd.com/demo 邀请码 K7M2QX" + String(repeating: "a", count: 20000)
+        let decision = ManualPasteAction.decide(entry: "home", text: oversized, rules: .defaults)
+        XCTAssertNil(decision.uploadText)
+        XCTAssertNil(decision.prefill)
+        XCTAssertNil(decision.code)
+        XCTAssertTrue(ClipboardCandidate.extract(oversized, rules: .defaults, shareDomains: []).isEmpty)
+        XCTAssertNil(ClipboardText.productTitleHint(oversized))
+    }
+}

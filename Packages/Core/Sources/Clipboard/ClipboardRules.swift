@@ -55,6 +55,11 @@ public enum ClipboardText {
     static let linkPattern = "(?i)https?://[A-Za-z0-9\\-._~:/?#\\[\\]@!$&'()*+,;=%]+"
     private static let titlePattern = "「([^「」]+)」"
 
+    /// 先限制原始输入大小，再做归一化和匹配。商品规则的标量数与链接条数还会单独检查。
+    static func canScan(_ value: String) -> Bool {
+        value.utf8.count <= ParseInputService.maxTextLength * 4
+    }
+
     public static func links(_ text: String) -> [String] {
         matches(linkPattern, in: text).map(\.0)
     }
@@ -79,7 +84,7 @@ public enum ClipboardText {
 
     /// 只给无商品名时的站内搜索使用。链接、渠道口令、验证码等不能进入搜索路由或历史。
     public static func productTitleHint(_ input: String?, extracted: Bool = false) -> String? {
-        guard let input else { return nil }
+        guard let input, canScan(input) else { return nil }
         let quoted = extracted ? input : quotedTitle(input)
         guard let title = (quoted ?? searchPrefill(input))?.trimmingCharacters(in: .whitespacesAndNewlines),
               !title.isEmpty, title.unicodeScalars.count <= 100,
@@ -88,9 +93,12 @@ public enum ClipboardText {
         }
         // 全角或带不可见字符的链接也不预填。仅用于判别，保留原商品名。
         let normalized = nfkc(title).lowercased()
-        let markers = ["://", "www.", "@", "$", "¥", "验证码", "口令", "邀请码"]
+        let markers = ["://", "www.", "@", "$", "¥", "验证码", "口令", "邀请码", "动态码", "登录码", "提取码",
+                       "身份证", "银行卡号", "收件人", "密码", "手机号", "联系方式", "password", "access_token"]
+        // 中文与数字之间没有单词边界。全角数字、空格或短横线分隔的号码同样不能作为商品名。
+        let excluded = #"[a-z0-9-]+\.[a-z]{2,}(?![a-z])|\d(?:[\p{Zs}\-‐‑–]*\d){5}|/cz\d{4}|[€£₤₳¢₴₰\p{Cf}]"#
         guard !markers.contains(where: normalized.contains),
-              matches(#"[a-z0-9-]+\.[a-z]{2,}(?![a-z])|\b\d{6,}\b"#, in: normalized).isEmpty,
+              normalized.range(of: excluded, options: .regularExpression) == nil,
               quoted != nil || normalized.contains(where: { $0.isWhitespace || !$0.isASCII }) else { return nil }
         return title
     }
@@ -99,8 +107,7 @@ public enum ClipboardText {
     public static func uploadText(links: [String], text: String, maxLinks: Int) -> String {
         let items = Array(links.prefix(max(0, maxLinks)))
         guard !items.isEmpty else { return "" }
-        guard let title = quotedTitle(text).flatMap({ productTitleHint($0, extracted: true) }),
-              title.range(of: #"[0-9]{6,}|/CZ[0-9]{4}|[€£₤₳¢₴₰]|[\p{Cf}]"#, options: .regularExpression) == nil else {
+        guard let title = quotedTitle(text).flatMap({ productTitleHint($0, extracted: true) }) else {
             return items.joined(separator: "\n")
         }
         return (items + [title]).joined(separator: "\n")
@@ -141,6 +148,7 @@ public enum InviteCodeExtractor {
     private static let pattern = "(?<![0-9A-Z])[2-9A-HJ-NP-Z]{6}(?![0-9A-Z])"
 
     public static func extract(_ text: String) -> String? {
-        ClipboardText.matches(pattern, in: ClipboardText.nfkc(text).uppercased()).first?.0
+        guard ClipboardText.canScan(text) else { return nil }
+        return ClipboardText.matches(pattern, in: ClipboardText.nfkc(text).uppercased()).first?.0
     }
 }

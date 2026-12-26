@@ -122,6 +122,7 @@ public struct ClipboardCandidate: Equatable, Sendable {
     public static func extract(
         _ text: String, rules: ClipboardRules, shareDomains: [String], capped: Bool = true
     ) -> [Self] {
+        guard ClipboardText.canScan(text), ClipboardText.length(text) <= rules.maxLength else { return [] }
         let urls = spans(ClipboardText.linkPattern, in: text)
         var hits: [(Int, Self)] = []
         for (range, raw) in urls {
@@ -147,14 +148,22 @@ public struct ClipboardCandidate: Equatable, Sendable {
         let accountSites = ["login", "passport", "auth", "oauth", "account", "accounts"]
         guard let first = host.split(separator: ".").first, !accountSites.contains(String(first)),
               let url = URLComponents(string: raw) else { return false }
-        let privateFields: Set = [
-            "access_token", "refresh_token", "id_token", "authorization", "password", "passwd",
-            "session", "sessionid", "cookie", "auth_code", "verification_code", "sms_code",
-        ]
-        guard !(url.queryItems ?? []).contains(where: { privateFields.contains($0.name.lowercased()) }) else {
-            return false
-        }
-        let fragment = url.fragment?.lowercased() ?? ""
-        return !privateFields.contains { fragment.contains($0 + "=") }
+        guard !(url.queryItems ?? []).contains(where: {
+            privateFields.contains($0.name.lowercased()) || containsAccountField($0.value)
+        }) else { return false }
+        return !containsAccountField(url.fragment)
+    }
+
+    private static let privateFields: Set<String> = [
+        "access_token", "refresh_token", "id_token", "authorization", "password", "passwd",
+        "session", "sessionid", "session_id", "cookie", "auth_code", "verification_code", "sms_code",
+        "mobile", "phone_number", "openid", "email",
+    ]
+
+    /// 不展开或访问跳转地址。只在本机检查已解码的嵌套参数与片段，命中则整条舍弃。
+    private static func containsAccountField(_ value: String?) -> Bool {
+        guard let value else { return false }
+        let lower = (value.removingPercentEncoding ?? value).lowercased()
+        return privateFields.contains { lower.contains($0 + "=") }
     }
 }
