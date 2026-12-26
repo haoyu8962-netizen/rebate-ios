@@ -206,11 +206,11 @@ public struct ProductCard<ImageContent: View>: View {
                                 accessibilityLabel: data.disclaimerButtonLabel
                             )
                             .couliOptionalFocus(disclaimerFocus)
-                            // 视觉上贴近说明文字（设计稿 margin-left: -6），命中区不变。
-                            .padding(.leading, -(CouliSpacing.s2 - CouliSpacing.s1 / 2))
+                            // 只有旁边有结算说明才收紧图文间距。独立图标不能同时叠加两层负边距。
+                            .padding(.leading, note == nil ? 0 : -(CouliSpacing.s2 - CouliSpacing.s1 / 2))
                         }
                     }
-                    // 让 44 高的按钮不撑开左侧视觉（设计稿 margin: -11px 0）。
+                    // 独立图标靠近内容左沿，命中区仍完整留在安全区内。
                     .padding(.leading, note == nil ? -CouliSpacing.s3 : 0)
                 }
             }

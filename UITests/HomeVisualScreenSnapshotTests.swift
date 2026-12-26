@@ -46,8 +46,17 @@ final class HomeVisualScreenSnapshotTests: HomeVisualUITestCase {
                 try alignForSnapshot("home.footer", bottom: true)
             }
             assertSceneMarker(item.scene)
+            if item.scene == "clipboard_card" {
+                let button = element("clipboard.card.0").buttons["价格与返利说明"].firstMatch
+                XCTAssertTrue(button.waitForExistence(timeout: 5) && button.isHittable)
+                assertHit(button)
+                let window = CGRect(x: 0, y: 0, width: item.width, height: item.height)
+                XCTAssertTrue(window.contains(button.frame), "说明按钮触控区域超出屏幕：\(button.frame)")
+            }
             // 沿用已录的 matrix-overlays.* 文件名；移出 b 组不另起一套 a 基准。
             let image = snapshot(name: item.name, testName: "matrix(overlays:)")
+            // #24 test-change：整窗必须严格等于夹具声明的宽高，不允许黑边、裁切或缩放。
+            XCTAssertEqual(image.size, CGSize(width: item.width, height: item.height), item.name)
             if try assertLookupButton(image, named: item.name) {
                 lookupChecked.insert(item.name)
             }
