@@ -31,7 +31,9 @@ extension SearchView {
             .accessibilityLabel(Text(verbatim: texts.text(SearchKeys.back)))
             .accessibilityIdentifier("search.back")
             searchField
-            CouliButton(texts.text(SearchKeys.submit), kind: .primary, size: .compact, isEnabled: !snapshot.blocked) {
+            CouliButton(texts.text(SearchKeys.submit), kind: .primary, size: .compact,
+                        isEnabled: !snapshot.blocked,
+                        horizontalPadding: typeSize.isAccessibilitySize ? CouliSpacing.s2 : nil) {
                 submit()
             }
             .fixedSize()
@@ -44,9 +46,12 @@ extension SearchView {
 
     private var searchField: some View {
         HStack(spacing: CouliSpacing.s2) {
-            CouliIconView(.search, size: CouliSpacing.s5)
-                .foregroundColor(CouliColor.textSecondary)
-                .accessibilityHidden(true)
+            // 辅助字号下给输入内容让出空间，返回、清除和提交仍保留完整触摸范围。
+            if !typeSize.isAccessibilitySize {
+                CouliIconView(.search, size: CouliSpacing.s5)
+                    .foregroundColor(CouliColor.textSecondary)
+                    .accessibilityHidden(true)
+            }
             TextField(text: $page.input) {
                 Text(verbatim: currentWords?.defaultWord ?? texts.text(SearchKeys.placeholder))
             }

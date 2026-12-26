@@ -32,6 +32,7 @@ public struct SearchView: View {
     @AccessibilityFocusState var priceChipFocused: Bool
     @AccessibilityFocusState var loadMoreRetryFocused: Bool
     @FocusState var fieldFocused: Bool
+    @Environment(\.dynamicTypeSize) var typeSize
     /// 等播报结束再移焦的那条翻页失败文案。
     @State var pendingAnnouncement: String?
 

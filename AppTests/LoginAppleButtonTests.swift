@@ -301,3 +301,22 @@ final class LoginAppleButtonTests: MeTestCase {
         }
     }
 }
+
+extension LoginAppleButtonTests {
+    func testLoginFont200() async throws {
+        for (width, dark) in [(CGFloat(320), false), (390, false), (390, true)] {
+            let page = await mount(dark: dark, width: width, height: 1630, size: A11yCanvas.font200)
+            try assertStyle(dark: dark, page)
+            for id in ["login.phone", "login.link.privacy", "login.link.agreement", "login.getCode"] {
+                let node = try XCTUnwrap(A11yTree.node(id, in: page.root), id)
+                XCTAssertTrue(page.window.bounds.insetBy(dx: -1, dy: -1).contains(node.frame), node.description)
+                XCTAssertFalse(node.label.isEmpty)
+            }
+            let other = try XCTUnwrap(A11yTree.node("login.otherMethods", in: page.root))
+            let traits = UITraitCollection(preferredContentSizeCategory: .accessibilityExtraLarge)
+            let font = UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: traits)
+            XCTAssertLessThan(other.frame.height, font.lineHeight * 2, other.description)
+            page.compareFont200("Login-font200-w\(Int(width))-\(dark ? "dark" : "light")")
+        }
+    }
+}

@@ -313,3 +313,21 @@ extension AgentScreenTests {
         XCTAssertEqual(AppStubProtocol.requests.count, 2)
     }
 }
+
+extension AgentScreenTests {
+    func testAgentFont200() async throws {
+        for (width, dark) in [(CGFloat(320), false), (390, false), (390, true)] {
+            let chat = await openedChat { _ in nil }
+            let view = AgentScreen(chat: chat, actions: actions()).environment(\.colorScheme, dark ? .dark : .light)
+            let page = A11yCanvas(AnyView(view), width: width, height: 1570, size: A11yCanvas.font200)
+            defer { page.close() }
+            page.window.overrideUserInterfaceStyle = dark ? .dark : .light
+            await page.pump(0.8)
+            for id in ["agent.input", "agent.send", "agent.new", "agent.info"] {
+                let node = try XCTUnwrap(A11yTree.node(id, in: page.root), id)
+                XCTAssertTrue(page.window.bounds.insetBy(dx: -1, dy: -1).contains(node.frame), node.description)
+            }
+            page.compareFont200("Agent-font200-w\(Int(width))-\(dark ? "dark" : "light")")
+        }
+    }
+}

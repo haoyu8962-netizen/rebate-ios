@@ -95,7 +95,9 @@ struct ThirdPartyArea: View {
                     .foregroundColor(CouliColor.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .multilineTextAlignment(.center)
+                    .layoutPriority(1)
                     .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("login.otherMethods")
                 Rectangle().fill(CouliColor.borderSubtle).frame(height: 1).accessibilityHidden(true)
             }
             if model.providers.contains(OAuthProvider.wechat) {
