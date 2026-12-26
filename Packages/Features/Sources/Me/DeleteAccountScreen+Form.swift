@@ -45,9 +45,9 @@ extension DeleteAccountBody {
                 amountRow(texts.text("deletion.estimated"), funds.estimatedFen, id: "deletion.estimated")
                 if funds.negativeFen > 0 {
                     amountRow(texts.text("deletion.negative_label"), funds.negativeFen, id: "deletion.negativeFen")
-                    bodyText(texts.text("deletion.negative.desc"), secondary: true)
+                    bodyText(texts.text("deletion.funds.review_negative"), secondary: true)
                 } else {
-                    bodyText(texts.text("deletion.funds.desc"), secondary: true)
+                    bodyText(texts.text("deletion.funds.settle_first"), secondary: true)
                 }
                 if view.showGoWithdraw {
                     CouliButton(texts.text("deletion.funds.go_withdraw"), kind: .text, size: .compact,
@@ -59,6 +59,14 @@ extension DeleteAccountBody {
                         actions: actions, id: "deletion.fundsFailed")
             } else {
                 ProgressView().frame(maxWidth: .infinity)
+            }
+            bodyText(texts.text("deletion.funds.contact"), secondary: true)
+                .textSelection(.enabled)
+                .accessibilityIdentifier("deletion.settlementHelp")
+            if view.kind != .negative {
+                CouliButton(texts.text("deletion.contact_cs"), kind: .secondary, size: .compact,
+                            action: actions.contactService)
+                    .accessibilityIdentifier("deletion.contactService")
             }
         }
     }

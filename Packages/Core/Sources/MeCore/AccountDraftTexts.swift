@@ -19,6 +19,10 @@ public struct AccountDraftTexts: WalletTexts, MeTexts {
         "deletion.withdrawable": "可提现余额",
         "deletion.estimated": "预估收益",
         "deletion.negative_label": "待抵扣",
+        // 用户协议第二稿第 9.2、9.3 条。旧版 funds.desc / negative.desc 未区分自助放弃与人工结清。
+        "deletion.funds.settle_first": "建议先提现并核对未结算订单。只有单独勾选放弃并完成注销，才会放弃未提现余额和预估收益。",
+        "deletion.funds.review_negative": "待抵扣表示余额为负。后续结算可用于抵扣，金额有疑问或无法自行处理时，可以申请人工核对。",
+        "deletion.funds.contact": "无法提现、对余额有疑问或不同意放弃时，请联系客服核对与结清，也可以发邮件至 support@couliapp.com。",
         // 注销须知六条取用户协议第二稿第 9 条、隐私政策第二稿第 10 节（待法务定稿，D10-2094 ③）；G13：不显示「查看完整《注销须知》」。
         // 天数不写死在句子里（BR-TEXT-13）：{cooling_days} / {process_workdays} 由 `noticeVars` 填
         "deletion.notice.1": "先核对余额、提现和未结算订单，保存所需记录。提现处理中或有待抵扣金额时，暂不能自助注销。无法提现或金额有争议，请联系客服核对与结清。",

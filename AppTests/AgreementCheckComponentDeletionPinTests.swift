@@ -115,3 +115,34 @@ final class AgreementCheckComponentDeletionPinTests: WalletFlowTestCase {
         XCTAssertEqual(WalletStubProtocol.requests.filter { $0.method != "GET" }.map(\.path), [], "只勾选不发写请求")
     }
 }
+
+extension AgreementCheckComponentDeletionPinTests {
+    func testRequestingSettlementDoesNotWaiveFundsOrStartDeletion() async throws {
+        script.ok("GET /v1/me/deletion", "null")
+        let fixture = make()
+        var contacts: [String] = []
+        fixture.wallet.customerService = { contacts.append($0) }
+        let destination = RouteDestination(route: DeleteAccountController.route)
+        fixture.router.path = [RouteDestination(route: "Settings"), destination]
+        let window = mount(fixture, destination)
+        let shown = await treeWait(window) {
+            $0.contains { $0.id == "deletion.contactService" && $0.isButton } &&
+                $0.contains { $0.id == "deletion.waiver" && $0.value == "未选中" }
+        }
+        XCTAssertTrue(shown)
+        let host = try XCTUnwrap(fixture.wallet.pages[destination.id]?
+            .controller as? MePageHost<DeleteAccountController>)
+        await waitUntil("资金加载未完成") { host.controller.view.kind == .initial && host.controller.view.waiverEnabled }
+        let buttons = A11yTree.elements(window).filter { $0.id == "deletion.contactService" && $0.isButton }
+        XCTAssertEqual(buttons.count, 1)
+        XCTAssertTrue(try A11yTree.activate(XCTUnwrap(buttons.first)))
+        await waitUntil("人工核对入口未接通") { !contacts.isEmpty }
+        XCTAssertEqual(contacts, [DeleteAccountController.route])
+        XCTAssertFalse(host.controller.state.waiver)
+        XCTAssertFalse(host.controller.applyEnabled)
+        XCTAssertTrue(WalletStubProtocol.requests("POST", "/v1/me/deletion").isEmpty)
+        let texts = AccountDraftTexts()
+        XCTAssertTrue(texts.text("deletion.funds.contact").contains("support@couliapp.com"))
+        XCTAssertTrue(texts.text("deletion.funds.settle_first").contains("单独勾选放弃并完成注销"))
+    }
+}
