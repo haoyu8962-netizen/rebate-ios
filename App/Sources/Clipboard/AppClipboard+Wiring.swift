@@ -18,7 +18,8 @@ extension AppClipboard {
         ClipboardAutoSwitch.debugResetIfRequested()
         records.store.debugResetSelfWrittenIfRequested()
         // 每个首页视觉场景都是全新安装的夹具。邀请码的 24 小时去重仍然有效，只在本次启动的内存里记录。
-        historyStore = DebugHomeVisual.shared == nil ? records.store : MemoryClipboardHashStore()
+        let simulated = DebugHomeVisual.shared != nil || DebugAutomaticClipboardReader.fixture() != nil
+        historyStore = simulated ? MemoryClipboardHashStore() : records.store
         #else
         historyStore = records.store
         #endif
@@ -38,6 +39,7 @@ extension AppClipboard {
             pendingInvite: login.pendingInvite,
             autoSwitch: .makeLive()
         )
+        clipboard.installAutomaticReader(config)
         clipboard.connect(privacy: privacy, login: login, records: records)
         return clipboard
     }
@@ -152,8 +154,7 @@ extension AppClipboard {
     /// 构造时订阅本机开关：关闭时立即撤下自动识别出的提示条（挂起的探测由 `detected` 复核时按开关跳过）；打开后下一次回前台照常判定。
     func watchAutoSwitch() {
         autoSwitch.observe { [weak self] on in
-            guard !on else { return }
-            self?.prompt = nil
+            self?.autoPreferenceChanged(on)
         }
     }
 
@@ -179,6 +180,7 @@ extension AppClipboard {
         guard state != .consented else { return }
         pendingInvite.clear()
         invalidateAll()
+        resetAutomaticDenial()
         try? fingerprints.withdraw()
         try? ledger.clear()
         try? history.clear()
@@ -217,6 +219,8 @@ extension AppClipboard {
     }
 
     func cancelTasks() {
+        cancelBridgePaste()
+        cancelAutomatic(hideResult: true)
         let running = tasks
         tasks = [:]
         // 系统粘贴还没交付的读取一并作废（共性第 28 条）：之后到达的文本只丢弃

@@ -112,6 +112,7 @@ struct RootView: View {
             .couliToast($login.toast)
             // 剪贴板 parse 的多卡弹层（APP-07 G09）：盖在发起页上，发起页离开即消失
             .clipboardCardSheet(clipboard)
+            .modifier(ClipboardModalObserver(blocked: privacyDialogShown || showsUpdatePrompt))
             // APP-12：统一客服出口的半屏、「撤回没有生效」提示（应用级，盖在当前可见界面上）
             .modifier(MeOverlays(cs: me.cs, withdraw: me.deps.withdraw, me: me))
             .modifier(PrivacyRenewalOverlay(renewal: privacy.renewal))

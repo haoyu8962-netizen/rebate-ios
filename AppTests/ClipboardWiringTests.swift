@@ -51,7 +51,8 @@ final class ClipboardWiringTests: XCTestCase {
     }
 
     /// `clock`：限流禁用期的时钟（R1-04 测到期恢复）；nil = 墙钟。
-    func make(privacy store: MemoryPrivacyStore? = nil, clock: (() -> Int64)? = nil) -> Fixture {
+    func make(privacy store: MemoryPrivacyStore? = nil, clock: (() -> Int64)? = nil,
+              salt: any ClipboardSaltStore = MemoryClipboardSaltStore()) -> Fixture {
         let privacyStore = store ?? {
             let consented = MemoryPrivacyStore()
             consented.decisionRaw = "consented"
@@ -64,7 +65,7 @@ final class ClipboardWiringTests: XCTestCase {
         routing.shellAppeared()
         let system = FakeSystemClipboard()
         let api = FakeParseApi()
-        let hashes = MemoryClipboardHashStore()
+        let hashes = MemoryClipboardHashStore(clipboardSalt: salt)
         let state = FakeState()
         let clipboard = AppClipboard(
             system: system, store: hashes, api: api, router: routing.router,

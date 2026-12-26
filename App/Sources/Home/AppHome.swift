@@ -45,9 +45,14 @@ import UIKit
                 clipboardObservation = nil
                 return
             }
-            clipboardObservation = clipboard.$prompt.combineLatest(clipboard.$lookup)
-                .sink { [weak self] prompt, draft in
-                    self?.clipboardPrompt = prompt != nil || draft != nil
+            clipboardObservation = clipboard.$prompt
+                .combineLatest(clipboard.$lookup, clipboard.$result, clipboard.$automaticPending)
+                .map { prompt, draft, result, pending in
+                    prompt != nil || draft != nil || result != nil || pending
+                }
+                .removeDuplicates()
+                .sink { [weak self] blocked in
+                    self?.clipboardPrompt = blocked
                     self?.updateSignals()
                 }
         }

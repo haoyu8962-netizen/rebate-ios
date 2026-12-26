@@ -13,6 +13,7 @@ struct HomeRouteView: View {
         // home.list 合并成同一个无障碍节点（APP-11v）
         screen
             .onAppear { home.tabAppeared() }
+            .background(ClipboardWindow(app: home.clipboard, page: destination.id).allowsHitTesting(false))
     }
 
     private var screen: some View {

@@ -220,7 +220,11 @@ final class AppBridgeServices: BridgeServices {
     }
 
     func clipboardRead() async -> BridgeOutcome {
-        .ok(["text": UIPasteboard.general.string ?? ""])
+        guard let web, let clipboard = web.clipboard, let container,
+              web.privacy.routerPrivacy == .consented, web.routing.router.path.last?.id == container else {
+            return .fail(BridgeCode.cancelled)
+        }
+        return await clipboard.bridgePaste(page: container)
     }
 
     /// 只对发起调用的这个网页容器实例生效的临时抑制（APP-07 G06）：容器在栈顶时回前台不识别，容器出栈即失效；不写本机存储、不改设置。

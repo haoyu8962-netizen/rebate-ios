@@ -6,9 +6,8 @@ import Privacy
 import SecureStore
 import UIKit
 
-/// 系统剪贴板（brief §3 iOS）：自动识别只用 changeCount 与 detectPatterns（probableWebURL、links）判断有没有链接，不调 detectValues、
-/// 不读 `.string`，所以不会出现系统「允许粘贴」弹窗；正文只经用户点击的系统粘贴控件（UIPasteControl）交给 App。写入只经
-/// `ClipboardWriter`（先记 hash）。桥 `clipboard.read`（H5 用户手势的程序化读取）不在这里，行为不变。
+/// 系统剪贴板。完整模式按门槛读取一次文本，手动粘贴仍用系统控件。写入只经 ClipboardWriter。
+/// 旧的链接探测接口保留给使用前一版提示条的本地演示与兼容测试。
 @MainActor
 final class UIKitSystemClipboard: SystemClipboard {
     /// 本进程里经 App 写系统剪贴板的次数（诊断与测试：识别、提示、上传、绑定的前后都应为 0）。

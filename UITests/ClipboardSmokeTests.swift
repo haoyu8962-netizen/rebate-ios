@@ -132,3 +132,50 @@ final class ClipboardSmokeTests: XCTestCase {
         assertNoPasteAlert(app, "邀请")
     }
 }
+
+extension ClipboardSmokeTests {
+    private func automatic(_ result: String) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.terminate()
+        app.launchArguments += [
+            "-CouliPrivacyPreset", "consented", "-CouliFakeLoginServer", "-CouliUpdateReset", "1",
+            "-CouliHideDebugInfo", "1", "-CouliClipboardDiagnostics",
+            "-CouliClipboardSwitchReset", "1", "-CouliClipboardImportFixture", result,
+        ]
+        app.launch()
+        return app
+    }
+
+    func testAutomaticProductOnlyShowsCardAndNeverOpensDetail() {
+        let app = automatic("product")
+        XCTAssertTrue(element(app, "clipboard.cardList").waitForExistence(timeout: 25))
+        XCTAssertTrue(element(app, "clipboard.card.0").waitForExistence(timeout: 5))
+        XCTAssertFalse(element(app, "clipboard.prompt").exists)
+        XCTAssertFalse(element(app, "product.detail").exists)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "automatic-product"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    func testAutomaticInviteAsksBeforeBinding() {
+        let app = automatic("invite")
+        XCTAssertTrue(element(app, "clipboard.invitePrompt").waitForExistence(timeout: 25))
+        XCTAssertTrue(element(app, "clipboard.invite.confirm").exists)
+        XCTAssertEqual(counts(diagnostics(app)), "detect=0 parse=0 writes=0")
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "automatic-invite"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    func testUnavailableAutomaticReadLeavesHomeUsable() {
+        let app = automatic("unavailable")
+        XCTAssertTrue(element(app, "home.search").waitForExistence(timeout: 25))
+        XCTAssertFalse(element(app, "clipboard.prompt").exists)
+        XCTAssertFalse(element(app, "clipboard.cardList").exists)
+        XCTAssertEqual(counts(diagnostics(app)), "detect=0 parse=0 writes=0")
+        element(app, "home.search").tap()
+        XCTAssertTrue(element(app, "search.field").waitForExistence(timeout: 10))
+    }
+}

@@ -50,6 +50,9 @@ extension AppClipboard {
     }
 
     func startRead(entry: String, autoTask: Bool = false) -> PasteDelivery {
+        if !autoTask {
+            cancelAutomatic(hideResult: true)
+        }
         counter += 1
         let ticket = PasteTicket(
             id: counter, entry: entry, autoTask: autoTask, origin: currentOrigin(), screen: screenGen,
@@ -219,9 +222,9 @@ extension AppClipboard {
     // MARK: - 结果
 
     /// - Parameter retry: 本次已提取的上传片段与标题（网络失败时供【重试】原样再发一次，不再读剪贴板；只在结果里保存，结果作废即丢）。
-    func act(_ action: ParseAction, origin: String, retry: ParseRetry? = nil) {
+    func act(_ action: ParseAction, origin: String, retry: ParseRetry? = nil, automaticTask: Bool = false) {
         if let row = resultRow(action, title: retry?.title) {
-            if let card = availableCard(row), origin != Self.agentOrigin, openDetail(card) {
+            if !automaticTask, let card = availableCard(row), origin != Self.agentOrigin, openDetail(card) {
                 return
             }
             show(origin, .cardList([row], traceId: action.traceId))

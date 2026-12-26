@@ -14,9 +14,15 @@ public final class MemoryClipboardHashStore: ClipboardHashStore, @unchecked Send
     private let lock = NSLock()
     private var values: [String: String] = [:]
     public var failWrites = false
-    public let clipboardSalt: any ClipboardSaltStore = MemoryClipboardSaltStore()
+    public let clipboardSalt: any ClipboardSaltStore
 
-    public init() {}
+    public convenience init() {
+        self.init(clipboardSalt: MemoryClipboardSaltStore())
+    }
+
+    public init(clipboardSalt: any ClipboardSaltStore) {
+        self.clipboardSalt = clipboardSalt
+    }
 
     public func read(_ key: String) -> String? {
         lock.withLock { values[key] }

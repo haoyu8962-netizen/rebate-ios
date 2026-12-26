@@ -40,6 +40,7 @@ enum AppScenePhases {
             targets.clipboard?.sceneActive()
             targets.orders?.sceneBecameActive()
         case .inactive:
+            targets.clipboard?.automatic.active = false
             targets.orders?.sceneActive = false
             // 系统弹窗、切换 App 的过渡：同样作废续执行许可（03 §4.5「进入后台不外跳」，保守）
             targets.search?.trade?.sceneChanged(active: false)

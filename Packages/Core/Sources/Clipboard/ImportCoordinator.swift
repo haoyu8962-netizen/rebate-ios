@@ -35,7 +35,7 @@ public struct ImportEnvironment: Equatable, Sendable {
         (route == "Home" && homeRoot) || route == "AgentChat"
     }
 
-    var sensitive: Bool {
+    public var sensitive: Bool {
         ClipboardSensitive.sensitive(route: route, overlay: modal) || route == "InviteBackfill"
     }
 

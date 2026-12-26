@@ -21,6 +21,7 @@ struct AgentRouteView: View {
     @EnvironmentObject private var me: AppMe
     @EnvironmentObject private var search: AppSearch
     @EnvironmentObject private var session: AppAgentSession
+    @EnvironmentObject private var clipboard: AppClipboard
 
     private struct PageID: Hashable {
         let entry: UUID
@@ -38,6 +39,7 @@ struct AgentRouteView: View {
                                entry: destination, trade: search.trade),
             mask: me.mask
         )
+        .background(ClipboardWindow(app: clipboard, page: destination.id).allowsHitTesting(false))
         .id(PageID(entry: destination.id, session: login.sessionVersion,
                    environment: environment.switchAttempts, availability: availability))
     }

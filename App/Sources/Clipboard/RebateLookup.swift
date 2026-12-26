@@ -79,6 +79,7 @@ extension AppClipboard {
               homeRoot() || path.last?.route == Self.searchRoute else { return }
         prompt = nil
         result = nil
+        cancelAutomatic()
         lookup = RebateLookup(origin: currentOrigin())
     }
 
