@@ -15,7 +15,9 @@ public enum SystemPermissions {
         SystemPermissionEntry(type: "push", platform: "ios", purposeKey: "perm.push.card_hint"),
         SystemPermissionEntry(type: "vibrate", platform: "harmony", purposeKey: "perm.vibrate.system_purpose"),
         SystemPermissionEntry(type: "network", platform: "android", purposeKey: nil),
+        SystemPermissionEntry(type: "network", platform: "android", purposeKey: nil),
         SystemPermissionEntry(type: "dynamic_receiver", platform: "android", purposeKey: nil),
+        SystemPermissionEntry(type: "network", platform: "harmony", purposeKey: nil),
         SystemPermissionEntry(type: "network", platform: "harmony", purposeKey: nil),
     ]
 }

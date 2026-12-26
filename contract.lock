@@ -1,7 +1,7 @@
 {
   "rebate_platform": {
     "repo": "../rebate-platform",
-    "commit": "6c97062570dadce304821b905e5a31a5c40acbe2"
+    "commit": "170d8faec424d338cf1a80ce7b037ff9048eb417"
   },
   "design_tokens": {
     "repo": "../couli",
@@ -11,26 +11,26 @@
   "files": {
     "contracts/agent-stream.schema.json": "c7c6960cd0d606ef3b07757f44aad653681788d5ed1338d9ec4ea4d728c7a38d",
     "contracts/apps.json": "921470f2784b2eb41496e3ee890a51a454ddc27ae7e869587062a9e063a0e167",
-    "contracts/bridge.schema.json": "65605d08e15edda6a49036413b534a77f89202cedae7398d145e47b81833a874",
-    "contracts/enums/admin.json": "0c77839beff58843dde1d2b73e152a9daa041ec97d521d9ba550d1ab35cf0bd9",
+    "contracts/bridge.schema.json": "ed2d736b1e8c967ed0427b03b262ab411d8faf8607f94e65ad8af52375bd06d5",
+    "contracts/enums/admin.json": "e847a624da0d707344dad6be30dbcfaafe238cf3f68586c5d650a728aa700675",
     "contracts/enums/fund.json": "fbdfbe6f4698b6e55d4ce613774a6d7dd1477b042fe33b30988f05b0549439ac",
     "contracts/enums/identity.json": "299bfc28454fb752059aede6c648decfdb8dc83b36b7cc85625f04ef7bb363ce",
     "contracts/enums/ops.json": "de06744044d913f62403fbaf4cbfa9ebc26630740fe46c645bfa03a0c8ea02ac",
     "contracts/enums/order.json": "10cb34f7028892b0c4a2a30a7523e1d203017a3bdb1c6abe0ded1d6cda78a9e0",
     "contracts/enums/pay.json": "d77e1a6f1ccfb414500cf2c420e9dfa6babcab14441a533ebf6ec06449e297f1",
     "contracts/enums/platform.json": "cc4043466111363f8273dc48164f90d489b7e0e14fec5769d8a1e43af2b36a98",
-    "contracts/enums/trade.json": "2baee49aac11b903b942fedf65835f6528baed8ba99c33aaad6afbcfc0f15fd8",
-    "contracts/error-codes.json": "a312384e185aefcc1db7f0538ac98b63082b064a3c9fe77f19a0a889b6a398db",
-    "contracts/openapi.json": "7be6e8303ebd7531fbe70138d9f1f6768321f9e42115a46f24a99e3aefc11863",
+    "contracts/enums/trade.json": "c1a93c5990aaacc7864d63917fb24cd16c34335ee899d76aae4223e9b1590aa4",
+    "contracts/error-codes.json": "6a7a05065362073151b3668b1ec277042e9385ec1ef0872c0772e5ad079ca69b",
+    "contracts/openapi.json": "abd79b190519a27b74cef9d1d959c648fbeabe5d65652e7e8cd45a1e6014c078",
     "contracts/routes.json": "4e578baef05df6ae9da7eb4576a2c00ef5b9b7e34f802f33ec6eabfbd5c7e2d8",
-    "contracts/texts.default.json": "78530d1abc70e17b771e4bde9a627f01d5032856c7ed3ad8eee9f94daadb269b",
+    "contracts/texts.default.json": "276513680901108c114bf34b27d50a0c896621216741711cc447e9c6abe9dea7",
     "design/design-tokens.json": "58b5e1ff8a0481381cf428b284d38b2a96b5128641912acf37d54e7e6cf63c93",
     "specs/app-stores.json": "19ad122d9cf7b92044819edd30c615f4f111668a0388eea28814394e130822cf",
     "specs/client-public-ids.json": "1ef9e57a1a77dc849899ec72f53d7911ff57b6583cb3eaf78527a3bc6fb9f7b3",
-    "specs/client-security-baseline.json": "25c48e505e0dee4afd7279ae9b7cbb029dbacb2585e68a7c52d3ad7e2738ff90",
+    "specs/client-security-baseline.json": "0a5399fd8be85c108daacc56e0897e8c3c3ce5af338ec435f2211f1112da2719",
     "specs/device-hash.vectors.json": "9c679ba2d4a7a0c5723602dd8879f251ae5250663702b3ef6e3ad0ba359065aa",
-    "specs/events.json": "87f144bee6ce0f3d7025b9ab56ac0193ea61f9be26fe0ba2adde2bae0bec15a5",
+    "specs/events.json": "015106231d21ba8e569fc0300c209b847000df98f011653131e32baa2ebd3831",
     "specs/request-sign.vectors.json": "42512225bf4ada0642b761176d5cf5010c44c0d168f99b087166459518c1cbf9",
-    "specs/system-permissions.json": "e5040ac178dc76fe2be510351827425a54d65b1a4cd616683237241a38a479b5"
+    "specs/system-permissions.json": "4abcef2e8c00bc12922650daecc0f1d72cba87480b45e102a80be3dad92f191e"
   }
 }

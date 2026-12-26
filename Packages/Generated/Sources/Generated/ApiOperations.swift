@@ -1048,6 +1048,21 @@ public enum ApiOperations {
             minVersionGate: .gated,
             planned: false
         ),
+        "getPrivacySettings": ApiOperation(
+            operationId: "getPrivacySettings",
+            method: "GET",
+            pathTemplate: "/v1/me/privacy-settings",
+            auth: "login",
+            signed: false,
+            idempotent: false,
+            stepUp: nil,
+            sensitiveOperation: false,
+            abandonAction: nil,
+            errorCodes: [],
+            sessionScopes: ["full"],
+            minVersionGate: .unspecified,
+            planned: true
+        ),
         "getNotificationSettings": ApiOperation(
             operationId: "getNotificationSettings",
             method: "GET",

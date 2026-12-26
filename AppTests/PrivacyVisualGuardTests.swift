@@ -68,10 +68,11 @@ final class PrivacyVisualGuardTests: XCTestCase {
                 "3a32258056218f8c4b0f97f86ed93f02c1302a14740bd5de27d3990b11da9a72",
             "App/Sources/Me/AppMe+Flows.swift":
                 "efd86a151200e1860f488bce4da5de1848d2008468943500ca975967c84526d5",
+            // #24 test-change：170d8faec 增加 Android 和鸿蒙网络状态权限，iOS 对应权限表逐项未变。
             "contract.lock":
-                "c176979590341817bfb6c4a99adaeaf047a227e90fb3cd643fb66fda7b6121ca",
+                "ceb65186a3b3f4a5a1d9a0397c9bce8e5bfdb771fc6b332e5a4c7e02a2c436a2",
             "contracts/snapshot/specs/system-permissions.json":
-                "e5040ac178dc76fe2be510351827425a54d65b1a4cd616683237241a38a479b5",
+                "4abcef2e8c00bc12922650daecc0f1d72cba87480b45e102a80be3dad92f191e",
             "specs/me-vectors.json":
                 "c40b21e1e9da5a12c0ba5b2401f593c3fb258d4e8a46d028b4c8485b64dff05d",
         ]

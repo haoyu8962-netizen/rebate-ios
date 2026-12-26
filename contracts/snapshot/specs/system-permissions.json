@@ -1,5 +1,5 @@
 {
-  "version": "3",
+  "version": "4",
   "permissions": [
     {
       "type": "photos",
@@ -58,6 +58,20 @@
       "source": "own"
     },
     {
+      "type": "network",
+      "platform": "android",
+      "system_key": "android.permission.ACCESS_NETWORK_STATE",
+      "feature": "判断有没有可用网络，网络恢复时提前补一次设备注册（BR-ID-11；normal 权限，安装即授予、不弹窗）",
+      "purpose_key": null,
+      "phase": "MVP",
+      "builds": [
+        "debug",
+        "staging",
+        "release"
+      ],
+      "source": "own"
+    },
+    {
       "type": "dynamic_receiver",
       "platform": "android",
       "system_key": "com.couli.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
@@ -76,6 +90,20 @@
       "platform": "harmony",
       "system_key": "ohos.permission.INTERNET",
       "feature": "网络访问（接口请求、Web 组件页面；system_grant，安装即授予、不弹窗）",
+      "purpose_key": null,
+      "phase": "MVP",
+      "builds": [
+        "debug",
+        "staging",
+        "release"
+      ],
+      "source": "own"
+    },
+    {
+      "type": "network",
+      "platform": "harmony",
+      "system_key": "ohos.permission.GET_NETWORK_INFO",
+      "feature": "判断有没有可用网络，网络恢复时提前补一次设备注册（BR-ID-11；system_grant，安装即授予、不弹窗）",
       "purpose_key": null,
       "phase": "MVP",
       "builds": [

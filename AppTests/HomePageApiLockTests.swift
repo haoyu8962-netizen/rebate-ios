@@ -4,31 +4,25 @@ import Foundation
 import Generated
 import XCTest
 
-/// FU-X-HOME-PAGE-API-ios 升锁组（D10-607 D1，CT-LOCK-02 口径；brief §2.1、§6 第 2 条推荐 A）与升锁连带适配：
-/// - contract.lock 锁 rebate-platform 00deded0ef6f（与鸿蒙 dc9f4b7、安卓 84b4dde 同一提交），design_tokens 不动（DS-02-iOS 另升）；
-/// - iOS 的 23 个快照文件与两端 contract.lock 里同名项逐字节相同（两端多出的 15 个 agent-streams 样例 iOS 不拷，整文件 sha256 不同属预期）；
-/// - 文案占位符：草稿表里与契约同名的键，占位符名必须与契约一致（鸿蒙 FU-HM-LOCK-PLACEHOLDERS 同口径）；login.code.countdown 代入 n；
-/// - 包内 withdraw.sla_text 随新锁为 BR-TEXT-07 原文；
-/// - 刷新失败的轻提示改用 DS 的 couliToast（D10-643），不再自绘。
-/// 升锁前（锁 a7c9f1f）本文件多数用例红属预期，由实现者的提交 1（升锁）转绿。
-@MainActor
+/// #24 test-change：iOS 1.0.0 升锁 170d8faec（CT-02ze 等），令牌锁保持 c404003。
+/// 保留全部 23 个文件的独立逐字节校验。同步工具还从对应的 git 提交重建一次，避免只校验本地文件。
+/// 本组另核对草稿占位符与契约同名键、倒计时插值和提现到账说明。
 final class HomePageApiLockTests: XCTestCase {
-    static let lockedCommit = "6c97062570dadce304821b905e5a31a5c40acbe2"
+    static let lockedCommit = "170d8faec424d338cf1a80ce7b037ff9048eb417"
     /// DS-02-iOS-1 按 #24 换值：令牌锁升到 couli f088f04（v0.5.1，D10-665 ①）；安卓、鸿蒙 TOKENS-PIPE 升到同一提交；
     /// FU-IOS-TOKENS-V053（#24，D10-3258）再升到 couli c404003（v0.5.3）。
     static let designLockCommit = "c404003bbecdff2c67f3e744d81a5ee92e5043ce"
 
-    /// 与 iOS 同名的 23 项。FU-IOS-CONTRACT-LOCK-6c97062（#24）：换成 sync 到 6c97062 后实算的 sha256（改 7 项），与安卓升锁分支
-    /// task/FU-AND-CONTRACT-LOCK-6c97062（3fd6a5c）contract.lock 的同名项逐项相同、与安卓 CtaKeyVectorTest.SAME_NAME_SHA256 对上。
+    /// 从锁定提交按 YAML 1.2 的 off 语义转写。重新计算后另外核过 LoginPersonalization.required 与 iOS 权限。
     static let sameNameHashes: [String: String] = [
         "contracts/agent-stream.schema.json":
             "c7c6960cd0d606ef3b07757f44aad653681788d5ed1338d9ec4ea4d728c7a38d",
         "contracts/apps.json":
             "921470f2784b2eb41496e3ee890a51a454ddc27ae7e869587062a9e063a0e167",
         "contracts/bridge.schema.json":
-            "65605d08e15edda6a49036413b534a77f89202cedae7398d145e47b81833a874",
+            "ed2d736b1e8c967ed0427b03b262ab411d8faf8607f94e65ad8af52375bd06d5",
         "contracts/enums/admin.json":
-            "0c77839beff58843dde1d2b73e152a9daa041ec97d521d9ba550d1ab35cf0bd9",
+            "e847a624da0d707344dad6be30dbcfaafe238cf3f68586c5d650a728aa700675",
         "contracts/enums/fund.json":
             "fbdfbe6f4698b6e55d4ce613774a6d7dd1477b042fe33b30988f05b0549439ac",
         "contracts/enums/identity.json":
@@ -42,15 +36,15 @@ final class HomePageApiLockTests: XCTestCase {
         "contracts/enums/platform.json":
             "cc4043466111363f8273dc48164f90d489b7e0e14fec5769d8a1e43af2b36a98",
         "contracts/enums/trade.json":
-            "2baee49aac11b903b942fedf65835f6528baed8ba99c33aaad6afbcfc0f15fd8",
+            "c1a93c5990aaacc7864d63917fb24cd16c34335ee899d76aae4223e9b1590aa4",
         "contracts/error-codes.json":
-            "a312384e185aefcc1db7f0538ac98b63082b064a3c9fe77f19a0a889b6a398db",
+            "6a7a05065362073151b3668b1ec277042e9385ec1ef0872c0772e5ad079ca69b",
         "contracts/openapi.json":
-            "7be6e8303ebd7531fbe70138d9f1f6768321f9e42115a46f24a99e3aefc11863",
+            "abd79b190519a27b74cef9d1d959c648fbeabe5d65652e7e8cd45a1e6014c078",
         "contracts/routes.json":
             "4e578baef05df6ae9da7eb4576a2c00ef5b9b7e34f802f33ec6eabfbd5c7e2d8",
         "contracts/texts.default.json":
-            "78530d1abc70e17b771e4bde9a627f01d5032856c7ed3ad8eee9f94daadb269b",
+            "276513680901108c114bf34b27d50a0c896621216741711cc447e9c6abe9dea7",
         "design/design-tokens.json":
             "58b5e1ff8a0481381cf428b284d38b2a96b5128641912acf37d54e7e6cf63c93",
         "specs/app-stores.json":
@@ -58,15 +52,15 @@ final class HomePageApiLockTests: XCTestCase {
         "specs/client-public-ids.json":
             "1ef9e57a1a77dc849899ec72f53d7911ff57b6583cb3eaf78527a3bc6fb9f7b3",
         "specs/client-security-baseline.json":
-            "25c48e505e0dee4afd7279ae9b7cbb029dbacb2585e68a7c52d3ad7e2738ff90",
+            "0a5399fd8be85c108daacc56e0897e8c3c3ce5af338ec435f2211f1112da2719",
         "specs/device-hash.vectors.json":
             "9c679ba2d4a7a0c5723602dd8879f251ae5250663702b3ef6e3ad0ba359065aa",
         "specs/events.json":
-            "87f144bee6ce0f3d7025b9ab56ac0193ea61f9be26fe0ba2adde2bae0bec15a5",
+            "015106231d21ba8e569fc0300c209b847000df98f011653131e32baa2ebd3831",
         "specs/request-sign.vectors.json":
             "42512225bf4ada0642b761176d5cf5010c44c0d168f99b087166459518c1cbf9",
         "specs/system-permissions.json":
-            "e5040ac178dc76fe2be510351827425a54d65b1a4cd616683237241a38a479b5",
+            "4abcef2e8c00bc12922650daecc0f1d72cba87480b45e102a80be3dad92f191e",
     ]
 
     private func lock() throws -> [String: Any] {
@@ -81,10 +75,10 @@ final class HomePageApiLockTests: XCTestCase {
                        "design_tokens 锁在 c404003（D10-3148）")
     }
 
-    /// 23 个同名快照：lock 的 files 与两端逐项相同，快照文件实算的 sha256 也相同（三端逐字节一致的 iOS 口径）。
-    func testSnapshotFilesMatchTheOtherPlatformsByteForByte() throws {
+    /// 23 个快照先比对锁定摘要，再从文件重算摘要。
+    func testSnapshotFilesMatchThePinnedContractByteForByte() throws {
         let files = try XCTUnwrap(try lock()["files"] as? [String: String])
-        XCTAssertEqual(files, Self.sameNameHashes, "contract.lock files 与两端同名项不一致")
+        XCTAssertEqual(files, Self.sameNameHashes, "contract.lock files 与已审核的摘要不一致")
         let root = try SourceScan.root().appendingPathComponent("contracts/snapshot")
         for (path, expected) in Self.sameNameHashes {
             let data = try Data(contentsOf: root.appendingPathComponent(path))

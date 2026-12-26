@@ -638,5 +638,19 @@ class TokenSegments(unittest.TestCase):
             gen.generate()
 
 
+class ContractScalarTests(unittest.TestCase):
+    def test_yaml12_preserves_personalization_required_names_and_boolean_types(self):
+        # CT-02ze 的 required 列表里有不带引号的 off。按 YAML 1.1 它会静默变成 false。
+        with open(os.path.join(REAL_SNAPSHOT, "contracts", "openapi.json"), encoding="utf-8") as handle:
+            schemas = json.load(handle)["components"]["schemas"]
+        prefs = schemas["LoginPersonalization"]
+        self.assertCountEqual(prefs["required"], ["off", "switched_at"])
+        self.assertEqual(prefs["properties"]["off"]["type"], "boolean")
+        self.assertIs(prefs["additionalProperties"], False)
+        for name, value in schemas.items():
+            if isinstance(value.get("required"), list):
+                self.assertTrue(all(isinstance(key, str) for key in value["required"]), name)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

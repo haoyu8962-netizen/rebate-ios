@@ -40,7 +40,7 @@ public struct TrackEvent: Swift.Sendable, Swift.Equatable {
 /// events.yaml 的事件构造函数。
 public enum TrackerEvents {
     /// events.yaml 的 version。
-    public static let version = "6"
+    public static let version = "7"
     /// 公共字段名（契约顺序）。
     public static let commonFields: [Swift.String] = ["event_id", "name", "client_at", "session_id", "device_id", "user_id", "platform", "app_version", "channel", "page", "spm", "trace_id"]
     /// 必填的公共字段名。
@@ -48,7 +48,7 @@ public enum TrackerEvents {
     /// platform 公共字段的取值。
     public static let platformValues: [Swift.String] = ["ios", "android", "harmony", "h5"]
     /// 全部事件名。
-    public static let allNames: [Swift.String] = ["link_jump", "external_page_union_host", "external_page_nav_host", "external_page_blocked_nav", "route_entry_blocked", "route_params_dropped", "bridge_call", "sdui_card_error", "agent_stream_seq_gap", "agent_stream_frame_too_large", "agent_stream_limit", "agent_stream_unknown_event", "app_launch", "page_view", "exposure", "click", "search", "convert", "h5_white_screen"]
+    public static let allNames: [Swift.String] = ["link_jump", "external_page_union_host", "external_page_nav_host", "external_page_blocked_nav", "route_entry_blocked", "route_params_dropped", "bridge_call", "sdui_card_error", "agent_stream_seq_gap", "agent_stream_frame_too_large", "agent_stream_limit", "agent_stream_unknown_event", "share_generate", "share_copy", "share_save_images", "share_handoff", "share_cancel", "app_launch", "page_view", "exposure", "click", "search", "convert", "h5_white_screen"]
 
     /// link_jump 的枚举字段取值。
     public enum LinkJump {
@@ -362,7 +362,7 @@ public enum TrackerEvents {
         )
     }
 
-    /// sdui_card_error：SDUI 卡片解码失败，只丢弃这一项（规划/03 §6 解码隔离）
+    /// sdui_card_error：SDUI 卡片解码失败，只丢弃这一项（规划/03 §6 解码隔离）；另记首页首屏核心运营块缺失（reason=block_missing）：配置下发了约定的核心运营块，但因解码失败或被全部过滤，首屏实际没有渲染（03 §4.7，2026-11-26 RA-06）
     public static func sduiCardError(
         page: Swift.String,
         type: Swift.String,
@@ -529,6 +529,117 @@ public enum TrackerEvents {
         let missing: [Swift.String] = []
         return TrackEvent(
             name: "agent_stream_unknown_event", page: page, spm: spm, traceId: traceId, fields: fields,
+            missingRequired: missing
+        )
+    }
+
+    /// share_generate：分享页生成分享内容这一步的结果（只记客户端观测到的动作，不推导对方已收到或已发送）；端别用公共字段 platform；不带完整推广 URL、口令、推广位或文案原文
+    public static func shareGenerate(
+        page: Swift.String,
+        result: Swift.String,
+        spm: Swift.String? = nil,
+        traceId: Swift.String? = nil
+    ) -> TrackEvent {
+        var fields: [Swift.String: TrackValue] = [:]
+        fields["result"] = .string(result)
+        let missing: [Swift.String] = []
+        return TrackEvent(
+            name: "share_generate", page: page, spm: spm, traceId: traceId, fields: fields,
+            missingRequired: missing
+        )
+    }
+
+    /// share_copy 的枚举字段取值。
+    public enum ShareCopy {
+        public enum KindValue: Swift.String, Swift.Sendable, Swift.CaseIterable {
+            case fullText = "full_text"
+            case tpwdOnly = "tpwd_only"
+            case linkOnly = "link_only"
+        }
+    }
+
+    /// share_copy：分享页复制这一步（只记客户端观测到的动作）；端别用公共字段 platform；不带复制的文案、链接或口令原文
+    public static func shareCopy(
+        page: Swift.String,
+        kind: ShareCopy.KindValue,
+        spm: Swift.String? = nil,
+        traceId: Swift.String? = nil
+    ) -> TrackEvent {
+        var fields: [Swift.String: TrackValue] = [:]
+        fields["kind"] = .string(kind.rawValue)
+        let missing: [Swift.String] = []
+        return TrackEvent(
+            name: "share_copy", page: page, spm: spm, traceId: traceId, fields: fields,
+            missingRequired: missing
+        )
+    }
+
+    /// share_save_images：分享页保存图片这一步的结果计数（只记客户端观测到的动作）；不带图片地址或内容
+    public static func shareSaveImages(
+        page: Swift.String,
+        total: Swift.Int,
+        succeeded: Swift.Int,
+        failed: Swift.Int,
+        cancelled: Swift.Int,
+        spm: Swift.String? = nil,
+        traceId: Swift.String? = nil
+    ) -> TrackEvent {
+        var fields: [Swift.String: TrackValue] = [:]
+        fields["total"] = .integer(total)
+        fields["succeeded"] = .integer(succeeded)
+        fields["failed"] = .integer(failed)
+        fields["cancelled"] = .integer(cancelled)
+        let missing: [Swift.String] = []
+        return TrackEvent(
+            name: "share_save_images", page: page, spm: spm, traceId: traceId, fields: fields,
+            missingRequired: missing
+        )
+    }
+
+    /// share_handoff 的枚举字段取值。
+    public enum ShareHandoff {
+        public enum HandoffChannelValue: Swift.String, Swift.Sendable, Swift.CaseIterable {
+            case system = "system"
+            case wechatSession = "wechat_session"
+            case wechatTimeline = "wechat_timeline"
+        }
+        public enum ResultValue: Swift.String, Swift.Sendable, Swift.CaseIterable {
+            case handedOff = "handed_off"
+            case failed = "failed"
+            case cancelled = "cancelled"
+        }
+    }
+
+    /// share_handoff：分享页把内容交给系统分享面板或微信这一步的结果（只记客户端观测到的动作，不推导对方已收到或已发送；直连微信 SDK 时以 SDK 返回值判定，不以未抛异常判定）；不带完整推广 URL、口令、推广位或文案原文
+    public static func shareHandoff(
+        page: Swift.String,
+        handoffChannel: ShareHandoff.HandoffChannelValue,
+        result: ShareHandoff.ResultValue,
+        spm: Swift.String? = nil,
+        traceId: Swift.String? = nil
+    ) -> TrackEvent {
+        var fields: [Swift.String: TrackValue] = [:]
+        fields["handoff_channel"] = .string(handoffChannel.rawValue)
+        fields["result"] = .string(result.rawValue)
+        let missing: [Swift.String] = []
+        return TrackEvent(
+            name: "share_handoff", page: page, spm: spm, traceId: traceId, fields: fields,
+            missingRequired: missing
+        )
+    }
+
+    /// share_cancel：用户在分享流程中途取消（只记客户端观测到的动作）；不带完整推广 URL、口令、推广位或文案原文
+    public static func shareCancel(
+        page: Swift.String,
+        stage: Swift.String,
+        spm: Swift.String? = nil,
+        traceId: Swift.String? = nil
+    ) -> TrackEvent {
+        var fields: [Swift.String: TrackValue] = [:]
+        fields["stage"] = .string(stage)
+        let missing: [Swift.String] = []
+        return TrackEvent(
+            name: "share_cancel", page: page, spm: spm, traceId: traceId, fields: fields,
             missingRequired: missing
         )
     }
