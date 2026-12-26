@@ -306,3 +306,91 @@ private extension SearchSmokeTests {
         XCTFail("目标未进入可点击的结果区：\(target)")
     }
 }
+
+extension SearchSmokeTests {
+    private func trend(_ app: XCUIApplication, card: Int = 0) -> XCUIElement {
+        search(app, "milk")
+        openCard(app, card)
+        XCTAssertTrue(element(app, "product.header").waitForExistence(timeout: 10))
+        let toggle = element(app, "trend.toggle")
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        for _ in 0..<4 where !toggle.isHittable {
+            app.swipeUp()
+        }
+        XCTAssertTrue(toggle.isHittable)
+        assertHit(toggle, "价格走势")
+        return toggle
+    }
+
+    func testPriceTrendSelectionAndFold() {
+        let app = launch()
+        let toggle = trend(app)
+        XCTAssertEqual(toggle.label, "近 30 天券后价")
+        let chart = element(app, "trend.chart")
+        XCTAssertFalse(chart.exists)
+        toggle.tap()
+        XCTAssertTrue(chart.waitForExistence(timeout: 10))
+        app.swipeUp()
+        XCTAssertTrue(chart.isHittable)
+        XCTAssertEqual(chart.value as? String, "2026-12-25  ¥47.9")
+        XCTAssertTrue(element(app, "price_trend.current").label.contains("¥46.78"))
+        XCTAssertTrue(element(app, "price_trend.mode").label.contains("¥49.9"))
+        XCTAssertEqual(element(app, "trend.summary").label, "自 2026-11-28 以来我们记录到的价格：当前 ¥46.78，曾为 ¥44.9")
+        save(app, "trend-loaded")
+        chart.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.3)).tap()
+        XCTAssertEqual(chart.value as? String, "2026-11-28  ¥52.9")
+        save(app, "trend-selected")
+        toggle.tap()
+        XCTAssertFalse(chart.exists)
+    }
+
+    func testPriceTrendEmptyWithoutCoupon() {
+        let app = launch()
+        let toggle = trend(app, card: 1)
+        XCTAssertEqual(toggle.label, "近 30 天价格")
+        toggle.tap()
+        XCTAssertTrue(element(app, "trend.empty").waitForExistence(timeout: 8))
+        XCTAssertFalse(element(app, "price_trend.current").exists)
+        XCTAssertFalse(element(app, "trend.note").exists)
+        save(app, "trend-empty")
+    }
+
+    func testPriceTrendFailureDoesNotAffectPurchaseOrShowNoData() {
+        let app = launch(["-CouliTrendError"])
+        trend(app).tap()
+        let retry = element(app, "trend.retry")
+        XCTAssertTrue(retry.waitForExistence(timeout: 8))
+        XCTAssertFalse(element(app, "trend.empty").exists)
+        app.swipeUp()
+        save(app, "trend-error")
+        retry.tap()
+        XCTAssertTrue(element(app, "trend.error").waitForExistence(timeout: 8))
+        XCTAssertTrue(element(app, "product.buy").isEnabled)
+    }
+
+    func testPriceTrendOlderResponseShowsHistoryWithoutMode() {
+        let app = launch(["-CouliTrendOldServer"])
+        trend(app).tap()
+        XCTAssertTrue(element(app, "trend.chart").waitForExistence(timeout: 8))
+        XCTAssertFalse(element(app, "price_trend.current").exists)
+        XCTAssertFalse(element(app, "price_trend.mode").exists)
+        XCTAssertFalse(element(app, "trend.note").exists)
+        XCTAssertTrue(element(app, "trend.source").exists)
+    }
+}
+
+extension SearchSmokeTests {
+    func testPriceTrendNarrowWithAccessibleText() {
+        let app = launch(["-CouliDebugLayoutWidth", "320", "-UIPreferredContentSizeCategoryName",
+                          "UICTContentSizeCategoryAccessibilityL"])
+        trend(app).tap()
+        let chart = element(app, "trend.chart")
+        XCTAssertTrue(chart.waitForExistence(timeout: 10))
+        for _ in 0..<5 where !chart.isHittable {
+            app.swipeUp(velocity: .slow)
+        }
+        XCTAssertTrue(chart.isHittable)
+        XCTAssertLessThanOrEqual(chart.frame.width, 320)
+        save(app, "trend-narrow")
+    }
+}

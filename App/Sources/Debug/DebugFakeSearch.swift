@@ -59,6 +59,9 @@ enum DebugFakeSearch {
         if let response = discovery(path, query) {
             return response
         }
+        if path.hasPrefix("/v1/products/"), path.hasSuffix("/price-trend") {
+            return priceTrend(path: path, platform: query["platform"])
+        }
         if path == "/v1/products/search" {
             return search(query)
         }
@@ -284,7 +287,9 @@ enum DebugFakeSearch {
             "disclaimer_keys": keys, "availability": "ok",
         ]
     }
+}
 
+extension DebugFakeSearch {
     static func json(_ object: Any) -> String {
         guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else {
             return "{}"

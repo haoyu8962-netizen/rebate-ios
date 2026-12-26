@@ -197,8 +197,14 @@ final class AppSearch: ObservableObject {
         )
         let trade = trade
         let destinationId = destination.id
-        lifetimes.register(destination) { [weak controller] in
+        let trend = PriceTrendController(api: client, platform: controller.platform,
+                                         productKey: controller.productKey) {
+            guard privacy.state.decision == .consented, readable() else { return nil }
+            return client.currentOwnership(credentialsReadable: false).sessionOnly
+        }
+        lifetimes.register(destination) { [weak controller, weak trend] in
             controller?.leave()
+            trend?.leave()
             trade?.pageLeft(destinationId)
         }
         // 剪贴板 parse 只有 1 张卡时的进程内种子（APP-07 G09）：沿用 parse 卡的 link_id，不重取
@@ -207,6 +213,7 @@ final class AppSearch: ObservableObject {
             controller.startSeeded(seed)
         }
         let page = ProductPageConfig(controller: controller, texts: texts)
+        page.priceTrend = trend
         page.purchase = purchase
         page.pendingTrack = orders?.pendingSlot(for: destination, purchase: purchase, trade: trade)
         let router = router

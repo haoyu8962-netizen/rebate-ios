@@ -88,6 +88,12 @@ enum SearchDraftTexts {
         // 缓存降级（BR-PROD-07 降级表「结果顶部显示」）
         "search.stale_notice": "价格可能已变化，下单前以平台为准",
         // Product / A11yFocusProduct
+        // BR-TEXT-13 的固定摘要。这里只填首条日期、详情报价、图内曾记录的价。
+        "price_trend.summary": "自 {start_date} 以来我们记录到的价格：当前 {current}，曾为 {low}",
+        "price_trend.expanded": "已展开",
+        "price_trend.collapsed": "已收起",
+        "price_trend.select": "点选查看当天的价格",
+        "price_trend.select.a11y": "上下轻扫，逐日查看有记录的价格",
         "product.title": "商品详情",
         "product.back": "返回",
         "product.ask_ai": "问问 AI",

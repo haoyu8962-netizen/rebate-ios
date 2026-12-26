@@ -57,6 +57,7 @@ public final class ProductPageConfig: ObservableObject {
     /// 待跟单卡（APP-08 G07：外跳回到前台后拉一次，只显示同平台那一张；设计稿 ProductPendingTrack 在内容与底栏之间）。App 给，卡片视图在
     /// Orders 功能模块；nil = 不显示。
     public var pendingTrack: AnyView?
+    public var priceTrend: PriceTrendController?
 
     public init(controller: ProductDetailController, texts: SearchTexts) {
         self.controller = controller
@@ -198,6 +199,10 @@ public struct ProductDetailScreen: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("product.header")
             // 下架时口径块整块不显示。
+            if let trend = config.priceTrend, trend.matches(product) {
+                PriceTrendPanel(controller: trend, quote: TrendQuote(product: product, platform: trend.platform),
+                                texts: texts)
+            }
             if !offShelf, !lines.isEmpty {
                 ProductDetailDisclaimer(lines: lines)
                     .accessibilityIdentifier("product.disclaimer")
