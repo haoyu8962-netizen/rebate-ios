@@ -177,7 +177,7 @@ private struct InvitePromptBar: View {
                         .background(Capsule().fill(clipboard.blocked ? CouliColor.backgroundMuted
                                 : CouliColor.brandSubtle))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CouliPlainButtonStyle())
                 .disabled(clipboard.blocked)
                 .accessibilityLabel(Text(verbatim: ClipboardDraftTexts.text("clipboard.invite_prompt.action_label")))
                 .accessibilityIdentifier("clipboard.invite.confirm")
@@ -211,7 +211,7 @@ private struct ErrorNoticeRow: View {
                             .foregroundColor(CouliColor.textLink)
                             .frame(minHeight: CouliHitTarget.minimum, alignment: .leading)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(CouliPlainButtonStyle())
                     .accessibilityIdentifier(action.identifier)
                 }
             }

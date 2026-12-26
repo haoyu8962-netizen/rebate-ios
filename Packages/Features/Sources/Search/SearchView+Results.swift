@@ -293,13 +293,11 @@ extension SearchView {
             // 整卡读屏一项、按钮角色、双击进详情（FU-IOS-A11Y-04）
             onOpen: open,
             spokenLabel: style.summary,
+            opensContent: true,
             search: style,
             // 契约 image（共性 22）：加载中、为空、失败时显示占位底。
             image: { ProductImage(url: ProductImageSource.url(item["image"])) }
         )
-        .contentShape(Rectangle())
-        // 点卡片进详情（读屏另由整卡一项双击）；卡内 i 按钮与购买按钮各自独立聚焦。
-        .onTapGesture(perform: open)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("\(prefix).\(index)")
         // 两列及推荐卡都上报真实视口坐标。

@@ -52,19 +52,13 @@ struct ClipboardCardList: View {
                             mapping.data,
                             onBuy: { clipboard.openCard(id, card: card) },
                             onOpen: { clipboard.openCard(id, card: card) },
+                            opensContent: true,
                             framed: !single,
                             image: {
                                 ProductImage(url: ProductImageSource.url(card["image"]))
                             }
                         )
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            if !clipboard.blocked {
-                                clipboard.openCard(id, card: card)
-                            }
-                        }
                         .disabled(clipboard.blocked)
-                        .opacity(clipboard.blocked ? 0.5 : 1)
                         .accessibilityElement(children: .contain)
                         .accessibilityIdentifier("clipboard.card.\(index)")
                     } else {
@@ -103,10 +97,10 @@ struct ClipboardCardList: View {
                 } label: {
                     Text(verbatim: ClipboardDraftTexts.text("clipboard.search_by_name"))
                         .couliFont(.footnote, weight: .couliSemibold)
-                        .foregroundColor(CouliColor.textLink)
+                        .foregroundColor(clipboard.blocked ? CouliColor.textSecondary : CouliColor.textLink)
                         .frame(minHeight: CouliHitTarget.minimum, alignment: .leading)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CouliPlainButtonStyle())
                 .disabled(clipboard.blocked)
             }
         }
@@ -131,6 +125,9 @@ extension AppClipboard {
         mapping.data = ProductCardMapper.applyPurchaseStatus(
             mapping.data, statusRaw: purchaseSource?.purchaseStatus(platform: platform), texts: texts
         )
+        if blocked {
+            mapping.data.buyState = .disabled
+        }
         return mapping
     }
 }

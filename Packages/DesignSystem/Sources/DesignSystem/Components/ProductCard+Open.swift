@@ -5,14 +5,15 @@ struct ProductCardOpenAction: ViewModifier {
     let open: (() -> Void)?
 
     func body(content: Content) -> some View {
-        content.overlay {
-            if let open {
-                Button(action: open) {
-                    Color.clear.contentShape(Rectangle())
-                }
-                .buttonStyle(CouliPlainButtonStyle(cornerRadius: CouliRadius.small))
-                .accessibilityHidden(true)
+        if let open {
+            // 按压底色放在正文下方。图、标题和金额旁的说明与购买按钮不属于其子视图。
+            Button(action: open) {
+                content.contentShape(Rectangle())
             }
+            .buttonStyle(CouliPlainButtonStyle(cornerRadius: CouliRadius.small))
+            .accessibilityHidden(true)
+        } else {
+            content
         }
     }
 }

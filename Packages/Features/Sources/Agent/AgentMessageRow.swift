@@ -155,10 +155,9 @@ private struct AgentProductRow: View {
                 onDisclaimer: { showBasis = true },
                 disclaimerFocus: $infoFocused,
                 onOpen: open,
+                opensContent: true,
                 image: { ProductImage(url: ProductImageSource.url(fields["image"])) }
             )
-            .contentShape(Rectangle())
-            .onTapGesture(perform: open)
             .accessibilityIdentifier("agent.product")
             .couliProbe("agent.product." + product.id, role: "card")
             .sheet(isPresented: $showBasis, onDismiss: { infoFocused = true }, content: {

@@ -21,17 +21,25 @@ struct OrderCard: View {
 
     var body: some View {
         let number = OrderNumberDisplay.view(item)
-        VStack(alignment: .leading, spacing: CouliSpacing.s3) {
-            // 可见文字都不单独进读屏（由整卡一项读出）
-            header(number).accessibilityHidden(true)
-            product.accessibilityHidden(true)
-            footer.accessibilityHidden(true)
+        VStack(spacing: 0) {
+            Button(action: onOpen) {
+                VStack(alignment: .leading, spacing: CouliSpacing.s3) {
+                    header(number)
+                    product
+                    footer
+                }
+                .padding(CouliSpacing.s4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(CouliPlainButtonStyle(cornerRadius: CouliRadius.card))
+            .couliCard(padding: 0)
+            // 只读整卡摘要。长按与旁白自定义动作共用复制回调，分享单不提供该动作。
+            .accessibilityLabel(Text(verbatim: OrderCardSpeech.label(item, texts: texts, hidden: hidden)))
+            .modifier(OrderCopyAction(number: number, texts: texts, onCopy: onCopy))
+            .accessibilityIdentifier(number.copyable ? "order.number" : "order.maskedNumber")
+            .modifier(OrderCopyMenu(number: number, texts: texts, onCopy: onCopy))
         }
-        .couliCard()
-        .background(summaryElement(number))
-        .contentShape(Rectangle())
-        .onTapGesture(perform: onOpen)
-        .modifier(OrderCopyMenu(number: number, texts: texts, onCopy: onCopy))
         .couliProbe(probe, role: "card")
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(probe)
@@ -122,19 +130,6 @@ struct OrderCard: View {
             }
         }
     }
-
-    /// 整卡读屏一项：读法同原卡（平台、商品名、件数、单号、金额、状态，`OrderCardSpeech`）；自购单另带「复制订单号 {no}」自定义动作。
-    private func summaryElement(_ number: OrderNumberView) -> some View {
-        Color.clear
-            .accessibilityElement()
-            .accessibilityLabel(Text(verbatim: OrderCardSpeech.label(item, texts: texts, hidden: hidden)))
-            // 按钮角色：双击进订单详情（FU-IOS-A11Y-10）
-            .accessibilityAddTraits(.isButton)
-            .accessibilitySortPriority(1)
-            .accessibilityAction { onOpen() }
-            .modifier(OrderCopyAction(number: number, texts: texts, onCopy: onCopy))
-            .accessibilityIdentifier(number.copyable ? "order.number" : "order.maskedNumber")
-    }
 }
 
 /// 卡上右上角的单号：自购单「尾号 {后 4 位}」；分享单写服务端脱敏号原样（不再截取，BR-TEXT-02 细则「订单号的显示」）；坏数据不写。
@@ -171,7 +166,8 @@ struct OrderCopyMenu: ViewModifier {
                 .accessibilityIdentifier("order.copy")
             }
         } else {
-            content
+            // 没有菜单时，长按抬手也不能当作轻点进入详情。
+            content.highPriorityGesture(LongPressGesture().onEnded { _ in })
         }
     }
 }
