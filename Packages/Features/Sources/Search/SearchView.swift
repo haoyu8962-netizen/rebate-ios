@@ -97,12 +97,7 @@ public struct SearchView: View {
                 primary: CouliDialogAction(texts.text(SearchKeys.disclaimerClose)) { disclaimer = nil }
             )
         }
-        .couliSheet(
-            isPresented: page.showsPriceSheet,
-            dismissOnScrim: page.closePriceSheet,
-            restoreFocusTo: $priceChipFocused,
-            sheet: { priceSheet }
-        )
+        .sheet(isPresented: pricePresented, onDismiss: { priceChipFocused = true }, content: { priceSheet })
     }
 
     /// 结果跟发起页走。三家都关闭时，查返利入口跟着说明在内容区显示。
@@ -143,6 +138,15 @@ public struct SearchView: View {
             .padding(.vertical, CouliSpacing.s2)
             .accessibilityIdentifier("search.buyTimeout")
         }
+    }
+
+    /// 下滑、点关闭、读屏返回都丢弃价格草稿。后台回收时尚未关闭的面板随页面恢复。
+    private var pricePresented: Binding<Bool> {
+        Binding(get: { page.showsPriceSheet }, set: { presented in
+            if !presented {
+                page.closePriceSheet()
+            }
+        })
     }
 
     private var priceSheet: some View {

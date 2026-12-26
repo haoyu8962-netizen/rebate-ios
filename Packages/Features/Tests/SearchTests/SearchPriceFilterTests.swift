@@ -18,6 +18,16 @@ final class SearchPriceFilterTests: XCTestCase {
         }
     }
 
+    func testEditingKeepsTransientDecimalButRejectsAnEntireMalformedPaste() {
+        for allowed in ["", "0", "0.", "0.01", ".1", "100000", "100001", "123456789.00"] {
+            XCTAssertTrue(Price.allowsEdit(allowed), allowed)
+        }
+        for denied in ["-42", "1.001", "1.1.1", "0..", "12 ", "2,0", "９", "3e2", "1234567890", "5元"] {
+            XCTAssertFalse(Price.allowsEdit(denied), denied)
+        }
+        XCTAssertEqual(Price.parse("1.", ""), .failure(.outOfRange(lower: true, upper: false)))
+    }
+
     func testSingleSidedEqualAndBoundaryValues() throws {
         XCTAssertEqual(try Price.parse("", "").get(), Price(lower: nil, upper: nil))
         XCTAssertEqual(try Price.parse("0.01", "").get(), Price(lower: 1, upper: nil))

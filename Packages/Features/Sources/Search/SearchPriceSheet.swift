@@ -25,7 +25,7 @@ struct SearchPriceSheet: View {
     }
 
     var body: some View {
-        CouliSheet(
+        CouliFormSheet(
             title: texts.text(SearchKeys.filterPrice),
             closeLabel: texts.text(SearchKeys.sheetClose),
             onClose: onClose
@@ -45,9 +45,16 @@ struct SearchPriceSheet: View {
                 .foregroundColor(CouliColor.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         } actions: {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: CouliSpacing.s3) { buttons }
-                VStack(spacing: CouliSpacing.s3) { buttons }
+            VStack(spacing: 0) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: CouliSpacing.s3) { buttons }
+                    VStack(spacing: CouliSpacing.s3) { buttons }
+                }
+                .padding(.horizontal, CouliSpacing.s4)
+                .padding(.vertical, CouliSpacing.s2)
+                CouliNumericKeyboardBar(texts.text(SearchKeys.keyboardDone), active: focused != nil) {
+                    focused = nil
+                }
             }
         }
         .onAppear {
@@ -90,7 +97,7 @@ struct SearchPriceSheet: View {
                 .foregroundColor(CouliColor.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityHidden(true)
-            TextField(text: input) { Text(verbatim: title) }
+            PriceEditor(title: title, value: input)
                 .keyboardType(.decimalPad)
                 .couliFont(.body)
                 .foregroundColor(CouliColor.textPrimary)
@@ -102,9 +109,17 @@ struct SearchPriceSheet: View {
                 )
                 .focused($focused, equals: edge)
                 .accessibilityLabel(Text(verbatim: title))
+                .accessibilityHint(Text(verbatim: fieldHint(invalid)))
+                .accessibilityAction(.escape, onClose)
                 .accessibilityIdentifier(edge == .lower ? "search.price.min" : "search.price.max")
         }
         .frame(minWidth: CouliSpacing.s16 * 2)
+    }
+
+    private func fieldHint(_ invalid: Bool) -> String {
+        let units = texts.text(SearchKeys.sheetNote)
+        guard invalid, let issue else { return units }
+        return texts.text(issue.messageKey) + " " + units
     }
 
     @ViewBuilder private var buttons: some View {
@@ -136,5 +151,33 @@ struct SearchPriceSheet: View {
             rejections = 0
             _ = onApply(range.lower, range.upper)
         }
+    }
+}
+
+/// 忽略 Binding 的写入并不能撤掉系统输入框刚显示的字符。先接收编辑，再把不合法的整次输入还原到最近的草稿。
+private struct PriceEditor: View {
+    let title: String
+    @Binding var value: String
+    @State private var editing: String
+
+    init(title: String, value: Binding<String>) {
+        self.title = title
+        _value = value
+        _editing = State(initialValue: value.wrappedValue)
+    }
+
+    var body: some View {
+        TextField(text: $editing, prompt: Text(verbatim: title).foregroundColor(CouliColor.textSecondary)) {
+            Text(verbatim: title)
+        }
+        .onChange(of: editing) { changed in
+            guard changed != value else { return }
+            if SearchPriceRange.allowsEdit(changed) {
+                value = changed
+            } else {
+                editing = value
+            }
+        }
+        .onChange(of: value) { editing = $0 }
     }
 }

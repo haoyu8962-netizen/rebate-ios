@@ -25,8 +25,12 @@ extension SearchSmokeTests {
         save(app, "filters-preset")
         lower.tap()
         lower.typeText("1")
+        XCTAssertEqual(lower.value as? String, "201")
         XCTAssertFalse(range.isSelected)
-        element(app, "search.price.confirm").tap()
+        save(app, "filters-preset-edited")
+        let apply = element(app, "search.price.confirm")
+        XCTAssertLessThanOrEqual(apply.frame.maxY, element(app, "input.keyboard.done").frame.minY)
+        apply.tap()
         let error = element(app, "search.price.invalid")
         XCTAssertTrue(error.waitForExistence(timeout: 5))
         XCTAssertEqual(error.label, "价格下限不能高于价格上限")
@@ -63,6 +67,42 @@ extension SearchSmokeTests {
         UIWait.until("价格重置后不再标为已选") { price.exists && price.label == "价格" && !price.isSelected }
     }
 
+    func testPriceDoneKeepsDraftAndDragDismissesWithoutApplying() {
+        let app = launch()
+        defer { app.terminate() }
+        search(app, "milk")
+        let price = element(app, "search.filter.price")
+        price.tap()
+        let lower = app.textFields["search.price.min"]
+        XCTAssertTrue(lower.waitForExistence(timeout: 6))
+        lower.tap()
+        guard app.keyboards.firstMatch.waitForExistence(timeout: 6) else {
+            return XCTFail("价格下限没有聚焦")
+        }
+        lower.typeText("0.01")
+        XCTAssertEqual(lower.value as? String, "0.01")
+        lower.typeText("7")
+        XCTAssertEqual(lower.value as? String, "0.01", "超过两位小数不应改动金额")
+        let done = app.buttons["input.keyboard.done"]
+        XCTAssertTrue(done.isHittable)
+        done.tap()
+        UIWait.until("完成只收键盘") { !app.keyboards.firstMatch.exists && !done.exists }
+        XCTAssertEqual(lower.value as? String, "0.01")
+        save(app, "filters-draft")
+        let bar = app.navigationBars["价格"].firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 5))
+        // 从导航栏拖到屏底。直接对导航栏 swipeDown 在紧凑栏上只有几十点，不足以触发系统下滑关闭。
+        let start = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let bottom = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.96))
+        start.press(forDuration: 0.12, thenDragTo: bottom, withVelocity: .fast, thenHoldForDuration: 0)
+        UIWait.until("下滑取消面板", ceiling: 6) { !lower.exists && price.isHittable }
+        XCTAssertFalse(price.isSelected)
+        price.tap()
+        XCTAssertTrue(lower.waitForExistence(timeout: 5))
+        XCTAssertNotEqual(lower.value as? String, "0.01")
+        XCTAssertTrue(app.buttons["关闭"].firstMatch.isHittable)
+    }
+
     func testPriceRangeAtLargeTextAndUpperBoundError() {
         let app = launch(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"])
         defer { app.terminate() }
@@ -79,9 +119,17 @@ extension SearchSmokeTests {
         }
         XCTAssertTrue(lower.isHittable, app.debugDescription)
         lower.tap()
+        guard app.keyboards.firstMatch.waitForExistence(timeout: 6) else {
+            return XCTFail("大字下点价格下限后键盘未显示")
+        }
         lower.typeText("100001")
+        let done = element(app, "input.keyboard.done")
+        XCTAssertTrue(done.waitForExistence(timeout: 4))
+        XCTAssertEqual(lower.value as? String, "100001")
+        save(app, "filters-large-typing")
         let apply = element(app, "search.price.confirm")
         XCTAssertTrue(apply.isHittable)
+        XCTAssertLessThanOrEqual(apply.frame.maxY, done.frame.minY, "完成栏不应遮挡确认键")
         apply.tap()
         let error = element(app, "search.price.invalid")
         XCTAssertTrue(error.waitForExistence(timeout: 5), app.debugDescription)

@@ -82,6 +82,7 @@ enum SearchDraftTexts {
         "search.filter.sheet.reset": "重置",
         "search.filter.sheet.confirm": "确定",
         "search.filter.sheet.close": "关闭",
+        "search.price.keyboard_done": "完成",
         // SearchEmpty
         "search.empty.title": "没有找到符合条件的商品",
         "search.empty.message": "换个关键词，或放宽价格区间再试试",

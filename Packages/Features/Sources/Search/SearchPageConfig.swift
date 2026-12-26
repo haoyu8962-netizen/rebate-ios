@@ -30,6 +30,7 @@ public enum SearchKeys {
     public static let sheetInvalid = "search.price.error.min_gt_max"
     public static let sheetOutOfRange = "search.price.error.out_of_range"
     public static let sheetClose = "search.filter.sheet.close"
+    public static let keyboardDone = "search.price.keyboard_done"
     public static let emptyTitle = "search.empty.title"
     public static let emptyMessage = "search.empty.message"
     public static let fallbackTitle = "search.fallback.title"

@@ -59,6 +59,17 @@ struct SearchPriceRange: Equatable {
         }
     }
 
+    /// 输入过程允许空串和未输入小数部分的末尾小数点。拒绝整次非法编辑，不能把负数或粘贴的长金额截成另一笔价格。
+    static func allowsEdit(_ value: String) -> Bool {
+        guard value.utf8.count <= 12 else { return false }
+        let pieces = value.split(separator: ".", omittingEmptySubsequences: false)
+        guard pieces.count <= 2, let whole = pieces.first, whole.utf8.count <= 9 else { return false }
+        if pieces.count == 2, pieces[1].utf8.count > 2 {
+            return false
+        }
+        return pieces.allSatisfy { part in part.allSatisfy { $0.isASCII && $0.isNumber } }
+    }
+
     /// BR-PRICE-15 与 BR-TEXT-14。格式或范围有错时优先提示金额错误，不能先比较大小。
     static func parse(_ minText: String, _ maxText: String) -> Result<Self, Issue> {
         let lower = SearchPriceInput.fen(fromYuan: minText)
