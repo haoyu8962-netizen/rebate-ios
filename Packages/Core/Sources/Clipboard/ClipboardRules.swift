@@ -13,6 +13,7 @@ public struct ClipboardRules: Sendable, Equatable {
     public static let defaultMaxLinks = 3
     public static let inviteKeywordDefault = "邀请码"
 
+    public var limits = ClipboardLimits()
     public var minLength: Int
     public var maxLength: Int
     /// 不超过这个长度的纯数字 / 纯字母数字文本排除（F-CLIP-02）。
@@ -51,7 +52,7 @@ public struct ClipboardRules: Sendable, Equatable {
 /// 文本片段的抽取（G04、BR-TEXT-14 的 30132 预填规则）：只在内存里做，原文不落盘、不进日志。
 public enum ClipboardText {
     /// http(s) 链接：只取 ASCII URL 字符，遇到空白、全角与中文标点即止（G03、G04）。
-    private static let linkPattern = "(?i)https?://[A-Za-z0-9\\-._~:/?#\\[\\]@!$&'()*+,;=%]+"
+    static let linkPattern = "(?i)https?://[A-Za-z0-9\\-._~:/?#\\[\\]@!$&'()*+,;=%]+"
     private static let titlePattern = "「([^「」]+)」"
 
     public static func links(_ text: String) -> [String] {
@@ -96,7 +97,13 @@ public enum ClipboardText {
 
     /// 上传内容（G04）：链接（最多 maxLinks 个，按出现顺序）加「」内的标题，换行连接；原文其余部分不上传。
     public static func uploadText(links: [String], text: String, maxLinks: Int) -> String {
-        (Array(links.prefix(maxLinks)) + [quotedTitle(text)].compactMap(\.self)).joined(separator: "\n")
+        let items = Array(links.prefix(max(0, maxLinks)))
+        guard !items.isEmpty else { return "" }
+        guard let title = quotedTitle(text).flatMap({ productTitleHint($0, extracted: true) }),
+              title.range(of: #"[0-9]{6,}|/CZ[0-9]{4}|[€£₤₳¢₴₰]|[\p{Cf}]"#, options: .regularExpression) == nil else {
+            return items.joined(separator: "\n")
+        }
+        return (items + [title]).joined(separator: "\n")
     }
 
     /// NFKC 规范化（全角 → 半角等，BR-INV-04 细则）。

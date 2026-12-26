@@ -125,7 +125,10 @@ extension AppClipboard {
     }
 
     func rules() -> ClipboardRules {
-        ClipboardRules.fromConfig(config["clipboard"])
+        let current = config
+        var rules = ClipboardRules.fromConfig(current["clipboard"])
+        rules.limits = ClipboardLimits.fromFeatures(current["features"] as? [String: Any] ?? [:])
+        return rules
     }
 
     func readState(event: String) -> ClipboardReadState {

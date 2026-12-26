@@ -47,7 +47,7 @@ final class RebateLookup: ObservableObject {
             notice = ClipboardDraftTexts.format("lookup.length", ["count": String(rules.maxLength)])
             return nil
         }
-        let links = ClipboardClassifier.productLinks(input, shareDomains: domains)
+        let links = ClipboardClassifier.productLinks(input, shareDomains: domains, rules: rules)
         guard ClipboardClassifier.productRejection(input, links: links, rules: rules) == nil else {
             notice = ClipboardDraftTexts.text(ParseResultAction.key(ParseResultAction.unrecognized))
             searchByName = true
