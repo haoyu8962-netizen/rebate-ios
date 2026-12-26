@@ -109,7 +109,7 @@ public struct HomeProductCard<ImageContent: View>: View {
             HomeProductImageFrame(height: style == .scroll ? 104 : 132) { image }
             VStack(alignment: .leading, spacing: CouliSpacing.s2) {
                 if style != .scroll {
-                    BadgedTitle(platform: data.platformName, platformCode: data.platformCode, title: data.title,
+                    BadgedTitle(platform: data.platformName, platformCode: data.titleCode, title: data.title,
                                 style: .footnote, lineLimit: 2)
                     if !data.allTags.isEmpty {
                         TagRow(tags: data.allTags)

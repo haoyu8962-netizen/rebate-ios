@@ -129,8 +129,8 @@ public struct ProductCard<ImageContent: View>: View {
 
     private var productTitle: some View {
         BadgedTitle(
-            platform: agent?.platform ?? data.platformName, platformCode: agent?.code ?? data.platformCode,
-            title: data.title, style: .footnote, lineLimit: 2, solidBadge: agent != nil
+            platform: agent?.platform ?? data.platformName, platformCode: agent?.code ?? data.titleCode,
+            title: data.title, style: .footnote, lineLimit: 2, solidBadge: agent != nil || search != nil
         )
         .accessibilityHidden(summarized)
         .padding(

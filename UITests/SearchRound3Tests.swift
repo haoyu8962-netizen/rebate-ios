@@ -172,8 +172,10 @@ final class SearchRound3Tests: XCTestCase {
         element(app, "search.card.0").tapCardBody()
         let title = element(app, "product.title")
         XCTAssertTrue(title.waitForExistence(timeout: 10), "详情标题")
-        XCTAssertTrue(title.label.hasPrefix("淘宝，"), "平台与商品名合为一项、来源在前：\(title.label)")
-        XCTAssertTrue(title.label.count > "淘宝，".count)
+        // DebugFakeSearch 的 tb:milk 详情声明了 shop_type=tmall，搜索卡未提供店铺类型。
+        XCTAssertTrue(title.label.hasPrefix("天猫，"), "平台与商品名合为一项、来源在前：\(title.label)")
+        XCTAssertTrue(title.label.hasPrefix("天猫，全脂纯牛奶"), title.label)
+        XCTAssertFalse(title.label.contains("淘宝"))
         let snapshot = try title.snapshot()
         let traits = (snapshot as? NSObject)?.value(forKey: "traits") as? UInt64
         let header = UInt64(1) << 16 // UIAccessibilityTraitHeader

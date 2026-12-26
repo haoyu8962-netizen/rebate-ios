@@ -74,7 +74,7 @@ struct ProductShareContent: View {
             let mapping = ProductCardMapper.map(product, texts: texts.text)
             ShareProductSummary(
                 imageURL: ProductImageSource.url(product["image"]), platformName: mapping.data.platformName,
-                platformCode: mapping.data.platformCode, title: mapping.data.title, price: mapping.data.price,
+                platformCode: mapping.data.titleCode, title: mapping.data.title, price: mapping.data.price,
                 priceUnavailableText: mapping.data.priceUnavailableText
             )
             .accessibilityIdentifier("share.summary")

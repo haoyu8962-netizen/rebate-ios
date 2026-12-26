@@ -183,7 +183,7 @@ public struct ProductDetailScreen: View {
             // 契约 image（共性 22）：完整显示（contain），加载中、为空、失败时显示占位底。
             ProductGallery(product: product, title: title, adLabel: adLabel, config: config)
             ProductDetailCard(
-                ProductSeller.badge(mapping.data, product: product, texts: texts),
+                mapping.data,
                 fetchedAt: mapping.quotedAt,
                 salesText: ProductSeller.sales(product, texts: texts),
                 staleNote: view.stale ? texts.text(ProductKeys.priceStale) : nil,
@@ -202,7 +202,7 @@ public struct ProductDetailScreen: View {
                                 texts: texts)
             }
             if let shop = ProductShop(product) {
-                ProductSeller(shop: shop, brand: ProductSeller.brand(product), texts: texts,
+                ProductSeller(shop: shop, brand: mapping.data.titleCode ?? "", texts: texts,
                               purchase: controller.snapshot.purchase.allowsBuy ? config.purchase : nil)
             }
             if let feedback = config.feedback {

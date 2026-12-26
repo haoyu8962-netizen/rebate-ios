@@ -61,8 +61,10 @@ public enum ProductCardMapper {
         let buyState = buttonState(unavailable: unavailable, buyEnabled: buyEnabled, buyBase: buyBase, texts: texts)
         let tags = (card["benefit_tags"] as? [Any])?.compactMap { $0 as? String }
             .filter { !$0.isEmpty && $0 != PriceTerms.presale }.map { ProductCardTag($0) } ?? []
-        let data = ProductCardData(
-            platformName: texts(ProductCardKeys.platform(platform)),
+        let tmall = platform == "taobao" && card["shop_type"] as? String == "tmall"
+        var data = ProductCardData(
+            platformName: tmall ? (DefaultTexts.text("platform.tag.tmall") ?? texts("platform.tag.tmall"))
+                : texts(ProductCardKeys.platform(platform)),
             platformCode: platform,
             title: card["title"] as? String ?? "",
             tags: tags,
@@ -81,6 +83,7 @@ public enum ProductCardMapper {
             priceUnavailableText: unavailable ? texts(ProductCardKeys.priceUnavailable) : nil,
             buyState: buyState
         )
+        data.isTMall = tmall
         var quoted: String?
         if !unavailable, let text = card["quoted_at"] as? String, let millis = epochMillis(text) {
             quoted = CouliFormat.timeListPast(epochMillis: millis, nowEpochMillis: nowMillis)

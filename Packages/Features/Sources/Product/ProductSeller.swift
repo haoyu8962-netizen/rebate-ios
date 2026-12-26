@@ -11,19 +11,6 @@ struct ProductSeller: View {
     let purchase: OpenPurchaseController?
     @Environment(\.dynamicTypeSize) private var textSize
 
-    static func brand(_ product: TradeObject) -> String {
-        let platform = product["platform"] as? String ?? ""
-        return platform == "taobao" && product["shop_type"] as? String == "tmall" ? "tmall" : platform
-    }
-
-    static func badge(_ data: ProductCardData, product: TradeObject, texts: SearchTexts) -> ProductCardData {
-        guard brand(product) == "tmall" else { return data }
-        var result = data
-        result.platformName = texts.text("platform.tag.tmall")
-        result.platformCode = "tmall"
-        return result
-    }
-
     static func sales(_ product: TradeObject, texts: SearchTexts) -> String? {
         guard product["platform"] as? String == "pdd", let value = product["sales_text"] as? String,
               !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }

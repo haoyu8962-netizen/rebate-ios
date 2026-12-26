@@ -59,17 +59,19 @@ final class PlatformBadgeAccessibilityTests: XCTestCase {
         // 列表卡标题并进整卡一项按钮（FU-IOS-A11Y-04），平台名照样只在最前读一次
         let title = card.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "淘宝，")).firstMatch
         XCTAssertTrue(title.exists)
-        assertMergedTitle(title)
+        assertMergedTitle(title, platform: "淘宝")
         card.tapCardBody()
         let detailTitle = app.descendants(matching: .any)["product.title"].firstMatch
         XCTAssertTrue(detailTitle.waitForExistence(timeout: 10))
-        assertMergedTitle(detailTitle)
+        // 搜索夹具尚无 shop_type，tb:milk 详情明确返回 tmall（03 §10.2）。
+        assertMergedTitle(detailTitle, platform: "天猫")
     }
 
-    private func assertMergedTitle(_ element: XCUIElement) {
-        XCTAssertTrue(element.label.hasPrefix("淘宝，"))
-        XCTAssertEqual(element.label.components(separatedBy: "淘宝").count - 1, 1)
-        for unwanted in ["图标", "图片", "taobao", "png"] {
+    private func assertMergedTitle(_ element: XCUIElement, platform: String) {
+        XCTAssertTrue(element.label.hasPrefix(platform + "，"), element.label)
+        XCTAssertTrue(element.label.contains("全脂纯牛奶"), element.label)
+        XCTAssertEqual(element.label.components(separatedBy: platform).count - 1, 1)
+        for unwanted in ["图标", "图片", "taobao", "tmall", "png", platform == "淘宝" ? "天猫" : "淘宝"] {
             XCTAssertFalse(element.label.contains(unwanted), element.label)
         }
         XCTAssertEqual(element.descendants(matching: .image).count, 0)

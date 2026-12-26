@@ -24,6 +24,12 @@ public struct ProductCardData: Sendable {
     public var platformName: String
     /// 平台编码（BR-TEXT-24 标识键，如 `pdd`），给来源标签取包内官方图（F-X-05a）；nil 或无图时只显示文字。
     public var platformCode: String?
+    /// 店铺来源只改变标题的标识与读屏。淘宝联盟的授权、购买、价格判定仍使用原始平台编码。
+    public internal(set) var isTMall = false
+    public var titleCode: String? {
+        platformCode == "taobao" && isTMall ? "tmall" : platformCode
+    }
+
     public var title: String
     /// 优惠标签（预售标签由 `price.presaleLabel` 自动放在最前，不用重复给）。
     public var tags: [ProductCardTag]

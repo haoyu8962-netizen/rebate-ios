@@ -284,11 +284,12 @@ public struct ProductDetailCard: View {
     private func badgedTitle(color: Color) -> some View {
         BadgedTitle(
             platform: data.platformName,
-            platformCode: data.platformCode,
+            platformCode: data.titleCode,
             title: data.title,
             style: .body,
             weight: .couliSemibold,
             lineLimit: nil,
+            solidBadge: true,
             isHeader: true,
             color: color
         )
