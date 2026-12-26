@@ -277,3 +277,67 @@ private final class FailingCleaner: EnvironmentSwitchCleaning {
         throw CocoaError(.fileWriteUnknown)
     }
 }
+
+// MARK: - 未知路由的主动更新
+
+extension UpdateWiringTests {
+    func testRouteUpdateCoalescesLifecycleAndCancelledTapCannotOpenStore() {
+        let checker = StubUpdateChecker(nil)
+        let stores = StubStoreAccess(openable: ["huawei"])
+        let update = UpdateFixtures.makeUpdate(checker: checker, stores: stores)
+        update.conditionsChanged(environmentSettled: true, consented: true, basicMode: false)
+        var active = true
+        update.routeGoStore { active }
+        update.routeGoStore { true }
+        XCTAssertTrue(update.ui.working)
+        XCTAssertEqual(checker.calls, 1, "复用冷启动请求，连点也只登记一次")
+        active = false
+        checker.deliver(.success(UpdateFixtures.recommend))
+        XCTAssertFalse(update.ui.working)
+        XCTAssertTrue(stores.opened.isEmpty, "返回后不外跳")
+        XCTAssertNil(update.toast)
+        update.routeGoStore { true }
+        checker.deliver(.success(UpdateFixtures.recommend))
+        XCTAssertEqual(stores.opened, ["huawei"])
+        XCTAssertFalse(update.showsPrompt, "已打开商店，不再弹出同一条推荐")
+    }
+
+    func testRouteUpdateRejectsStaleResultsAndStopsOnConsentWithdrawal() {
+        let checker = StubUpdateChecker(.success(UpdateFixtures.recommend))
+        let stores = StubStoreAccess(openable: ["huawei"])
+        let update = UpdateFixtures.makeUpdate(checker: checker, stores: stores)
+        update.routeGoStore { true }
+        XCTAssertEqual(checker.calls, 0)
+        XCTAssertNotNil(update.toast)
+        update.conditionsChanged(environmentSettled: true, consented: true, basicMode: false)
+        update.toast = nil
+        checker.outcome = .failure
+        update.routeGoStore { true }
+        XCTAssertTrue(stores.opened.isEmpty, "检查失败不使用过期的推荐")
+        XCTAssertNotNil(update.toast)
+        update.toast = nil
+        checker.outcome = nil
+        update.routeGoStore { true }
+        update.conditionsChanged(environmentSettled: true, consented: false, basicMode: true)
+        checker.deliver(.success(UpdateFixtures.recommend))
+        XCTAssertFalse(update.ui.working)
+        XCTAssertTrue(stores.opened.isEmpty)
+        XCTAssertNil(update.toast)
+    }
+
+    func testRouteUpdateNeverOpensAnUnlistedBuild() {
+        let stores = StubStoreAccess(openable: ["huawei"])
+        let checker = StubUpdateChecker(.success(UpdateFixtures.ok))
+        let update = UpdateFixtures.makeUpdate(checker: checker, stores: stores)
+        update.conditionsChanged(environmentSettled: true, consented: true, basicMode: false)
+        update.routeGoStore { true }
+        XCTAssertTrue(stores.opened.isEmpty)
+        XCTAssertNotNil(update.toast)
+        update.toast = nil
+        checker.outcome = .success(UpdateFixtures.force)
+        update.routeGoStore { true }
+        XCTAssertEqual(update.ui.status, .belowMin, "交给强更页")
+        XCTAssertTrue(stores.opened.isEmpty)
+        XCTAssertNil(update.toast)
+    }
+}

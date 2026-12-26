@@ -56,7 +56,7 @@ final class AppUpdate: ObservableObject {
     private(set) var checkStartedAt: Int64?
     private var requestInFlight = false
     /// 检查请求结束后要做的事（【去更新】/【重试】的再选店）；请求已在进行时排在这里，不另发。
-    private var afterRequest: [() -> Void] = []
+    private var afterRequest: [(UpdateCheckOutcome) -> Void] = []
     /// 用户点了【去更新】但没有商店可去（或打开失败）；下一次检查有结果时清掉、重新核对。
     private var storeChoiceFailed = false
 
@@ -138,7 +138,7 @@ final class AppUpdate: ObservableObject {
 
     /// 发一次检查请求（同一时刻只有一个）；结果交给 Gate。`then` 在结果投递后调用一次；
     /// 已有请求在进行时不另发，`then` 跟着那一次的结果。`then` 里不得再进检查入口（R1-04：检查器可能同步回调）。
-    private func request(then: (() -> Void)? = nil) {
+    private func request(then: ((UpdateCheckOutcome) -> Void)? = nil) {
         if let then {
             afterRequest.append(then)
         }
@@ -161,8 +161,27 @@ final class AppUpdate: ObservableObject {
             let waiting = afterRequest
             afterRequest = []
             for next in waiting {
-                next()
+                next(outcome)
             }
+        }
+    }
+
+    /// 用户主动点了未知路由的更新按钮。复用在途检查，只按本次核实的推荐版本外跳。
+    /// 返回、切换页面、撤回同意后不再打开商店。强更由 Router 接管，避免强更页与这里重复打开。
+    func routeGoStore(isCurrent: @escaping @MainActor () -> Bool) {
+        guard isCurrent(), !ui.working else { return }
+        guard canCheck else {
+            toast = CouliToastMessage(DefaultTexts.text("app_update.unavailable") ?? "")
+            return
+        }
+        setWorking(true)
+        request { [weak self] outcome in
+            guard let self, canCheck, isCurrent(), ui.status != .belowMin else { return }
+            guard case .success = outcome, ui.status == .belowRecommended else {
+                toast = CouliToastMessage(DefaultTexts.text("app_update.unavailable") ?? "")
+                return
+            }
+            promptGoStore()
         }
     }
 
@@ -193,7 +212,7 @@ final class AppUpdate: ObservableObject {
             return
         }
         setWorking(true)
-        request { [weak self] in
+        request { [weak self] _ in
             self?.pickAfterCheck()
         }
     }

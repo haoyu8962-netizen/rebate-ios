@@ -42,7 +42,14 @@ final class DeepLinkSmokeTests: XCTestCase {
     func testUnknownRouteShowsUpgradePrompt() throws {
         let app = try launchAndOpen("couli-debug://r/NoSuchRoute")
         XCTAssertTrue(app.descendants(matching: .any)["route.upgradePrompt"].waitForExistence(timeout: 15))
+        let update = app.buttons["route.goStore"]
+        XCTAssertTrue(update.waitForExistence(timeout: 5))
+        XCTAssertTrue(update.isHittable)
+        XCTAssertFalse(placeholder(app, "NoSuchRoute").exists)
         save(app, "03-deeplink-unknown-route-upgrade-prompt")
+        update.tap()
+        let unavailable = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "暂时无法更新"))
+        XCTAssertTrue(unavailable.firstMatch.waitForExistence(timeout: 5), "无可用更新时给反馈")
     }
 
     private func placeholder(_ app: XCUIApplication, _ route: String) -> XCUIElement {

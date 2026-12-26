@@ -83,26 +83,41 @@ enum RouteViewRegistry {
             } else if let builder = builders[route] {
                 builder(destination)
             } else {
-                UpgradePromptView()
+                UpgradePromptView(destinationID: destination.id)
             }
         } else {
-            UpgradePromptView()
+            UpgradePromptView(destinationID: destination.id)
         }
     }
 }
 
 /// 升级提示页（未知路由、since 未发布或高于本端版本）。routes.json 没有它的路由名（rule-gaps G03）。
-/// TODO(N-14): 契约补升级提示的路由名与文案键后替换；暂用强更页的「去更新」文案。
 private struct UpgradePromptView: View {
+    let destinationID: UUID
+    @EnvironmentObject private var update: AppUpdate
+    @EnvironmentObject private var router: Router
+
     var body: some View {
         VStack(spacing: CouliSpacing.s4) {
-            Text(verbatim: DefaultTexts.text("app_update.go_store") ?? "")
+            Text(verbatim: UpdateDraftTexts.subtitle)
                 .couliFont(.title)
+                .multilineTextAlignment(.center)
                 .foregroundColor(CouliColor.textPrimary)
+            CouliButton(
+                DefaultTexts.text("app_update.go_store") ?? "",
+                isLoading: update.ui.working,
+                fillsWidth: true
+            ) {
+                update.routeGoStore { [weak router, destinationID] in
+                    router?.path.last?.id == destinationID
+                }
+            }
+            .accessibilityIdentifier("route.goStore")
         }
         .padding(CouliSpacing.s6)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(CouliColor.backgroundCanvas.ignoresSafeArea())
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("route.upgradePrompt")
     }
 }
