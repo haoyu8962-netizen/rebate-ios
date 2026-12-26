@@ -92,6 +92,12 @@ public enum ProductCardMapper {
         )
     }
 
+    /// 分享报价没有购买者的返利、优惠归因或 cta。只展示可核实的价格信息。
+    public static func linkPrice(_ card: [String: Any]) -> PriceTagContent? {
+        guard !priceUnavailable(card), let platform = card["platform"] as? String else { return nil }
+        return priceTag(card, platform: platform, unavailable: false)
+    }
+
     private static func priceTag(_ card: [String: Any], platform: String, unavailable: Bool) -> PriceTagContent {
         let presale = bool(card["is_presale"]) == true
         if !unavailable, let priceFen = int64(card["price_fen"]), let couponFen = int64(card["coupon_fen"]),

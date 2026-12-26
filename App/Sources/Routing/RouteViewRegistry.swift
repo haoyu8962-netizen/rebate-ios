@@ -42,6 +42,7 @@ enum RouteViewRegistry {
             "ProductDetail": { AnyView(ProductDetailRouteView(destination: $0)) },
             // APP-13s：分享商品页（Features/Product）。契约 since.ios 仍为 null：守卫照常给升级提示；Debug 的路由可用性覆盖
             // （-CouliRouteAvailable ProductShare）打开后才放行。
+            "LinkLanding": { AnyView(LinkLandingRouteView(destination: $0)) },
             "ShareHub": { AnyView(ShareHubRouteView(destination: $0)) },
             DiscoveryFeed.ranking: { AnyView(DiscoveryRouteView(destination: $0)) },
             DiscoveryFeed.favorites: { AnyView(DiscoveryRouteView(destination: $0)) },

@@ -122,6 +122,12 @@ extension OpenPurchaseController {
         origin: String? = nil
     ) {
         guard !handledShopError(code, attempt: attempt, trace: traceId) else { return }
+        if let onLinkInvalid, let reason = LinkLanding.InvalidReason(code: code, reason: TJSON.string(data["reason"])) {
+            ready = nil
+            revokePermit()
+            onLinkInvalid(reason)
+            return
+        }
         if code == 30141 || code == 30148 || code == 30121 {
             stopProduct(attempt, code: code)
             return
@@ -280,6 +286,11 @@ extension OpenPurchaseController {
     func patchCard(_ attempt: PurchaseAttempt, _ data: TradeObject) {
         let before = latestCard(attempt)
         cardBeforeResponse = attempt.card
+        if onLinkInvalid != nil {
+            // 不从 /products 补本人的返利或改走另一个 link，也不将好友的报价写进自己的商品会话。
+            updateCard(attempt) { LinkLanding.displayCard(CardPatch.apply($0, data)) }
+            return
+        }
         // 同键重放得到相同结果：卡片不变（只换取价时间），不加版本、不发新补齐，进行中的补齐照常落下（共性第 33 条）
         guard CardPatch.changes(before, data) else {
             updateCard(attempt, bump: false) { CardPatch.apply($0, data) }

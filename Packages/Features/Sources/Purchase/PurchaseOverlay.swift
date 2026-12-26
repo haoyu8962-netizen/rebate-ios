@@ -167,9 +167,13 @@ public struct PurchaseOverlay: ViewModifier {
 public enum PurchaseOverlayHost: Sendable {
     case detail
     case search
+    case linkLanding
 
     /// 这一页实际显示的文案键。
     func displayKey(_ key: String) -> String {
+        if self == .linkLanding, key == PurchaseTextKeys.notInstalledCopied {
+            return "link_landing.copied"
+        }
         if self == .search, key == PurchaseTextKeys.notInstalledTpwdCopied {
             return PurchaseTextKeys.notInstalledCopied
         }

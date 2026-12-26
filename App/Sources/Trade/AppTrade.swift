@@ -11,19 +11,11 @@ import Router
 import Trade
 import TradeJump
 
-/// 本页面打开的路由名（routes.json；TradeWiringTests 逐个核对）。
-enum AppTradeRoutes {
-    static let authManage = "AuthManage"
-    static let login = "Login"
-    static let search = "Search"
-    static let help = "Help"
-    static let all = [authManage, login, search, help]
-}
-
 /// APP-06b。为各发起页装配购买、授权与跳转服务；按导航栈和场景前后台控制购买待办的恢复（03 §4.5）。
 @MainActor
 final class AppTrade {
     let products = ProductSession()
+    let linkReadGate = RetryAfterGate()
     let counter = AuthSheetCounter()
     let overrides: PlatformStatusOverrides
     /// 外跳端口：Release 只有系统实现 `AppJumpPorts`；Debug / Staging 在假服务打开时包一层 `DebugJumpPorts`（共性第 42 条）。
@@ -147,6 +139,7 @@ final class AppTrade {
     /// 授权会话挂着时比较授权上下文固定的请求归属，不是当前的就作废这次授权（D10-3931 ③）。
     private func ownershipMayHaveChanged() {
         products.clear()
+        linkReadGate.reset()
         for page in pages.values {
             page.manage?.sessionChanged()
             page.purchase?.sessionChanged()
@@ -264,7 +257,7 @@ final class AppTrade {
 extension AppTrade {
     // MARK: - 前后台
 
-    /// 这个发起页此刻在前台（场景在前台且它是导航栈顶）。
+    /// 场景在前台且它是导航栈顶。
     func isPageVisible(_ id: UUID) -> Bool {
         pages[id]?.visible == true
     }

@@ -92,6 +92,9 @@ public enum CouliScrim {
 /// 设计稿（GUIDE §3、§6、§7）规定、但锁定令牌（v0.5.1）里还没有的尺寸，写字面值集中在这里，组件不散写数字。
 /// 待 DSX-02 令牌 v0.6.0 补上（tag padding、image frame、sheet handle）后由 DSX-120 改读令牌。
 public enum CouliPendingTokenMetric {
+    /// LinkLanding-v2 与 LinkLandingOwner-v2 的分享商品图。等待补充 image.link-hero 令牌。
+    public static let linkHeroHeight: CGFloat = 240
+
     /// 胶囊标签上下内边距（GUIDE §7.2.1 返利标签 padding 2px 8px）。
     public static let tagPaddingVertical: CGFloat = 2
     /// 网格卡图片高宽比（GUIDE §6「157×132 网格卡」）。

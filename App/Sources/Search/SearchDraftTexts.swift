@@ -98,6 +98,13 @@ enum SearchDraftTexts {
         "feedback.refresh": "重新获取报价",
         "feedback.close": "关闭",
         "product.title": "商品详情",
+        // BR-TEXT-14 表 C，D-26 的时间与两种失效原因。标题取 LinkLandingOwner-v2。
+        "link_landing.title": "商品",
+        "link_landing.install": "请先安装{platform_name}",
+        "link_landing.copied": "链接已复制",
+        "link_landing.quoted_at": "这是 {time} 的价格，点购买时会重新核对",
+        "link_landing.invalid_reason.not_found": "没有找到这条链接对应的商品",
+        "link_landing.invalid_reason.sharer_auth_invalid": "分享者的链接已不能使用，请联系分享者重新分享",
         "product.back": "返回",
         "product.ask_ai": "问问 AI",
         "product.image": "商品图片，{title}",

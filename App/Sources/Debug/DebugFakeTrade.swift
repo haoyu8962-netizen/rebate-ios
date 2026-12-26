@@ -98,6 +98,9 @@ enum DebugFakeTrade {
     // MARK: - 回答
 
     static func answer(path: String, query: [String: String], request: URLRequest, body: [String: Any]) -> Answer? {
+        if let page = DebugLinkLanding.answer(path: path, request: request) {
+            return page
+        }
         if path.hasPrefix("/v1/products/"), path.hasSuffix("/shop/open") {
             return shop(request, body: body)
         }

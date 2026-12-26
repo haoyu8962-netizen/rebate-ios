@@ -180,7 +180,7 @@ extension OpenPurchaseController {
             interrupt = "timeout"
             state.phase = .timeout
         }
-        let call = attempt.apiCall
+        let call = callForPurchase(attempt)
         Task { @MainActor [weak self] in
             guard let self else { return }
             // open 首发与超时重试都带固定的请求归属：排队到网络层之前换号，网络层比较拒绝、零发送（第五次修复 RC-06 残余）

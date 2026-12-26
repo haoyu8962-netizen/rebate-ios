@@ -51,6 +51,8 @@ public final class OpenPurchaseController: ObservableObject {
     public var productCurrent: (@MainActor (TradeObject) -> Bool)?
     public var onProductStop: (@MainActor (TradeObject, Int) -> Void)?
     public var onRecheck: (@MainActor (TradeObject) -> Void)?
+    /// 只在链接落地页设置。失效链接不重新转链，分享者授权失效不要求买家代办。
+    public var onLinkInvalid: (@MainActor (LinkLanding.InvalidReason) -> Void)?
     /// 进入店铺需仍在原详情，且最新报价仍允许该店铺转链。默认不可用。
     public var shopCurrent: (@MainActor (ProductShop.Entry) -> Bool)?
 
