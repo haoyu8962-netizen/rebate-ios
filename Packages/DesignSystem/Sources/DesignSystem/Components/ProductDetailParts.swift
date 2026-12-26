@@ -87,8 +87,7 @@ struct ProductGrayscale: ViewModifier {
 
 // MARK: - 价格大卡
 
-/// 商品详情价格大卡（GUIDE §7.2「商品详情」，画板 Product-v2）：口径词 14 + 主价 34/700 → 副行 12（券前 · 券 / 无券）→
-/// 紧挨其下大号返利标签（+ 区间「以结算为准」）与「预估返后 · 取价」（两者间距 8）→ 优惠标签 → 分隔线 → 来源 + 标题 17/600 → 店铺。
+/// 商品详情主卡。券明细与价格说明由业务层提供，常规报价不在正文重复券前价、预估返后与取价时间。
 /// - `rebateOverride`：比价无返利原因行（ProductPriceCompareCancelled-v2）放在返利标签的位置、替代返利标签。
 /// - `offShelfLabel`：下架原位置灰（ProductOffShelf-v3）：卡顶灰胶囊、标题与店铺次要色，价格 / 返利 / 预估返后 / 取价 /
 ///   优惠标签 / 分隔线全部不显示；读屏卡片读「商品已下架，{平台}，{标题}」。
@@ -101,6 +100,11 @@ public struct ProductDetailCard: View {
     private let staleNote: String?
     private let offShelfLabel: String?
     private let rebateOverride: AnyView?
+    private let coupon: AnyView?
+    private let info: AnyView?
+    @Environment(\.dynamicTypeSize) private var textSize
+    @State private var showInfo = false
+    @AccessibilityFocusState private var infoFocused: Bool
     private let width: CGFloat?
 
     public init(
@@ -110,6 +114,8 @@ public struct ProductDetailCard: View {
         staleNote: String? = nil,
         offShelfLabel: String? = nil,
         rebateOverride: AnyView? = nil,
+        coupon: AnyView? = nil,
+        info: AnyView? = nil,
         width: CGFloat? = nil
     ) {
         self.width = width
@@ -119,6 +125,8 @@ public struct ProductDetailCard: View {
         self.staleNote = staleNote
         self.offShelfLabel = offShelfLabel
         self.rebateOverride = rebateOverride
+        self.coupon = coupon
+        self.info = info
     }
 
     public var body: some View {
@@ -130,7 +138,7 @@ public struct ProductDetailCard: View {
                     priceBlock
                 }
                 rebateBlock
-                notesAndTags
+                otherTags
                 Rectangle()
                     .fill(CouliColor.borderSubtle)
                     .frame(height: CouliComponentMetric.controlBorderWidth)
@@ -149,7 +157,8 @@ public struct ProductDetailCard: View {
     private var priceBlock: some View {
         VStack(alignment: .leading, spacing: CouliSpacing.s1) {
             mainPrice
-            subLine
+            coupon
+            specifics
         }
     }
 
@@ -179,35 +188,24 @@ public struct ProductDetailCard: View {
         .accessibilityLabel(Text(verbatim: data.price.mainAccessibilityText))
     }
 
-    /// 副行：「券前 ¥x · 券 ¥y」两段各自成块（段间优先折行）；无券写「无券」；主价没有口径词（价格待补齐）时不写。
-    @ViewBuilder private var subLine: some View {
-        if !data.price.mainLabel.isEmpty {
-            if let sub = data.price.subLine {
-                let segments = sub.components(separatedBy: PriceTerms.separator)
-                let dot = PriceTerms.separator.trimmingCharacters(in: .whitespaces)
-                CouliFlowLayout(horizontalSpacing: CouliSpacing.s1, verticalSpacing: 0) {
-                    ForEach(Array(segments.enumerated()), id: \.offset) { index, segment in
-                        let parts = ProductDetailLabeledAmount.split(segment)
-                        ProductDetailLabeledAmount(
-                            label: index == 0 ? parts.label : dot + " " + parts.label,
-                            amount: parts.amount,
-                            style: .caption,
-                            probeID: index == 0 ? "product.amount.before" : "product.amount.coupon"
-                        )
-                    }
-                }
-                .foregroundColor(CouliColor.textSecondary)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text(verbatim: data.price.subLineAccessibilityText ?? sub))
-            } else {
-                Text(verbatim: PriceTerms.noCoupon)
-                    .couliFont(.caption)
-                    .foregroundColor(CouliColor.textSecondary)
+    @ViewBuilder private var specifics: some View {
+        if let label = data.price.presaleLabel {
+            CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: CouliSpacing.s1) {
+                CouliTag(label, style: .outline)
+                note(PriceTerms.presalePriceNote)
             }
+        }
+        ForEach(data.notes, id: \.self) { value in
+            note(value)
         }
     }
 
-    // MARK: 返利
+    private func note(_ value: String) -> some View {
+        Text(verbatim: value)
+            .couliFont(.footnote)
+            .foregroundColor(CouliColor.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
 
     @ViewBuilder private var rebateBlock: some View {
         if let unavailable = data.priceUnavailableText {
@@ -226,18 +224,27 @@ public struct ProductDetailCard: View {
                 } else if data.showsRebate {
                     rebateRow
                 }
-                metaRow
+                if let staleNote {
+                    let stamp = fetchedAt.map { PriceTerms.priceFetchedAt + " " + $0 + PriceTerms.separator } ?? ""
+                    note(stamp + staleNote)
+                        .accessibilityIdentifier("product.fetchedAt")
+                        .couliProbe("product.fetchedAt", role: "text", text: stamp + staleNote)
+                }
             }
         }
     }
 
     /// 返利大标签 + 区间时「以结算为准」：读屏一项、读完整句（「预估返 1.23 元到 2.34 元，以结算为准」）。
-    private var rebateRow: some View {
+    @ViewBuilder private var rebateRow: some View {
         let rebate = data.rebate.hidingAmount(data.amountHidden)
         let note = (data.rebate.kind == .range && !data.amountHidden) ? data.settlementNote : nil
         let spoken = rebate.accessibilityText + (note.map { PriceTerms.spokenPause + $0 } ?? "")
-        return CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: CouliSpacing.s1) {
-            ProductDetailRebateTag(content: rebate)
+        let row = CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: CouliSpacing.s1) {
+            ProductDetailRebateTag(content: rebate, hasInfo: info != nil && textSize.isAccessibilitySize)
+            if info != nil, !textSize.isAccessibilitySize {
+                CouliIconView(.info, size: CouliComponentMetric.iconInline, relativeTo: .footnote)
+                    .foregroundColor(CouliColor.textSecondary)
+            }
             if let note {
                 Text(verbatim: note)
                     .couliFont(.caption)
@@ -247,49 +254,27 @@ public struct ProductDetailCard: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: spoken))
-    }
-
-    /// 「预估返后 ¥… 取价 hh:mm」（12 次文字，间距 12；stale 提示接在取价后）。
-    @ViewBuilder private var metaRow: some View {
-        let estNet = data.showsRebate
-            ? EstNetLine.visibleText(data.estNet, rebate: data.rebate, amountHidden: data.amountHidden) : nil
-        let stale = staleNote.map { PriceTerms.separator + $0 } ?? ""
-        let fetched = fetchedAt.map { PriceTerms.priceFetchedAt + " " + $0 + stale }
-        if estNet != nil || fetched != nil {
-            CouliFlowLayout(horizontalSpacing: CouliSpacing.s3, verticalSpacing: CouliSpacing.s1) {
-                if let estNet {
-                    let parts = ProductDetailLabeledAmount.split(estNet)
-                    ProductDetailLabeledAmount(label: parts.label, amount: parts.amount, style: .caption,
-                                               probeID: "product.amount.estNet")
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(Text(verbatim: data.estNetAccessibility ?? estNet))
-                }
-                if let fetched {
-                    // 取价时间 + 缓存降级提示是可变长文案（共性 24，03 §10.4）：放不下一行时按可用宽度换行。
-                    Text(verbatim: fetched)
-                        .couliFont(.caption, monospacedDigits: true)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("product.fetchedAt")
-                }
+        if let info {
+            Button {
+                showInfo = true
+            } label: {
+                row.frame(minHeight: CouliHitTarget.minimum).contentShape(Rectangle())
             }
-            .foregroundColor(CouliColor.textSecondary)
-            .couliProbe("product.fetchedAt", role: "text")
+            .buttonStyle(CouliPlainButtonStyle())
+            .accessibilityLabel(Text(verbatim: spoken + PriceTerms.spokenPause + data.disclaimerButtonLabel))
+            .accessibilityIdentifier("product.info")
+            .couliProbe("product.info", role: "hit")
+            .accessibilityFocused($infoFocused)
+            .sheet(isPresented: $showInfo, onDismiss: { infoFocused = true }, content: { info })
+        } else {
+            row
         }
     }
 
-    // MARK: 说明、标签、标题
-
-    @ViewBuilder private var notesAndTags: some View {
-        let notes = (data.price.presaleLabel != nil ? [PriceTerms.presalePriceNote] : []) + data.notes
-        ForEach(notes, id: \.self) { note in
-            Text(verbatim: note)
-                .couliFont(.caption)
-                .foregroundColor(CouliColor.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        if !data.allTags.isEmpty {
-            TagRow(tags: data.allTags)
-                .couliProbe("product.benefitTags", role: "tags")
+    @ViewBuilder private var otherTags: some View {
+        let tags = data.tags.filter { $0.text != PriceTerms.hasCoupon && $0.text != PriceTerms.noCoupon }
+        if !tags.isEmpty {
+            TagRow(tags: tags).couliProbe("product.benefitTags", role: "tags")
         }
     }
 

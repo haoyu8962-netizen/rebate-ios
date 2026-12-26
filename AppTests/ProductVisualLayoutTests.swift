@@ -42,11 +42,17 @@ final class ProductVisualLayoutTests: ProductVisualTestCase {
 
     func testOffShelfHidesEveryAmountBenefitAndDisclaimerButKeepsTitle() async throws {
         let normal = try await open("tb_coupon_range").0
-        for id in ["product.card", "product.amount.price", "product.amount.before", "product.amount.coupon",
-                   "product.amount.rebate.min", "product.amount.rebate.max", "product.amount.estNet",
-                   "product.rebateTag", "product.benefitTags", "product.disclaimer", "product.title"] {
+        // #24 test-change：BR-PRICE-04/09、B4-02。券前价移入明细，正常正文不再出现预估返后价或重复标签。
+        for id in ["product.card", "product.amount.price", "product.coupon",
+                   "product.amount.rebate.min", "product.amount.rebate.max",
+                   "product.rebateTag", "product.info", "product.title"] {
             XCTAssertNotNil(normal.probes[id], "正常态必须上报 \(id)（下架隐藏断言的前提）")
         }
+        for id in ["product.amount.before", "product.amount.coupon", "product.amount.estNet", "product.benefitTags",
+                   "product.fetchedAt", "product.disclaimer"] {
+            XCTAssertNil(normal.probes[id], "正常态不重复显示 \(id)")
+        }
+        XCTAssertEqual(normal.probes["product.coupon"]?.text, "¥10 券")
         XCTAssertNil(normal.probes["product.offShelf"], "正常态没有「商品已下架」胶囊")
 
         let source = try ProductVisualCards.card("tb_off_shelf")
@@ -64,6 +70,8 @@ final class ProductVisualLayoutTests: ProductVisualTestCase {
             "product.benefitTags",
             "product.disclaimer",
             "product.compareReason",
+            "product.coupon",
+            "product.info",
         ] {
             XCTAssertNil(page.probes[id], "下架不显示 \(id)（金额、返利、预估返后、优惠标签、口径块整块不显示）")
         }
@@ -145,14 +153,19 @@ final class ProductVisualLayoutTests: ProductVisualTestCase {
     func testDisclaimerLinesUseInfoAndCreditLineDrawsClock() async throws {
         for (id, dark, count) in [("tb_coupon_range", false, 2), ("jd_no_coupon_single", false, 3),
                                   ("tb_coupon_range", true, 2)] {
-            let (page, image) = try await open(id, canvas: .init(dark: dark))
-            let icons = page.probes.ids(prefix: "product.disclaimer.icon.")
+            // #24 test-change：第 4 批详情将口径块移入点击弹出的面板，沿用原有颜色和图标像素判据。
+            let page = try await open(id, canvas: .init(dark: dark)).0
+            XCTAssertNil(page.probes["product.disclaimer"])
+            XCTAssertGreaterThanOrEqual(try page.probes.rect("product.info").height, 44)
+            let (image, probes) = try await disclosure(id, dark: dark)
+            let icons = probes.ids(prefix: "product.disclaimer.icon.")
             XCTAssertEqual(icons.count, count, "\(id)：口径块每行左侧一个图标（price_basis…+ 入账说明）")
             guard icons.count == count else { continue }
             let pixels = ProductVisualPixels(image)
             let background = ProductVisualPixels.RGB(CouliColor.backgroundMuted, dark: dark)
-            for (index, icon) in icons.enumerated() {
-                let rect = try page.probes.rect(icon)
+            // 临时面板在取参考图前已关闭；先成组保留这一次渲染的实测坐标。
+            let frames = try icons.map { try probes.rect($0) }
+            for (index, rect) in frames.enumerated() {
                 assertNear(rect.width, 16, 1, "\(id)：口径行图标 16")
                 let actual = ProductVisualIconProbe.ink(pixels, in: rect, background: background)
                 let refs = await ProductVisualIconProbe.references(size: rect.size, dark: dark)
@@ -169,8 +182,19 @@ final class ProductVisualLayoutTests: ProductVisualTestCase {
 
     func testZeroRebateKeepsPriceBasisLineButNoCreditLine() async throws {
         let page = try await open("tb_rebate_gone").0
-        XCTAssertNotNil(page.probes["product.disclaimer"], "零返利仍常驻口径句（BR-PRICE-03 详情常驻全文）")
-        XCTAssertEqual(page.probes.ids(prefix: "product.disclaimer.icon.").count, 1,
+        XCTAssertNil(page.probes["product.disclaimer"])
+        let (_, probes) = try await disclosure("tb_rebate_gone", dark: false)
+        XCTAssertEqual(probes.ids(prefix: "product.disclaimer.icon.").count, 1,
                        "零返利不显示入账说明（APP-06a 入账规则优先于画板样例，fixture notes）")
+    }
+
+    private func disclosure(_ id: String, dark: Bool) async throws -> (UIImage, ProductVisualProbes) {
+        let card = try ProductVisualCards.screenshotCard(id)
+        let texts = AppSearchTexts()
+        let mapped = ProductCardMapper.map(card, texts: texts.text)
+        let lines = ProductDisclaimers.details(mapped, priceUnavailable: ProductCardMapper.priceUnavailable(card),
+                                               settle: texts.text("product.settle_note"))
+        return await ProductVisualRender.standalone(ProductDetailDisclaimer(lines: lines),
+                                                    size: CGSize(width: 358, height: 300), dark: dark)
     }
 }

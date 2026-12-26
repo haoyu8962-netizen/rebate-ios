@@ -8,8 +8,7 @@ final class ProductVisualAccessibilityUITests: XCTestCase, ProductVisualUITest {
         continueAfterFailure = false
     }
 
-    /// §4.2：返回 → 标题 → 头图 → 价格 → 券前 → 预估返（含「以结算为准」整句）→ 预估返后、取价 → 优惠标签 → 来源 + 标题（一项）
-    /// → 店铺 → 说明区 → 问问 AI → 主按钮；固定底栏排在内容之后。
+    /// #24 test-change：F-PROD-05、B4-02。优惠明细与价格说明分别用两个入口，读屏按主卡顺序。
     func testReadingOrderFollowsArtboard() throws {
         let app = try launchProduct(visualCard("tb_coupon_range"))
         let items = try readingOrder(app)
@@ -19,28 +18,21 @@ final class ProductVisualAccessibilityUITests: XCTestCase, ProductVisualUITest {
             ("导航标题", { $0.label == "商品详情" }),
             ("头图", { $0.type == .image && $0.label.hasPrefix("商品图片，") }),
             ("价格", { $0.label.contains("46.78") }),
-            ("券前", { $0.label.contains("56.78") }),
-            ("预估返", { $0.label.contains("预估返") && $0.label.contains("1.23") }),
-            ("预估返后", { $0.label.contains("45.55") }),
-            ("取价", { $0.label.contains("取价") }),
-            ("优惠标签", { $0.label == "有券" }),
+            ("券明细", { $0.id == "product.coupon" && $0.label.contains("10 元") }),
+            ("预估返", { $0.id == "product.info" && $0.label.contains("预估返") && $0.label.contains("1.23") }),
             ("来源 + 标题", { $0.label.contains("全脂纯牛奶") && !$0.label.hasPrefix("商品图片") }),
             ("店铺", { $0.label.contains("乳品生活旗舰店") }),
-            ("说明区", { $0.label.contains("确认收货后随联盟月度结算入账") }),
             ("问问 AI", { $0.type == .button && $0.label.contains("问问 AI") }),
             ("主按钮", { $0.id == "product.buy" }),
         ]
+        for hidden in ["56.78", "45.55", "取价", "确认收货后随联盟月度结算入账"] {
+            XCTAssertFalse(items.contains { $0.label.contains(hidden) }, "额外说明只在点开时出现")
+        }
         var previous = -1
         var previousName = ""
         for (name, match) in steps {
             let index = try XCTUnwrap(items.firstIndex(where: match), "读屏树里找不到「\(name)」")
-            // 价格与券前、预估返后与取价允许合并为一项（同一元素）；其余必须严格在后
-            let mergeable = (previousName == "价格" && name == "券前") || (previousName == "预估返后" && name == "取价")
-            if mergeable {
-                XCTAssertGreaterThanOrEqual(index, previous, "「\(name)」不能读在「\(previousName)」之前")
-            } else {
-                XCTAssertGreaterThan(index, previous, "「\(name)」应在「\(previousName)」之后")
-            }
+            XCTAssertGreaterThan(index, previous, "「\(name)」应在「\(previousName)」之后")
             previous = index
             previousName = name
         }
@@ -121,11 +113,24 @@ final class ProductVisualAccessibilityUITests: XCTestCase, ProductVisualUITest {
             "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
             "-CouliDebugLayoutWidth", "320",
         ])
-        let disclaimer = node(app, "product.disclaimer")
-        for _ in 0..<12 where !(disclaimer.exists && disclaimer.isHittable) {
+        let info = node(app, "product.info")
+        // 说明已在卡片中部。用限速短拖动，避免整屏惯性滑动直接跳过入口。
+        let upper = app.coordinate(withNormalizedOffset: CGVector(dx: 0.58, dy: 0.33))
+        let lower = app.coordinate(withNormalizedOffset: CGVector(dx: 0.58, dy: 0.59))
+        for _ in 0..<8 where !info.isHittable {
+            let goBack = info.frame.midY < app.frame.midY
+            let (start, end) = goBack ? (upper, lower) : (lower, upper)
+            start.press(forDuration: 0.06, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.16)
+        }
+        XCTAssertTrue(info.isHittable, app.debugDescription)
+        info.tap()
+        XCTAssertTrue(node(app, "product.disclaimer").waitForExistence(timeout: 6))
+        node(app, "product.info.done").tap()
+        let last = node(app, "product.feedback")
+        for _ in 0..<12 where !last.isHittable {
             app.swipeUp()
         }
-        XCTAssertTrue(disclaimer.exists && disclaimer.isHittable, "200% 下滚不到说明区")
+        XCTAssertTrue(last.isHittable, "200% 下可滚到末尾反馈入口")
         let buy = node(app, "product.buy")
         XCTAssertTrue(buy.isHittable, "主按钮被遮住")
         XCTAssertTrue(app.frame.contains(buy.frame), "主按钮在屏幕内")

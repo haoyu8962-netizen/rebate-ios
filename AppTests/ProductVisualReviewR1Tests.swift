@@ -16,7 +16,10 @@ final class ProductVisualReviewR1Tests: ProductVisualTestCase {
         ]
         for canvas in cases {
             let name = "比价行@\(Int(canvas.width))/\(canvas.size)"
-            let page = try await open("pdd_price_compare", statuses: ["pdd": "on"], canvas: canvas).0
+            // #24 test-change：BR-PRICE-11 仅降级态有取价时间。用带时效提示的卡保持原来的碰撞检查。
+            var card = try ProductVisualCards.screenshotCard("pdd_price_compare")
+            card["stale"] = true
+            let page = try await open(card: card, statuses: ["pdd": "on"], canvas: canvas).0
             let row = try page.probes.rect("product.compareReason")
             let capsule = try page.probes.rect("product.compareReason.capsule")
             let label = try page.probes.rect("product.similar.label")
@@ -71,7 +74,9 @@ final class ProductVisualReviewR1Tests: ProductVisualTestCase {
         let page = try await open("pdd_amount_unknown_priced", statuses: ["pdd": "on"]).0
         XCTAssertTrue(page.probes.records.values.filter { $0.role == "amount-part" }.isEmpty,
                       "金额未知：不显示任何价格与返利金额（价格字段有值也不显示，不补 0、不推算）")
-        for id in ["product.card", "product.rebateTag", "product.title", "product.disclaimer"] {
+        XCTAssertNil(page.probes["product.coupon"], "金额未知时不显示券标签")
+        XCTAssertNil(page.probes["product.disclaimer"], "B4-02 说明点开才出现")
+        for id in ["product.card", "product.rebateTag", "product.title", "product.info"] {
             XCTAssertNotNil(page.probes[id], "金额未知：仍显示 \(id)（返利位写「可返利，金额以订单为准」）")
         }
         let button = try XCTUnwrap(page.probes["product.buy.label"], "缺 product.buy.label")

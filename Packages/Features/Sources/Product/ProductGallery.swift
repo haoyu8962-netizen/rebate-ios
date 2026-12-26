@@ -166,7 +166,8 @@ private struct ProductGalleryImage: View {
         .couliFont(.footnote)
         .padding(.vertical, CouliSpacing.s1)
         .padding(.horizontal, CouliSpacing.s2)
-        .background(CouliColor.backgroundSurface, in: RoundedRectangle(cornerRadius: CouliRadius.small))
+        .background(phase == .failed ? Color.clear : CouliColor.backgroundSurface,
+                    in: RoundedRectangle(cornerRadius: CouliRadius.small))
     }
 
     private func activate() {

@@ -114,21 +114,17 @@ final class ProductVisualAdaptTests: ProductVisualTestCase {
             let page = try await open(id, canvas: .init(width: width, size: .accessibility3)).0
             let card = try page.probes.rect("product.card")
             let parts = page.probes.records.values.filter { $0.role == "amount-part" }
-            let expected = id == "long_amount"
-                ? [
-                    "product.amount.price",
-                    "product.amount.rebate.min",
-                    "product.amount.rebate.max",
-                    "product.amount.estNet",
-                ]
-                : [
-                    "product.amount.price",
-                    "product.amount.before",
-                    "product.amount.coupon",
-                    "product.amount.rebate.min",
-                    "product.amount.rebate.max",
-                    "product.amount.estNet",
-                ]
+            // #24 test-change：F-PROD-05、B4-02。主卡只放主价和预估返，券前与抵扣的同一组测量移到优惠明细。
+            let expected = ["product.amount.price", "product.amount.rebate.min", "product.amount.rebate.max"]
+            XCTAssertNil(page.probes["product.amount.estNet"])
+            XCTAssertNil(page.probes["product.amount.before"])
+            XCTAssertNil(page.probes["product.amount.coupon"])
+            if id == "tb_coupon_range" {
+                let coupon = try XCTUnwrap(page.probes["product.coupon"])
+                XCTAssertEqual(coupon.text, "¥10 券")
+                assertInside(coupon.rect, card, "券入口在卡内")
+                XCTAssertGreaterThanOrEqual(coupon.rect.height, 44)
+            }
             XCTAssertEqual(Set(parts.map(\.id)).intersection(expected).count, expected.count,
                            "\(id)@\(width)：金额段都要上报（\(expected)），实际 \(parts.map(\.id).sorted())")
             for part in parts {
@@ -217,5 +213,37 @@ final class ProductVisualAdaptTests: ProductVisualTestCase {
             }
         }
         return result
+    }
+}
+
+extension ProductVisualAdaptTests {
+    // #24 test-change：优惠明细为独立面板，使用相同的金额自然宽度、字号、包围框与不重叠判据。
+    func testCouponPanelKeepsEveryAmountAndMinusAtLargeSize() async throws {
+        for width in [CGFloat(390), 320] {
+            let body = VStack(spacing: CouliSpacing.s4) {
+                ProductCouponLine(name: "拼单券前价", amount: 5678, key: "pre_coupon")
+                ProductCouponLine(name: "优惠券", amount: -1000, key: "coupon")
+                ProductCouponLine(name: "拼单券后价", amount: 4678, key: "final")
+            }
+            .padding(.horizontal, CouliSpacing.s4)
+            .environment(\.dynamicTypeSize, .accessibility3)
+            let canvas = CGSize(width: width, height: 610)
+            let (_, probes) = await ProductVisualRender.standalone(body, size: canvas)
+            let parts = probes.records.values.filter { $0.role == "amount-part" }
+            XCTAssertEqual(parts.count, 3)
+            for (key, expected) in [("pre_coupon", "¥56.78"), ("coupon", "-¥10"), ("final", "¥46.78")] {
+                let part = try XCTUnwrap(probes["product.coupon.amount." + key])
+                let row = try probes.rect("product.coupon.row." + key)
+                XCTAssertEqual(part.text, expected)
+                XCTAssertGreaterThan(part.naturalWidth, 0)
+                XCTAssertGreaterThanOrEqual(part.rect.width, part.naturalWidth - 0.5)
+                XCTAssertGreaterThan(part.fontSize, part.baseFontSize)
+                assertInside(part.rect, row, "大字号 \(expected) 不超出 \(key) 行")
+                assertInside(row, CGRect(origin: .zero, size: canvas), "明细行不出屏")
+            }
+            for (lhs, rhs) in pairs(parts) {
+                assertDisjoint(lhs.rect, rhs.rect, "\(lhs.id) 与 \(rhs.id) 不重叠")
+            }
+        }
     }
 }

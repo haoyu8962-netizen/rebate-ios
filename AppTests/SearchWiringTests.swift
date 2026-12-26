@@ -362,6 +362,10 @@ extension SearchWiringTests {
 
 extension SearchWiringTests {
     func testFeedbackUsesDefaultOnAndRespectsStrictRemoteFlag() {
+        XCTAssertTrue(AppSearch.detailFlag("jd_plus_note", features: nil))
+        XCTAssertFalse(AppSearch.detailFlag("jd_plus_note", features: #"{"flags":{"jd_plus_note":false}}"#))
+        XCTAssertTrue(AppSearch.detailFlag("jd_plus_note", features: #"{"flags":{"product_feedback":false}}"#))
+        XCTAssertFalse(AppSearch.detailFlag("jd_plus_note", features: #"{"flags":{"jd_plus_note":"false"}}"#))
         XCTAssertTrue(AppSearch.feedbackEnabled(features: nil))
         XCTAssertTrue(AppSearch.feedbackEnabled(features: "{}"))
         XCTAssertTrue(AppSearch.feedbackEnabled(features: #"{"flags":{"product_feedback":true}}"#))

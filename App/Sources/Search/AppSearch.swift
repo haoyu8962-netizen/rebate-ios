@@ -224,6 +224,7 @@ final class AppSearch: ObservableObject {
             controller.startSeeded(seed)
         }
         let page = ProductPageConfig(controller: controller, texts: texts)
+        page.showJDPlus = Self.detailFlag("jd_plus_note", features: config.store.value(key: "features"))
         page.priceTrend = trend
         page.feedback = feedback
         page.gallery = ProductGallerySource(texts: AppShareTexts(), fetch: { try await ShareImageDownload.fetch($0) })
@@ -276,13 +277,17 @@ extension AppSearch {
 
     /// 缺省开启，服务端明确关停时隐藏入口并作废打开的反馈。
     static func feedbackEnabled(features: String?) -> Bool {
+        detailFlag("product_feedback", features: features)
+    }
+
+    static func detailFlag(_ name: String, features: String?) -> Bool {
         guard let features else { return true }
         guard let raw = try? JSONSerialization.jsonObject(with: Data(features.utf8)) as? [String: Any] else {
             return false
         }
         guard let values = raw["flags"] else { return true }
         guard let flags = values as? [String: Any] else { return false }
-        guard let value = flags["product_feedback"] else { return true }
+        guard let value = flags[name] else { return true }
         guard let flag = value as? NSNumber, CFGetTypeID(flag) == CFBooleanGetTypeID() else { return false }
         return flag.boolValue
     }

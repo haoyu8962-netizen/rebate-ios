@@ -60,6 +60,7 @@ public final class ProductPageConfig: ObservableObject {
     public var priceTrend: PriceTrendController?
     public var feedback: ProductFeedbackController?
     public var gallery: ProductGallerySource?
+    public var showJDPlus = true
     public var favoriteEntry: (([String: Any]) -> AnyView?)?
 
     public init(controller: ProductDetailController, texts: SearchTexts) {
@@ -146,6 +147,9 @@ public struct ProductDetailScreen: View {
         mapping.data = ProductCardMapper.applyPurchaseStatus(
             mapping.data, statusRaw: controller.snapshot.purchase.rawValue, texts: texts.text
         )
+        if config.showJDPlus, product["platform"] as? String == "jd" {
+            mapping.data.notes.append(texts.text("jd.plus_note"))
+        }
         let offShelf = product["availability"] as? String == ProductKeys.offShelfAvailability
         return VStack(spacing: 0) {
             ScrollView {
@@ -180,7 +184,8 @@ public struct ProductDetailScreen: View {
         // BR-TEXT-17：ad_label 非 null 原样角标（G-D04；空串按无，不 trim）。
         let adLabel = (product["ad_label"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         let compare = !offShelf && product["no_rebate_cause"] as? String == "price_compare"
-        let lines = disclaimerLines(mapping, view: view)
+        let lines = ProductDisclaimers.details(mapping, priceUnavailable: view.priceUnavailable,
+                                               settle: texts.text(ProductKeys.settleNote))
         return VStack(alignment: .leading, spacing: CouliSpacing.s3) {
             // 契约 image（共性 22）：完整显示（contain），加载中、为空、失败时显示占位底。
             ProductGallery(product: product, title: title, adLabel: adLabel, disabled: offShelf, config: config)
@@ -191,6 +196,10 @@ public struct ProductDetailScreen: View {
                 staleNote: view.stale ? texts.text(ProductKeys.priceStale) : nil,
                 offShelfLabel: offShelf ? texts.text("error.\(ProductKeys.offShelfCode)") : nil,
                 rebateOverride: compare ? AnyView(compareReason(product)) : nil,
+                coupon: ProductCoupon(product).map {
+                    AnyView(ProductCouponEntry(coupon: $0, data: mapping.data, texts: texts))
+                },
+                info: lines.isEmpty ? nil : AnyView(ProductInfoPanel(lines: lines, texts: texts)),
                 width: cardWidth
             )
             // 容器保留子元素（读屏各项不变），标识只给容器，不覆盖内部「平台 + 商品名」的 product.title。
@@ -203,10 +212,6 @@ public struct ProductDetailScreen: View {
             }
             if !offShelf, let feedback = config.feedback {
                 ProductFeedbackEntry(controller: feedback, texts: texts)
-            }
-            if !offShelf, !lines.isEmpty {
-                ProductDetailDisclaimer(lines: lines)
-                    .accessibilityIdentifier("product.disclaimer")
             }
         }
         .frame(maxWidth: ProductLayout.maxContentWidth)
@@ -226,18 +231,6 @@ public struct ProductDetailScreen: View {
         ) {
             config.onSimilar(product)
         }
-    }
-
-    /// 口径说明框：disclaimer_keys 的句子 + 入账说明（共性 15，BR-TEXT-04、F-PROD-05：设计稿 Product 第二行「确认收货后随联盟
-    /// 月度结算入账」）。入账说明按入账规则（`ProductCardMapper.showsSettleNote`）：这张卡不返利（暂无返利）或价格不可用时
-    /// 不显示；平台购买状态 not_launched 只隐藏金额，不影响这句（R3F-04，共性 34）。
-    private func disclaimerLines(_ mapping: ProductCardMapping, view: ProductDetailView) -> [DisclaimerFooter.Line] {
-        var lines = mapping.disclaimerLines.map { DisclaimerFooter.Line($0, icon: .info) }
-        let settle = texts.text(ProductKeys.settleNote)
-        if !settle.isEmpty, ProductCardMapper.showsSettleNote(mapping.data, priceUnavailable: view.priceUnavailable) {
-            lines.append(DisclaimerFooter.Line(settle, icon: .clock))
-        }
-        return lines
     }
 
     /// 底栏（§2.6）。购买按钮按平台购买状态（features.platform_status，R2-01；已由 applyPurchaseStatus 并入 mapping）：维护中置灰

@@ -70,3 +70,70 @@ final class ProductOfferUITests: XCTestCase, ProductVisualUITest, TradeUITest {
         save(app, "gallery-restored")
     }
 }
+
+extension ProductOfferUITests {
+    func testCouponAndRebateInfoAreIndependent() throws {
+        let app = try launchProduct(visualCard("tb_coupon_range", overrides: [
+            "coupon_end_at": "2032-12-31T23:59:59+08:00", "price_spec_hint": "spec_uncertain",
+        ]))
+        let coupon = node(app, "product.coupon")
+        XCTAssertTrue(coupon.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(coupon.label.contains("10 元") && coupon.label.contains("2032-12-31 23:59 前有效"), coupon.label)
+        XCTAssertTrue(app.staticTexts["规格以下单页为准"].exists)
+        XCTAssertFalse(node(app, "product.disclaimer").exists)
+        XCTAssertFalse(node(app, "product.fetchedAt").exists)
+        XCTAssertFalse(node(app, "coupon.final").exists)
+        save(app, "offer-coupon")
+        coupon.tap()
+        XCTAssertTrue(node(app, "coupon.final").waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(node(app, "coupon.pre_coupon").label, "券前价，56.78 元")
+        XCTAssertEqual(node(app, "coupon.coupon").label, "优惠券，负 10 元")
+        XCTAssertEqual(node(app, "coupon.final").label, "券后价，46.78 元")
+        XCTAssertTrue(node(app, "coupon.expiry").label.contains("2032-12-31 23:59"))
+        XCTAssertFalse(node(app, "product.disclaimer").exists)
+        save(app, "offer-breakdown")
+        node(app, "coupon.done").tap()
+        let info = node(app, "product.info")
+        XCTAssertTrue(info.waitForExistence(timeout: 6), app.debugDescription)
+        info.tap()
+        XCTAssertTrue(node(app, "product.disclaimer").waitForExistence(timeout: 5))
+        XCTAssertFalse(node(app, "coupon.final").exists)
+        save(app, "offer-rebate")
+        node(app, "product.info.done").tap()
+        XCTAssertTrue(node(app, "product.buy").waitForExistence(timeout: 6))
+        XCTAssertTrue(node(app, "product.buy").isEnabled)
+    }
+
+    func testPDDTermsAtLargeTextAndNarrowWidth() throws {
+        let app = try launchProduct(visualCard("pdd_coupon", overrides: ["price_spec_hint": "price_from"]),
+                                    extra: ["-CouliFakePlatformStatus", "pdd=on", "-CouliDebugLayoutWidth", "320",
+                                            "-UIPreferredContentSizeCategoryName",
+                                            "UICTContentSizeCategoryAccessibilityL"])
+        let coupon = node(app, "product.coupon")
+        XCTAssertTrue(coupon.waitForExistence(timeout: 7))
+        XCTAssertFalse(coupon.label.contains("前有效"))
+        XCTAssertFalse(app.staticTexts["规格以下单页为准"].exists)
+        let names = try readingOrder(app).map(\.label)
+        XCTAssertTrue(names.contains { $0.contains("12.34 元 起") }, "\(names)")
+        save(app, "offer-pdd")
+        coupon.tap()
+        let final = node(app, "coupon.final")
+        XCTAssertTrue(final.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(node(app, "coupon.pre_coupon").label, "拼单券前价，15.34 元")
+        XCTAssertEqual(final.label, "拼单券后价，12.34 元")
+        XCTAssertFalse(node(app, "coupon.expiry").exists)
+        save(app, "offer-pdd-breakdown")
+        node(app, "coupon.close").tap()
+        XCTAssertTrue(coupon.waitForExistence(timeout: 6))
+    }
+
+    func testNoCouponJDShowsPLUSTermButNoFakeDeadline() throws {
+        let app = try launchProduct(visualCard("jd_no_coupon_single", overrides: [
+            "coupon_end_at": "2032-01-01T00:00:00+08:00",
+        ]))
+        XCTAssertFalse(node(app, "product.coupon").exists)
+        XCTAssertTrue(app.staticTexts["PLUS 会员购买部分商品可能无返利"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(node(app, "coupon.expiry").exists)
+        save(app, "offer-jd")
+    }
+}

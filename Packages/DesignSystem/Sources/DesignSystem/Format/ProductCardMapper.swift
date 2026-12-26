@@ -71,7 +71,8 @@ public enum ProductCardMapper {
             estNet: unavailable ? nil : EstNetModel.make(basis: basis, minFen: minFen, estNetPriceFen: estFen),
             estNetAccessibility: unavailable ? nil
                 : EstNetModel.accessibilityText(basis: basis, minFen: minFen, estNetPriceFen: estFen),
-            notes: [],
+            notes: !unavailable && card["price_spec_hint"] as? String == "spec_uncertain"
+                ? [PriceTerms.specNote] : [],
             settlementNote: !unavailable && (keys.contains("rebate_compare") || rebate.kind == .range)
                 ? PriceTerms.settlementNote : nil,
             buyBase: buyBase,
@@ -95,9 +96,16 @@ public enum ProductCardMapper {
         let presale = bool(card["is_presale"]) == true
         if !unavailable, let priceFen = int64(card["price_fen"]), let couponFen = int64(card["coupon_fen"]),
            let finalFen = int64(card["final_price_fen"]) {
-            return PriceTagModel.make(
+            let price = PriceTagModel.make(
                 platform: platform, priceFen: priceFen, couponFen: couponFen, finalPriceFen: finalFen,
                 isPresale: presale
+            )
+            guard card["price_spec_hint"] as? String == "price_from" else { return price }
+            return PriceTagContent(
+                mainLabel: price.mainLabel, mainAmount: price.mainAmount + " " + PriceTerms.priceFrom,
+                subLine: price.subLine, noCoupon: price.noCoupon, presaleLabel: price.presaleLabel,
+                mainAccessibilityText: price.mainAccessibilityText + " " + PriceTerms.priceFrom,
+                subLineAccessibilityText: price.subLineAccessibilityText
             )
         }
         // 新券后价已知、口径与券前价待补齐（APP-06b 共性第 34、37 条）：只显示已知的新价，不带口径词、不写「无券」。
