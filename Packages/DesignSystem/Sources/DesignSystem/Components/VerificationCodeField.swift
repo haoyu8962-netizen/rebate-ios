@@ -64,7 +64,8 @@ public struct VerificationCodeField: View {
         TextField(text: $text, prompt: Text(verbatim: "")) { Text(verbatim: label) }
             .textFieldStyle(.plain)
             .font(Font(font))
-            .kerning(max(0, layout.cellWidth + layout.spacing - advance))
+            // 用 tracking 保留字间距离。kerning 会在末位之后多留一段，失焦后末两位被省略号替代。
+            .tracking(max(0, layout.cellWidth + layout.spacing - advance))
             .keyboardType(.numberPad)
             .textContentType(.oneTimeCode)
             .foregroundColor(CouliColor.textPrimary)
