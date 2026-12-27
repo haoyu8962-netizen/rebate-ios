@@ -100,7 +100,8 @@ extension SearchSmokeTests {
         price.tap()
         XCTAssertTrue(lower.waitForExistence(timeout: 5))
         XCTAssertNotEqual(lower.value as? String, "0.01")
-        XCTAssertTrue(app.buttons["关闭"].firstMatch.isHittable)
+        // #24 test-change：搜索栏同样有关闭按钮，只验价格半屏的原生关闭键。
+        XCTAssertTrue(bar.buttons["关闭"].firstMatch.isHittable)
     }
 
     func testPriceRangeAtLargeTextAndUpperBoundError() {

@@ -11,7 +11,7 @@ final class DeepLinkSmokeTests: XCTestCase {
     func testDeclaredDeepLinkOpensPlaceholder() throws {
         let app = try launchAndOpen("couli-debug://r/Search?q=paper&platform=jd")
         // APP-06a 起 Search 是真实页面：深链参数 q 填进搜索框。
-        let field = app.textFields["search.field"]
+        let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 15), "Search page did not appear")
         XCTAssertEqual(field.value as? String, "paper")
         save(app, "01-deeplink-search-opens-placeholder")

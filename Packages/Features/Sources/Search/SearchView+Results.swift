@@ -3,15 +3,19 @@ import SwiftUI
 
 /// 搜索页内容区：历史、加载、结果（每屏底部常驻口径说明）、空态与推荐、错误、无可搜索平台。
 extension SearchView {
+    var historyView: some View {
+        SearchHistoryView(
+            texts: texts, history: history, canSearch: !snapshot.tabs.isEmpty && !snapshot.blocked,
+            hotWords: currentWords
+        ) { keyword in
+            pickKeyword(keyword)
+        }
+    }
+
     @ViewBuilder var content: some View {
         switch snapshot.phase {
         case .idle:
-            SearchHistoryView(
-                texts: texts, history: history, canSearch: !snapshot.tabs.isEmpty && !snapshot.blocked,
-                hotWords: currentWords
-            ) { keyword in
-                pickKeyword(keyword)
-            }
+            historyView
         case .loading:
             ScrollView {
                 VStack(spacing: CouliSpacing.s3) {

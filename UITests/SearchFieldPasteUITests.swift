@@ -7,7 +7,7 @@ final class SearchFieldPasteUITests: XCTestCase {
     private let app = XCUIApplication()
     private let link = "https://e.tb.cn/h.Demo01"
     private var field: XCUIElement {
-        app.textFields["search.field"]
+        app.searchFields.firstMatch
     }
 
     override func setUp() async throws {
@@ -55,7 +55,7 @@ final class SearchFieldPasteUITests: XCTestCase {
 
     private func fill(_ text: String) {
         XCTAssertTrue(field.waitForExistence(timeout: 10))
-        XCTAssertFalse(item("search.submit").exists)
+        XCTAssertFalse(app.buttons["search.submit"].firstMatch.exists)
         UIPasteboard.general.string = text
         let control = item("clipboard.searchPaste")
         XCTAssertTrue(control.waitForExistence(timeout: 6))
@@ -64,8 +64,8 @@ final class SearchFieldPasteUITests: XCTestCase {
         control.tap()
         UIWait.until("只填搜索框") { self.field.value as? String == text }
         XCTAssertFalse(control.exists)
-        XCTAssertTrue(item("search.clear").exists)
-        XCTAssertTrue(item("search.submit").exists)
+        XCTAssertTrue(field.buttons.firstMatch.exists)
+        XCTAssertTrue(app.buttons["search.submit"].firstMatch.exists)
         XCTAssertFalse(item("search.card.0").exists)
         XCTAssertFalse(item("clipboard.cardList").exists)
         XCTAssertFalse(item("product.buy").exists)
@@ -79,10 +79,13 @@ final class SearchFieldPasteUITests: XCTestCase {
         evidence("search-paste-empty")
         fill(link + "?tk=slow")
         evidence("search-paste-filled")
-        item("search.submit").tap()
+        app.buttons["search.submit"].firstMatch.tap()
         XCTAssertTrue(item("search.recognizing").waitForExistence(timeout: 3))
         XCTAssertFalse(field.isEnabled)
-        XCTAssertFalse(item("search.submit").isEnabled)
+        // #24 test-change：控件进入原生工具栏后，检查按钮本身，避免命中外层容器。
+        let submit = app.buttons["search.submit"].firstMatch
+        XCTAssertTrue(submit.exists)
+        XCTAssertFalse(submit.isEnabled, app.debugDescription)
         evidence("search-paste-parsing")
         XCTAssertTrue(item("product.buy").waitForExistence(timeout: 15))
         verifyParse(1)
@@ -91,10 +94,11 @@ final class SearchFieldPasteUITests: XCTestCase {
     func testPlainTextSearchAndClearDoNotTriggerParser() {
         open()
         fill(link)
-        item("search.clear").tap()
+        field.buttons.firstMatch.tap()
         fill("milk tea")
-        item("search.submit").tap()
+        app.buttons["search.submit"].firstMatch.tap()
         XCTAssertTrue(item("search.card.0").waitForExistence(timeout: 12))
+        XCTAssertEqual(field.value as? String, "milk tea")
         XCTAssertFalse(item("clipboard.searchPaste").exists)
         verifyParse(0)
     }
@@ -102,7 +106,7 @@ final class SearchFieldPasteUITests: XCTestCase {
     func testExternalServerRejectAndSearchByProductNameKeepLinkOutOfKeyword() {
         open()
         fill("「牛奶」 " + link + "?tk=unsupported")
-        item("search.submit").tap()
+        app.buttons["search.submit"].firstMatch.tap()
         XCTAssertTrue(item("clipboard.searchByName").waitForExistence(timeout: 10))
         evidence("search-paste-unsupported")
         verifyParse(1)
@@ -115,9 +119,9 @@ final class SearchFieldPasteUITests: XCTestCase {
     func testClearHistoryCanCancelAndMustConfirmBeforeRemoving() {
         open()
         fill("mint latte")
-        item("search.submit").tap()
+        app.buttons["search.submit"].firstMatch.tap()
         XCTAssertTrue(item("search.card.0").waitForExistence(timeout: 12))
-        item("search.back").tap()
+        app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(item("home.search").waitForExistence(timeout: 10))
         item("home.search").tap()
         let word = app.buttons["mint latte"]
@@ -145,8 +149,8 @@ final class SearchFieldPasteUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(paste.frame.minY, field.frame.maxY)
         evidence("search-large-empty")
         fill("milk")
-        XCTAssertTrue(item("search.clear").isHittable)
-        XCTAssertTrue(item("search.submit").isHittable)
+        XCTAssertTrue(field.buttons.firstMatch.isHittable)
+        XCTAssertTrue(app.buttons["search.submit"].firstMatch.isHittable)
         evidence("search-large-filled")
     }
 
@@ -158,7 +162,7 @@ final class SearchFieldPasteUITests: XCTestCase {
         evidence("search-basic")
         field.tap()
         field.typeText("milk")
-        item("search.submit").tap()
+        app.buttons["search.submit"].firstMatch.tap()
         XCTAssertTrue(item("search.card.0").waitForExistence(timeout: 12))
         verifyParse(0)
     }
@@ -167,10 +171,10 @@ final class SearchFieldPasteUITests: XCTestCase {
         open(["-CouliFakeSearchAllOff"])
         XCTAssertTrue(item("search.unavailable").waitForExistence(timeout: 15))
         XCTAssertFalse(field.exists)
-        XCTAssertFalse(item("search.submit").exists)
+        XCTAssertFalse(app.buttons["search.submit"].firstMatch.exists)
         XCTAssertFalse(item("search.tabs").exists)
         XCTAssertFalse(item("search.sort.menu").exists)
-        XCTAssertTrue(item("search.back").isHittable)
+        XCTAssertTrue(app.navigationBars.buttons.firstMatch.isHittable)
         XCTAssertTrue(app.staticTexts["粘贴链接查返利"].exists)
         UIPasteboard.general.string = link
         evidence("search-all-disabled")

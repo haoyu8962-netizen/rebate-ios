@@ -29,14 +29,14 @@ final class SearchRound2Tests: XCTestCase, SearchResultsScrolling {
     }
 
     private func search(_ app: XCUIApplication, _ keyword: String, waitFor id: String = "search.card.0") {
-        if !app.textFields["search.field"].exists {
+        if !app.searchFields.firstMatch.exists {
             element(app, "home.search").tap()
         }
-        let field = app.textFields["search.field"]
+        let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10), "没有进搜索页")
         field.tap()
         if let value = field.value as? String, !value.isEmpty, value != "搜商品名，或粘贴商品链接" {
-            element(app, "search.clear").tap()
+            app.searchFields.firstMatch.buttons.firstMatch.tap()
         }
         field.typeText(keyword)
         app.buttons["search.submit"].tap()
@@ -126,7 +126,7 @@ final class SearchRound2Tests: XCTestCase, SearchResultsScrolling {
         save(restored, "Restore-3-after-relaunch-draft")
         element(restored, "search.price.reset").tap()
         restored.buttons["关闭"].firstMatch.tap()
-        XCTAssertEqual(restored.textFields["search.field"].value as? String, "milk")
+        XCTAssertEqual(restored.searchFields.firstMatch.value as? String, "milk")
         XCTAssertTrue(isSelected(restored, "search.tab.jd"), "平台恢复")
         // #24 test-change：恢复后检查系统菜单正在展示的实际排序名称。
         XCTAssertEqual(SearchSortMenu.control(restored).label, SearchSortMenu.currentPrice, "排序恢复")
@@ -136,12 +136,12 @@ final class SearchRound2Tests: XCTestCase, SearchResultsScrolling {
         XCTAssertFalse(element(restored, "search.card.0").isHittable, "回到原来的滚动位置，不是列表顶部")
         save(restored, "Restore-4-after-relaunch-list")
         // 返回首页（出栈）后保存内容删除：再次在后台结束也不会恢复。
-        restored.buttons["search.back"].firstMatch.tap()
+        restored.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(element(restored, "home.search").waitForExistence(timeout: 30))
         UIWait.pressHomeAndWaitForBackgroundSave(restored)
         restored.terminate()
         let fresh = launch()
-        XCTAssertFalse(fresh.textFields["search.field"].waitForExistence(timeout: 3), "出栈后不再恢复")
+        XCTAssertFalse(fresh.searchFields.firstMatch.waitForExistence(timeout: 3), "出栈后不再恢复")
         fresh.terminate()
     }
 

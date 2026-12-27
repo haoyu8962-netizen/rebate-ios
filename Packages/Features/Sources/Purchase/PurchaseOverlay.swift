@@ -275,13 +275,13 @@ struct DialogCard<Content: View, Buttons: View>: View {
     }
 }
 
-/// 详情的系统返回只在进度层、浏览器提示和内嵌确认期间暂停。系统半屏和系统警告框自行接管返回。
+/// 详情和搜索的系统返回只在进度层、浏览器提示和内嵌确认期间暂停。系统半屏和系统警告框自行接管返回。
 private struct PurchaseNavigation: ViewModifier {
     let host: PurchaseOverlayHost
     let covered: Bool
 
     func body(content: Content) -> some View {
-        if host == .detail {
+        if host == .detail || host == .search {
             content.toolbar(covered ? .hidden : .visible, for: .navigationBar)
         } else {
             content

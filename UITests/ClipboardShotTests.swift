@@ -110,7 +110,7 @@ final class ClipboardShotTests: XCTestCase {
         app = pasteFromHomeCard("「全脂纯牛奶 250ml」 好喝又便宜", expect: "lookup.notice")
         save(app, "HomePaste-30132")
         element(app, "lookup.searchByName").tap()
-        XCTAssertTrue(app.textFields["search.field"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 10))
         save(app, "HomePaste-30132-searchByName")
         app = pasteFromHomeCard("https://e.tb.cn/h.Demo02?tk=multi", expect: "lookup.result.0")
         save(app, "HomeClipboard-multiCards")

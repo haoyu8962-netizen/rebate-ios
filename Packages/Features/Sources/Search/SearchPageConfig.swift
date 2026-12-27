@@ -176,7 +176,6 @@ public final class SearchPageConfig: ObservableObject {
     private var departed = false
     /// 独立置顶内容，不进入商品索引、排序、分页、曝光或状态恢复。
     public var topContent: AnyView?
-    public var onBack: () -> Void = {}
     public var openShortcut: @MainActor ([String: Any]) -> Bool = { _ in false }
     public var loadHotWords: @MainActor () async -> SearchHotWords? = { nil }
     /// 打开商品详情（经 Router 打开 ProductDetail：platform、product_key、item_ref）。

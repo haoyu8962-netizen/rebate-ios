@@ -232,7 +232,7 @@ extension ProductOfferUITests {
         save(app, "no-title-search")
         XCTAssertTrue(try PurchaseVisualLog.read(app).opens.isEmpty)
         search.tap()
-        let field = app.textFields["search.field"]
+        let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 7))
         XCTAssertFalse((field.value as? String)?.contains("visual") == true)
         XCTAssertFalse(node(app, "purchase.opening").exists)
@@ -256,7 +256,7 @@ extension ProductOfferUITests {
         XCTAssertEqual(log.opens.count, 1)
         XCTAssertTrue(log.jumps.isEmpty)
         search.tap()
-        let field = app.textFields["search.field"]
+        let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 8))
         XCTAssertTrue((field.value as? String)?.contains("保温杯") == true)
         XCTAssertFalse(node(app, "purchase.opening").exists)

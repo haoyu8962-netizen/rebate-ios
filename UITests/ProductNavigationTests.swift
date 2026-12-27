@@ -45,7 +45,7 @@ extension SearchSmokeTests {
             XCTAssertFalse(app.navigationBars["商品详情"].firstMatch.exists)
             XCTAssertTrue(SegmentedTab.searchPlatformSelected(app, "jd"))
             XCTAssertEqual(coupon.value as? String, "1")
-            XCTAssertEqual(app.textFields["search.field"].value as? String, "milk")
+            XCTAssertEqual(app.searchFields.firstMatch.value as? String, "milk")
             XCTAssertTrue(card.isHittable)
         }
     }

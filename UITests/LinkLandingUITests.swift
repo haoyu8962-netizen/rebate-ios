@@ -26,7 +26,7 @@ final class LinkLandingUITests: XCTestCase, TradeUITest {
         XCTAssertFalse(element(app, "purchase.authSheet").exists)
         save(app, "link-expired-auth")
         app.buttons["去搜索"].tap()
-        XCTAssertTrue(app.textFields["search.field"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 8))
     }
 
     func testUnknownLinkShowsSearchOnly() throws {

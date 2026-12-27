@@ -52,7 +52,7 @@ final class AgentEntryTabTests: HomeVisualUITestCase {
             XCTAssertTrue(element("agent.welcome").waitForExistence(timeout: 12))
             XCTAssertTrue(ShellTabBar.button(app, title).isSelected)
         } else {
-            XCTAssertTrue(element("search.field").waitForExistence(timeout: 12))
+            XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 12))
             XCTAssertFalse(element("agent.welcome").exists)
         }
     }

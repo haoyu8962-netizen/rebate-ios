@@ -25,24 +25,12 @@ extension SearchView {
     }
 
     @ViewBuilder var searchableContent: some View {
-        let matches = suggestions
-        if snapshot.phase == .idle, !page.input.isEmpty || page.recognizing {
-            if !matches.isEmpty, !page.recognizing {
-                suggestionRows(matches)
-            } else {
-                Color.clear.accessibilityHidden(true)
-            }
+        if page.input.isEmpty, !page.recognizing {
+            historyView
+        } else if !suggestions.isEmpty, !page.recognizing {
+            suggestionRows(suggestions)
         } else {
-            // 搜索结果保持在视图树中，清空输入后还原原来的滚动位置。
-            content
-                .opacity(matches.isEmpty ? 1 : 0)
-                .allowsHitTesting(matches.isEmpty)
-                .accessibilityHidden(!matches.isEmpty)
-                .overlay {
-                    if !matches.isEmpty {
-                        suggestionRows(matches)
-                    }
-                }
+            Color.clear.accessibilityHidden(true)
         }
     }
 

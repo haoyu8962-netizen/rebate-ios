@@ -39,7 +39,7 @@ final class AccessibilityAuditTests: XCTestCase {
 
     func testSearchResultsAudit() throws {
         element("home.search").tap()
-        let field = app.textFields["search.field"]
+        let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
         field.typeText("milk")

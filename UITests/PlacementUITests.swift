@@ -40,7 +40,7 @@ final class PlacementUITests: XCTestCase, TradeUITest {
         XCTAssertTrue(element(app, "me.settings").exists)
         save(app, "placement-services")
         search.tap()
-        XCTAssertTrue(app.textFields["search.field"].waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 8), app.debugDescription)
     }
 
     func testMissingServicesUseOriginalGrid() {

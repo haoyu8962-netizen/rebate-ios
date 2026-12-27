@@ -49,7 +49,7 @@ final class PlatformBadgeAccessibilityTests: XCTestCase {
         let search = app.descendants(matching: .any)["home.search"].firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 30))
         search.tap()
-        let field = app.textFields["search.field"]
+        let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
         field.typeText("milk")

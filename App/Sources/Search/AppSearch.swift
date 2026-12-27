@@ -114,7 +114,6 @@ final class AppSearch: ObservableObject {
             trade?.pageLeft(id)
         }
         restoration.registerFlush(for: id) { [weak page] in page?.flushState() }
-        page.onBack = { router.close(destination) }
         privacy.$state.map { $0.decision != .consented }.removeDuplicates().assign(to: &page.$basicMode)
         page.requestFullFunction = { [weak privacy] in privacy?.requestFullFunction() }
         page.allowsKeyword = SearchInput.isKeyword

@@ -80,7 +80,11 @@ final class A11ySearchTests: XCTestCase {
         let destination = try XCTUnwrap(router.path.last, "Router 没有推入 Search", file: file, line: line)
         let config = search.searchPage(destination)
         page = config
-        let view = SearchView(config: config).environment(\.colorScheme, dark ? .dark : .light)
+        // #24 test-change：系统搜索框只会出现在导航层级里，和路由一样压入真实页面。
+        let view = NavigationStack(path: .constant([true])) {
+            Color.clear.navigationDestination(for: Bool.self) { _ in SearchView(config: config) }
+        }
+        .environment(\.colorScheme, dark ? .dark : .light)
         let height: CGFloat = size.isAccessibilitySize ? 2650 : 1400
         let canvas = A11yCanvas(AnyView(view), width: width, height: height, size: size)
         canvas.window.overrideUserInterfaceStyle = dark ? .dark : .light
@@ -206,12 +210,25 @@ final class A11ySearchTests: XCTestCase {
 }
 
 extension A11ySearchTests {
+    private func searchField(in view: UIView) -> UISearchTextField? {
+        if let field = view as? UISearchTextField, field.window != nil, !field.isHidden {
+            return field
+        }
+        for child in view.subviews {
+            if let field = searchField(in: child) {
+                return field
+            }
+        }
+        return nil
+    }
+
     func testSearchFont200() async throws {
         for (width, dark) in [(CGFloat(320), false), (390, false), (390, true)] {
             let screen = try await openResults(width: width, size: A11yCanvas.font200, dark: dark)
             defer { screen.close() }
             await screen.pump(0.8)
-            let field = try XCTUnwrap(A11yTree.node("search.field", in: screen.root))
+            let field = try XCTUnwrap(searchField(in: screen.window))
+            XCTAssertEqual(field.text, "milk")
             let traits = UITraitCollection(preferredContentSizeCategory: .accessibilityLarge)
             let font = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traits)
             let measured = ("milk" as NSString).size(withAttributes: [.font: font])

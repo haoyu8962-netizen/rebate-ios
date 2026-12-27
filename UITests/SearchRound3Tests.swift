@@ -30,7 +30,7 @@ final class SearchRound3Tests: XCTestCase {
 
     private func search(_ app: XCUIApplication, _ keyword: String) {
         element(app, "home.search").tap()
-        let field = app.textFields["search.field"]
+        let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10), "没有进搜索页")
         field.tap()
         field.typeText(keyword)
@@ -125,8 +125,8 @@ final class SearchRound3Tests: XCTestCase {
         pause()
         save(restored, "R3-Restore-3-detail-after-relaunch")
         restored.productBack.tap()
-        XCTAssertTrue(restored.textFields["search.field"].waitForExistence(timeout: 10), "返回搜索页")
-        XCTAssertEqual(restored.textFields["search.field"].value as? String, "milk")
+        XCTAssertTrue(restored.searchFields.firstMatch.waitForExistence(timeout: 10), "返回搜索页")
+        XCTAssertEqual(restored.searchFields.firstMatch.value as? String, "milk")
         XCTAssertTrue(element(restored, "search.card.3").waitForExistence(timeout: 15), "按条件重新加载到锚点")
         pause(1)
         XCTAssertFalse(element(restored, "search.card.0").isHittable, "回到原来的滚动位置，不是列表顶部")
@@ -156,7 +156,7 @@ final class SearchRound3Tests: XCTestCase {
         XCTAssertTrue(element(forced, "update.force").waitForExistence(timeout: 30), "进强更页")
         pause(1)
         XCTAssertFalse(element(forced, "product.header").exists, "详情没有被恢复")
-        XCTAssertFalse(forced.textFields["search.field"].exists, "搜索页没有被恢复")
+        XCTAssertFalse(forced.searchFields.firstMatch.exists, "搜索页没有被恢复")
         save(forced, "R3-Restore-below-min-force-update")
         forced.terminate()
         // 清掉调试强更记录，免得影响之后的用例（baseArguments 带 -CouliUpdateReset）。

@@ -23,8 +23,6 @@ public struct SearchView: View {
     @State var listOnScreen = false
     /// 滚动位置的记录与恢复（R3-01）：最近的卡片框、底层 UIScrollView、待校正的恢复目标。
     @State var scrollTracker = SearchScrollTracker()
-    @State var searchRowWidth: CGFloat = 0
-    @ScaledMetric(relativeTo: .body) var minimumInlineWidth = SearchLayout.narrowWidth + CouliSpacing.s4
     @State var resultsWidth: CGFloat = 0
     @State var resultsHeight: CGFloat = 0
     @ScaledMetric(relativeTo: .footnote) var minimumColumnWidth: CGFloat = 156
@@ -33,7 +31,8 @@ public struct SearchView: View {
     @AccessibilityFocusState var infoFocused: Bool
     @AccessibilityFocusState var priceChipFocused: Bool
     @AccessibilityFocusState var loadMoreRetryFocused: Bool
-    @FocusState var fieldFocused: Bool
+    @State var presentingSearch = false
+    @State var fieldFocused = false
     @State var composition = SearchComposition()
     @Environment(\.dynamicTypeSize) var typeSize
     /// 等播报结束再移焦的那条翻页失败文案。
@@ -59,8 +58,72 @@ public struct SearchView: View {
     }
 
     public var body: some View {
+        searchSurface
+            .background(CouliColor.backgroundCanvas.ignoresSafeArea())
+            .modifier(searchInput)
+            .onAppear(perform: openOnce)
+            .task(id: shouldLoadWords) { await refreshWords() }
+            .onDisappear { hotWords = nil }
+            .onChange(of: snapshot.loadMoreError) { error in
+                if let error {
+                    announceLoadMoreFailure(error)
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIAccessibility.announcementDidFinishNotification)) {
+                focusRetryIfPending($0.userInfo?[UIAccessibility.announcementStringValueUserInfoKey] as? String ?? "")
+            }
+            .couliDialog(isPresented: disclaimer != nil, restoreFocusTo: $infoFocused) {
+                CouliDialog(
+                    title: texts.text(SearchKeys.disclaimerTitle),
+                    message: disclaimer?.lines.joined(separator: "\n") ?? "",
+                    // 读屏「返回」手势等同【知道了】（FU-IOS-A11Y-01）
+                    onEscape: { disclaimer = nil },
+                    primary: CouliDialogAction(texts.text(SearchKeys.disclaimerClose)) { disclaimer = nil }
+                )
+            }
+            .sheet(isPresented: pricePresented, onDismiss: { priceChipFocused = true }, content: { priceSheet })
+    }
+
+    /// 结果页改词时把输入页盖在结果上，不把列表移出视图树，也不改变筛选和翻页状态。
+    @ViewBuilder private var searchSurface: some View {
+        if snapshot.phase == .idle {
+            inputPage
+        } else {
+            let editing = fieldFocused && !snapshot.tabs.isEmpty && snapshot.phase != .unavailable
+            resultPage(editing: editing)
+                .accessibilityElement(children: editing ? .ignore : .contain)
+                .opacity(editing ? 0 : 1)
+                .accessibilityHidden(editing)
+                .allowsHitTesting(!editing)
+                .overlay {
+                    if editing {
+                        inputPage
+                    }
+                }
+        }
+    }
+
+    private var inputPage: some View {
         VStack(spacing: 0) {
-            header
+            if !page.input.isEmpty || (snapshot.phase == .idle && !page.basicMode && page.fieldPaste != nil) {
+                inputActions
+            }
+            if snapshot.phase == .idle {
+                pasteSlots
+            }
+            searchableContent
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func resultPage(editing: Bool) -> some View {
+        VStack(spacing: 0) {
+            // 保留页头占位，原生分段和开关在输入页出现时不能留在可访问树里。
+            if editing {
+                header.hidden()
+            } else {
+                header
+            }
             if let stop = page.stopped {
                 ProductStopBanner(message: texts.text(stop.reason.messageKey), button: texts.text(stop.searchKey),
                                   close: texts.text(SearchKeys.sheetClose)) {
@@ -72,32 +135,10 @@ public struct SearchView: View {
                 .onAppear { CouliStatusAnnouncer.polite(texts.text(stop.reason.messageKey)) }
             }
             pasteSlots
-            searchableContent
+            content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             purchaseTimeout
         }
-        .background(CouliColor.backgroundCanvas.ignoresSafeArea())
-        .onAppear(perform: openOnce)
-        .task(id: shouldLoadWords) { await refreshWords() }
-        .onDisappear { hotWords = nil }
-        .onChange(of: snapshot.loadMoreError) { error in
-            if let error {
-                announceLoadMoreFailure(error)
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIAccessibility.announcementDidFinishNotification)) {
-            focusRetryIfPending($0.userInfo?[UIAccessibility.announcementStringValueUserInfoKey] as? String ?? "")
-        }
-        .couliDialog(isPresented: disclaimer != nil, restoreFocusTo: $infoFocused) {
-            CouliDialog(
-                title: texts.text(SearchKeys.disclaimerTitle),
-                message: disclaimer?.lines.joined(separator: "\n") ?? "",
-                // 读屏「返回」手势等同【知道了】（FU-IOS-A11Y-01）
-                onEscape: { disclaimer = nil },
-                primary: CouliDialogAction(texts.text(SearchKeys.disclaimerClose)) { disclaimer = nil }
-            )
-        }
-        .sheet(isPresented: pricePresented, onDismiss: { priceChipFocused = true }, content: { priceSheet })
     }
 
     /// 结果跟发起页走。三家都关闭时，查返利入口跟着说明在内容区显示。
@@ -180,6 +221,7 @@ public struct SearchView: View {
     private func openOnce() {
         history.onOpen?()
         if page.start(), !snapshot.tabs.isEmpty {
+            presentingSearch = true
             fieldFocused = true
         }
     }

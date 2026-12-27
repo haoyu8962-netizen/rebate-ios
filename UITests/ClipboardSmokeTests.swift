@@ -176,7 +176,7 @@ extension ClipboardSmokeTests {
         XCTAssertFalse(element(app, "clipboard.cardList").exists)
         XCTAssertEqual(counts(diagnostics(app)), "detect=0 parse=0 writes=0")
         element(app, "home.search").tap()
-        XCTAssertTrue(element(app, "search.field").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 10))
     }
 }
 

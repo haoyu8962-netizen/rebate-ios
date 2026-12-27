@@ -185,7 +185,7 @@ final class HomeVisualBehaviorTests: HomeVisualUITestCase {
         let more = try reveal("home.more.scroll")
         assertHit(more)
         more.tap()
-        XCTAssertTrue(element("search.field").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 10))
     }
 
     func testWidthChangePreservesTheVisibleProductAnchor() throws {

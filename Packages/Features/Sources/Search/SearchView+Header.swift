@@ -1,70 +1,21 @@
 import DesignSystem
 import SwiftUI
-import UIKit
 
-/// 不读取组合文字，只在提交瞬间检查本页输入框是否还有未上屏的候选。
-/// 弱引用不会延长系统控件或其内容的生命周期。
-@MainActor
-final class SearchComposition {
-    weak var field: UITextField?
-
-    var isComposing: Bool {
-        field?.markedTextRange != nil
-    }
-}
-
-/// 搜索页头部：搜索栏、平台 Tab、排序、筛选（A11yHitSearch：命中区都不小于 44pt）。
+/// 搜索页头部：系统粘贴、平台 Tab、排序、筛选（A11yHitSearch：命中区都不小于 44pt）。
 extension SearchView {
-    /// 窄屏和放大字号把系统控件放在框下，避免挤掉占位提示。输入框本身保持同一身份。
-    private var pasteBelowField: Bool {
-        typeSize.isAccessibilitySize || (searchRowWidth > 0 && searchRowWidth < minimumInlineWidth)
-    }
-
-    var header: some View {
-        VStack(spacing: 0) {
-            searchBar
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { searchRowWidth = $0 }
-            if snapshot.phase == .idle, page.input.isEmpty, !page.basicMode, pasteBelowField {
+    /// 系统粘贴成功提示占用导航栏，输入时把提交放在同一行，避免提示遮住操作。
+    var inputActions: some View {
+        HStack(spacing: 0) {
+            if !page.input.isEmpty {
+                submitButton
+            } else if snapshot.phase == .idle, !page.basicMode {
                 page.fieldPaste
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .padding(.trailing, CouliSpacing.s4)
-            }
-            if !snapshot.tabs.isEmpty, snapshot.phase != .idle {
-                tabsRow
-            }
-            if snapshot.phase != .idle, snapshot.phase != .unavailable {
-                filterRow
             }
         }
-        .background(CouliColor.backgroundSurface.ignoresSafeArea(edges: .top))
-        // 头部（搜索框、Tab、排序、筛选）字号封顶在辅助字号第 2 档（≈200%，与 DS NavBar 同一做法，03 §10.4），
-        // 最大辅助字号下结果区仍占屏幕大半；结果卡片不封顶。
+        .padding(.horizontal, CouliSpacing.s4)
+        .frame(maxWidth: .infinity, minHeight: CouliHitTarget.minimum, alignment: .trailing)
+        .background(CouliColor.backgroundSurface)
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-    }
-
-    private var searchBar: some View {
-        HStack(spacing: CouliSpacing.s2) {
-            Button(action: config.onBack) {
-                CouliIconView(.back)
-                    .foregroundColor(CouliColor.textPrimary)
-                    .couliHitTarget()
-            }
-            .buttonStyle(CouliPlainButtonStyle(cornerRadius: CouliRadius.small))
-            .accessibilityLabel(Text(verbatim: texts.text(SearchKeys.back)))
-            .accessibilityIdentifier("search.back")
-            if snapshot.phase != .unavailable {
-                searchField
-                    .disabled(page.recognizing)
-                if !page.input.isEmpty {
-                    submitButton
-                }
-            } else {
-                Spacer()
-            }
-        }
-        .padding(.leading, CouliSpacing.s1)
-        .padding(.trailing, CouliSpacing.s4)
-        .padding(.vertical, CouliSpacing.s2)
     }
 
     private var submitButton: some View {
@@ -77,59 +28,26 @@ extension SearchView {
         .accessibilityIdentifier("search.submit")
     }
 
-    private var searchField: some View {
-        HStack(spacing: CouliSpacing.s2) {
-            // 辅助字号下给输入内容让出空间，返回、清除和提交仍保留完整触摸范围。
-            if !typeSize.isAccessibilitySize {
-                CouliIconView(.search, size: CouliSpacing.s5)
-                    .foregroundColor(CouliColor.textSecondary)
-                    .accessibilityHidden(true)
-            }
-            TextField(text: $page.input) {
-                Text(verbatim: currentWords?.defaultWord ?? texts
-                    .text(page.basicMode ? "basic.search.placeholder" : SearchKeys.placeholder))
-            }
-            .couliFont(.body)
-            .foregroundColor(CouliColor.textPrimary)
-            .autocorrectionDisabled()
-            .textInputAutocapitalization(.never)
-            .focused($fieldFocused)
-            .submitLabel(.search)
-            .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidChangeNotification)) { note in
-                guard fieldFocused, let field = note.object as? UITextField, field.isFirstResponder else { return }
-                composition.field = field
-            }
-            .onChange(of: fieldFocused) { focused in
-                if !focused {
-                    composition.field = nil
+    var header: some View {
+        VStack(spacing: 0) {
+            if !snapshot.tabs.isEmpty, snapshot.phase != .idle {
+                HStack(spacing: CouliSpacing.s2) {
+                    tabsRow
+                    if !page.input.isEmpty {
+                        submitButton
+                    }
                 }
+                .padding(.horizontal, CouliSpacing.s4)
+                .padding(.bottom, CouliSpacing.s2)
             }
-            .onSubmit(submit)
-            .accessibilityIdentifier("search.field")
-            if !page.input.isEmpty {
-                Button {
-                    page.input = ""
-                    fieldFocused = true
-                } label: {
-                    CouliIconView(.close, size: CouliComponentMetric.iconInline)
-                        .foregroundColor(CouliColor.textSecondary)
-                        .couliHitTarget()
-                }
-                .buttonStyle(CouliPlainButtonStyle(cornerRadius: CouliRadius.small))
-                .padding(.vertical, -CouliSpacing.s1)
-                .accessibilityLabel(Text(verbatim: texts.text(SearchKeys.clear)))
-                .accessibilityIdentifier("search.clear")
-            } else if snapshot.phase == .idle, !page.basicMode, !pasteBelowField {
-                page.fieldPaste
-                    .padding(.trailing, CouliSpacing.s1)
+            if snapshot.phase != .idle, snapshot.phase != .unavailable {
+                filterRow
             }
         }
-        .padding(.leading, CouliSpacing.s3)
-        .frame(maxWidth: .infinity, minHeight: CouliHitTarget.minimum)
-        .background(
-            RoundedRectangle(cornerRadius: CouliRadius.button, style: .continuous)
-                .strokeBorder(CouliColor.borderControl, lineWidth: 1)
-        )
+        .background(CouliColor.backgroundSurface.ignoresSafeArea(edges: .top))
+        // 头部（Tab、排序、筛选）字号封顶在辅助字号第 2 档（≈200%，与 DS NavBar 同一做法，03 §10.4），
+        // 最大辅助字号下结果区仍占屏幕大半；结果卡片不封顶。
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 
     /// 平台切换：系统分段控件（界面规则 ios.md §1「分段」），强调色只经 tint。
@@ -149,8 +67,6 @@ extension SearchView {
         .tint(CouliColor.brandEmphasis)
         .disabled(snapshot.blocked)
         .frame(minHeight: CouliHitTarget.minimum)
-        .padding(.horizontal, CouliSpacing.s4)
-        .padding(.bottom, CouliSpacing.s2)
         .accessibilityIdentifier("search.tabs")
     }
 

@@ -121,7 +121,7 @@ final class PurchaseVisualUITests: XCTestCase, ProductVisualUITest {
         XCTAssertTrue(node(app, "product.stopped.similar").isHittable)
         XCTAssertFalse(node(app, "product.header").exists)
         app.productBack.tap()
-        XCTAssertTrue(app.textFields["search.field"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 8))
         XCTAssertFalse(node(app, "search.card.0").exists)
         app.terminate()
 
@@ -137,7 +137,7 @@ final class PurchaseVisualUITests: XCTestCase, ProductVisualUITest {
         XCTAssertFalse(node(app, "purchase.opening").exists)
         XCTAssertTrue(node(app, "product.stop.similar").isHittable)
         node(app, "product.stop.similar").tap()
-        let field = app.textFields["search.field"]
+        let field = app.searchFields.firstMatch
         XCTAssertTrue(UIWait.until("搜索框使用原商品名", ceiling: 7) {
             (field.value as? String)?.contains("全脂纯牛奶") == true
         })

@@ -23,7 +23,8 @@ final class RouteAppearanceTests: XCTestCase, WalletUITest {
 
     private func inspect(_ app: XCUIApplication, _ scene: String, ready: String) throws {
         guard #available(iOS 17.0, *) else { return }
-        XCTAssertTrue(element(app, ready).waitForExistence(timeout: 15), scene + " 没有展示 " + ready)
+        let control = ready == "search.field" ? app.searchFields.firstMatch : element(app, ready)
+        XCTAssertTrue(control.waitForExistence(timeout: 15), scene + " 没有展示 " + ready)
         // 系统可在转场完成前提供节点。等模态动画与底层的辅助功能树同步后再截屏。
         pause()
         try XCTContext.runActivity(named: "外观检查 " + scene) { _ in

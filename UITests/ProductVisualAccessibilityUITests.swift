@@ -110,7 +110,7 @@ final class ProductVisualAccessibilityUITests: XCTestCase, ProductVisualUITest {
             }
             let similar = node(app, "product.stopped.similar")
             similar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: edge)).tap()
-            let field = app.textFields["search.field"]
+            let field = app.searchFields.firstMatch
             XCTAssertTrue(field.waitForExistence(timeout: 10), "点【搜相似商品】边缘（\(edge)）没有去搜索")
             XCTAssertEqual(field.value as? String, "云朵柔 抽纸 3 层 × 120 抽 24 包 家用整箱", "原样标题去搜索")
             app.terminate()

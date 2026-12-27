@@ -26,14 +26,14 @@ final class SearchSmokeTests: XCTestCase {
 
     /// 首页搜索框 → Search，输入关键词并搜索，等第一张卡（或给定元素）出现。
     func search(_ app: XCUIApplication, _ keyword: String, waitFor id: String = "search.card.0") {
-        if !app.textFields["search.field"].exists {
+        if !app.searchFields.firstMatch.exists {
             element(app, "home.search").tap()
         }
-        let field = app.textFields["search.field"]
+        let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10), "没有进搜索页")
         field.tap()
         if let value = field.value as? String, !value.isEmpty, value != "搜商品名，或粘贴商品链接" {
-            element(app, "search.clear").tap()
+            app.searchFields.firstMatch.buttons.firstMatch.tap()
         }
         field.typeText(keyword)
         app.buttons["search.submit"].tap()
@@ -50,10 +50,10 @@ final class SearchSmokeTests: XCTestCase {
         search(app, "milk")
         XCTAssertTrue(SegmentedTab.searchPlatform(app, "jd").exists)
         XCTAssertTrue(SegmentedTab.searchPlatform(app, "pdd").exists)
-        // A11yHitSearch：返回、【搜索】、排序、筛选胶囊命中区不小于 44pt。平台切换已换系统分段（界面规则 ios.md §1），
-        // 段高由系统定（约 32），不再按 44 量每段；只验段在、可点（外层容器 minHeight 44 由布局保证）。
-        for id in ["search.back", "search.submit", "search.sort.menu", "search.filter.coupon",
-                   "search.filter.price"] {
+        // #24 test-change：返回用系统导航，继续量 44pt。平台段高由系统决定，单独验证可点。
+        assertHit(app.navigationBars.buttons.firstMatch, "search.back")
+        assertHit(app.buttons["search.submit"].firstMatch, "search.submit")
+        for id in ["search.sort.menu", "search.filter.coupon", "search.filter.price"] {
             assertHit(element(app, id), id)
         }
         XCTAssertTrue(SegmentedTab.searchPlatform(app, "taobao").isHittable, "平台段「淘宝」可点")
@@ -95,7 +95,7 @@ final class SearchSmokeTests: XCTestCase {
         try requireShots()
         let app = launch()
         element(app, "home.search").tap()
-        XCTAssertTrue(app.textFields["search.field"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 10))
         save(app, "SearchTyping-empty")
         search(app, "milk")
         pause()
@@ -273,13 +273,13 @@ final class SearchSmokeTests: XCTestCase {
 extension SearchSmokeTests {
     func openCard(_ app: XCUIApplication, _ index: Int) {
         let card = element(app, "search.card.\(index)")
-        reveal(app, card, relativeY: 0.1) // 与 tapCardBody 的点击位置一致
+        reveal(app, card, relativeY: 0.1, firstCard: index == 0) // 与 tapCardBody 的点击位置一致
         card.tapCardBody()
     }
 
     func openDisclaimer(_ app: XCUIApplication) {
         let note = element(app, "search.card.0").buttons["价格与返利说明"].firstMatch
-        reveal(app, note)
+        reveal(app, note, firstCard: true)
         note.tap()
         XCTAssertTrue(app.buttons["知道了"].waitForExistence(timeout: 5), "打开价格与返利说明")
     }
