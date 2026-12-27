@@ -304,3 +304,22 @@ extension OAuthBindPhoneSmokeTests {
         }
     }
 }
+
+extension OAuthBindPhoneSmokeTests {
+    func testPendingAbandonCancelCanConfirmOriginalSubmission() {
+        let app = launch()
+        wechatToGuide(app)
+        toBindPhone(app)
+        fill(app, phone: "13800009999")
+        XCTAssertTrue(element(app, "bindPhone.pending").waitForExistence(timeout: 15))
+        app.buttons["bindPhone.pending.abandon"].tap()
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 8))
+        XCTAssertTrue(alert.buttons["确定放弃"].isHittable)
+        alert.buttons["再想想"].tap()
+        let confirm = app.buttons["bindPhone.pending.confirm"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        XCTAssertTrue(element(app, "orders.findEntry").waitForExistence(timeout: 10))
+    }
+}

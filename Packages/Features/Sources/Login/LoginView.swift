@@ -72,11 +72,17 @@ public struct LoginView: View {
             codeFocused = false
         }
         .couliDialog(
-            isPresented: model.dialog != nil,
+            isPresented: model.dialog == .agreeConfirm,
             restoreFocusTo: model.step == .code ? $titleFocused : $getCodeFocused
         ) {
-            dialog
+            agreementDialog
         }
+        .modifier(CouliConfirmation(
+            request: model.loginNotice, textFor: model.noticeText,
+            restore: model.step == .code ? $titleFocused : $getCodeFocused,
+            cancel: { model.handleNotice($0, contact: false) },
+            confirm: { model.handleNotice($0, contact: true) }
+        ))
         .couliToast($model.toast)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             keyboardShown = true

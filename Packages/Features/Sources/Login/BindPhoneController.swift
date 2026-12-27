@@ -248,6 +248,12 @@ public final class BindPhoneController: ObservableObject {
         }
     }
 
+    /// 并号正文（{provider_name}：本会话最近一次第三方登录的方式；不知道时用契约 fallback）。
+    func mergeBody() -> String {
+        let name = hooks.providerName(owner.request.generation) ?? ""
+        return texts.format(BindPhoneKeys.mergeBody, ["provider_name": name])
+    }
+
     func text(_ key: String) -> String {
         texts.text(key)
     }

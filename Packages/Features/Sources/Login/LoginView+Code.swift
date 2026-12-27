@@ -94,76 +94,38 @@ extension LoginView {
 
     // MARK: - 弹窗
 
-    var dialog: CouliDialog {
-        switch model.dialog {
-        case let .blocked(titleKey), let .blockedSending(titleKey):
-            CouliDialog(
-                title: text(titleKey),
-                message: text(model.dialog == .blockedSending(titleKey) ? LoginKeys.blockedSending : LoginKeys
-                    .riskBlockedDesc),
-                // 读屏「返回」手势等同【我知道了】，不走申诉 / 客服（FU-IOS-A11Y-01）
-                onEscape: { model.dialog = nil },
-                primary: CouliDialogAction(text(LoginKeys.riskBlockedOK)) { model.dialog = nil },
-                secondary: CouliDialogAction(text(LoginKeys.appeal)) {
-                    model.dialog = nil
-                    model.config.onCustomerService()
+    var agreementDialog: CouliDialog {
+        // LoginAgreeConfirm（共性 8）：正文里的《用户协议》《隐私政策》是两个可点、读屏可单独聚焦的链接（各 44pt 命中区）。
+        CouliDialog(
+            title: text(model.confirmation.titleKey),
+            centeredTitle: true,
+            // 读屏「返回」手势等同【取消】：不算同意、不发码
+            onEscape: model.cancelAgreement,
+            primary: CouliDialogAction(
+                text(model.confirmation.primaryKey),
+                action: model.confirmAgreement
+            ),
+            secondary: CouliDialogAction(text(model.confirmation.secondaryKey), action: model.cancelAgreement)
+        ) {
+            CouliFlowLayout(horizontalSpacing: 0, verticalSpacing: 0) {
+                let copy = LoginTerms(text(model.confirmation.bodyKey),
+                                      texts: model.config.texts)
+                if !copy.prefix.isEmpty {
+                    PlainPiece(copy.prefix, primary: true)
                 }
-            )
-        case let .oauthBlocked(titleKey):
-            // 第三方登录 44001（共性第 5 条）：对应文案 + 统一客服出口的申诉入口；不套用短信注册的专用说明句
-            CouliDialog(
-                title: text(titleKey),
-                onEscape: { model.dialog = nil },
-                primary: CouliDialogAction(text(LoginKeys.riskBlockedOK)) { model.dialog = nil },
-                secondary: CouliDialogAction(text(LoginKeys.appeal)) {
-                    model.dialog = nil
-                    model.config.onCustomerService()
+                AgreementLinkButton(title: copy.agreement, id: "login.confirm.agreement") {
+                    model.openAgreementFromConfirm(LoginViewModel.agreementType)
                 }
-            )
-        case .deletionProcessing:
-            CouliDialog(
-                title: text(LoginKeys.deletionTitle),
-                message: text(LoginKeys.deletionBody),
-                onEscape: { model.dialog = nil },
-                primary: CouliDialogAction(text(LoginKeys.deletionOK)) { model.dialog = nil },
-                secondary: CouliDialogAction(text(LoginKeys.deletionCS)) {
-                    model.dialog = nil
-                    model.config.onCustomerService()
+                if !copy.between.isEmpty {
+                    PlainPiece(copy.between, primary: true)
                 }
-            )
-        default:
-            // LoginAgreeConfirm（共性 8）：正文里的《用户协议》《隐私政策》是两个可点、读屏可单独聚焦的链接（各 44pt 命中区）。
-            CouliDialog(
-                title: text(model.confirmation.titleKey),
-                centeredTitle: true,
-                // 读屏「返回」手势等同【取消】：不算同意、不发码
-                onEscape: model.cancelAgreement,
-                primary: CouliDialogAction(
-                    text(model.confirmation.primaryKey),
-                    action: model.confirmAgreement
-                ),
-                secondary: CouliDialogAction(text(model.confirmation.secondaryKey), action: model.cancelAgreement)
-            ) {
-                CouliFlowLayout(horizontalSpacing: 0, verticalSpacing: 0) {
-                    let copy = LoginTerms(text(model.confirmation.bodyKey),
-                                          texts: model.config.texts)
-                    if !copy.prefix.isEmpty {
-                        PlainPiece(copy.prefix, primary: true)
+                HStack(spacing: 0) {
+                    AgreementLinkButton(title: copy.privacy, id: "login.confirm.privacy") {
+                        model.openAgreementFromConfirm(LoginViewModel.privacyType)
                     }
-                    AgreementLinkButton(title: copy.agreement, id: "login.confirm.agreement") {
-                        model.openAgreementFromConfirm(LoginViewModel.agreementType)
-                    }
-                    if !copy.between.isEmpty {
-                        PlainPiece(copy.between, primary: true)
-                    }
-                    HStack(spacing: 0) {
-                        AgreementLinkButton(title: copy.privacy, id: "login.confirm.privacy") {
-                            model.openAgreementFromConfirm(LoginViewModel.privacyType)
-                        }
-                        PlainPiece(copy.punctuation)
-                    }
-                    PlainPiece(copy.hint, primary: true)
+                    PlainPiece(copy.punctuation)
                 }
+                PlainPiece(copy.hint, primary: true)
             }
         }
     }

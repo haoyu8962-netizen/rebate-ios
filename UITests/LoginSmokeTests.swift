@@ -11,7 +11,7 @@ final class LoginSmokeTests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private func launch(_ extra: [String] = [], hideDebug: Bool = true, waitShell: Bool = true) -> XCUIApplication {
+    func launch(_ extra: [String] = [], hideDebug: Bool = true, waitShell: Bool = true) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments += ["-CouliPrivacyPreset", "consented", "-CouliFakeLoginServer", "-CouliUpdateReset", "1"]
         if hideDebug {
@@ -25,11 +25,11 @@ final class LoginSmokeTests: XCTestCase {
         return app
     }
 
-    private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {
+    func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {
         app.descendants(matching: .any)[id].firstMatch
     }
 
-    private func openLoginFromOrders(_ app: XCUIApplication) {
+    func openLoginFromOrders(_ app: XCUIApplication) {
         ShellTabBar.tap(app, "订单")
         XCTAssertTrue(element(app, "login.page").waitForExistence(timeout: 10), "游客点订单没有进登录页")
     }
@@ -41,7 +41,7 @@ final class LoginSmokeTests: XCTestCase {
     }
 
     /// 勾选协议后发码，进验证码步。
-    private func reachCodeStep(_ app: XCUIApplication, phone: String = "13800005678", checkLayout: Bool = false) {
+    func reachCodeStep(_ app: XCUIApplication, phone: String = "13800005678", checkLayout: Bool = false) {
         typePhone(app, phone)
         let agreement = element(app, "login.agreeCheckbox")
         let getCode = app.buttons["login.getCode"]
@@ -60,7 +60,7 @@ final class LoginSmokeTests: XCTestCase {
         }
     }
 
-    private func typeCode(_ app: XCUIApplication, _ code: String) {
+    func typeCode(_ app: XCUIApplication, _ code: String) {
         let field = app.textFields["login.code"]
         field.tap()
         field.typeText(code)

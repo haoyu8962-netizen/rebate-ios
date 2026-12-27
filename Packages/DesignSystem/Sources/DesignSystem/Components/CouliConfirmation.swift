@@ -6,18 +6,20 @@ public struct CouliConfirmationText {
     let message: String?
     let cancel: String
     let confirm: String
+    let destructive: Bool
 
-    public init(title: String, message: String? = nil, cancel: String, confirm: String) {
+    public init(title: String, message: String? = nil, cancel: String, confirm: String, destructive: Bool = true) {
         self.title = title
         self.message = message
         self.cancel = cancel
         self.confirm = confirm
+        self.destructive = destructive
     }
 }
 
 public struct CouliConfirmation<Request: Equatable>: ViewModifier {
     private let request: Request?
-    private let text: CouliConfirmationText
+    private let text: CouliConfirmationText?
     private let restore: AccessibilityFocusState<Bool>.Binding?
     private let cancel: (Request) -> Void
     private let confirm: (Request) -> Void
@@ -26,7 +28,18 @@ public struct CouliConfirmation<Request: Equatable>: ViewModifier {
                 restore: AccessibilityFocusState<Bool>.Binding? = nil,
                 cancel: @escaping (Request) -> Void, confirm: @escaping (Request) -> Void) {
         self.request = request
-        self.text = text
+        self.text = request == nil ? nil : text
+        self.restore = restore
+        self.cancel = cancel
+        self.confirm = confirm
+    }
+
+    /// 每次从同一条请求取文案及按钮角色。没有请求时不构造占位标题。
+    public init(request: Request?, textFor render: (Request) -> CouliConfirmationText,
+                restore: AccessibilityFocusState<Bool>.Binding? = nil,
+                cancel: @escaping (Request) -> Void, confirm: @escaping (Request) -> Void) {
+        self.request = request
+        text = request.map(render)
         self.restore = restore
         self.cancel = cancel
         self.confirm = confirm
@@ -36,11 +49,15 @@ public struct CouliConfirmation<Request: Equatable>: ViewModifier {
         content
             .allowsHitTesting(request == nil)
             .accessibilityHidden(request != nil)
-            .alert(Text(verbatim: text.title), isPresented: presentation, presenting: request) { current in
-                Button(role: .cancel) { cancel(current) } label: { Text(verbatim: text.cancel) }
-                Button(role: .destructive) { confirm(current) } label: { Text(verbatim: text.confirm) }
+            .alert(Text(verbatim: text?.title ?? ""), isPresented: presentation, presenting: request) { current in
+                if let text {
+                    Button(role: .cancel) { cancel(current) } label: { Text(verbatim: text.cancel) }
+                    Button(role: text.destructive ? .destructive : nil) { confirm(current) } label: {
+                        Text(verbatim: text.confirm)
+                    }
+                }
             } message: { _ in
-                if let message = text.message {
+                if let message = text?.message {
                     Text(verbatim: message)
                 }
             }

@@ -314,7 +314,7 @@ public extension BindPhoneController {
 
     /// 【放弃上一次提交】：先弹二次确认（绑定点击时的原键）。
     func askAbandon(key: String) {
-        guard alive, let card = pending, card.key == key, !pendingBusy else { return }
+        guard visibleNow, dialog == nil, let card = pending, card.key == key, !pendingBusy else { return }
         guard !service.writeGated(owner) else {
             pendingNotice = show(SensitiveTexts.retryLater, trace6: "")
             return
@@ -324,7 +324,8 @@ public extension BindPhoneController {
 
     /// 二次确认里【确定放弃】：核对弹窗实例编号与原键。
     func confirmAbandon(dialogId: Int) {
-        guard alive, case let .abandon(key, id) = dialog, id == dialogId, pending?.key == key else { return }
+        guard visibleNow, service.isCurrent(owner), case let .abandon(key, id) = dialog, id == dialogId,
+              pending?.key == key, !pendingBusy else { return }
         dialog = nil
         pendingBusy = true
         pendingNotice = nil
@@ -374,20 +375,17 @@ public extension BindPhoneController {
     /// 关闭其他弹窗（风控【知道了】、放弃确认【再想想】）。
     func dismissDialog(dialogId: Int) {
         guard dialog?.id == dialogId else { return }
+        if case .merge = dialog {
+            return
+        }
         dialog = nil
     }
 
     /// 风控弹窗【联系客服申诉】（统一客服出口）。
     func appeal(dialogId: Int) {
-        guard alive, dialog?.id == dialogId else { return }
+        guard visibleNow, service.isCurrent(owner), case let .risk(_, id) = dialog, id == dialogId else { return }
         dialog = nil
         hooks.contactService()
-    }
-
-    /// 并号正文（{provider_name}：本会话最近一次第三方登录的方式；不知道时用契约 fallback）。
-    func mergeBody() -> String {
-        let name = hooks.providerName(owner.request.generation) ?? ""
-        return texts.format(BindPhoneKeys.mergeBody, ["provider_name": name])
     }
 
     /// 左上角返回。

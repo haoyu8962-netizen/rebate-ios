@@ -184,11 +184,33 @@ final class A11yLoginTests: MeTestCase {
             let fixture = make(account: nil)
             let canvas = try await codeStep(fixture, phone: phone)
             let paths = fixture.router.path.count
-            let before = headers(canvas)
             XCTAssertNil(A11yTree.node("login.submit", in: canvas.root))
             try await enterCode("123456", in: canvas)
-            let title = try await dialogTitle(after: before, in: canvas)
-            await assertEscapeCloses(title, in: canvas, name)
+            // #24 test-change：两个提示现在由系统显示，须在实际呈现的控制器上验证角色、范围与取消行为。
+            let host = try XCTUnwrap(canvas.window.rootViewController)
+            await waitUntil("应弹出系统提示") {
+                guard let alert = host.presentedViewController as? UIAlertController else { return false }
+                return !alert.isBeingPresented && alert.view.window != nil
+            }
+            let alert = try XCTUnwrap(host.presentedViewController as? UIAlertController)
+            XCTAssertEqual(alert.preferredStyle, .alert)
+            XCTAssertEqual(alert.title, fixture.login.texts.text("error.\(code)"))
+            let key = code == 44001 ? "login.risk_blocked.desc" : "login.deletion.body"
+            XCTAssertEqual(alert.message, fixture.login.texts.text(key))
+            XCTAssertEqual(alert.actions.count, 2)
+            XCTAssertEqual(alert.actions.filter { $0.style == .cancel }.map(\.title), ["知道了"])
+            let contact = code == 44001 ? "联系客服申诉" : "联系客服"
+            XCTAssertEqual(alert.actions.filter { $0.style == .default }.map(\.title), [contact])
+            let nodes = A11yTree.elements(alert.view)
+            for label in ["知道了", contact] {
+                let button = try XCTUnwrap(nodes.first { $0.label == label && $0.traits.contains(.button) })
+                XCTAssertGreaterThanOrEqual(button.frame.height, 44)
+                XCTAssertGreaterThanOrEqual(button.frame.width, 44)
+            }
+            let title = try XCTUnwrap(nodes.first { $0.label == alert.title })
+            XCTAssertTrue(A11yTree.escape(from: title.object) || alert.accessibilityPerformEscape())
+            await waitUntil("返回应关闭系统提示") { host.presentedViewController == nil }
+            XCTAssertNotNil(A11yTree.node("login.page", in: canvas.root), "\(name)：仍在登录页")
             await quietWindow(0.6)
             XCTAssertEqual(fixture.router.path.count, paths, "\(name)：返回手势等同【我知道了】，不跳客服 / 申诉")
             canvas.close()

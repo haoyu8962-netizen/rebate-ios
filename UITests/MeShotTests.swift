@@ -260,7 +260,7 @@ final class MeShotTests: XCTestCase, TradeUITest {
 
 extension MeShotTests {
     /// 只替换网络，不覆盖发布版本的换号入口或账号状态。
-    private func openPhoneChange(_ result: String = "ok") -> XCUIApplication {
+    func openPhoneChange(_ result: String = "ok") -> XCUIApplication {
         let app = me("", ["-CouliFakeOAuth", "change=" + result])
         tap(app, "me.settings")
         tap(app, "settings.row.phone")
@@ -269,8 +269,8 @@ extension MeShotTests {
         return app
     }
 
-    private func verifyOldPhone() -> XCUIApplication {
-        let app = openPhoneChange()
+    func verifyOldPhone(_ result: String = "ok") -> XCUIApplication {
+        let app = openPhoneChange(result)
         let code = app.textFields["phoneChange.oldCode"]
         code.tap()
         code.typeText("123456")

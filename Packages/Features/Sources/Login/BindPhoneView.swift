@@ -128,9 +128,20 @@ struct BindPhoneView: View {
             focus = nil
             codeFocused = false
         }
-        .couliDialog(isPresented: controller.dialog != nil) {
-            dialog
+        .couliDialog(isPresented: merge != nil) {
+            mergeDialog
         }
+        .modifier(CouliConfirmation(
+            request: notice, textFor: noticeText,
+            cancel: { controller.dismissDialog(dialogId: $0.id) },
+            confirm: { request in
+                if request.titleKey != nil {
+                    controller.appeal(dialogId: request.id)
+                } else {
+                    controller.confirmAbandon(dialogId: request.id)
+                }
+            }
+        ))
         .couliToast($controller.toast)
         .onAppear {
             controller.appeared()
@@ -212,37 +223,59 @@ struct BindPhoneView: View {
         }
     }
 
-    private var dialog: CouliDialog {
-        switch controller.dialog {
-        case let .merge(_, phone, id):
-            CouliDialog(
-                title: text(BindPhoneKeys.mergeTitle),
-                centeredTitle: true,
-                primary: CouliDialogAction(text(BindPhoneKeys.mergeOK)) { controller.confirmMerge(dialogId: id) },
-                secondary: CouliDialogAction(text(BindPhoneKeys.mergeCancel)) { controller.cancelMerge(dialogId: id) }
-            ) {
-                BindMergeBody(message: controller.mergeBody(), into: text(BindPhoneKeys.mergeInto),
-                              account: texts.format(BindPhoneKeys.mergeAccount, ["phone": phone]))
+    /// 并号正文由说明、强调段和不可拆开的脱敏号码组成。按钮只持有弹窗编号。
+    private var merge: (phone: String, id: Int)? {
+        guard case let .merge(_, phone, id) = controller.dialog else { return nil }
+        return (phone, id)
+    }
+
+    private var mergeDialog: CouliDialog {
+        let current = merge
+        let cancel = {
+            if let current {
+                controller.cancelMerge(dialogId: current.id)
             }
-        case let .risk(titleKey, id):
-            CouliDialog(
-                title: text(titleKey),
-                primary: CouliDialogAction(text(BindPhoneKeys.riskOK)) { controller.dismissDialog(dialogId: id) },
-                secondary: CouliDialogAction(text(BindPhoneKeys.appeal)) { controller.appeal(dialogId: id) }
-            )
-        case let .abandon(_, id):
-            CouliDialog(
-                title: text(BindPhoneKeys.pendingAbandon),
-                message: text(BindPhoneKeys.pendingAbandonConfirm),
-                primary: CouliDialogAction(text(BindPhoneKeys.pendingAbandonOK)) {
-                    controller.confirmAbandon(dialogId: id)
-                },
-                secondary: CouliDialogAction(text(BindPhoneKeys.pendingAbandonCancel)) {
-                    controller.dismissDialog(dialogId: id)
-                }
-            )
-        case .none:
-            CouliDialog(title: "", primary: CouliDialogAction("") {})
         }
+        return CouliDialog(
+            title: text(BindPhoneKeys.mergeTitle),
+            centeredTitle: true,
+            onEscape: cancel,
+            primary: CouliDialogAction(text(BindPhoneKeys.mergeOK)) {
+                if let current {
+                    controller.confirmMerge(dialogId: current.id)
+                }
+            },
+            secondary: CouliDialogAction(text(BindPhoneKeys.mergeCancel), action: cancel)
+        ) {
+            if let current {
+                BindMergeBody(message: controller.mergeBody(), into: text(BindPhoneKeys.mergeInto),
+                              account: texts.format(BindPhoneKeys.mergeAccount, ["phone": current.phone]))
+            }
+        }
+    }
+
+    private struct Notice: Equatable {
+        let id: Int
+        let titleKey: String?
+    }
+
+    private var notice: Notice? {
+        switch controller.dialog {
+        case let .risk(titleKey, id): Notice(id: id, titleKey: titleKey)
+        case let .abandon(_, id): Notice(id: id, titleKey: nil)
+        case .merge, nil: nil
+        }
+    }
+
+    private func noticeText(_ notice: Notice) -> CouliConfirmationText {
+        if let titleKey = notice.titleKey {
+            return CouliConfirmationText(title: text(titleKey), cancel: text(BindPhoneKeys.riskOK),
+                                         confirm: text(BindPhoneKeys.appeal), destructive: false)
+        }
+        return CouliConfirmationText(
+            title: text(BindPhoneKeys.pendingAbandon),
+            message: text(BindPhoneKeys.pendingAbandonConfirm),
+            cancel: text(BindPhoneKeys.pendingAbandonCancel), confirm: text(BindPhoneKeys.pendingAbandonOK)
+        )
     }
 }

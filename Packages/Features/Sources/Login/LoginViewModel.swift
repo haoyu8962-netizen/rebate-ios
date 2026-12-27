@@ -47,7 +47,11 @@ public final class LoginViewModel: ObservableObject {
     @Published public private(set) var codeErrorCount = 0
     @Published public internal(set) var sentTo = ""
     @Published public internal(set) var now: Int64 = 0
-    @Published public var dialog: LoginDialog?
+    @Published public var dialog: LoginDialog? {
+        didSet { dialogID += 1 }
+    }
+
+    private(set) var dialogID = 0
     @Published public var toast: CouliToastMessage?
     /// 正在进行的第三方登录（provider；APP-05b）。
     @Published public internal(set) var oauthProvider: String?
@@ -177,6 +181,7 @@ public final class LoginViewModel: ObservableObject {
 
     /// 页面消失（兜底）：停计时、作废本次尝试。确定出栈的同步出口在 RouterLoginHost.watchLoginPage（共性 9）。
     public func disappeared() {
+        dialogID += 1
         acceptingInput = false
         invalidateInput()
         ticker?.cancel()
@@ -304,13 +309,6 @@ public final class LoginViewModel: ObservableObject {
         invalidateInput()
         step = .phone
         codeError = ""
-    }
-
-    func showToast(_ key: String?, _ trace6: String) {
-        let message = format(key ?? LoginKeys.generic, "trace6", trace6)
-        if !message.isEmpty {
-            toast = CouliToastMessage(message, icon: .warning)
-        }
     }
 
     /// 页面出现（含从协议页等返回）：立即按当前时钟与截止时间重算倒计时与限流状态；还有没走完的就重启计时（共性 20）。

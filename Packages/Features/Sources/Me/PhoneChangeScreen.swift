@@ -37,8 +37,20 @@ struct PhoneChangeView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("phoneChange.page")
         .couliNumericKeyboardDone(texts.text("login.keyboard.done"), active: focus != nil) { focus = nil }
-        .couliDialog(isPresented: state.dialog != nil) {
-            dialog(state.dialog ?? .unavailable(id: 0), actions)
+        .modifier(CouliConfirmation(
+            request: state.dialog, textFor: dialogText,
+            cancel: actions.dismissDialog,
+            confirm: { request in
+                switch request {
+                case .abandon: actions.confirmAbandon(request)
+                case .risk, .unavailable: actions.contactService(request)
+                }
+            }
+        ))
+        .onChange(of: state.dialog) {
+            if $0 != nil {
+                focus = nil
+            }
         }
         .onChange(of: state.announce?.id) { id in
             // 读执行器此刻的状态（iOS 16 的 onChange 捕获的是上一次渲染的 state）
