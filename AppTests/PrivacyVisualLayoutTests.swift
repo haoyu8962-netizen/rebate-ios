@@ -264,35 +264,15 @@ final class PrivacyVisualLayoutTests: PrivacyVisualTestCase {
 
     // MARK: - 确认框（G-P09）
 
-    /// DS 页内覆盖层（brief §7 写的 `.alert` 不准，a 组已核）：标题居中、正文 14 主文字、次左主右。
+    /// #24 test-change：由 UIAlertController 渲染，核对系统角色、文字、范围与读屏顺序。
     func testWithdrawDialog() async throws {
+        try A11yTree.enable(self)
         try await openPrivacy()
         try askWithdraw()
-        let image = try await privacyFrame("privacy.dialog.withdraw.panel")
-        let id = "privacy.dialog.withdraw"
-        let panel = try rect(id + ".panel")
-        assertNear(panel.width, Board.dialogWidth, 1, "DS 确认框宽")
-        // v2：DS 覆盖层在内容区（导航栏以下、安全区以上）居中，不是窗口中线；判据从 ±40 收到 ±2
-        let canvas = try XCTUnwrap(page?.canvas)
-        try assertNear(panel.midY, (navBottom() + canvas.height - canvas.bottom) / 2, 2, "内容区垂直居中")
-        let pixels = ProductVisualPixels(image)
-        let ground = pixel(CouliColor.backgroundSurface, dark: false)
-        let title = try rect(id + ".title")
-        let band = CGRect(x: panel.minX + 4, y: title.minY, width: panel.width - 8, height: title.height)
-        let left = try XCTUnwrap(inkLeft(pixels, in: band, background: ground), "标题没有墨迹")
-        let right = try XCTUnwrap(inkRight(pixels, in: band, background: ground), "标题没有墨迹")
-        XCTAssertTrue(SettingsVisualJudge.centered(inkLeft: left, inkRight: right, in: panel), "标题墨迹居中（现状靠左）")
-        try assertBase(id + ".message", 14, "正文 14")
-        try assertInk(image, id + ".message", CouliColor.textPrimary, "正文主文字")
-        let primary = try record(id + ".primary")
-        let secondary = try record(id + ".secondary")
-        XCTAssertEqual(primary.text, "取消", "主 = 取消")
-        XCTAssertEqual(secondary.text, "确认撤回", "次 = 确认撤回")
-        XCTAssertLessThan(secondary.rect.maxX, primary.rect.minX + 0.5, "次左主右")
-        XCTAssertTrue(sameRow(primary.rect, secondary.rect), "同一行")
-        XCTAssertGreaterThanOrEqual(primary.rect.height, 47.5, "主 min 48")
-        XCTAssertGreaterThanOrEqual(secondary.rect.height, 47.5, "次 min 48")
-        try assertPrimary(image, id + ".primary", "取消是主按钮")
-        try assertSecondary(image, id + ".secondary", "确认撤回是普通次按钮（G-P17）")
+        let native = try await confirmation("撤回同意", action: "确认撤回")
+        XCTAssertEqual(native.controller.message, try center.deps.texts.text("privacy.withdraw.confirm.body"))
+        XCTAssertFalse(native.primary.intersects(native.cancel))
+        XCTAssertEqual(native.controller.preferredStyle, .alert)
+        XCTAssertNotEqual(native.controller.preferredAction?.style, .destructive)
     }
 }

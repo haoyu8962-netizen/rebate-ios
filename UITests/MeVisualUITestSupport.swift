@@ -35,7 +35,8 @@ extension MeVisualUITest {
     }
 
     /// 冷启动到「我的」。`profile` 为 nil = 游客。`fake` 是 `-CouliFakeMe` 开关（guide=1 强制显示引导条）。
-    func launchMe(_ name: String? = "me_member", fake: String = "") throws -> XCUIApplication {
+    func launchMe(_ name: String? = "me_member", fake: String = "",
+                  agentConsented: Bool = false) throws -> XCUIApplication {
         // 读屏类用例不读记录：底版也能跑到判据本身；要记录的用例开头调 requireMeLog
         let app = XCUIApplication()
         let payload: [String: Any] = try name.map { try ["me": profile($0)] } ?? [:]
@@ -46,6 +47,10 @@ extension MeVisualUITest {
             "-CouliHideDebugInfo", "1", "-CouliFakeTradeNoExternal", "-CouliStartTab", "me",
             "-CouliFakeWalletResetPending",
         ]
+        if agentConsented {
+            app.launchEnvironment["COULI_TEST_AGENT_ENTRY"] = "enabled"
+            app.launchEnvironment["COULI_TEST_AGENT_CONVERSATION"] = "existing"
+        }
         if name != nil {
             app.launchArguments.append("-CouliFakeTradeLoggedIn")
         }

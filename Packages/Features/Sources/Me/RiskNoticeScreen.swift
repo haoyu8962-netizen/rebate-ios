@@ -84,16 +84,13 @@ public struct RiskNoticeScreen: View {
         .navigationBarBackButtonHidden(!showBack || state.logoutDialog != nil)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("risk.page")
-        .couliDialog(isPresented: state.logoutDialog != nil, restoreFocusTo: $logoutFocused) {
-            let dialog = state.logoutDialog ?? 0
-            return CouliDialog(
+        .modifier(CouliConfirmation(
+            request: state.logoutDialog, text: .init(
                 title: texts.text("settings.logout.confirm"),
-                primary: CouliDialogAction(texts.text("settings.logout.confirm_ok")) { actions.confirmLogout(dialog) },
-                secondary: CouliDialogAction(texts.text("settings.logout.confirm_cancel")) {
-                    actions.cancelLogout(dialog)
-                }
-            )
-        }
+                cancel: texts.text("settings.logout.confirm_cancel"),
+                confirm: texts.text("settings.logout.confirm_ok")
+            ), restore: $logoutFocused, cancel: actions.cancelLogout, confirm: actions.confirmLogout
+        ))
         .task { controller.load() }
     }
 

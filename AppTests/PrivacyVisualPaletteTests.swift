@@ -77,14 +77,11 @@ final class PrivacyVisualPaletteTests: PrivacyVisualTestCase {
     }
 
     private func assertScrim(dark: Bool, file: StaticString = #filePath, line: UInt = #line) async throws {
-        let ground = Judge.hex(dark ? "#171513" : "#F6F5F3")
-        let expected = dark ? Judge.blend(Judge.hex("#000000"), opacity: 0x8C / 255, over: ground)
-            : Judge.blend(Judge.hex("#28251F"), opacity: 0.4, over: ground)
-        try await openPrivacy(Scene(canvas: Canvas(height: 1200, dark: dark)), file: file, line: line)
-        try askWithdraw(file: file, line: line)
-        let image = try await privacyFrame(file: file, line: line)
-        assertFill(image, CGRect(x: 2, y: 300, width: 8, height: 40), expected, "遮罩 overlay.scrim", tolerance: 4,
-                   file: file, line: line)
+        let initial = try await openPrivacy(Scene(canvas: Canvas(height: 1200, dark: dark)), file: file, line: line)
+        try await assertNativeScrim(initial, dark: dark, file: file, line: line) {
+            try askWithdraw(file: file, line: line)
+            return try await alertFrame("撤回同意", file: file, line: line)
+        }
     }
 
     func testDialogScrimLight() async throws {

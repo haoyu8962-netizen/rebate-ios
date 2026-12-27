@@ -52,6 +52,29 @@ final class PrivacyVisualUITests: XCTestCase, MeVisualUITest {
         XCTAssertEqual(count(log, "route:Agreement"), 1, "行左缘真点，恰好一次：\(log)")
     }
 
+    // #24 test-change：真实系统确认框，取消不改变入口。撤回 AI 授权后仍可查看普通隐私与账号设置。
+    func testAgentWithdrawalIsSeparateAndRequiresExplicitConfirmation() throws {
+        let app = try launchMe(agentConsented: true)
+        enterSettings(app)
+        reveal(app, "settings.row.privacy_center").tap()
+        let row = "privacy.aiConsent.withdraw"
+        let alert = app.alerts["撤回 AI 服务同意？"]
+        reveal(app, row).tap()
+        XCTAssertTrue(alert.waitForExistence(timeout: 6))
+        XCTAssertEqual(Set(alert.buttons.allElementsBoundByIndex.map(\.label)), ["撤回", "取消"])
+        keepScreen("PrivacyAgentCancel")
+        alert.buttons["取消"].tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
+        reveal(app, row).tap()
+        XCTAssertTrue(alert.waitForExistence(timeout: 6))
+        alert.buttons["撤回"].tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(node(app, row).waitForNonExistence(timeout: 7))
+        XCTAssertTrue(node(app, "privacy.personalization").exists)
+        XCTAssertTrue(reveal(app, "privacy.withdraw").isHittable)
+        keepScreen("PrivacyAgentWithdrawn")
+    }
+
     /// 红线 ①：确认框打开后点遮罩既不关闭也不执行；系统返回不可用；【取消】关闭零动作。
     func testWithdrawDialogScrimAndCancel() throws {
         let app = try launchMe()
@@ -59,7 +82,10 @@ final class PrivacyVisualUITests: XCTestCase, MeVisualUITest {
         enterSettings(app)
         reveal(app, "settings.row.privacy_center").tap()
         reveal(app, "privacy.withdraw").tap()
-        let cancel = app.buttons["取消"].firstMatch
+        let alert = app.alerts["撤回同意"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        XCTAssertEqual(Set(alert.buttons.allElementsBoundByIndex.map(\.label)), ["确认撤回", "取消"])
+        let cancel = alert.buttons["取消"].firstMatch
         XCTAssertTrue(cancel.waitForExistence(timeout: 5), "没有确认框")
         keepScreen("PrivacyCenterWithdraw")
         let back = app.navigationBars.buttons.firstMatch

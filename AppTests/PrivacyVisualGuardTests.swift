@@ -106,16 +106,15 @@ final class PrivacyVisualGuardTests: XCTestCase {
     func testPrivacyWiringKept() throws {
         let source = folded(try pageSource("Privacy"))
         for literal in [
-            // 换身份整页重建；撤回 / 确认框显示时藏系统返回；回前台只查
+            // #24 test-change：确认及提交期间仍锁返回，系统模态隔离背景。
             ".id(host.serial)",
             ".navigationBarBackButtonHidden(state.dialog != nil || withdraw.busy)",
             "controller.refresh()",
-            // 确认框：一次性编号、【取消】主、【确认撤回】次、关闭后焦点回按钮
-            ".couliDialog(isPresented: state.dialog != nil, restoreFocusTo: $withdrawFocused)",
-            "primary: CouliDialogAction(texts.text(\"privacy.withdraw.confirm.cancel\")) { "
-                + "actions.cancelWithdraw(dialog)",
-            "secondary: CouliDialogAction(texts.text(\"privacy.withdraw.confirm.ok\")) { "
-                + "actions.confirmWithdraw(dialog) }",
+            ".modifier(CouliConfirmation(",
+            "request: state.dialog",
+            "cancel: texts.text(\"privacy.withdraw.confirm.cancel\")",
+            "confirm: texts.text(\"privacy.withdraw.confirm.ok\")",
+            "restore: $withdrawFocused, cancel: actions.cancelWithdraw, confirm: actions.confirmWithdraw",
             // 【撤回同意】 loading / 禁用条件、去向
             "isLoading: withdraw.busy",
             "isEnabled: !withdraw.busy",
@@ -174,12 +173,17 @@ final class PrivacyVisualGuardTests: XCTestCase {
         XCTAssertEqual(sheet.components(separatedBy: "action: actions.openWechat").count - 1, 2, "打开微信、重试两处")
     }
 
-    /// 遮罩不关闭：`couliDialog` 恒走 `dismissOnScrim: nil`。
+    /// #24 test-change：核对系统确认框和编号传递，界面自动化另验证点背景不撤回。
     func testDialogScrimStaysInert() throws {
-        let path = "Packages/DesignSystem/Sources/DesignSystem/Components/Modals.swift"
+        let path = "Packages/DesignSystem/Sources/DesignSystem/Components/CouliConfirmation.swift"
         let source = folded(try XCTUnwrap(String(bytes: read(path), encoding: .utf8)))
-        XCTAssertTrue(source.contains("modifier(ModalOverlayModifier(isPresented: isPresented, alignment: .center, "
-                + "dismissOnScrim: nil, restoreFocus: restoreFocusTo, panel: dialog))"), "couliDialog 遮罩语义被改")
+        for literal in [".allowsHitTesting(request == nil)", ".accessibilityHidden(request != nil)",
+                        ".alert(Text(verbatim: text.title), isPresented: presentation, presenting: request)",
+                        "Button(role: .cancel) { cancel(current) }", "Button(role: .destructive) { confirm(current) }",
+                        "restore?.wrappedValue = true"] {
+            XCTAssertTrue(source.contains(literal), "确认框隔离、按钮或焦点被改：\(literal)")
+        }
+        XCTAssertFalse(source.contains(".onTapGesture"))
     }
 
     /// 本组页面不发请求、不申请权限、不直接开外链 / 剪贴板；隐私中心没有注销入口（§0.1 红线 ③）；说明句不是链接；不写色值。
