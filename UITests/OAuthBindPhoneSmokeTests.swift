@@ -123,6 +123,12 @@ final class OAuthBindPhoneSmokeTests: XCTestCase {
         toBindPhone(app)
         fill(app, phone: "13800005678")
         XCTAssertTrue(app.buttons["并入"].waitForExistence(timeout: 10))
+        let background = ["bindPhone.back", "bindPhone.title", "bindPhone.code", "bindPhone.sentTo",
+                          "bindPhone.resend", "bindPhone.codeHelp"]
+        XCTAssertTrue(element(app, "bindPhone.merge.body").exists)
+        for id in background {
+            XCTAssertTrue(element(app, id).waitForNonExistence(timeout: 3), "并入确认遮罩下的 \(id) 仍能被读屏选中")
+        }
         app.buttons["并入"].tap()
         XCTAssertTrue(element(app, "bindPhone.page").waitForNonExistence(timeout: 10))
         XCTAssertFalse(element(app, "orders.findEntry").exists, "原账号的待办不能跨账号执行")
@@ -203,6 +209,9 @@ extension OAuthBindPhoneSmokeTests {
         XCTAssertTrue(app.buttons["并入"].waitForExistence(timeout: 10), "没有弹并号确认")
         save(app, "BindPhoneMerge")
         app.buttons["取消"].tap()
+        XCTAssertTrue(element(app, "bindPhone.merge.body").waitForNonExistence(timeout: 6))
+        XCTAssertTrue(element(app, "bindPhone.back").isHittable)
+        XCTAssertTrue(element(app, "bindPhone.title").exists)
         save(app, "BindPhoneMerge-cancelled")
         type(app, "bindPhone.code", "123456")
         XCTAssertTrue(app.buttons["并入"].waitForExistence(timeout: 10))
@@ -316,6 +325,7 @@ extension OAuthBindPhoneSmokeTests {
         let alert = app.alerts.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 8))
         XCTAssertTrue(alert.buttons["确定放弃"].isHittable)
+        XCTAssertTrue(element(app, "bindPhone.pending.confirm").waitForNonExistence(timeout: 3))
         alert.buttons["再想想"].tap()
         let confirm = app.buttons["bindPhone.pending.confirm"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))

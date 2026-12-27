@@ -177,6 +177,15 @@ struct PhonePrefixLayout: Layout {
 }
 
 extension View {
+    /// 顶栏位于滚动区外，单独处理读屏。弹窗期间只保留顶栏画面，不向读屏提供任何控件。
+    @ViewBuilder func behindLoginDialog(_ presented: Bool) -> some View {
+        if presented {
+            allowsHitTesting(false).accessibilityRepresentation { EmptyView() }
+        } else {
+            self
+        }
+    }
+
     /// 自定义顶栏的底（D10-1223）：不透明页面底色铺到状态栏，底部 1pt 分隔线与内容区分界；内容滚上去在分隔线下裁掉，
     /// 不会看起来从标题下透出。绑定手机号页与短信登录页共用。
     func loginTopBarChrome() -> some View {

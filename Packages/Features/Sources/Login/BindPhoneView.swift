@@ -77,7 +77,7 @@ struct BindPhoneView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            topBar
+            topBar.behindLoginDialog(merge != nil)
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(spacing: CouliSpacing.s3) {
@@ -128,9 +128,6 @@ struct BindPhoneView: View {
             focus = nil
             codeFocused = false
         }
-        .couliDialog(isPresented: merge != nil) {
-            mergeDialog
-        }
         .modifier(CouliConfirmation(
             request: notice, textFor: noticeText,
             cancel: { controller.dismissDialog(dialogId: $0.id) },
@@ -142,6 +139,10 @@ struct BindPhoneView: View {
                 }
             }
         ))
+        // 含可点正文的弹窗放在系统提醒外层，避免空提醒把读屏焦点还给遮罩后的表单。
+        .couliDialog(isPresented: merge != nil) {
+            mergeDialog
+        }
         .couliToast($controller.toast)
         .onAppear {
             controller.appeared()

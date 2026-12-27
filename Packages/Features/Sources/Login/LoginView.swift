@@ -37,7 +37,7 @@ public struct LoginView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            topBar
+            topBar.behindLoginDialog(model.dialog == .agreeConfirm)
             ScrollViewReader { proxy in
                 ScrollView {
                     Group {
@@ -71,18 +71,19 @@ public struct LoginView: View {
             phoneFocused = false
             codeFocused = false
         }
-        .couliDialog(
-            isPresented: model.dialog == .agreeConfirm,
-            restoreFocusTo: model.step == .code ? $titleFocused : $getCodeFocused
-        ) {
-            agreementDialog
-        }
         .modifier(CouliConfirmation(
             request: model.loginNotice, textFor: model.noticeText,
             restore: model.step == .code ? $titleFocused : $getCodeFocused,
             cancel: { model.handleNotice($0, contact: false) },
             confirm: { model.handleNotice($0, contact: true) }
         ))
+        // 含可点正文的弹窗放在系统提醒外层，避免空提醒把读屏焦点还给遮罩后的表单。
+        .couliDialog(
+            isPresented: model.dialog == .agreeConfirm,
+            restoreFocusTo: model.step == .code ? $titleFocused : $getCodeFocused
+        ) {
+            agreementDialog
+        }
         .couliToast($model.toast)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             keyboardShown = true
