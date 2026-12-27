@@ -207,6 +207,13 @@ HITS_LOG="$WORK/hits"
     echo "TXCustomModel"
     echo "NumberAuthBridge"
     echo "NumberAuthAssembly"
+    # APP-12 G17：推送厂商接线和测试用替身不得进入正式包。不要匹配协议中的品牌名称。
+    echo "StagedPushSource"
+    echo "MobPushAssembly"
+    echo "MinimalPushPrivacy"
+    echo "MobPushNetworkDidRegister"
+    echo "isSocietyPlatformDataEnable"
+    echo "isDeviceNetInfoEnable"
     echo "COULI_DEBUG_CLIPBOARD_APP07_IOS_4e1b9a"
     echo "CouliClipboardDiagnostics"
     echo "DebugClipboardEvaluation"
@@ -289,6 +296,11 @@ while IFS= read -r -d '' file; do
     rel="${file#"$APP"/}"
     [ -r "$file" ] || fail_scan "无法读取 $rel"
     case "$rel" in
+        MobPush.bundle/*|MobPushPrivacy.bundle/*|MOBFoundationPrivacy.bundle/*|FlyVerifyCSDKPrivacy.bundle/*)
+            echo "  命中：$rel 隔离联调工程的推送资源"
+            echo "mobpush-stage-resource" >>"$HITS_LOG"
+            HITS=$((HITS + 1))
+            ;;
         ATAuthSDK.bundle/*|ATAuthSDKPrivacy.bundle/*|YTXMonitorPrivacy.bundle/*|YTXOperatorsPrivacy.bundle/*)
             echo "  命中：$rel 隔离联调工程的号码认证资源"
             echo "carrier-stage-resource" >>"$HITS_LOG"
