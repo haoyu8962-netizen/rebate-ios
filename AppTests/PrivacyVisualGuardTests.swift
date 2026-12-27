@@ -72,8 +72,12 @@ final class PrivacyVisualGuardTests: XCTestCase {
                 "de0354c6dbc6010fd4cea71c1173275cb4682d0defebfe7e7fabe700e81be65d",
             "App/Sources/Privacy/PrivacyController.swift":
                 "fc32afe131dc81d52a2002d143cd0957603e18d7e30ea0d9c86ef6b90f1210f0",
+            // #24 test-change：客服按打开编号关闭；撤回失败的系统提示等页面更新后再显示。两份界面源码均检查，
+            // 撤回、清理、账号和金额逻辑的校验不变。交互覆盖见 MeOverlayLifetimeTests。
             "App/Sources/Me/MeRouteViews.swift":
-                "e65c86a2a00dd4f366cfb6e6bc2c37b5b6b1f3d67f52c27b08329a61627289fe",
+                "0416fcea2bbfce315e5a52b25b9c66a07fe58a323fca45c3bee6ba9d93e105d0",
+            "App/Sources/Me/CleanupPresentation.swift":
+                "b9815f8c0dc377cb3e952d8d713593af85c4d8fc3f214279aeb8ba082601e48e",
             "App/Sources/Me/AppMe+Flows.swift":
                 "efd86a151200e1860f488bce4da5de1848d2008468943500ca975967c84526d5",
             // #24 test-change：170d8faec 增加 Android 和鸿蒙网络状态权限，iOS 对应权限表逐项未变。
@@ -178,12 +182,21 @@ final class PrivacyVisualGuardTests: XCTestCase {
         let path = "Packages/DesignSystem/Sources/DesignSystem/Components/CouliConfirmation.swift"
         let source = folded(try XCTUnwrap(String(bytes: read(path), encoding: .utf8)))
         for literal in [".allowsHitTesting(request == nil)", ".accessibilityHidden(request != nil)",
-                        ".alert(Text(verbatim: text.title), isPresented: presentation, presenting: request)",
-                        "Button(role: .cancel) { cancel(current) }", "Button(role: .destructive) { confirm(current) }",
+                        #".alert(Text(verbatim: text?.title ?? ""), isPresented: presentation, presenting: request)"#,
+                        "Button(role: .cancel) { cancel(current) }", "destructive: Bool = true",
+                        "Button(role: text.destructive ? .destructive : nil) { confirm(current) }",
                         "restore?.wrappedValue = true"] {
             XCTAssertTrue(source.contains(literal), "确认框隔离、按钮或焦点被改：\(literal)")
         }
         XCTAssertFalse(source.contains(".onTapGesture"))
+        // #24 test-change：登录可选普通操作，隐私撤回仍使用破坏性按钮。角色实测见 PrivacyVisualLayoutTests。
+        XCTAssertFalse(try pageSource("Privacy").contains("destructive: false"))
+        let overlay = folded(try XCTUnwrap(String(bytes: read("App/Sources/Me/CleanupPresentation.swift"),
+                                                  encoding: .utf8)))
+        for literal in ["preferredStyle: .alert", "me?.dismissWithdrawFailed(request)",
+                        "me?.retryWithdrawCleanup(request)", "me.deps.withdraw.failed == request"] {
+            XCTAssertTrue(overlay.contains(literal), "清理提示必须传递显示时的失败编号")
+        }
     }
 
     /// 本组页面不发请求、不申请权限、不直接开外链 / 剪贴板；隐私中心没有注销入口（§0.1 红线 ③）；说明句不是链接；不写色值。

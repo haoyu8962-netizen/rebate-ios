@@ -81,7 +81,12 @@ final class MeVisualFundsGuardTests: XCTestCase {
             "App/Sources/Me/AppMe+Env.swift": "9035e8f64fd546cbc241204482471c023b122c94883f2b696d1847bd21792d35",
             "App/Sources/Me/AppMe+Flows.swift": "efd86a151200e1860f488bce4da5de1848d2008468943500ca975967c84526d5",
             "App/Sources/Me/AppMeTexts.swift": "bd4268c92f55cdc45141cc66478246204fe13abe29f2723febfd80ea1eda0747",
-            "App/Sources/Me/MeRouteViews.swift": "e65c86a2a00dd4f366cfb6e6bc2c37b5b6b1f3d67f52c27b08329a61627289fe",
+            // #24 test-change：客服按打开编号关闭；撤回失败的系统提示等页面更新后再显示。两份界面源码均检查，
+            // 撤回、清理、账号和金额逻辑的校验不变。交互覆盖见 MeOverlayLifetimeTests。
+            "App/Sources/Me/MeRouteViews.swift":
+                "0416fcea2bbfce315e5a52b25b9c66a07fe58a323fca45c3bee6ba9d93e105d0",
+            "App/Sources/Me/CleanupPresentation.swift":
+                "b9815f8c0dc377cb3e952d8d713593af85c4d8fc3f214279aeb8ba082601e48e",
             "App/Sources/Me/MeSystem.swift": "e7dc880181250359f034368ef803ac2b75d0a33e620fcd644aaf480f063ffbaa",
         ]
         let allowedLine = [

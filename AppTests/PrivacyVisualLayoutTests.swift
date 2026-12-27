@@ -274,5 +274,7 @@ final class PrivacyVisualLayoutTests: PrivacyVisualTestCase {
         XCTAssertFalse(native.primary.intersects(native.cancel))
         XCTAssertEqual(native.controller.preferredStyle, .alert)
         XCTAssertNotEqual(native.controller.preferredAction?.style, .destructive)
+        XCTAssertEqual(native.controller.actions.filter { $0.style == .destructive }.map(\.title), ["确认撤回"])
+        XCTAssertEqual(native.controller.actions.filter { $0.style == .cancel }.map(\.title), ["取消"])
     }
 }

@@ -40,25 +40,43 @@ struct MeOverlays: ViewModifier {
     @ObservedObject var withdraw: MeWithdrawState
     let me: AppMe
 
+    // 绑定创建时的客服页，旧页面迟到的下滑回调不得关闭新页面。
+    var serviceSheet: Binding<CsSheet?> {
+        let presented = cs.sheet
+        return Binding(get: { presented }, set: { value in
+            if value == nil, let presented {
+                cs.dismiss(presented.serial)
+            }
+        })
+    }
+
     func body(content: Content) -> some View {
         content
-            .sheet(item: Binding(get: { cs.sheet }, set: { value in
-                if value == nil, let sheet = cs.sheet {
-                    cs.dismiss(sheet.serial)
-                }
-            })) { sheet in
+            .sheet(item: serviceSheet) { sheet in
                 CsSheetView(entry: cs, sheet: sheet, texts: me.deps.texts)
                     .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.visible)
+                    .modifier(CleanupAlert(withdraw: withdraw, me: me, eligible: true))
             }
-            .couliDialog(isPresented: withdraw.failed != nil) {
-                let id = withdraw.failed ?? 0
-                let texts = me.deps.texts
-                return CouliDialog(
-                    title: texts.text("privacy_center.withdraw_failed"),
-                    primary: CouliDialogAction(texts.text("me.retry")) { me.retryWithdrawCleanup(id) },
-                    secondary: CouliDialogAction(texts.text("me.close")) { me.dismissWithdrawFailed(id) }
-                )
+            .modifier(CleanupAlert(withdraw: withdraw, me: me, eligible: cs.sheet == nil))
+    }
+}
+
+/// 重试可能在同一轮里再次失败。以失败编号区分提示，过期的关闭动作不会消耗新提示。
+private struct CleanupAlert: ViewModifier {
+    @ObservedObject var withdraw: MeWithdrawState
+    let me: AppMe
+    let eligible: Bool
+
+    func body(content: Content) -> some View {
+        let failure = eligible ? withdraw.failed : nil
+        return content
+            .allowsHitTesting(failure == nil)
+            .accessibilityHidden(failure != nil)
+            .background {
+                CleanupPresentation(failure: failure, me: me)
+                    .frame(width: 0, height: 0)
+                    .allowsHitTesting(false)
             }
     }
 }
