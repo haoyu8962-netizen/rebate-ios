@@ -8,7 +8,8 @@ import Web
 /// 桥一致性页入口（03 §5.5；只在 Debug / Staging 编译，Release 制品扫描查 `DebugBridgeConformance.marker`）。
 ///
 /// 加载 rebate-platform 构建出的 `conformance` 入口，用的是**真实的** TrustedWebController 与 BridgeHost 分派（业务能力照常走
-/// ApiClient、Router、Tracker、PermissionRequester），只替换三样调试取值：
+/// ApiClient、Router、Tracker、PermissionRequester）。仅当模拟器明确指定内存端口时隔离所有外部操作。
+/// 默认只替换三样调试取值：
 /// - 可信源：只认本机一致性测试源（`http://127.0.0.1:8789`，只在 Debug 构建；Staging 没有本机源，入口打不开）；
 /// - 规则表与分享域：契约 openapi `GET /v1/config` 响应示例里的 link_patterns 与 share_domains（包内规则为空，TODO(N-21)）；
 /// - 「假定已登录」：调用方状态里放一个固定的调试归属键（`assumedAccountKey`），协议准入按已登录判；不造会话、不造令牌
@@ -67,34 +68,65 @@ enum DebugBridgeConformance {
         let origin = loopbackOrigin
         // 本机源逐字相等（scheme + 主机 + 端口），不做任何通配；与生产的 https 白名单分开。
         let matcher: @Sendable (String) -> Bool = { candidate in origin != nil && candidate == origin }
+        let provider: @MainActor () -> BridgeProtocol = {
+            BridgeProtocol(
+                trustedOrigins: [],
+                linkPatterns: exampleLinkPatterns,
+                shareDomains: exampleShareDomains,
+                extraOriginAllowed: matcher
+            )
+        }
+        let caller: @MainActor () -> BridgeCallerState = { [weak web] in
+            let state = web?.callerState(fromForceUpdatePage: false)
+                ?? BridgeCallerState(
+                    privacy: BridgePrivacy.notDecided,
+                    accountKey: nil,
+                    update: BridgeUpdateState.unknown
+                )
+            // 「假定已登录」只在本调试页：给一个固定的调试归属键，让协议准入按已登录判（L1 / L2 的用例测到协议层）；
+            // 不造会话、不造令牌，业务能力没有会话时照常失败。
+            guard mode == .loggedIn, state.accountKey == nil else { return state }
+            return BridgeCallerState(
+                privacy: state.privacy, accountKey: assumedAccountKey, update: state.update,
+                fromForceUpdatePage: false
+            )
+        }
+        #if !STAGING && targetEnvironment(simulator)
+        if UserDefaults.standard.string(forKey: "CouliConformanceProbe") == "local",
+           let url = pageURL, origin != nil {
+            return probeController(
+                web: web, url: url, provider: provider, caller: caller, onClose: onClose
+            )
+        }
+        #endif
         return web.makeTrustedController(
-            url: pageURL,
-            protocolProvider: {
-                BridgeProtocol(
-                    trustedOrigins: [],
-                    linkPatterns: exampleLinkPatterns,
-                    shareDomains: exampleShareDomains,
-                    extraOriginAllowed: matcher
-                )
-            },
-            caller: { [weak web] in
-                let state = web?.callerState(fromForceUpdatePage: false)
-                    ?? BridgeCallerState(
-                        privacy: BridgePrivacy.notDecided,
-                        accountKey: nil,
-                        update: BridgeUpdateState.unknown
-                    )
-                // 「假定已登录」只在本调试页：给一个固定的调试归属键，让协议准入按已登录判（L1 / L2 的用例测到协议层）；
-                // 不造会话、不造令牌，业务能力没有会话时照常失败。
-                guard mode == .loggedIn, state.accountKey == nil else { return state }
-                return BridgeCallerState(
-                    privacy: state.privacy, accountKey: assumedAccountKey, update: state.update,
-                    fromForceUpdatePage: false
-                )
-            },
-            onClose: onClose
+            url: pageURL, protocolProvider: provider, caller: caller, onClose: onClose
         )
     }
+
+    #if !STAGING && targetEnvironment(simulator)
+    /// 本机一致性入口单独装配内存端口，不能被正常的可信网页路由复用。
+    @MainActor
+    private static func probeController(
+        web: AppWeb, url: URL, provider: @escaping @MainActor () -> BridgeProtocol,
+        caller: @escaping @MainActor () -> BridgeCallerState, onClose: @escaping @MainActor () -> Void
+    ) -> TrustedWebController {
+        let probe = DebugConformanceProbe(web: web)
+        return TrustedWebController(
+            url: url, appVersion: AppWeb.appVersion,
+            hostFactory: { [weak web] ui in
+                let host = BridgeHost(
+                    protocol: provider, caller: caller, services: probe, ui: ui,
+                    awaitUpdate: { [weak web] in await web?.awaitUpdate() ?? BridgeUpdateState.unknown },
+                    disabledMethods: { [weak web] in web?.disabledMethods() ?? [] }
+                )
+                web?.hosts.add(host)
+                return host
+            },
+            onOpenExternal: { _ in }, onClose: onClose
+        )
+    }
+    #endif
 
     /// 「假定已登录」的调试归属键（只在 Debug / Staging 源码里）。
     static let assumedAccountKey = "conformance-assumed-login#0"
@@ -114,6 +146,9 @@ final class DebugConformanceResults: ObservableObject {
 
     @Published var json = ""
     @Published var router = ""
+    #if !STAGING && targetEnvironment(simulator)
+    @Published var probeCalls = ""
+    #endif
     private var routerChanges = 0
 
     /// Router 发布了一次 Tab 根或导航栈（启动时的初值算第 0 次）。
@@ -156,6 +191,13 @@ struct DebugConformanceResultsOverlay: View {
             Text(verbatim: "n")
                 .accessibilityLabel(Text(verbatim: results.router))
                 .accessibilityIdentifier("conformance.router")
+            #if !STAGING && targetEnvironment(simulator)
+            if !results.probeCalls.isEmpty {
+                Text(verbatim: "p")
+                    .accessibilityLabel(Text(verbatim: results.probeCalls))
+                    .accessibilityIdentifier("conformance.calls")
+            }
+            #endif
         }
         .font(.system(size: 4))
         .opacity(0.05)

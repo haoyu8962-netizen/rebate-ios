@@ -27,3 +27,14 @@
 - `PlatformIconResourceTests` 逐一核对文件的父目录和文件名。`/tmp` 是 `/private/tmp` 的别名，比较父目录前要先解析路径，不能按原路径长度截字符串。
 - 钱包、收款、提现和记录的大字基准在 iOS 26.5 受第一个原生返回箭头的字号影响。先跑默认字号再切到辅助字号与冷启动直接跑辅助字号，标题栏中只有箭头所在的 41 × 70 物理像素范围有明显差异。测试宿主第一次展示时先以默认字号建立同一套系统导航，之后再按画布设置字号。分别单跑和先跑金额换行再跑整组都通过。标题带 54…100 点及千分之二的差异上限不变，继续使用 XCTest 录图。系统半屏几何另受机型安全区影响，基准用 iPhone 17 / iOS 26.5 复验。
 - 实名授权的系统半屏也按 iPhone 17 / iOS 26.5 录制。固定测试画布宽和高仍会继承机型底部安全区。17 Pro Max 与 17 的默认、大字两张图仅底部区域不同。普通 iPhone 17 上独立录制的两张 PNG 与两轮完整流程的实际产物逐字节一致。保留深色图、原精度和头部区域检查。
+
+## 桥一致性页有标题但没有测试按钮
+
+页面入口在 /conformance/，Vite 可能把脚本写成从 /assets/ 加载。只发布入口目录会让首轮等待超时。使用 contract.lock 对应的 rebate-platform，在已有依赖的 apps/h5 目录执行 `APP_ENV=local pnpm exec vite build --mode conformance`。用项目脚本在 iOS 仓库运行，H5 指向刚才的 apps/h5，UDID 为专用模拟器。脚本只在子进程执行期间提供本机静态资源，入口引用不完整时提前报错。
+
+    python3 tools/testing/bridge-conformance.py "$H5/dist/web/conformance" -- \
+      xcodebuild test -scheme Couli -configuration Debug -destination "platform=iOS Simulator,id=$UDID" \
+      -parallel-testing-enabled NO -only-testing:CouliUITests/BridgeConformanceCompletenessTests \
+      -only-testing:CouliUITests/BridgeConformanceUITests
+
+测试页处于导航栈底，没有业务页面归属。默认检查真实服务对无归属调用的拒绝。仅用模拟器内存端口另测有效参数、分派次数与正常返回。模拟断网时先经本机服务完成设备注册，再对指定请求返回传输失败，避免签名请求被未注册设备提前拒绝。专用模拟器测试可能写入测试剪贴板与申请系统权限。不能由这组结果推断正式服务可用、相册实际写入或第三方跳转成功。

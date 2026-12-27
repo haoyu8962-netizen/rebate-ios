@@ -77,7 +77,7 @@ final class DebugFakeLoginServer: URLProtocol {
             URLProtocol.registerClass(DebugFakeProductImages.self)
         }
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [DebugFakeLoginServer.self]
+        configuration.protocolClasses = protocolClasses(for: arguments)
         return configuration
     }
 
