@@ -39,16 +39,26 @@ extension LoginViewModel {
     }
 
     func sendCode() {
-        guard !sending else { return }
+        guard !sending, acceptingInput, agreed else { return }
         let generation = inputGeneration
         let phone = phoneText
+        let owner = service.attemptOwner
+        pendingAuthorization = owner
         sending = true
         Task { @MainActor [weak self] in
-            guard let self, generation == inputGeneration else { return }
+            guard let self, generation == inputGeneration, pendingAuthorization === owner else { return }
+            guard owner.isValid, acceptingInput, agreed else {
+                pendingAuthorization = nil
+                sending = false
+                return
+            }
             let outcome = await service.sendCode(phone)
-            guard generation == inputGeneration else { return }
+            guard generation == inputGeneration, pendingAuthorization === owner else { return }
+            pendingAuthorization = nil
             sending = false
-            handleSend(outcome)
+            if owner.isValid {
+                handleSend(outcome)
+            }
         }
     }
 
@@ -125,7 +135,7 @@ extension LoginViewModel {
 
     public func continueCode() {
         guard let normalized = PhoneNumber.normalize(phoneText).normalized, canContinueCode,
-              acceptingInput, dialog == nil, !sending, !submitting else { return }
+              acceptingInput, dialog == nil, !sending, !submitting, oauthProvider == nil else { return }
         // 重新进登录页时只复用短信的有效期。先在手机号页取得本次同意，不沿用上次页面的同意。
         withAgreement { [weak self] in
             guard let self, PhoneNumber.normalize(phoneText).normalized == normalized, canContinueCode else { return }
@@ -138,12 +148,17 @@ extension LoginViewModel {
     func login() {
         guard canSubmit, let consent = agreement.consentAtMillis else { return }
         submitting = true
+        let owner = service.attemptOwner
         let generation = inputGeneration
         let phone = phoneText
         let code = codeText
         let restricted = config.restricted
         Task { @MainActor [weak self] in
-            guard let self, generation == inputGeneration, acceptingInput, step == .code, agreed else { return }
+            guard let self, generation == inputGeneration else { return }
+            guard owner.isValid, acceptingInput, step == .code, agreed else {
+                submitting = false
+                return
+            }
             let outcome = await service.login(
                 phone: phone, code: code, consentAtMillis: consent, invite: "", restricted: restricted
             )

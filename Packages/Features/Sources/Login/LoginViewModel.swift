@@ -21,7 +21,13 @@ public final class LoginViewModel: ObservableObject {
     @Published public private(set) var confirmation: LoginConfirmationAction = .getCode
     /// 键盘自动填入后到异步任务真正开始前也可能已返回或离页。
     var inputGeneration = 0
-    var acceptingInput = true
+    // 路由出栈比 SwiftUI 的 onDisappear 早。旧页既不能再借用新尝试，也不能在清理时取消新页。
+    private var pageOwner: AttemptOwner
+    private var presented = true
+    var acceptingInput: Bool {
+        presented && pageOwner.isValid
+    }
+
     @Published public internal(set) var agreed = false
     @Published public internal(set) var sending = false
     @Published public internal(set) var submitting = false
@@ -55,6 +61,8 @@ public final class LoginViewModel: ObservableObject {
     @Published public var toast: CouliToastMessage?
     /// 正在进行的第三方登录（provider；APP-05b）。
     @Published public internal(set) var oauthProvider: String?
+    /// 点击后到发码或授权结束前的本次尝试。取消勾选只能中止这一份。
+    var pendingAuthorization: AttemptOwner?
     /// 读屏播报（D10-2767：发码限流走完时播一次「可以重新获取」）。`announcementCount` 每播一次加一，页面据此发系统播报。
     @Published public private(set) var announcement = ""
     @Published public private(set) var announcementCount = 0
@@ -65,7 +73,7 @@ public final class LoginViewModel: ObservableObject {
     /// （共性 21）。
     var limits = LoginRateLimits()
     /// 确认框同意后要继续的动作。
-    var afterConfirm: (() -> Void)?
+    private var afterConfirm: (owner: AttemptOwner, action: () -> Void)?
     var ticker: Task<Void, Never>?
     /// 上一拍时当前号码是否处于发码 42901 限流期（D10-2767：走完播报一次用）。换号、页面重现、计时启动时按当前状态重置，
     /// 只有同一号码在计时中走完才播报。
@@ -76,6 +84,7 @@ public final class LoginViewModel: ObservableObject {
     public init(config: LoginPageConfig) {
         self.config = config
         let service = config.service
+        pageOwner = service.attemptOwner
         agreement = AgreementState(clock: { MainActor.assumeIsolated { service.now } })
         now = service.now
         if !config.restricted {
@@ -182,23 +191,32 @@ public final class LoginViewModel: ObservableObject {
     /// 页面消失（兜底）：停计时、作废本次尝试。确定出栈的同步出口在 RouterLoginHost.watchLoginPage（共性 9）。
     public func disappeared() {
         dialogID += 1
-        acceptingInput = false
+        presented = false
         invalidateInput()
         ticker?.cancel()
         ticker = nil
+        if pageOwner.isValid {
+            service.invalidateAttempt()
+        }
+    }
+
+    /// 页面内换号、返回或取消时，只有当前页面能作废旧操作并继续响应下一次点击。
+    private func renewAttempt() {
+        guard acceptingInput else { return }
         service.invalidateAttempt()
+        pageOwner = service.attemptOwner
     }
 
     // MARK: - 输入
 
     public func setPhone(_ value: String) {
-        guard value != phoneText else { return }
+        guard acceptingInput, value != phoneText else { return }
         invalidateInput()
         resendNeeded = false
         phoneText = value
         phoneError = ""
         // 换号：作废在途发码（旧号的结果不再改页面）。
-        service.invalidateAttempt()
+        renewAttempt()
         // 显示状态切到新号码的截止时间（共性 21）：按当前时钟重算，新号码还在倒计时 / 限流期就让计时走起来。
         now = service.now
         // 换号先按新号码重置「限流中」记号（D10-2767）：换号不算走完，不播报。
@@ -236,18 +254,29 @@ public final class LoginViewModel: ObservableObject {
     func invalidateInput() {
         cancelAgreement()
         inputGeneration += 1
+        pendingAuthorization = nil
+        oauthProvider = nil
         codeText = ""
         submitting = false
         sending = false
     }
+}
 
-    // MARK: - 协议
+// MARK: - 协议与导航
 
-    public func toggleAgreement() {
+public extension LoginViewModel {
+    func toggleAgreement() {
         guard acceptingInput, step == .phone, dialog == nil else { return }
         config.carrier?.cancel()
         if agreement.checked {
             agreement.uncheck()
+            // 重新勾选需要重新点登录。已受理短信的有效期与倒计时仍归 LoginService 管理。
+            if let owner = pendingAuthorization {
+                invalidateInput()
+                if owner.isValid {
+                    renewAttempt()
+                }
+            }
         } else {
             agreement.check()
         }
@@ -255,7 +284,7 @@ public final class LoginViewModel: ObservableObject {
     }
 
     /// 未勾选时弹 LoginAgreeConfirm；同意后记下点击时刻并继续 next。
-    func withAgreement(oauth: Bool = false, _ next: @escaping () -> Void) {
+    internal func withAgreement(oauth: Bool = false, _ next: @escaping () -> Void) {
         guard acceptingInput, dialog == nil else { return }
         agreement.tapLogin()
         if agreement.consumeProceed() {
@@ -263,23 +292,26 @@ public final class LoginViewModel: ObservableObject {
             return
         }
         confirmation = oauth ? .oauth : .getCode
-        afterConfirm = next
+        afterConfirm = (service.attemptOwner, next)
         dialog = .agreeConfirm
     }
 
-    public func confirmAgreement() {
-        guard acceptingInput, dialog == .agreeConfirm, afterConfirm != nil else { return }
+    func confirmAgreement() {
+        guard dialog == .agreeConfirm, let pending = afterConfirm else { return }
+        guard acceptingInput, pending.owner.isValid else {
+            cancelAgreement()
+            return
+        }
+        afterConfirm = nil
         agreement.confirm(nowMillis: service.now)
         agreed = true
         dialog = nil
-        let next = afterConfirm
-        afterConfirm = nil
         if agreement.consumeProceed() {
-            next?()
+            pending.action()
         }
     }
 
-    public func cancelAgreement() {
+    func cancelAgreement() {
         guard dialog == .agreeConfirm else { return }
         agreement.cancel()
         afterConfirm = nil
@@ -287,16 +319,20 @@ public final class LoginViewModel: ObservableObject {
     }
 
     /// 确认框里的协议链接（共性 8）：关闭确认框（不算同意）并打开协议正文。
-    public func openAgreementFromConfirm(_ type: String) {
+    func openAgreementFromConfirm(_ type: String) {
         guard acceptingInput, dialog == .agreeConfirm else { return }
+        let valid = afterConfirm?.owner.isValid == true
         cancelAgreement()
-        config.onAgreement(type)
+        if valid {
+            config.onAgreement(type)
+        }
     }
 
     // MARK: - 导航
 
     /// 左上角：验证码步回手机号步（作废本次尝试）；手机号步关闭登录页。
-    public func closeOrBack() {
+    func closeOrBack() {
+        guard acceptingInput else { return }
         if step == .code {
             backToPhone()
         } else {
@@ -304,16 +340,21 @@ public final class LoginViewModel: ObservableObject {
         }
     }
 
-    public func backToPhone() {
-        service.invalidateAttempt()
+    func backToPhone() {
+        guard acceptingInput else { return }
+        renewAttempt()
         invalidateInput()
         step = .phone
         codeError = ""
     }
 
     /// 页面出现（含从协议页等返回）：立即按当前时钟与截止时间重算倒计时与限流状态；还有没走完的就重启计时（共性 20）。
-    public func appeared() {
-        acceptingInput = true
+    func appeared() {
+        if !presented {
+            pageOwner = service.attemptOwner
+            presented = true
+        }
+        guard acceptingInput else { return }
         now = service.now
         // 离开期间走完的限流不补播（D10-2767）。
         limitTracked = sendRateLimited

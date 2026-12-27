@@ -24,7 +24,7 @@ extension LoginViewModel {
 
     /// 点第三方按钮：未勾选协议先弹确认框（与短信登录同一确认框，BR-ID-04），同意后记下时刻再发起。
     public func startOAuth(_ provider: String) {
-        guard config.oauth != nil, oauthEnabled(provider) else { return }
+        guard acceptingInput, step == .phone, dialog == nil, config.oauth != nil, oauthEnabled(provider) else { return }
         config.carrier?.cancel()
         withAgreement(oauth: true) { [weak self] in
             self?.runOAuth(provider)
@@ -32,14 +32,25 @@ extension LoginViewModel {
     }
 
     func runOAuth(_ provider: String) {
-        guard let oauth = config.oauth, oauthProvider == nil else { return }
+        guard let oauth = config.oauth, oauthEnabled(provider), agreed, let consent = agreement.consentAtMillis
+        else { return }
+        let owner = service.attemptOwner
+        let generation = inputGeneration
+        pendingAuthorization = owner
         oauthProvider = provider
-        let consent = agreement.consentAtMillis
         let restricted = config.restricted
         Task { @MainActor [weak self] in
+            // 路由移除先于 onDisappear。必须沿用点按时的尝试，不能在排队后重新认领新页面。
+            guard let self, generation == inputGeneration, pendingAuthorization === owner else { return }
+            defer {
+                if pendingAuthorization === owner, generation == inputGeneration {
+                    pendingAuthorization = nil
+                    oauthProvider = nil
+                }
+            }
+            guard owner.isValid, acceptingInput, step == .phone, agreed else { return }
             let outcome = await oauth.start(provider: provider, consentAtMillis: consent, restricted: restricted)
-            guard let self else { return }
-            oauthProvider = nil
+            guard generation == inputGeneration, pendingAuthorization === owner else { return }
             handleOAuth(outcome)
         }
     }

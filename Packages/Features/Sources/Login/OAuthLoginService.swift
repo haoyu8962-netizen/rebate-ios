@@ -137,7 +137,7 @@ public final class OAuthLoginService {
         }
         let handle = attempts.create()
         attempts.launch(handle)
-        let end = await authorizeWithin(authorizer, nonce: nonce, handle: handle)
+        let end = await authorizeWithin(authorizer, nonce: nonce, handle: handle, owner: owner)
         guard case let .result(authorization) = end else {
             // 超时：提示重新授权；离页 / 换会话：静默
             return end == .timeout
@@ -205,12 +205,21 @@ public final class OAuthLoginService {
     }
 
     /// 等第三方结果，最长 `timeoutMillis`。超时、离页时等待立即结束（timeout / leave 终止 attempt）；之后才到的回调交给 attempt 记为丢弃。
-    private func authorizeWithin(_ authorizer: ThirdPartyAuthorizer, nonce: String, handle: String) async -> AuthWait
-        .End {
+    private func authorizeWithin(
+        _ authorizer: ThirdPartyAuthorizer, nonce: String, handle: String, owner: RequestOwnership
+    ) async -> AuthWait.End {
         let wait = AuthWait()
         current = (authorizer, wait)
         let timeout = timeoutMillis
         Task { @MainActor [weak self] in
+            // 取尝试返回后、SDK 任务实际开始前也可能已经离页或换会话。
+            guard self?.current?.wait === wait, self?.attempts.isLive(handle) == true,
+                  self?.loginOwnership() == owner else {
+                if wait.finish(.left) {
+                    self?.attempts.leave()
+                }
+                return
+            }
             let result = await authorizer.authorize(nonce: nonce)
             if !wait.finish(.result(result)), case .credential = result {
                 self?.lateCallback(handle)

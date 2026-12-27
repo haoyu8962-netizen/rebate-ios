@@ -49,3 +49,30 @@ extension LoginViewModel {
         }
     }
 }
+
+/// 同意登录弹窗有四个出口。读屏返回与点取消走同一个操作。
+struct LoginAgreementActions {
+    let confirm: () -> Void
+    let cancel: () -> Void
+    let open: (String) -> Void
+}
+
+extension LoginViewModel {
+    var agreementActions: LoginAgreementActions {
+        let id = dialogID
+        return LoginAgreementActions(
+            confirm: { [weak self] in
+                guard self?.dialogID == id else { return }
+                self?.confirmAgreement()
+            },
+            cancel: { [weak self] in
+                guard self?.dialogID == id else { return }
+                self?.cancelAgreement()
+            },
+            open: { [weak self] type in
+                guard self?.dialogID == id else { return }
+                self?.openAgreementFromConfirm(type)
+            }
+        )
+    }
+}
