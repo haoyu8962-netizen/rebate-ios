@@ -6,7 +6,7 @@ import UIKit
 
 /// 搜索页（设计稿 Search、SearchTyping、SearchEmpty、SearchFilterPrice、SearchCardCompare、SearchDisclaimerNote、
 /// AdaptNarrowSearch、A11yHitSearch）：返回 + 搜索框（清除）+【搜索】→ 平台 Tab（只显示 search_status=on 的平台）→
-/// 排序 → 只看有券 / 价格区间 → 结果列表（比价卡、口径 i 打开说明弹层）→ 翻页；每屏底部常驻口径说明。
+/// 排序 → 只看有券 / 价格区间 → 结果列表（比价卡、口径 i 打开说明半屏）→ 翻页；每屏底部常驻口径说明。
 /// 状态与请求归属全在 SearchController；页面只发动作、按快照渲染。
 public struct SearchView: View {
     let config: SearchPageConfig
@@ -15,7 +15,7 @@ public struct SearchView: View {
     @ObservedObject var page: SearchPageConfig
     @State var hotWords: SearchHotWords?
     @State var disclaimer: DisclaimerNote?
-    /// 打开过说明弹层的那张卡（关闭后焦点回到它的 i 按钮）。
+    /// 打开过说明半屏的那张卡（关闭后焦点回到它的 i 按钮）。
     @State var disclaimerIndex: Int?
     /// 当前在屏幕上的卡片（每屏底部的口径说明按可见卡片选句，共性 14）。
     @State var visible: Set<Int> = []
@@ -38,7 +38,8 @@ public struct SearchView: View {
     /// 等播报结束再移焦的那条翻页失败文案。
     @State var pendingAnnouncement: String?
 
-    struct DisclaimerNote: Equatable {
+    struct DisclaimerNote: Identifiable {
+        let id = UUID()
         let lines: [String]
     }
 
@@ -72,15 +73,7 @@ public struct SearchView: View {
             .onReceive(NotificationCenter.default.publisher(for: UIAccessibility.announcementDidFinishNotification)) {
                 focusRetryIfPending($0.userInfo?[UIAccessibility.announcementStringValueUserInfoKey] as? String ?? "")
             }
-            .couliDialog(isPresented: disclaimer != nil, restoreFocusTo: $infoFocused) {
-                CouliDialog(
-                    title: texts.text(SearchKeys.disclaimerTitle),
-                    message: disclaimer?.lines.joined(separator: "\n") ?? "",
-                    // 读屏「返回」手势等同【知道了】（FU-IOS-A11Y-01）
-                    onEscape: { disclaimer = nil },
-                    primary: CouliDialogAction(texts.text(SearchKeys.disclaimerClose)) { disclaimer = nil }
-                )
-            }
+            .sheet(item: $disclaimer, onDismiss: { infoFocused = true }, content: disclaimerSheet)
             .sheet(isPresented: pricePresented, onDismiss: { priceChipFocused = true }, content: { priceSheet })
     }
 
@@ -278,5 +271,36 @@ public struct SearchView: View {
         guard let pending = pendingAnnouncement, text == nil || text == pending else { return }
         pendingAnnouncement = nil
         loadMoreRetryFocused = true
+    }
+}
+
+extension SearchView {
+    /// 卡片自己的口径，不受滚动时整屏页脚的有券、无券选择影响。动作固定在滚动正文下方。
+    private func disclaimerSheet(_ note: DisclaimerNote) -> some View {
+        CouliFormSheet(
+            title: texts.text(SearchKeys.disclaimerTitle),
+            closeLabel: texts.text(SearchKeys.sheetClose),
+            closeID: "search.disclaimer.close",
+            onClose: closeDisclaimer
+        ) {
+            Text(verbatim: note.lines.joined(separator: "\n"))
+                .couliFont(.body)
+                .foregroundColor(CouliColor.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("search.disclaimer.body")
+        } actions: {
+            CouliButton(
+                texts.text(SearchKeys.disclaimerClose),
+                kind: .secondary,
+                fillsWidth: true,
+                action: closeDisclaimer
+            )
+            .accessibilityIdentifier("search.disclaimer.ok")
+            .padding(CouliSpacing.s4)
+        }
+    }
+
+    private func closeDisclaimer() {
+        disclaimer = nil
     }
 }

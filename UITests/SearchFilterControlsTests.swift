@@ -1,6 +1,42 @@
 import XCTest
 
 extension SearchSmokeTests {
+    func testDisclaimerUsesSelectedCardAndCanCloseWithoutLeavingResults() {
+        let app = launch()
+        search(app, "milk")
+        let field = app.searchFields.firstMatch
+        let body = app.staticTexts["search.disclaimer.body"].firstMatch
+        let bar = app.navigationBars["价格与返利说明"].firstMatch
+        for (index, prefix) in ["券后价按单件计算", "价格按单件计算"].enumerated() {
+            let card = element(app, "search.card.\(index)")
+            let info = card.buttons["价格与返利说明"].firstMatch
+            reveal(app, info, firstCard: index == 0)
+            let position = info.frame.minY
+            info.tap()
+            XCTAssertTrue(bar.waitForExistence(timeout: 5))
+            XCTAssertTrue(body.waitForExistence(timeout: 5))
+            XCTAssertTrue(body.label.hasPrefix(prefix), body.label)
+            XCTAssertTrue(body.label.contains("以结算为准"))
+            XCTAssertTrue(bar.buttons["search.disclaimer.close"].firstMatch.isHittable)
+            let done = app.buttons["search.disclaimer.ok"].firstMatch
+            XCTAssertTrue(done.isHittable)
+            XCTAssertEqual(done.label, "知道了")
+            XCTAssertFalse(field.exists && field.isHittable)
+            save(app, "Search-basis-\(index)")
+            if index == 0 {
+                let start = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                let bottom = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.96))
+                start.press(forDuration: 0.12, thenDragTo: bottom, withVelocity: .fast, thenHoldForDuration: 0)
+            } else {
+                done.tap()
+            }
+            UIWait.until("关闭单卡说明回到同一结果") { !body.exists && info.isHittable }
+            XCTAssertEqual(info.frame.minY, position, accuracy: 2)
+            XCTAssertEqual(field.value as? String, "milk")
+            XCTAssertFalse(element(app, "product.header").exists)
+        }
+    }
+
     func testPresetManualEditDiscardAndCouponTogether() {
         let app = launch()
         defer { app.terminate() }
