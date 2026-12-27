@@ -152,21 +152,30 @@ final class PurchaseVisualUITests: XCTestCase, ProductVisualUITest {
     func testTaobaoNotInstalledShowsBannerCopyButtonAndCopiedToast() throws {
         var app = try launchProduct(card("visual-link"), extra: ["-CouliFakeInstalled", "taobao=false"])
         buy(app)
+        // #24 test-change：先看仅停留两秒的提示，再查常驻行。不能让两次串行等待把提示耗完。
+        let copied = app.staticTexts["已复制淘口令"].firstMatch
+        UIWait.until("复制成功轻提示「已复制淘口令」", ceiling: 10) { copied.exists }
         let banner = node(app, "purchase.notInstalled")
         XCTAssertTrue(banner.waitForExistence(timeout: 10), "底栏上方常驻说明行")
         XCTAssertTrue(banner.label.contains("安装淘宝后下单才有返利"), "说明行文字：\(banner.label)")
-        XCTAssertTrue(app.staticTexts["已复制淘口令"].waitForExistence(timeout: 5), "复制成功轻提示「已复制淘口令」")
         let buyButton = node(app, "product.buy")
         XCTAssertTrue(buyButton.label.hasPrefix("复制淘口令"), "主按钮【复制淘口令】：\(buyButton.label)")
         XCTAssertLessThan(banner.frame.maxY, buyButton.frame.minY + 1, "说明行在主按钮上方")
-        Thread.sleep(forTimeInterval: 2.5)
+        XCTAssertTrue(copied.waitForNonExistence(timeout: 2.5), "复制成功提示应自行消失")
         XCTAssertTrue(banner.exists, "轻提示消失后说明行仍在（常驻）")
         app.terminate()
 
         app = try launchProduct(card("t-noinst"), extra: ["-CouliFakeInstalled", "taobao=false"])
         buy(app)
-        Thread.sleep(forTimeInterval: 2.0)
-        XCTAssertFalse(node(app, "product.buy").label.hasPrefix("复制淘口令"), "没有口令步骤：不能出【复制淘口令】")
+        // 仅 scheme 的方案执行完后才出现安装提示。固定等两秒只看到了请求前的「领券购买」。
+        let install = node(app, "product.buy")
+        let unexpected = app.staticTexts["已复制淘口令"].firstMatch
+        UIWait.until("无口令方案执行完显示安装提示", ceiling: 10) {
+            XCTAssertFalse(unexpected.exists, "没有复制步骤不得出现成功提示")
+            return install.exists && install.label.contains("安装淘宝后下单才有返利")
+        }
+        XCTAssertFalse(install.label.hasPrefix("复制淘口令"), "没有口令步骤：不能出【复制淘口令】")
+        XCTAssertFalse(node(app, "purchase.notInstalled").exists, "只有口令已复制才有常驻行")
         XCTAssertFalse(app.staticTexts["已复制淘口令"].exists, "没复制不能说已复制")
     }
 }
