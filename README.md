@@ -19,7 +19,7 @@ tools/ci/verify.sh                     # 全量本机 CI（三套配置构建、
 | `Packages/Generated` | 契约生成物（`tools/codegen/gen.py` 生成，禁止手改）+ 一致性测试 |
 | `Packages/Core` | Core 层：`Config`（环境类型、生效记录与切换清理）、`Router`（入口守卫、深链解析、pending_action、推送落点、启动意图排队；向量 `specs/router-vectors.json`）与各模块占位 |
 | `Packages/DesignSystem` | 令牌 → SwiftUI 映射（颜色、文字样式、间距、圆角、命中区） |
-| `Packages/Features` | 9 个功能 target，互不依赖 |
+| `Packages/Features` | 12 个功能 target，互不依赖 |
 | `contracts/snapshot/` | 按 `contract.lock` 锁定的契约快照（`tools/contracts/sync.sh` 生成） |
 | `UITests/`、`AppTests/` | XCUITest 冒烟、App 单测 |
 | `tools/` | 快照同步、代码生成、本机 CI、Release 制品扫描、lint 违反样例 |
@@ -35,7 +35,22 @@ tools/ci/verify.sh                     # 全量本机 CI（三套配置构建、
 Staging 用普通命令构建即可（`xcodebuild -scheme Couli -configuration Staging build`，或 Xcode 里选 Staging）。
 注意：Xcode 对自定义配置名 Staging 按本地包的 Release 编译包，包里看不到 `DEBUG`；所以调试能力一律写在
 App target 的 `#if DEBUG` 里，包源码不写 DEBUG 条件（swiftlint 规则 `no_debug_condition_in_packages`，理由见 `project.yml`）。
-Team ID 与正式域名未给定（`../couli-runs/NATIVE/needs.md` N-04、N-05），现只做模拟器与未签名构建。
+团队、Bundle ID、Apple ID 和构建号在 `App/Config/Base.xcconfig`，正式域名在 `App/Sources/Environment/AppEnvironment+Endpoints.swift`。
+签名资料只在授权 Mac 上由 Xcode 管理。正式服务可用性与审核材料须另行核对。
+
+## 核对发行包
+
+用生成安装包的代码版本，在 Mac 上执行以下命令。检查工具不会签名、改写文件、上传或发送业务请求。
+
+```sh
+python3 -B -m unittest discover -s tools/launch
+python3 -B tools/launch/verify_ipa.py /path/to/Couli.ipa
+# 如有事先留存的校验值，加上 --sha256 和该值
+```
+
+工具在临时目录解开安装包，核对 App 标识、版本、设备架构、签名、有效期、分发类型、隐私清单、协议和 SDK。
+随后运行现有的 Release 扫描，单独列出源代码中的提审阻断项。返回码 2 表示文件或安装包检查失败，1 表示包本身通过但仍有提审阻断，0 表示本地核对通过。
+生产服务就绪后另跑 `python3 -B tools/launch/check.py --online`，再核对商店元数据、投放地区、账号与备案资料。仅供内部测试的构建不能用于公开提审。
 
 ## 换契约版本
 
