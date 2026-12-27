@@ -17,6 +17,8 @@ final class DetailFavorite: ObservableObject {
     let privacy: PrivacyController
     let router: Router
     private let origin: UUID
+    private let beganInBasicMode: Bool
+    private let canWrite: @MainActor () -> Bool
     private let client: ApiClient
     private let readable: @MainActor () -> Bool
     private let notify: (String) -> Void
@@ -34,9 +36,12 @@ final class DetailFavorite: ObservableObject {
     private var retry: Attempt?
 
     init(target: FavoriteTarget, origin: UUID, client: ApiClient, privacy: PrivacyController, router: Router,
-         updates: FavoriteUpdates, readable: @escaping @MainActor () -> Bool, notify: @escaping (String) -> Void) {
+         updates: FavoriteUpdates, readable: @escaping @MainActor () -> Bool,
+         canWrite: @escaping @MainActor () -> Bool, notify: @escaping (String) -> Void) {
         self.target = target
         self.origin = origin
+        beganInBasicMode = privacy.state.decision == .basicMode
+        self.canWrite = canWrite
         self.client = client
         self.privacy = privacy
         self.router = router
@@ -54,8 +59,14 @@ final class DetailFavorite: ObservableObject {
         return AppMe.versionAtLeast(plain, since)
     }
 
+    /// F-PROD-12：基本模式的详情也标为只读。点击收藏只能先补同意，其他只读来源不提供入口。
+    static func canOffer(on destination: RouteDestination, basic: Bool) -> Bool {
+        destination.route == AppSearchRoutes.productDetail && (!destination.readonly || basic)
+    }
+
     private var onTop: Bool {
-        !left && router.path.last?.id == origin && router.path.last?.readonly == false && Self.available(router)
+        guard !left, let page = router.path.last, page.id == origin else { return false }
+        return Self.canOffer(on: page, basic: beganInBasicMode) && Self.available(router)
     }
 
     private var snapshot: IdentitySnapshot? {
@@ -157,6 +168,11 @@ final class DetailFavorite: ObservableObject {
 
     private func send(save: Bool, owner: RequestOwnership) {
         guard onTop, !busy, !updates.writeGate.active else { return }
+        // 从基本模式进入时，必须等同意、登录和版本检查都通过，才可在原页提交。
+        guard canWrite() else {
+            notify("favorite.failed")
+            return
+        }
         updates.reset(ifDifferent: owner)
         let key = retry.flatMap { $0.owner == owner && $0.save == save ? $0.key : nil } ?? UUID().uuidString
             .lowercased()

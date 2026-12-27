@@ -10,12 +10,12 @@ import XCTest
 
 @MainActor
 final class FavoriteConsentTests: XCTestCase {
-    private func fixture() throws -> DetailFavorite {
+    private func fixture(readonly: Bool = false) throws -> DetailFavorite {
         let store = MemoryPrivacyStore()
         store.decisionRaw = "basic_mode"
         store.basicMode = true
         let privacy = PrivacyController(store: store, clock: { 1 }, bundledPolicyVersion: "1")
-        let destination = RouteDestination(route: "ProductDetail")
+        let destination = RouteDestination(route: "ProductDetail", readonly: readonly)
         var routes = Routes.all
         routes["Favorites"] = try XCTUnwrap(routes["Favorites"]).withSinceIOS("0.0.0")
         let pending = PendingActionStore(backend: MemoryPendingBackend(), clock: { 100 })
@@ -41,6 +41,9 @@ final class FavoriteConsentTests: XCTestCase {
                               router: router, updates: FavoriteUpdates(), readable: {
                                   XCTAssertEqual(privacy.state.decision, .consented)
                                   return true
+                              }, canWrite: {
+                                  XCTFail("同意或登录前不应尝试写入")
+                                  return false
                               }, notify: { key in XCTFail("不应发起收藏 \(key)") })
     }
 
@@ -64,6 +67,30 @@ final class FavoriteConsentTests: XCTestCase {
     func testConsentOpensLoginOnlyOnceAndCancellationDoesNotReplay() throws {
         let action = try fixture()
         action.toggle(action.target.fields)
+        action.privacy.agree()
+        action.resume()
+        action.resume()
+        XCTAssertEqual(action.router.path.compactMap(\.route), ["ProductDetail", "Login"])
+        action.router.path.removeLast()
+        action.resume()
+        XCTAssertNil(action.router.pendingAction("favorite_product"))
+        XCTAssertFalse(action.busy)
+    }
+
+    func testOnlyBasicReadonlyProductCanRequestConsent() {
+        let product = RouteDestination(route: "ProductDetail", readonly: true)
+        XCTAssertTrue(DetailFavorite.canOffer(on: product, basic: true))
+        XCTAssertFalse(DetailFavorite.canOffer(on: product, basic: false))
+        let other = RouteDestination(route: "Search", readonly: true)
+        XCTAssertFalse(DetailFavorite.canOffer(on: other, basic: true))
+    }
+
+    func testBasicReadonlyDetailRetainsIntentOnlyUntilLoginIsCancelled() throws {
+        let action = try fixture(readonly: true)
+        action.toggle(action.target.fields)
+        XCTAssertTrue(action.privacy.state.mustPrompt)
+        XCTAssertEqual(action.router.path.compactMap(\.route), ["ProductDetail"])
+        XCTAssertNotNil(action.router.pendingAction("favorite_product"))
         action.privacy.agree()
         action.resume()
         action.resume()

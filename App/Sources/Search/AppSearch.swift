@@ -47,6 +47,7 @@ final class AppSearch: ObservableObject {
     private let client: ApiClient
     private let config: AppConfig
     private let privacy: PrivacyController
+    private let update: AppUpdate
     private let router: Router
     /// 撤回清理已完成（凭据可读；测试可换）。
     private let readable: @MainActor () -> Bool
@@ -86,6 +87,7 @@ final class AppSearch: ObservableObject {
         products = trade?.products ?? ProductSession()
         purchaseStatus = trade.map { TradePurchaseStatusSource(config: config, overrides: $0.overrides) } ?? config
         router = routing.router
+        update = routing.update
         lifetimes = WebRouteLifetimes(router: router)
         share = AppShare(network: network, router: router, lifetimes: lifetimes)
         restoration = SearchRouteRestoration(router: router, defaults: restorationDefaults)
@@ -337,17 +339,21 @@ extension AppSearch {
 extension AppSearch {
     private func favoriteAction(_ controller: ProductDetailController,
                                 destination: RouteDestination) -> DetailFavorite? {
-        guard !destination.readonly, DetailFavorite.available(router),
+        guard DetailFavorite.canOffer(on: destination, basic: privacy.state.decision == .basicMode),
+              DetailFavorite.available(router),
               let target = FavoriteTarget(platform: controller.platform, key: controller.productKey) else { return nil }
         return DetailFavorite(
             target: target, origin: destination.id, client: client, privacy: privacy,
-            router: router, updates: favorites, readable: readable
-        ) { [weak self] key in
-            let label = DiscoveryTexts.text(key)
-            let success = key == "favorite.added" || key == "favorite.removed"
-            self?.toast = CouliToastMessage(label.isEmpty ? DiscoveryTexts.text("favorite.failed") : label,
-                                            icon: success ? .success : .info)
-        }
+            router: router, updates: favorites, readable: readable,
+            canWrite: { [update] in
+                !destination.readonly || AppNetwork.networkUpdate(update.routerStatus) == UpdateRaw.supported
+            }, notify: { [weak self] key in
+                let label = DiscoveryTexts.text(key)
+                let success = key == "favorite.added" || key == "favorite.removed"
+                self?.toast = CouliToastMessage(label.isEmpty ? DiscoveryTexts.text("favorite.failed") : label,
+                                                icon: success ? .success : .info)
+            }
+        )
     }
 }
 
