@@ -35,6 +35,10 @@ tools/ci/verify.sh                     # 全量本机 CI（三套配置构建、
 Staging 用普通命令构建即可（`xcodebuild -scheme Couli -configuration Staging build`，或 Xcode 里选 Staging）。
 注意：Xcode 对自定义配置名 Staging 按本地包的 Release 编译包，包里看不到 `DEBUG`；所以调试能力一律写在
 App target 的 `#if DEBUG` 里，包源码不写 DEBUG 条件（swiftlint 规则 `no_debug_condition_in_packages`，理由见 `project.yml`）。
+在 Debug 或 Staging 的启动参数里加 `-CLIENT_CLOCK_OFFSET_SEC 601`，可将待办有效期与授权提示计数使用的本地时钟向前推进 601 秒。
+仅 local、test 与 staging 环境生效，切换至 prod 立即恢复设备时间。重复参数和非整数会被忽略。网络请求、验证码、会话和资金时间不受影响。
+`DebugClientClockTests` 分别覆盖待办的 600 与 601 秒边界、授权提示在后台停留 1799 与 1800 秒的边界。发行扫描检查调试参数未随包分发。
+
 团队、Bundle ID、Apple ID 和构建号在 `App/Config/Base.xcconfig`，正式域名在 `App/Sources/Environment/AppEnvironment+Endpoints.swift`。
 签名资料只在授权 Mac 上由 Xcode 管理。正式服务可用性与审核材料须另行核对。
 

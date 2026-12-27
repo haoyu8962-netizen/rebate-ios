@@ -76,6 +76,7 @@ extension Router {
 
     /// 同一条登记（计时起点会因完成前置步骤而重置，不参与比较）。
     static func sameRecord(_ lhs: PendingAction, _ rhs: PendingAction) -> Bool {
-        lhs.action == rhs.action && lhs.paramValues == rhs.paramValues && lhs.origin == rhs.origin
+        lhs.createdAt == rhs.createdAt && lhs.action == rhs.action && lhs.paramValues == rhs.paramValues
+            && lhs.origin == rhs.origin
     }
 }

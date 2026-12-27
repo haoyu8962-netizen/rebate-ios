@@ -49,7 +49,7 @@ final class AppRouting {
     private var pathObservation: AnyCancellable?
     private(set) lazy var router: Router = .init(
         routes: Self.routeTable,
-        pendingStore: PendingActionStore(backend: UserDefaultsPendingBackend()),
+        pendingStore: PendingActionStore(backend: UserDefaultsPendingBackend(), clock: environment.actionClock),
         state: { [unowned self] in guardState }
     )
 

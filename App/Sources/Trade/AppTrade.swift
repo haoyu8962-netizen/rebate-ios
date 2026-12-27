@@ -16,7 +16,7 @@ import TradeJump
 final class AppTrade {
     let products = ProductSession()
     let linkReadGate = RetryAfterGate()
-    let counter = AuthSheetCounter()
+    let counter: AuthSheetCounter
     let overrides: PlatformStatusOverrides
     /// 外跳端口：Release 只有系统实现 `AppJumpPorts`；Debug / Staging 在假服务打开时包一层 `DebugJumpPorts`（共性第 42 条）。
     let ports: JumpPorts
@@ -63,6 +63,7 @@ final class AppTrade {
         self.config = config
         self.privacy = privacy
         router = routing.router
+        counter = AuthSheetCounter(clock: routing.environment.actionClock)
         overrides = PlatformStatusOverrides(
             issuedMark: { config.issuedFetchId }, appliedMark: { config.appliedFetchId }
         )
