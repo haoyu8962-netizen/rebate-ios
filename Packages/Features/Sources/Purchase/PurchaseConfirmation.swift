@@ -1,4 +1,5 @@
 import DesignSystem
+import ProductSearch
 import SwiftUI
 import Trade
 
@@ -7,8 +8,15 @@ struct PurchaseConfirmation {
     let title: String
     let message: String
     let cancel: String
-    let proceed: String
+    enum Buttons: Equatable {
+        case price(proceed: String)
+        case authorization(retry: String, noRebate: String)
+        case blocked(contact: String, noRebate: String)
+    }
+
+    let buttons: Buttons
     let actions: PurchaseDialogActions
+    let rateLimited: Bool
 }
 
 extension PurchaseOverlay {
@@ -25,12 +33,35 @@ extension PurchaseOverlay {
             message = text.rebateGoneBody(
                 newFen: priceFen, oldFen: oldFen, before: controller.cardBeforeResponse, after: state.card ?? [:]
             )
+        case let .authDeclined(platform, failed) where !controller.requiresAttributedJump:
+            return PurchaseConfirmation(
+                title: text.text(failed ? PurchaseKeys.authFailedTitle : PurchaseKeys.authDeclinedTitle),
+                message: text.text(failed ? PurchaseKeys.authFailedBody : PurchaseKeys.authDeclinedBody,
+                                   platform: platform),
+                cancel: text.text(PurchaseKeys.notNow),
+                buttons: .authorization(
+                    retry: text.text(PurchaseKeys.retry),
+                    noRebate: text.text(PurchaseKeys.buyNoRebate)
+                ),
+                actions: actions, rateLimited: state.rateLimited
+            )
+        case let .notice(key, trace, true, true, false) where !controller.requiresAttributedJump:
+            return PurchaseConfirmation(
+                title: text.withTrace(key ?? SearchErrorText.genericKey, platform: platform, traceId: trace),
+                message: "", cancel: text.text(PurchaseKeys.notNow),
+                buttons: .blocked(
+                    contact: text.text(PurchaseKeys.contact),
+                    noRebate: text.text(PurchaseKeys.buyNoRebate)
+                ),
+                actions: actions, rateLimited: state.rateLimited
+            )
         default:
             return nil
         }
         return PurchaseConfirmation(
             title: title, message: message, cancel: text.text(PurchaseKeys.cancel),
-            proceed: text.text(PurchaseKeys.continueBuy), actions: actions
+            buttons: .price(proceed: text.text(PurchaseKeys.continueBuy)), actions: actions,
+            rateLimited: state.rateLimited
         )
     }
 
@@ -56,13 +87,39 @@ struct PurchaseConfirmationAlert: ViewModifier {
 
     func body(content: Content) -> some View {
         content.alert(Text(verbatim: item?.title ?? ""), isPresented: presentation, presenting: item) { data in
-            Button(role: .cancel, action: data.actions.dismiss) { Text(verbatim: data.cancel) }
-                .accessibilityIdentifier("purchase.dialog.cancel")
-            Button(action: data.actions.confirm) { Text(verbatim: data.proceed) }
-                .accessibilityIdentifier("purchase.dialog.continue")
+            switch data.buttons {
+            case let .price(proceed):
+                cancel(data, id: "purchase.dialog.cancel")
+                Button(action: data.actions.confirm) { Text(verbatim: proceed) }
+                    .accessibilityIdentifier("purchase.dialog.continue")
+            case let .authorization(retry, noRebate):
+                Button(action: data.actions.retry) { Text(verbatim: retry) }
+                    .disabled(data.rateLimited)
+                    .accessibilityIdentifier("purchase.auth.retry")
+                plainPurchase(data, title: noRebate, id: "purchase.auth.noRebate")
+                cancel(data, id: "purchase.auth.cancel")
+            case let .blocked(contact, noRebate):
+                Button(action: data.actions.contact) { Text(verbatim: contact) }
+                    .accessibilityIdentifier("purchase.notice.contact")
+                plainPurchase(data, title: noRebate, id: "purchase.notice.noRebate")
+                cancel(data, id: "purchase.notice.cancel")
+            }
         } message: { data in
-            Text(verbatim: data.message)
+            if !data.message.isEmpty {
+                Text(verbatim: data.message)
+            }
         }
+    }
+
+    private func cancel(_ data: PurchaseConfirmation, id: String) -> some View {
+        Button(role: .cancel, action: data.actions.dismiss) { Text(verbatim: data.cancel) }
+            .accessibilityIdentifier(id)
+    }
+
+    private func plainPurchase(_ data: PurchaseConfirmation, title: String, id: String) -> some View {
+        Button(action: data.actions.noRebate) { Text(verbatim: title) }
+            .disabled(data.rateLimited)
+            .accessibilityIdentifier(id)
     }
 
     /// 兼顾系统擦除等无按钮关闭。让按钮先执行，后到的关闭仅可取消原票据。

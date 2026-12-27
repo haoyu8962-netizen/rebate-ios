@@ -136,3 +136,10 @@ struct ProductVisualA11yItem {
     let label: String
     let frame: CGRect
 }
+
+extension XCUIApplication {
+    /// #24 test-change：iOS 27 也把购买加载层标作 alert，用第三个出口定位已返回的停用提示。
+    var purchaseBlockedAlert: XCUIElement {
+        alerts.containing(.button, identifier: "purchase.notice.cancel").firstMatch
+    }
+}

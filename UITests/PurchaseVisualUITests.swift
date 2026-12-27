@@ -63,14 +63,17 @@ final class PurchaseVisualUITests: XCTestCase, ProductVisualUITest {
         for scenario in ["t-blocked", "t-norebate", "t-rebind"] {
             let app = try launchProduct(card(scenario))
             buy(app)
-            let notice = node(app, "purchase.notice")
+            let notice = app.purchaseBlockedAlert
             XCTAssertTrue(notice.waitForExistence(timeout: 10), "\(scenario) 没有弹窗")
-            let contact = notice.buttons["联系客服"]
-            let noRebate = notice.buttons["仍去购买（无返利）"]
+            let contact = notice.buttons["联系客服"].firstMatch
+            let noRebate = notice.buttons["仍去购买（无返利）"].firstMatch
             XCTAssertTrue(contact.exists && noRebate.exists, "\(scenario)：两个按钮都在")
             XCTAssertLessThan(contact.frame.minY, noRebate.frame.minY, "\(scenario)：纵排，【联系客服】在上")
-            XCTAssertTrue(isBrand(app, contact), "\(scenario)：【联系客服】是主按钮")
-            XCTAssertFalse(isBrand(app, noRebate), "\(scenario)：【仍去购买（无返利）】是次按钮")
+            // #24 test-change：系统警告框有三项，顺序与文案均取 D-09 定稿，最后一项只取消。
+            let cancel = notice.buttons["先不买了"].firstMatch
+            XCTAssertEqual(Set(notice.buttons.allElementsBoundByIndex.map(\.label)), ["联系客服", "仍去购买（无返利）", "先不买了"])
+            XCTAssertTrue(cancel.isHittable)
+            XCTAssertLessThan(noRebate.frame.minY, cancel.frame.minY, "\(scenario)：退出放在最后")
             XCTAssertFalse(notice.buttons["关闭"].exists, "无右上关闭")
             noRebate.tap()
             XCTAssertTrue(node(app, "purchase.opening").waitForExistence(timeout: 5), "\(scenario)：次按钮回调不变（无返利 open）")

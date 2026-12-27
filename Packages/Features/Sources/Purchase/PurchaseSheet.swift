@@ -49,6 +49,7 @@ struct PurchaseSheet: View {
                 titleStyle: .prominent,
                 titleLeading: PlatformIcon.hasBuiltinImage(platform)
                     ? AnyView(PlatformIcon(platformCode: platform, size: .sheet)) : nil,
+                closeID: "purchase.auth.close",
                 systemPresentation: true,
                 onClose: actions.dismiss
             ) {

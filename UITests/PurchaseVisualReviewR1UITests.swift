@@ -37,12 +37,12 @@ final class PurchaseVisualReviewR1UITests: XCTestCase, ProductVisualUITest {
         for scenario in ["t-blocked", "t-norebate", "t-rebind", "t-503"] {
             let app = try launch(scenario)
             buy(app)
-            let notice = node(app, "purchase.notice")
+            let notice = scenario == "t-503" ? node(app, "purchase.notice") : app.purchaseBlockedAlert
             XCTAssertTrue(notice.waitForExistence(timeout: 10), "\(scenario) 没有弹窗")
             var log = try PurchaseVisualLog.read(app)
             XCTAssertEqual(log.opens.count, 1, "\(scenario)：首次 open 一次")
             XCTAssertEqual(log.opens.first?.noRebate, false, "\(scenario)：首次 open 不带 no_rebate")
-            notice.buttons["仍去购买（无返利）"].tap()
+            notice.buttons["仍去购买（无返利）"].firstMatch.tap()
             log = try waitLog(app) { $0.opens.count >= 2 }
             XCTAssertEqual(log.opens.count, 2, "\(scenario)：无返利按钮恰好再发一次 open")
             XCTAssertEqual(log.opens.last?.noRebate, true, "\(scenario)：第二次 open 必须带 no_rebate=true（不是有返利重试）")
@@ -88,9 +88,9 @@ final class PurchaseVisualReviewR1UITests: XCTestCase, ProductVisualUITest {
         for scenario in ["t-blocked", "t-norebate", "t-rebind"] {
             let app = try launch(scenario)
             buy(app)
-            let notice = node(app, "purchase.notice")
+            let notice = app.purchaseBlockedAlert
             XCTAssertTrue(notice.waitForExistence(timeout: 10), "\(scenario) 没有弹窗")
-            notice.buttons["联系客服"].tap()
+            notice.buttons["联系客服"].firstMatch.tap()
             let log = try waitLog(app) { !$0.routes.isEmpty }
             XCTAssertEqual(log.routes, ["Help"], "\(scenario)：【联系客服】只进客服")
             XCTAssertEqual(log.opens.count, 1, "\(scenario)：不发新 open")
@@ -120,10 +120,20 @@ final class PurchaseVisualReviewR1UITests: XCTestCase, ProductVisualUITest {
         for (scenario, hasCancel) in [("t-503", false), ("t-blocked", true), ("t-norebate", true), ("t-rebind", true)] {
             let app = try launch(scenario)
             buy(app)
-            let notice = node(app, "purchase.notice")
+            let notice = scenario == "t-503" ? node(app, "purchase.notice") : app.purchaseBlockedAlert
             XCTAssertTrue(notice.waitForExistence(timeout: 10), "\(scenario) 没有弹窗")
-            XCTAssertEqual(notice.buttons["取消"].exists, hasCancel,
-                           "\(scenario)：G-I01 \(hasCancel ? "保留【取消】" : "50303 去掉【取消】（「稍后再试」已是关闭）")")
+            // #24 test-change：D-09 要求停用、无返利和重绑均可明确退出，且不产生第二笔请求。
+            let notNow = notice.buttons["先不买了"].firstMatch
+            XCTAssertEqual(notNow.exists, hasCancel, "\(scenario)：只有 50303 用稍后再试关闭")
+            XCTAssertFalse(notice.buttons["取消"].exists)
+            if hasCancel {
+                notNow.tap()
+                XCTAssertTrue(notice.waitForNonExistence(timeout: 6))
+                XCTAssertTrue(node(app, "product.buy").isHittable)
+                let log = try PurchaseVisualLog.read(app)
+                XCTAssertEqual(log.opens.count, 1)
+                XCTAssertTrue(log.jumps.isEmpty && log.routes.isEmpty)
+            }
             app.terminate()
         }
     }
@@ -174,7 +184,7 @@ final class PurchaseVisualReviewR1UITests: XCTestCase, ProductVisualUITest {
         let app = try launch("t-auth")
         buy(app)
         try dragAway(node(app, "purchase.authSheet"), in: app)
-        XCTAssertTrue(node(app, "purchase.authDeclined").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.alerts["未授权将无法获得返利"].waitForExistence(timeout: 10))
         XCTAssertTrue(node(app, "purchase.auth.retry").isHittable)
         XCTAssertTrue(app.buttons["仍去购买（无返利）"].firstMatch.isHittable)
         let log = try PurchaseVisualLog.read(app)

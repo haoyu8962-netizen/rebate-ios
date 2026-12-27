@@ -10,7 +10,7 @@ import Trade
 /// 购买浮层上**全部**按钮的回调（APP-08 iOS r3f / r3g NEW-02，APP-09 共性第 63 条）：渲染时一次取出弹窗票据、加载编号、浏览器提示编号，
 /// 回调只把这些不可变的值交回执行器，执行时不再读当前状态。旧页面的旧回调拿着旧票据，碰不到之后出现的新弹窗：不改新弹窗、
 /// 不发请求、不外跳。覆盖：继续购买 / JumpTip 确认 / 比价无返利（confirm）、取消 / 关闭 / 系统返回 / 读屏擦除（dismiss）、
-/// 授权查询【重试】（recheck）、【去授权】（authorize）、二选一与提示的【重试】【仍去购买（无返利）】、【联系客服】、【查看说明】、
+/// 授权查询【重试】（recheck）、【去授权】（authorize）、授权选择与提示的【重试】【仍去购买（无返利）】、【联系客服】、【查看说明】、
 /// 【看看相似商品】、加载层与浏览器提示的【取消】。
 struct PurchaseDialogActions {
     let retry: () -> Void
@@ -54,17 +54,13 @@ extension PurchaseOverlay {
         switch state.dialog {
         case .confirmPrice, .confirmRebateGone:
             EmptyView() // 使用系统确认框，不能同时呈现另一层遮罩。
-        case let .authDeclined(platform, failed):
+        case let .authDeclined(platform, failed) where controller.requiresAttributedJump:
             DialogCard(
                 title: text.text(failed ? PurchaseKeys.authFailedTitle : PurchaseKeys.authDeclinedTitle),
                 icon: failed ? .alert : nil,
                 close: shopClose(actions)
             ) {
-                bodyText(text.text(
-                    controller.requiresAttributedJump ? PurchaseKeys.authReason :
-                        (failed ? PurchaseKeys.authFailedBody : PurchaseKeys.authDeclinedBody),
-                    platform: platform
-                ))
+                bodyText(text.text(PurchaseKeys.authReason, platform: platform))
             } buttons: {
                 CouliButton(text.text(PurchaseKeys.retry), isEnabled: !state.rateLimited, fillsWidth: true) {
                     actions.retry()
@@ -74,12 +70,6 @@ extension PurchaseOverlay {
                     CouliButton(text.text(PurchaseKeys.cancel), kind: .secondary, fillsWidth: true) { actions.dismiss()
                     }
                     .accessibilityIdentifier("purchase.auth.cancel")
-                } else if !controller.enteringShop {
-                    CouliButton(text.text(PurchaseKeys.buyNoRebate), kind: .secondary, isEnabled: !state.rateLimited,
-                                fillsWidth: true) {
-                        actions.noRebate()
-                    }
-                    .accessibilityIdentifier("purchase.auth.noRebate")
                 }
             }
             .accessibilityIdentifier(failed ? "purchase.authFailed" : "purchase.authDeclined")
@@ -134,8 +124,7 @@ extension PurchaseOverlay {
     /// 带按钮的错误提示（ProductAuthBlocked / ProductPriceUnconfirmed）。只换按钮位置、样式与文字，回调不变（G-D08、G-D09）：
     /// - 50303（`retry`）：主「稍后再试」（`card.retry_later`）= 只关弹窗、留在详情，用户再点购买才发新一次 open；次【仍去购买（无返利）】；
     ///   标题前 i；没有【取消】（「稍后再试」已等于关闭，本线裁定 G-I01）。
-    /// - 30153 / 30103 / 30151（客服 + 无返利）：主【联系客服】、次【仍去购买（无返利）】，标题前警告色三角；保留【取消】文字按钮
-    ///   （iOS 没有系统返回键，G-I01「系统差异」）。
+    /// - 普通购买的 30153 / 30103 / 30151 走系统三选一。这里只处理进店或归因转链的例外。
     /// - 只有一个出路的（30121 等）：版式不变。
     @ViewBuilder
     func noticeCard(

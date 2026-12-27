@@ -11,7 +11,8 @@ enum PurchaseLayout {
 /// 购买浮层（APP-06b）：盖在发起页（详情、搜索）之上，按执行器状态渲染——
 /// 加载层 ProductBuyOpening、浏览器提示 ProductJumpBrowser、确认框 ProductPriceChanged(+RebateGone) / ProductRebateGone / 券失效、
 /// 比价无返利居中弹窗 ProductPriceCompareNoRebate-v2（APP-06v G-D10）、授权半屏 ProductAuthSheet、
-/// 二选一 ProductAuthDeclined / ProductAuthFailed、ProductAuthUnavailable、授权结果查不到、JumpTip、ProductJumpSdkFailed、错误提示（30103 /
+/// 授权后续选择 ProductAuthDeclined /
+/// ProductAuthFailed、ProductAuthUnavailable、授权结果查不到、JumpTip、ProductJumpSdkFailed、错误提示（30103 /
 /// 30121 / 30151 / 30153 / 50303）与轻提示。
 /// 半屏用系统呈现和下滑关闭。居中弹窗遮罩不关闭，系统返回由发起页转成「取消 / 关闭」。
 public struct PurchaseOverlay: ViewModifier {
@@ -19,6 +20,7 @@ public struct PurchaseOverlay: ViewModifier {
     let text: PurchaseText
     let host: PurchaseOverlayHost
     @State private var toast: CouliToastMessage?
+    @State private var sheetVisible = false
     @Environment(\.dynamicTypeSize) var dynamicTypeSize
 
     /// `host` 缺省 `.search`（不画常驻说明行的一侧，显示完整的安装说明合并句，宁可多说不可少说）；App 组装处都显式传。
@@ -76,11 +78,10 @@ public struct PurchaseOverlay: ViewModifier {
             .allowsHitTesting(!systemModal)
             .accessibilityElement(children: .contain)
             .accessibilityHidden(systemModal)
-            .modifier(PurchaseConfirmationAlert(item: alert))
-            .sheet(item: sheetBinding(actions)) { item in
-                PurchaseSheet(controller: controller, text: text, item: item)
-                    .frame(maxWidth: PurchaseLayout.maxContentWidth)
-            }
+            // 关闭授权半屏会同步产生下一张票据。等系统退完半屏再弹确认，否则 iOS 27 上可能丢弃提示。
+            // 过渡中 systemModal 仍按真实票据隔离下层，不缓存上次的按钮回调。
+            .modifier(PurchaseConfirmationAlert(item: sheetVisible ? nil : alert))
+            .sheet(item: sheetBinding(actions), onDismiss: { sheetVisible = false }, content: purchaseSheet)
             .onChange(of: state.toast) { value in
                 guard let value else { return }
                 let key = host.displayKey(value.key)
@@ -90,6 +91,12 @@ public struct PurchaseOverlay: ViewModifier {
                 )
                 controller.consumeToast()
             }
+    }
+
+    private func purchaseSheet(_ item: PurchaseSheetItem) -> some View {
+        PurchaseSheet(controller: controller, text: text, item: item)
+            .frame(maxWidth: PurchaseLayout.maxContentWidth)
+            .onAppear { sheetVisible = true }
     }
 
     /// 系统手势和关闭键回传同一张票据。迟到的关闭回调不能取消下一次操作。

@@ -157,6 +157,8 @@ final class PurchaseVisualScreenSnapshotTests: XCTestCase, ProductVisualUITest {
                 if id == "purchase.priceChanged" {
                     let title = board.link.hasPrefix("t-coupon") ? "优惠券已失效，价格已变动" : "价格已变动"
                     target = app.alerts[title]
+                } else if id == "purchase.notice", board.link != "t-503" {
+                    target = app.purchaseBlockedAlert
                 } else {
                     target = node(app, id)
                 }
@@ -198,6 +200,19 @@ final class PurchaseVisualScreenSnapshotTests: XCTestCase, ProductVisualUITest {
         }
         XCTAssertLessThan(primary.frame.minY, secondary.frame.minY, "\(name)：纵排，主「\(buttons.primary)」在上",
                           file: file, line: line)
+        // #24 test-change：D-09 原生 alert 的主次与取消按真实系统按钮顺序和角色检验。
+        // 50303 仍为双按钮提示，继续保留原品牌色采样。
+        if board.link != "t-503" {
+            let alert = app.alerts.firstMatch
+            XCTAssertTrue(alert.exists, name, file: file, line: line)
+            // iOS 27 会把同一个系统按钮表示成嵌套两层，在这里逐一核对能读到的动作。
+            XCTAssertEqual(Set(alert.buttons.allElementsBoundByIndex.map(\.label)),
+                           [buttons.primary, buttons.secondary, "先不买了"], name, file: file, line: line)
+            let cancel = alert.buttons["先不买了"].firstMatch
+            XCTAssertTrue(cancel.isHittable, name, file: file, line: line)
+            XCTAssertGreaterThan(cancel.frame.minY, secondary.frame.minY, name, file: file, line: line)
+            return
+        }
         let top = PurchaseVisualButtonPixels.sample(image, at: primary.frame)
         let bottom = PurchaseVisualButtonPixels.sample(image, at: secondary.frame)
         XCTAssertTrue(PurchaseVisualButtonPixels.isBrand(top), "\(name)：「\(buttons.primary)」是主按钮（品牌色底）：\(top)",

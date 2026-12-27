@@ -46,7 +46,7 @@ final class TradeSmokeTests: XCTestCase, TradeUITest {
         UIWait.until("授权弹层挡住详情购买按钮", ceiling: 4) {
             go.isHittable && (!buy.exists || !buy.isHittable)
         }
-        let close = app.buttons["关闭"].firstMatch
+        let close = app.buttons["purchase.auth.close"].firstMatch
         XCTAssertTrue(close.waitForExistence(timeout: 6))
         close.tap()
         let retry = element(app, "purchase.auth.retry")
@@ -58,9 +58,15 @@ final class TradeSmokeTests: XCTestCase, TradeUITest {
         // #24 test-change：授权选择仍在前台时，侧滑不可返回列表、打开授权或触发无返利购买。
         app.swipeFromLeadingEdge()
         XCTAssertTrue(retry.isHittable && plain.isHittable)
+        let notNow = app.alerts.buttons["先不买了"].firstMatch
+        XCTAssertTrue(notNow.isHittable)
         XCTAssertFalse(go.exists)
         XCTAssertFalse(element(app, "purchase.opening").exists)
         XCTAssertFalse(element(app, "search.card.0").exists)
+        notNow.tap()
+        XCTAssertTrue(buy.waitForExistence(timeout: 8))
+        XCTAssertTrue(buy.isHittable)
+        XCTAssertFalse(element(app, "purchase.opening").exists)
     }
 
     // #24 test-change：停用状态不能发起授权。系统侧滑和返回键都要能退出并保留「我的」。
@@ -107,5 +113,40 @@ final class TradeSmokeTests: XCTestCase, TradeUITest {
         element(me, "me.authManage").tap()
         XCTAssertTrue(element(me, "authManage.status.taobao").waitForExistence(timeout: 10), "授权管理没有打开")
         XCTAssertTrue(element(me, "authManage.authorize.pdd").exists, "未授权给【去授权】")
+    }
+}
+
+extension TradeSmokeTests: SearchResultsScrolling {
+    // #24 test-change：在列表内直接购买时，系统搜索栏不能抢授权或盖住后续选择。
+    func testSearchAuthorizationCanCancelAndKeepResults() {
+        let app = launch(["-CouliFakeTipsRead"])
+        let query = "tb:t-auth"
+        search(app, query)
+        let card = element(app, "search.card.0")
+        let buy = card.buttons["领券购买"].firstMatch
+        reveal(app, buy)
+        buy.tap()
+        let authorize = element(app, "purchase.auth.go")
+        XCTAssertTrue(authorize.waitForExistence(timeout: 8))
+        let close = app.buttons["purchase.auth.close"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(close.label, "关闭")
+        save(app, "Search-authorization")
+        close.tap()
+        let retry = element(app, "purchase.auth.retry")
+        let cancel = element(app, "purchase.auth.cancel")
+        XCTAssertTrue(retry.waitForExistence(timeout: 8))
+        app.swipeFromLeadingEdge()
+        XCTAssertTrue(retry.isHittable && cancel.isHittable)
+        XCTAssertFalse(app.searchFields.firstMatch.exists && app.searchFields.firstMatch.isHittable)
+        XCTAssertFalse(element(app, "purchase.opening").exists)
+        save(app, "Search-auth-decision")
+        cancel.tap()
+        XCTAssertTrue(card.waitForExistence(timeout: 8))
+        XCTAssertEqual(app.searchFields.firstMatch.value as? String, query)
+        XCTAssertFalse(authorize.exists)
+        XCTAssertFalse(retry.exists)
+        app.swipeFromLeadingEdge()
+        XCTAssertTrue(element(app, "home.search").waitForExistence(timeout: 8))
     }
 }

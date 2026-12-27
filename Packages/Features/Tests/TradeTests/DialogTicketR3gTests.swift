@@ -331,6 +331,27 @@ final class DialogTicketR3gTests: XCTestCase {
 }
 
 extension DialogTicketR3gTests {
+    // #24 test-change：D-09 的系统取消与重试、继续购买一样，必须只作用于本次确认。
+    func testAuthorizationDismissalDoesNotDismissReplacement() async throws {
+        let session = R3gSession()
+        let rig = rig(session, kind: .authDeclined)
+        let overlay = PurchaseOverlay(controller: rig.controller, texts: R3gTexts())
+        await reach(.authDeclined, rig)
+        let old = try XCTUnwrap(overlay.confirmation(overlay.overlayActions()))
+        XCTAssertEqual(old.buttons, .authorization(retry: PurchaseKeys.retry, noRebate: PurchaseKeys.buyNoRebate))
+        XCTAssertEqual(old.cancel, PurchaseKeys.notNow)
+        old.actions.dismiss()
+        await settle()
+        XCTAssertNil(rig.controller.state.dialog)
+        session.switchToB()
+        await reach(.authDeclined, rig)
+        await settle()
+        let before = effects(rig)
+        PurchaseConfirmationAlert(item: old).presentation.wrappedValue = false
+        await settle()
+        XCTAssertEqual(effects(rig), before)
+    }
+
     /// #24 test-change：系统关闭通知可以晚于按钮和下一张弹窗。旧确认与系统关闭都须持原票据。
     func testSystemPriceConfirmationAndDismissalCannotUseReplacementTicket() async throws {
         for kind in [R3gKind.confirmPrice, .couponGone] {

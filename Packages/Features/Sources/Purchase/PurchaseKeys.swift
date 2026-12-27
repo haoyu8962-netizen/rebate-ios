@@ -26,6 +26,7 @@ public enum PurchaseKeys {
     public static let rebateGoneBodyChanged = "trade.rebate_gone.body_changed"
     public static let rebateGoneBodyPlain = "trade.rebate_gone.body_plain"
     public static let cancel = "trade.cancel"
+    public static let notNow = "buy.not_now"
     public static let continueBuy = "trade.continue"
     public static let compareTitle = "no_rebate.price_compare.confirm"
     public static let compareBody = "trade.compare.body"
