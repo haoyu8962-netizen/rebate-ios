@@ -142,7 +142,7 @@ extension OpenPurchaseController {
         let outcome = OpenErrorAction.map(code: code, data: data)
         switch outcome.actionRaw {
         case OpenErrorActions.login:
-            requireLogin(attempt)
+            requireLogin(attempt, recoverGuest: code == 10001)
         case OpenErrorActions.authSheet, OpenErrorActions.authJump:
             authRequired(code: code, data: data, attempt: attempt, origin: origin)
         case OpenErrorActions.notice:
@@ -176,20 +176,24 @@ extension OpenPurchaseController {
         }
     }
 
-    /// 30101 / 30102 / 30111：记下授权上下文，弹 AuthSheet 或二选一（BR-ID-18）。
-    func requireLogin(_ attempt: PurchaseAttempt) {
+    func requireLogin(_ attempt: PurchaseAttempt, recoverGuest: Bool = false) {
         if let conversion {
             conversion.finish(.loginRequired)
             return
         }
         // 1xxxx：登录后沿用原键重放（BR-ID-10 细则），登记 pending_action 后进登录页
-        pending.register(pendingParams(
+        var params = pendingParams(
             attempt.card, linkId: attempt.linkId, key: attempt.key, kind: PurchasePendingKeys.kindLogin,
             attempt: attempt
-        ))
+        )
+        if recoverGuest, !env.loggedIn(), !env.basicMode(), let quote = LoginPurchaseQuote(attempt: attempt, spm: spm) {
+            params[LoginPurchaseQuote.field] = quote.params
+        }
+        pending.register(params)
         env.open(route: PurchaseRoutes.login, params: [:])
     }
 
+    /// 30101 / 30102 / 30111：记下授权上下文，弹 AuthSheet 或二选一（BR-ID-18）。
     private func authRequired(code: Int, data: TradeObject, attempt: PurchaseAttempt, origin: String?) {
         let platform = attempt.platform
         keys.authRequired(code: code)

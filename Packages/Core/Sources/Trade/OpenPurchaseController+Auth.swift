@@ -302,18 +302,18 @@ public extension OpenPurchaseController {
             deferred[.login] = { [weak self] in self?.resumeAfterLogin() }
             return
         }
-        guard !busy, env.loggedIn(), let attempt = current,
+        guard !busy, env.loggedIn() else { return }
+        if loginRecovery != nil {
+            resumeRestoredLogin()
+            return
+        }
+        guard let attempt = current,
               let record = ownPending(attempt, kind: PurchasePendingKeys.kindLogin),
               TJSON.string(record["link_id"]) == attempt.linkId,
               TJSON.string(record["idempotency_key"]) == attempt.key
         else { return }
         pending.clear()
-        click += 1
-        let replay = attempt.replay(click: click)
-        current = replay
-        ready = nil
-        grantPermit(replay)
-        send(replay)
+        replayLogin(attempt)
     }
 
     /// 补同意完成（隐私变为已同意时 App 调）：本页登记的购买待办仍有效 → 删除并按原点击的那张卡执行一次购买（还没发过请求，新键；
@@ -352,6 +352,9 @@ public extension OpenPurchaseController {
            TJSON.string(record["link_id"]) == attempt.linkId {
             pending.clear()
         }
+        if loginRecovery != nil {
+            resumeAfterLogin()
+        }
         guard awaitingAuthReturn else { return }
         awaitingAuthReturn = false
         guard let context = authContext else { return }
@@ -378,6 +381,7 @@ public extension OpenPurchaseController {
     func leave() {
         guard !left else { return }
         left = true
+        cancelLoginRecovery()
         conversion?.finish(.cancelled)
         interrupt = LateResponsePolicy.leave
         revokePermit()

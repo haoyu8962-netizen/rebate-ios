@@ -30,6 +30,16 @@ final class SearchRouteRestoration: ObservableObject, LaunchAutoAction {
 
     struct Saved: Codable, Equatable {
         let entries: [Entry]
+        var loginPurchase: SearchPurchaseRestoration.Snapshot?
+    }
+
+    let purchases = SearchPurchaseRestoration()
+
+    var canContinueLoginPurchase: Bool {
+        guard let state = guardState?() else { return false }
+        return state.environmentSettled && state.privacy == .consented &&
+            (state.update == .ok || state.update == .belowRecommended) &&
+            (state.session == .loggedIn || state.session == .phoneBound)
     }
 
     static let dataKey = "couli.search.restoration.v1"
@@ -114,7 +124,8 @@ final class SearchRouteRestoration: ObservableObject, LaunchAutoAction {
             return committed(background: previousEndedInBackground, data: nil)
         }
         defaults.set(true, forKey: Self.backgroundKey)
-        store()
+        // 登录页可能刚盖住来源页，路径通知还在主队列，按此刻实际的栈与有效待办保存。
+        recompute(force: true)
         return committed(background: true, data: encoded)
     }
 
@@ -190,11 +201,15 @@ final class SearchRouteRestoration: ObservableObject, LaunchAutoAction {
                 pageStates[destination.id] = page
             }
         }
+        if router.path.count == saved.entries.count, let last = router.path.last, let mark = saved.loginPurchase {
+            purchases.restore(mark, on: last)
+        }
     }
 
     /// 栈变化：已出栈的页面状态丢掉（出栈即结束，不再恢复），再重算保存内容。
     private func pathChanged() {
         let alive = Set(router.path.map(\.id))
+        purchases.prune(alive)
         pageStates = pageStates.filter { alive.contains($0.key) }
         flushers = flushers.filter { alive.contains($0.key) }
         recompute()
@@ -212,7 +227,8 @@ final class SearchRouteRestoration: ObservableObject, LaunchAutoAction {
             }
             entries.append(Entry(route: route, params: Self.validParams(params), page: pageStates[destination.id]))
         }
-        let data = entries.isEmpty ? Data() : (try? JSONEncoder().encode(Saved(entries: entries))) ?? Data()
+        let saved = Saved(entries: entries, loginPurchase: purchases.savedMark(in: router.path))
+        let data = entries.isEmpty ? Data() : (try? JSONEncoder().encode(saved)) ?? Data()
         if force || data != encoded {
             encoded = data
             store()

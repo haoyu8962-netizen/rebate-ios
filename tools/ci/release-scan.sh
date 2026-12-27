@@ -205,6 +205,7 @@ HITS_LOG="$WORK/hits"
     echo "debugInstalled"
     echo "debugNoExternal"
     echo "CouliFakeTradeNoExternal"
+    echo "CouliFakeRestoreClick"
     echo "CouliFakeInstalled"
     # APP-23 只准隔离设备 Staging 工程。正式接入需另核验隐私、授权和端到端回调。
     echo "StageBaichuan"

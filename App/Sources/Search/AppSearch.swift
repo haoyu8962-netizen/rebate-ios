@@ -22,8 +22,8 @@ enum AppSearchRoutes {
 
 /// 购买按钮的 spm（03 §4.7 page.module.slot；三端命名待统一，H10 同口径，TODO(N-28)）。
 enum AppSearchSpm {
-    static let productBottom = "ProductDetail.bottom.buy"
-    static let searchList = "Search.list.buy"
+    static let productBottom = LoginPurchasePage.productSpm
+    static let searchList = LoginPurchasePage.searchSpm
 
     // BR-ATTR-29：第三方页只能经原生识别到达商品页。来源在 App 内确定，不从外部参数读取。
     static func detail(_ destination: RouteDestination, path: [RouteDestination]) -> String {
@@ -92,6 +92,7 @@ final class AppSearch: ObservableObject {
         share = AppShare(network: network, router: router, lifetimes: lifetimes)
         restoration = SearchRouteRestoration(router: router, defaults: restorationDefaults)
         // 页面恢复接在启动协调上（R2-03）：等本轮强更检查有结果或等满 5 秒、外壳就绪后才执行。
+        restoration.purchases.attach(client: client, routing: routing, readable: readable)
         restoration.attach(to: routing)
     }
 
@@ -140,6 +141,7 @@ final class AppSearch: ObservableObject {
             )
             page.purchaseController = purchase
             page.pendingTrack = orders?.pendingSlot(for: destination, purchase: purchase, trade: trade)
+            bindLoginPurchase(purchase, destination: destination)
             page.onBuy = { [weak purchase] item in purchase?.buy(item, spm: AppSearchSpm.searchList) }
             page.onSimilar = { [weak purchase] item in purchase?.similar(item) }
         }
@@ -241,8 +243,20 @@ final class AppSearch: ObservableObject {
         wireProductActions(page, destination: destination)
         // 购买（APP-06b）：open 流程、TradeJump、JumpTip、AuthSheet、link_jump 上报都在 OpenPurchaseController。
         let spm = AppSearchSpm.detail(destination, path: router.path)
+        bindLoginPurchase(purchase, destination: destination)
         page.onBuyIntent = { [weak purchase] product in purchase?.buy(product, spm: spm) }
         return page
+    }
+
+    private func bindLoginPurchase(_ purchase: OpenPurchaseController?, destination: RouteDestination) {
+        guard let purchase else { return }
+        let id = destination.id
+        restoration.purchases.bind(
+            purchase, destination: destination, config: config, update: update
+        ) { [weak restoration, weak trade, weak update] in
+            restoration?.canContinueLoginPurchase == true && trade?.canBeginOnPage(id) == true &&
+                update?.ui.showPrompt == false && trade?.isPageVisible(id) == true
+        }
     }
 
     /// 详情页的问 AI（带商品上下文）与【分享赚】入口。

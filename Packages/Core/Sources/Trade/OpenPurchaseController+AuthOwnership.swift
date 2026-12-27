@@ -64,6 +64,7 @@ extension OpenPurchaseController {
     /// 会话变化 / 切换环境（持有者通知，D10-3931 ③）：只在本页淘宝授权会话挂着、而授权上下文的归属已不是当前时作废这次授权
     /// （`dropStaleAuth`，与会话返回后才核对是同一处置，只是提前）；其余情形（没有授权、bindings 在途、归属没变）什么都不做。
     public func sessionChanged() {
+        bindLoginRecoverySession()
         if let conversion, !originCurrent(conversion.source.origin) {
             conversion.finish(.failed)
             leave()

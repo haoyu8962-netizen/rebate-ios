@@ -273,6 +273,13 @@ extension AppTrade {
     }
 
     private func refreshVisibility(path: [RouteDestination], root: RouteDestination? = nil) {
+        // @Published 在赋值前通知。区分关闭登录页与普通回前台，避免游客取消后在别处登录触发旧购买。
+        if router.path.contains(where: { $0.route == PurchaseRoutes.login }),
+           !path.contains(where: { $0.route == PurchaseRoutes.login }) {
+            for page in pages.values {
+                page.purchase?.restoredLoginDismissed()
+            }
+        }
         let tab = root ?? router.tabRoot
         let agentID = tab.route == AppSearchRoutes.agentChat ? tab.id : nil
         var alive = Set(path.map(\.id))

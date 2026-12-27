@@ -5,6 +5,7 @@ import OrderCore
 import Router
 import SecureStore
 import Session
+import Trade
 
 /// 本机假服务（APP-05a 截图、冒烟与设计稿比对用；只在 Debug / Staging 编译，APP-04 共性 2）：URLProtocol 桩，
 /// 全部请求在本机回答，不连任何地址。启动参数 `-CouliFakeLoginServer` 打开时才接管 ApiClient 的会话配置。
@@ -45,7 +46,9 @@ final class DebugFakeLoginServer: URLProtocol {
             ? (try? tokens.readSession()).flatMap(\.self).flatMap { $0.access == fakeTradeAccess ? $0.loginEpoch : nil }
             : nil
         try? tokens.clear()
-        UserDefaultsPendingBackend().delete()
+        if !restoringLocalPurchase(arguments) {
+            UserDefaultsPendingBackend().delete()
+        }
         // APP-08：订单 Tab 的恢复记录每次冷启动从空开始（`-CouliFakeOrdersKeepState` 时保留，截进程恢复用）
         if !arguments.contains("-CouliFakeOrdersKeepState") {
             UserDefaults.standard.removeObject(forKey: "orders.page_state")
@@ -348,6 +351,20 @@ extension DebugFakeLoginServer {
         if !stoppedLock.withLock({ stopped }) {
             client?.urlProtocolDidFinishLoading(self)
         }
+    }
+}
+
+extension DebugFakeLoginServer {
+    /// AC-S1-04。只准测试环境的指定假商品在模拟回收后保留那一条待办。前后均为假服务且禁止外跳。
+    private static func restoringLocalPurchase(_ arguments: [String]) -> Bool {
+        guard arguments.contains("-CouliFakeRestoreClick"), arguments.contains(DebugFakeTrade.loggedInArgument),
+              arguments.contains(DebugJumpPorts.noExternalArgument), EnvironmentStore.runtimeEnvironmentId() == "test"
+        else { return false }
+        let store = PendingActionStore(backend: UserDefaultsPendingBackend())
+        guard let action = store.load(now: store.now), action.action == PurchasePendingKeys.action else { return false }
+        let fields = action.params
+        return fields["kind"] as? String == PurchasePendingKeys.kindLogin && fields["link_id"] as? String == "t-price"
+            && fields["product_key"] as? String == "tb:t-price" && fields["platform"] as? String == "taobao"
     }
 }
 #endif

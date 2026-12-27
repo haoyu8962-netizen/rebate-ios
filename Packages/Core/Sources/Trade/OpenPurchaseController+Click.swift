@@ -17,6 +17,7 @@ extension OpenPurchaseController {
         guard purchasable(card, notify: true) else { return }
         guard !gate.active else { return }
         self.card = card
+        cancelLoginRecovery()
         self.spm = spm
         state.platform = TJSON.string(card["platform"]) ?? ""
         state.card = card

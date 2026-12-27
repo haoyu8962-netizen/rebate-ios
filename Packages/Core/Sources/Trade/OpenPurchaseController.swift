@@ -75,6 +75,7 @@ public final class OpenPurchaseController: ObservableObject {
     /// 本页执行器的标识：购买待办按它归属（所有页面共用同一份待办记录，共性第 44 条）。
     let pageToken = UUID().uuidString.lowercased()
     /// 点击编号：每次新的点击（含授权后、登录后的自动执行）加 1。
+    var loginRecovery: LoginPurchaseRecovery?
     var click = 0
     /// 请求编号：超时【重试】是同一尝试的重发，旧请求的响应丢弃（新请求同键，结果相同）。
     var request = 0
