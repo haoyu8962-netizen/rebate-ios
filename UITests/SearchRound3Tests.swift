@@ -116,8 +116,8 @@ final class SearchRound3Tests: XCTestCase {
         let app = launch()
         let before = scrollThenOpenDetail(app)
         XCTAssertNotNil(before, "记下滚动后视口顶部的卡")
-        XCUIDevice.shared.press(.home)
-        pause(2)
+        // #24 test-change：按本次进后台的保存完成信号结束进程。
+        UIWait.pressHomeAndWaitForBackgroundSave(app)
         app.terminate()
 
         let restored = launch(waitForShell: false)
@@ -128,7 +128,10 @@ final class SearchRound3Tests: XCTestCase {
         XCTAssertTrue(restored.searchFields.firstMatch.waitForExistence(timeout: 10), "返回搜索页")
         XCTAssertEqual(restored.searchFields.firstMatch.value as? String, "milk")
         XCTAssertTrue(element(restored, "search.card.3").waitForExistence(timeout: 15), "按条件重新加载到锚点")
-        pause(1)
+        UIWait.until("搜索列表补页后回到原卡片并顶对齐", ceiling: 12) {
+            guard let top = self.topCard(restored), top.index == before?.index else { return false }
+            return abs(top.offset) <= 8 && !self.element(restored, "search.card.0").isHittable
+        }
         XCTAssertFalse(element(restored, "search.card.0").isHittable, "回到原来的滚动位置，不是列表顶部")
         save(restored, "R3-Restore-4-search-after-back")
         // R3-01：恢复前后视口顶部是同一张卡（不是更前面的卡）；恢复只把它顶对齐，卡内偏移不恢复（共性 43）。
@@ -148,8 +151,8 @@ final class SearchRound3Tests: XCTestCase {
     func testRelaunchWithBelowMinDoesNotRestoreBusinessPages() {
         let app = launch()
         scrollThenOpenDetail(app)
-        XCUIDevice.shared.press(.home)
-        pause(2)
+        // #24 test-change：按本次进后台的保存完成信号结束进程。
+        UIWait.pressHomeAndWaitForBackgroundSave(app)
         app.terminate()
 
         let forced = launch(["-CouliUpdateScenario", "force"], waitForShell: false)

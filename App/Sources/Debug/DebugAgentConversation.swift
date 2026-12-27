@@ -14,6 +14,7 @@ final class DebugAgentConversation: @unchecked Sendable {
 
     private let lock = NSLock()
     private let active: Bool
+    private let expectsProduct: Bool
     private var accepted: Bool
     private var current: String?
     private var messages = Set<String>()
@@ -21,7 +22,8 @@ final class DebugAgentConversation: @unchecked Sendable {
     private let invalid = Reply.json(20001, "{}")
 
     init(mode: String?) {
-        active = mode == "first" || mode == "existing"
+        expectsProduct = mode == "product"
+        active = mode == "first" || mode == "existing" || expectsProduct
         accepted = mode == "existing"
     }
 
@@ -82,6 +84,10 @@ final class DebugAgentConversation: @unchecked Sendable {
     private func send(_ body: [String: Any], session: String) -> Reply {
         guard let raw = body["client_msg_id"] as? String, UUID(uuidString: raw) != nil,
               let text = body["text"] as? String, (1...500).contains(text.unicodeScalars.count) else { return invalid }
+        // 从真实搜索路径带入的测试商品，只接受指定的商品标识。不接受搜索词或商品正文作为上下文。
+        if expectsProduct, body["context"] as? [String: String] != ["product_key": "tb:milk"] {
+            return invalid
+        }
         let message = identifier()
         messages.insert(message)
         return .stream([

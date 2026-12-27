@@ -13,8 +13,14 @@ final class ProductVisualAccessibilityUITests: XCTestCase, ProductVisualUITest {
         let app = try launchProduct(visualCard("tb_coupon_range"))
         let items = try readingOrder(app)
         keep(items, "product-reading-order")
+        // #24 test-change：系统返回键可能朗读来源页标题。用导航栏中唯一的真实按钮核对次序及读屏名。
+        let back = app.productBack
+        XCTAssertTrue(back.isHittable)
+        let backName = back.label
+        XCTAssertTrue(["搜索", "返回"].contains(backName))
+        let backID = back.identifier
         let steps: [(String, (ProductVisualA11yItem) -> Bool)] = [
-            ("返回", { $0.type == .button && $0.label == "返回" }),
+            ("返回", { $0.type == .button && $0.id == backID && $0.label == backName }),
             ("导航标题", { $0.label == "商品详情" }),
             ("头图", { $0.type == .image && $0.label.hasPrefix("商品图片，") }),
             ("价格", { $0.label.contains("46.78") }),

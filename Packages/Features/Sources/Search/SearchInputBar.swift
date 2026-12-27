@@ -6,6 +6,28 @@ import UIKit
 @MainActor
 final class SearchComposition {
     weak var field: UITextField?
+
+    /// UIKit 结束系统搜索会话时会自行清空输入框。收起时立即同步一次，并在这一轮转场完成时复核。
+    func restore(_ keyword: String, while isCurrent: @escaping @MainActor () -> Bool) {
+        guard let field else { return }
+        let sync: @MainActor () -> Void = { [weak self, weak field] in
+            guard let field, self?.field === field, isCurrent(), !field.isFirstResponder,
+                  field.text?.isEmpty == true else { return }
+            field.text = keyword
+        }
+        DispatchQueue.main.async { [weak field] in
+            sync()
+            var responder: UIResponder? = field
+            while let current = responder {
+                if let transition = (current as? UIViewController)?.transitionCoordinator {
+                    transition.animate(alongsideTransition: nil) { _ in sync() }
+                    break
+                }
+                responder = current.next
+            }
+        }
+    }
+
     var isComposing: Bool {
         field?.markedTextRange != nil
     }
@@ -16,6 +38,7 @@ extension SearchView {
         SearchInputBar(
             page: page,
             presented: $presentingSearch,
+            completion: searchCompletion,
             editing: $fieldFocused,
             prompt: currentWords?.defaultWord ?? texts
                 .text(page.basicMode ? "basic.search.placeholder" : SearchKeys.placeholder),
@@ -29,6 +52,7 @@ extension SearchView {
 private struct SearchInputBar: ViewModifier {
     @ObservedObject var page: SearchPageConfig
     @Binding var presented: Bool
+    let completion: Int
     @Binding var editing: Bool
     let prompt: String
     let composition: SearchComposition
@@ -56,35 +80,47 @@ private struct SearchInputBar: ViewModifier {
             }
             .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidEndEditingNotification)) { note in
                 guard let field = note.object as? UISearchTextField, composition.field === field else { return }
-                composition.field = nil
                 editing = false
             }
             .onChange(of: editing) { active in
-                // 提交只收起键盘。直接退出系统搜索会把当前词一起清掉。
+                // 提交或选取建议后结束键盘编辑，结果页继续保留已提交的词。
                 if !active {
                     composition.field?.resignFirstResponder()
                 }
             }
             .onChange(of: presented) { active in
-                guard onScreen, !active, !page.recognizing else { return }
-                editing = false
-                let accepted = page.controller.snapshot.keyword
-                if !accepted.isEmpty, page.input != accepted {
-                    page.input = accepted
+                if !active {
+                    restoreKeyword()
                 }
             }
+    }
+
+    /// 系统退出搜索时会在更新绑定后再清空屏幕上的文字。只同步刚才结束编辑的输入框，不能覆盖下一次编辑。
+    private func restoreKeyword() {
+        guard onScreen, !page.recognizing else { return }
+        editing = false
+        let accepted = page.controller.snapshot.keyword
+        guard !accepted.isEmpty else { return }
+        if page.input != accepted {
+            page.input = accepted
+        }
+        let revision = page.fieldRevision
+        composition.restore(accepted) {
+            onScreen && !presented && !editing && !page.recognizing &&
+                page.fieldRevision == revision && page.input == accepted
+        }
     }
 
     @ViewBuilder private func navigation(_ content: Content) -> some View {
         if unavailable {
             content
         } else if #available(iOS 17.1, *) {
-            search(content)
+            search(content.background(activity))
                 .searchPresentationToolbarBehavior(.avoidHidingContent)
         } else if #available(iOS 17.0, *) {
-            search(content)
+            search(content.background(activity))
         } else {
-            content.background(SearchActivity(active: $presented))
+            content.background(activity)
                 .searchable(
                     text: query,
                     placement: .navigationBarDrawer(displayMode: .always),
@@ -96,12 +132,16 @@ private struct SearchInputBar: ViewModifier {
     }
 
     @available(iOS 17.0, *)
-    private func search(_ content: Content) -> some View {
+    private func search(_ content: some View) -> some View {
         content
             .searchable(text: query, isPresented: $presented, placement: .navigationBarDrawer(displayMode: .always),
                         prompt: Text(verbatim: prompt))
             .autocorrectionDisabled()
             .textInputAutocapitalization(.never)
+    }
+
+    private var activity: some View {
+        SearchActivity(active: $presented, completion: completion)
     }
 
     private var query: Binding<String> {
@@ -114,10 +154,17 @@ private struct SearchInputBar: ViewModifier {
 
 private struct SearchActivity: View {
     @Environment(\.isSearching) var searching
+    @Environment(\.dismissSearch) var dismissSearch
     @Binding var active: Bool
+    let completion: Int
 
     var body: some View {
         Color.clear
             .onChange(of: searching) { active = $0 }
+            .onChange(of: completion) { _ in
+                if searching {
+                    dismissSearch()
+                }
+            }
     }
 }

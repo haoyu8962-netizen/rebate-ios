@@ -156,6 +156,8 @@ final class SearchRound2Tests: XCTestCase, SearchResultsScrolling {
         XCTAssertTrue(ShellTabBar.bar(app).waitForExistence(timeout: 5), "回到 Tab 外壳（AgentChat 是 Tab 根）")
         XCTAssertFalse(element(app, "product.askAI").exists, "离开详情页")
         XCTAssertFalse(element(app, "home.search").exists, "切到了 AI 助手 Tab，不在首页")
+        XCTAssertTrue(ShellTabBar.button(app, "AI 助手").isSelected)
+        XCTAssertFalse(app.searchFields.firstMatch.exists, "没有留下上一页的搜索输入框")
         pause()
         save(app, "Product-ask-ai-agentchat")
         app.terminate()
@@ -244,5 +246,51 @@ final class SearchRound2Tests: XCTestCase, SearchResultsScrolling {
             XCTAssertLessThanOrEqual(fetched.frame.maxX, app.windows.firstMatch.frame.maxX + 0.5, "提示不越界")
             app.terminate()
         }
+    }
+}
+
+extension SearchRound2Tests {
+    /// 真实导航和流解析，全部请求由本地服务回答。点入口和同意都不得自动发送内容。
+    func testAskAIFromProductWaitsForConsentAndExplicitMessage() {
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        app.launchArguments += baseArguments + ["-CouliHomeTestReset", "1"]
+        app.launchEnvironment["COULI_TEST_AGENT_ENTRY"] = "enabled"
+        app.launchEnvironment["COULI_TEST_AGENT_CONVERSATION"] = "product"
+        app.launch()
+        XCTAssertTrue(element(app, "home.search").waitForExistence(timeout: 20))
+        search(app, "milk")
+        element(app, "search.card.0").tapCardBody()
+        let ask = element(app, "product.askAI")
+        XCTAssertTrue(ask.waitForExistence(timeout: 8))
+        ask.tap()
+        let check = element(app, "agent.consent.checked")
+        XCTAssertTrue(check.waitForExistence(timeout: 10))
+        let accept = element(app, "agent.consent.accept")
+        XCTAssertFalse(accept.isEnabled)
+        XCTAssertFalse(element(app, "agent.message.user").exists)
+        for _ in 0..<3 where !check.isHittable {
+            app.swipeUp()
+        }
+        check.tap()
+        for _ in 0..<3 where !accept.isHittable {
+            app.swipeUp()
+        }
+        XCTAssertTrue(accept.isEnabled)
+        accept.tap()
+        let input = element(app, "agent.input")
+        UIWait.until("同意登记后保留商品上下文") {
+            input.isHittable && input.isEnabled && app.buttons["关于这个商品"].firstMatch.isEnabled
+        }
+        XCTAssertFalse(element(app, "agent.message.user").exists)
+        XCTAssertFalse(element(app, "agent.message.assistant").exists)
+        save(app, "Product-chat-ready")
+        input.tap()
+        input.typeText("order status")
+        element(app, "agent.send").tap()
+        XCTAssertTrue(app.staticTexts["你可以在订单页查看订单进度。"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["内容由 AI 生成"].exists)
+        XCTAssertTrue(ShellTabBar.button(app, "AI 助手").isSelected)
+        save(app, "Product-chat-reply")
     }
 }

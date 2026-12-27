@@ -163,6 +163,11 @@ struct ProductDetailSkeleton: View {
                         .couliProbe("product.skeleton.hero", role: "skeleton")
                     card
                 }
+                // 提示只占正文骨架的范围，不延伸到系统导航栏。整组只有一个读屏项。
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: accessibilityLabel))
+                .accessibilityAddTraits(.updatesFrequently)
+                .accessibilityIdentifier("product.loading")
                 .frame(maxWidth: ProductLayout.maxContentWidth)
                 .padding(.top, CouliSpacing.s2)
                 .padding(.horizontal, CouliSpacing.s4)
@@ -176,14 +181,7 @@ struct ProductDetailSkeleton: View {
                     .frame(height: CouliComponentMetric.buttonMinHeight)
                     .couliProbe("product.skeleton.button", role: "skeleton")
             }
-        }
-        .accessibilityHidden(true)
-        .overlay {
-            // 只作读屏播报的一项（没有可见文字）
-            Color.clear
-                .accessibilityElement()
-                .accessibilityLabel(Text(verbatim: accessibilityLabel))
-                .accessibilityAddTraits(.updatesFrequently)
+            .accessibilityHidden(true)
         }
     }
 

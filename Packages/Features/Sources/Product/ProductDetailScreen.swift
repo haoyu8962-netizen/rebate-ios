@@ -101,7 +101,6 @@ public struct ProductDetailScreen: View {
         switch snapshot.phase {
         case .loading:
             ProductDetailSkeleton(accessibilityLabel: texts.text("search.loading"))
-                .accessibilityIdentifier("product.loading")
         case .error:
             if let stop = snapshot.stop {
                 ProductStoppedDetail(stop: stop, config: config)

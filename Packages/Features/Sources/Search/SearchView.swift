@@ -32,6 +32,7 @@ public struct SearchView: View {
     @AccessibilityFocusState var priceChipFocused: Bool
     @AccessibilityFocusState var loadMoreRetryFocused: Bool
     @State var presentingSearch = false
+    @State var searchCompletion = 0
     @State var fieldFocused = false
     @State var composition = SearchComposition()
     @Environment(\.dynamicTypeSize) var typeSize
@@ -249,6 +250,8 @@ public struct SearchView: View {
         page.input = controller.snapshot.keyword
         history.record(page.input)
         fieldFocused = false
+        // 不能把系统搜索会话留在详情页下面，否则从详情返回 Tab 根时仍会停在商品页。
+        searchCompletion += 1
     }
 
     /// 翻页失败（共性 16，与 DS ErrorState 同一顺序）：立即播报错误文案（默认播报，打断当前朗读），播报结束后焦点移到
