@@ -75,8 +75,7 @@ public final class UnavailableWechatAuthorizer: ThirdPartyAuthorizer {
 /// Sign in with Apple（ASAuthorizationAppleIDProvider；BR-ID-04 默认值 iOS SIWA）：
 /// - 不申请邮箱与姓名（requestedScopes 为空，BR-ID-04 细则「只上送授权凭证」）；nonce 原样放进请求（服务端核对 attempt 的 nonce）；
 /// - identity token 与 authorization code 只在内存交回执行器，不落盘、不进日志；
-/// - `enabled` 是 entitlement 的开关：Team ID 与 com.apple.developer.applesignin 都还没给（rule-gaps iOS I01），App 侧恒传 false，
-///   按钮不显示；负责人给齐后改开关即可，不改流程。
+/// - App 侧由能力与服务端接入进度控制开关，未启用时不展示按钮、不发起请求。
 @MainActor
 public final class AppleSignInAuthorizer: NSObject, ThirdPartyAuthorizer {
     public let provider = OAuthProvider.apple
@@ -85,8 +84,15 @@ public final class AppleSignInAuthorizer: NSObject, ThirdPartyAuthorizer {
     private var controller: ASAuthorizationController?
     private var continuation: CheckedContinuation<OAuthAuthorization, Never>?
 
-    public init(enabled: Bool) {
+    private let start: @MainActor (ASAuthorizationController) -> Void
+
+    public convenience init(enabled: Bool) {
+        self.init(enabled: enabled, start: { $0.performRequests() })
+    }
+
+    init(enabled: Bool, start: @escaping @MainActor (ASAuthorizationController) -> Void) {
         available = enabled
+        self.start = start
     }
 
     public func authorize(nonce: String) async -> OAuthAuthorization {
@@ -101,14 +107,21 @@ public final class AppleSignInAuthorizer: NSObject, ThirdPartyAuthorizer {
         self.controller = controller
         return await withCheckedContinuation { continuation in
             self.continuation = continuation
-            controller.performRequests()
+            start(controller)
         }
     }
 
     public func abort() {
-        controller?.cancel()
-        controller = nil
+        // 先结束本次等待。cancel() 也会触发系统回调，不能借此改变下一次授权的结果。
+        let active = controller
         finish(.cancelled)
+        active?.cancel()
+    }
+
+    /// 下次授权可能已经开始。只接收当前控制器的首次通知，旧通知连凭证也不读取。
+    func complete(_ sender: ASAuthorizationController, result: @autoclosure () -> OAuthAuthorization) {
+        guard controller === sender else { return }
+        finish(result())
     }
 
     private func finish(_ result: OAuthAuthorization) {
@@ -130,18 +143,17 @@ public final class AppleSignInAuthorizer: NSObject, ThirdPartyAuthorizer {
 }
 
 extension AppleSignInAuthorizer: ASAuthorizationControllerDelegate {
-    public nonisolated func authorizationController(
-        controller _: ASAuthorizationController, didCompleteWithAuthorization authorization: ASAuthorization
+    public func authorizationController(
+        controller: ASAuthorizationController, didCompleteWithAuthorization authorization: ASAuthorization
     ) {
-        let result = Self.credential(authorization)
-        MainActor.assumeIsolated { finish(result) }
+        complete(controller, result: Self.credential(authorization))
     }
 
-    public nonisolated func authorizationController(
-        controller _: ASAuthorizationController, didCompleteWithError error: any Error
+    public func authorizationController(
+        controller: ASAuthorizationController, didCompleteWithError error: any Error
     ) {
         let cancelled = (error as? ASAuthorizationError)?.code == .canceled
-        MainActor.assumeIsolated { finish(cancelled ? .cancelled : .failed) }
+        complete(controller, result: cancelled ? .cancelled : .failed)
     }
 }
 
