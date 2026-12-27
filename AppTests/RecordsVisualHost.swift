@@ -75,7 +75,8 @@ final class RecordsVisualHost {
         } else {
             AnyView(EmptyView())
         }
-        let root = content
+        // #24 test-change：按实际路由压入系统导航栈，让标题、返回和顶底安全区一起参与布局。
+        let root = WalletNavigationCanvas(content: content, size: canvas.size)
             .safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: canvas.top) }
             .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: canvas.bottom) }
             .environment(\.couliLayoutProbe, probes.probe)
@@ -179,13 +180,17 @@ final class RecordsVisualHost {
 
     /// 滚动视图在窗口里的可视框。
     var viewport: CGRect? {
-        scroller.map { $0.convert($0.bounds, to: nil) }
+        scroller.map { scroll in
+            let area = scroll.bounds.inset(by: scroll.adjustedContentInset)
+            return scroll.convert(area, to: nil)
+        }
     }
 
     var maxOffset: CGFloat {
         guard let scroller else { return 0 }
-        return max(0, scroller.contentSize.height - scroller.bounds.height + scroller.adjustedContentInset.bottom
-            - scroller.adjustedContentInset.top)
+        // contentOffset 的起点是 -top；底部到头时只需补 bottom，再扣一次 top 会到不了页脚。
+        let inset = scroller.adjustedContentInset
+        return max(-inset.top, scroller.contentSize.height - scroller.bounds.height + inset.bottom)
     }
 
     /// 滚到绝对偏移（不带动画；与 APP-08v 订单列表测试同做法）。

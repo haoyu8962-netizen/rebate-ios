@@ -68,12 +68,11 @@ final class RecordListKeeper: ObservableObject {
         window[id] = nil
     }
 
-    /// 可视区（窗口坐标；底边扣掉内容底部内边距）。
+    /// 顶部可能延伸到系统导航栏下面。被挡住的行不能成为刷新锚点，页脚也要真正进入可见区才翻页。
     private var viewport: CGRect? {
         guard let scrollView, scrollView.window != nil else { return nil }
-        var rect = scrollView.convert(scrollView.bounds, to: nil)
-        rect.size.height -= scrollView.adjustedContentInset.bottom
-        return rect
+        let visible = scrollView.bounds.inset(by: scrollView.adjustedContentInset)
+        return scrollView.convert(visible, to: nil)
     }
 
     // MARK: - 锚点
