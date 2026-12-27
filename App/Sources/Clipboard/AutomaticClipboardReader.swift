@@ -100,11 +100,21 @@ final class DebugAutomaticClipboardReader: AutomaticClipboardReader {
         self.answer = answer
     }
 
+    static var sampleID: UUID? {
+        UserDefaults.standard.string(forKey: "CouliClipboardImportCase").flatMap(UUID.init(uuidString:))
+    }
+
     static func fixture() -> DebugAutomaticClipboardReader? {
         guard ProcessInfo.processInfo.arguments.contains(DebugFakeLoginServer.launchArgument) else { return nil }
+        // 测试之间换样例，同一用例内重启仍用相同内容。保留真实的自动识别去重记录。
+        let sample = sampleID
         switch UserDefaults.standard.string(forKey: "CouliClipboardImportFixture") {
-        case "product": return DebugAutomaticClipboardReader(.text("https://e.tb.cn/h.Demo01"))
-        case "invite": return DebugAutomaticClipboardReader(.text("邀请码 K7M2QX"))
+        case "product":
+            let suffix = sample.map { "?tk=" + $0.uuidString } ?? ""
+            return DebugAutomaticClipboardReader(.text("https://e.tb.cn/h.Demo01" + suffix))
+        case "invite":
+            let suffix = sample.map { " " + $0.uuidString } ?? ""
+            return DebugAutomaticClipboardReader(.text("邀请码 K7M2QX" + suffix))
         case "unavailable": return DebugAutomaticClipboardReader(.unavailable)
         default: return nil
         }

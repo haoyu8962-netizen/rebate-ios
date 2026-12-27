@@ -34,6 +34,8 @@ struct ClipboardCardList: View {
             closeLabel: ClipboardDraftTexts.text("clipboard.card_list.close"),
             showsTitle: !single,
             closeID: "clipboard.cards.close",
+            alwaysScrollBody: true,
+            systemPresentation: true,
             onClose: { clipboard.dismissResult(id) },
             content: {
                 ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
@@ -142,14 +144,14 @@ extension View {
 private struct ClipboardCardSheet: ViewModifier {
     @ObservedObject var clipboard: AppClipboard
 
-    private struct Listing {
+    private struct Listing: Identifiable {
         let id: Int64
         let rows: [ParseRow]
         let traceId: String?
     }
 
     private var list: Listing? {
-        guard let result = clipboard.result, result.origin == clipboard.currentOrigin(),
+        guard let result = clipboard.result, clipboard.current(result.id) != nil,
               case let .cardList(rows, traceId) = result.kind
         else { return nil }
         return Listing(id: result.id, rows: rows, traceId: traceId)
@@ -158,15 +160,15 @@ private struct ClipboardCardSheet: ViewModifier {
     func body(content: Content) -> some View {
         let list = list
         let draft = clipboard.lookup.flatMap { !$0.selectingShare && $0.origin == clipboard.currentOrigin() ? $0 : nil }
-        content.couliSheet(
-            isPresented: list != nil,
-            dismissOnScrim: { list.map { clipboard.dismissResult($0.id) } },
-            sheet: {
-                if let list {
-                    ClipboardCardList(clipboard: clipboard, id: list.id, rows: list.rows, traceId: list.traceId)
-                }
+        // 用户下滑时只关闭开始展示的那次识别，不能清除随后到达的新结果。
+        let cards = Binding(get: { list }, set: { next in
+            if next == nil, let list {
+                clipboard.dismissResult(list.id)
             }
-        )
+        })
+        content.sheet(item: cards) { active in
+            ClipboardCardList(clipboard: clipboard, id: active.id, rows: active.rows, traceId: active.traceId)
+        }
         .sheet(item: Binding(get: { draft }, set: { next in
             // 系统下滑是放弃草稿。因跳转详情而收起时，保留原查询供返回后继续查看。
             guard next == nil, let draft, !draft.returningFromDetail,

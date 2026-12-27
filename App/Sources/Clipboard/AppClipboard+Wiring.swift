@@ -17,9 +17,9 @@ extension AppClipboard {
         #if DEBUG
         ClipboardAutoSwitch.debugResetIfRequested()
         records.store.debugResetSelfWrittenIfRequested()
-        // 每个首页视觉场景都是全新安装的夹具。邀请码的 24 小时去重仍然有效，只在本次启动的内存里记录。
-        let simulated = DebugHomeVisual.shared != nil || DebugAutomaticClipboardReader.fixture() != nil
-        historyStore = simulated ? MemoryClipboardHashStore() : records.store
+        // 首页截图、未指定样例编号的演示仍按全新安装处理。带编号的自动识别测试要核对重启去重，沿用正式持久化。
+        let fresh = DebugAutomaticClipboardReader.fixture() != nil && DebugAutomaticClipboardReader.sampleID == nil
+        historyStore = DebugHomeVisual.shared != nil || fresh ? MemoryClipboardHashStore() : records.store
         #else
         historyStore = records.store
         #endif

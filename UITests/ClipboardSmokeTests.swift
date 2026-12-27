@@ -141,6 +141,7 @@ extension ClipboardSmokeTests {
             "-CouliPrivacyPreset", "consented", "-CouliFakeLoginServer", "-CouliUpdateReset", "1",
             "-CouliHideDebugInfo", "1", "-CouliClipboardDiagnostics",
             "-CouliClipboardSwitchReset", "1", "-CouliClipboardImportFixture", result,
+            "-CouliClipboardImportCase", UUID().uuidString,
         ]
         app.launch()
         return app
@@ -156,6 +157,25 @@ extension ClipboardSmokeTests {
         shot.name = "automatic-product"
         shot.lifetime = .keepAlways
         add(shot)
+        // #24 test-change：下滑关闭不能打开详情。同一链接在重启后仍被自动任务去重。
+        let close = element(app, "clipboard.cards.close")
+        XCTAssertTrue(close.isHittable)
+        let start = close.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.96))
+        start.press(forDuration: 0.12, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(element(app, "clipboard.cardList").waitForNonExistence(timeout: 6))
+        XCTAssertTrue(element(app, "home.search").isHittable)
+        XCTAssertEqual(counts(diagnostics(app)), "detect=0 parse=1 writes=0")
+        relaunchWithSameSample(app, prompt: "clipboard.cardList")
+    }
+
+    private func relaunchWithSameSample(_ app: XCUIApplication, prompt: String) {
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(element(app, "home.search").waitForExistence(timeout: 20))
+        XCTAssertFalse(element(app, prompt).waitForExistence(timeout: 3))
+        XCTAssertEqual(counts(diagnostics(app)), "detect=0 parse=0 writes=0")
+        XCTAssertFalse(element(app, "product.detail").exists)
     }
 
     func testAutomaticInviteAsksBeforeBinding() {
@@ -167,6 +187,7 @@ extension ClipboardSmokeTests {
         shot.name = "automatic-invite"
         shot.lifetime = .keepAlways
         add(shot)
+        relaunchWithSameSample(app, prompt: "clipboard.invitePrompt")
     }
 
     func testUnavailableAutomaticReadLeavesHomeUsable() {

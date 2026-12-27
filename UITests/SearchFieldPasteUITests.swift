@@ -109,6 +109,25 @@ final class SearchFieldPasteUITests: XCTestCase {
         verifyParse(1)
     }
 
+    func testResultCardOpensOnlyAfterTapAndReturnsToInput() {
+        open()
+        let input = link + "?tk=batch https://item.jd.com/123.html"
+        fill(input)
+        app.buttons["search.submit"].firstMatch.tap()
+        let card = item("clipboard.card.0")
+        XCTAssertTrue(card.waitForExistence(timeout: 12))
+        XCTAssertTrue(item("clipboard.card.1").exists)
+        XCTAssertFalse(item("product.buy").exists)
+        card.tapCardBody()
+        XCTAssertTrue(item("product.buy").waitForExistence(timeout: 10))
+        XCTAssertFalse(item("clipboard.cardList").exists)
+        app.productBack.tap()
+        UIWait.until("回到发起页，不重复解析") { self.field.isHittable }
+        XCTAssertEqual(field.value as? String, input)
+        XCTAssertFalse(item("clipboard.cardList").exists)
+        verifyParse(1)
+    }
+
     func testInviteOnlyPromptsAfterSubmitAndDismissesWithoutLogin() {
         open()
         // 24 小时同文去重跨启动保留。每轮使用独立的邀请文案，保留真实的提示记录。
