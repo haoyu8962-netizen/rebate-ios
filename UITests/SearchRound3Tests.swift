@@ -124,7 +124,7 @@ final class SearchRound3Tests: XCTestCase {
         XCTAssertTrue(element(restored, "product.header").waitForExistence(timeout: 30), "详情页恢复")
         pause()
         save(restored, "R3-Restore-3-detail-after-relaunch")
-        restored.buttons["返回"].firstMatch.tap()
+        restored.productBack.tap()
         XCTAssertTrue(restored.textFields["search.field"].waitForExistence(timeout: 10), "返回搜索页")
         XCTAssertEqual(restored.textFields["search.field"].value as? String, "milk")
         XCTAssertTrue(element(restored, "search.card.3").waitForExistence(timeout: 15), "按条件重新加载到锚点")
@@ -182,7 +182,7 @@ final class SearchRound3Tests: XCTestCase {
         XCTAssertNotNil(traits, "读不到读屏角色")
         XCTAssertEqual((traits ?? 0) & header, header, "详情的平台 + 商品名是标题角色")
         // 列表卡里的标题不是页面标题。
-        app.buttons["返回"].firstMatch.tap()
+        app.productBack.tap()
         let card = element(app, "search.card.0")
         XCTAssertTrue(card.waitForExistence(timeout: 10))
         // 列表卡标题并进整卡一项按钮（FU-IOS-A11Y-04）

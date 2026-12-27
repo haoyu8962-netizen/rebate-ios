@@ -25,12 +25,15 @@ public struct ProductStopBanner: View {
                     Spacer(minLength: 0)
                     search.fixedSize()
                 }
+                .accessibilityElement(children: .contain)
                 VStack(alignment: .leading, spacing: 0) {
                     notice
                     search
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .contain)
             }
+            .accessibilitySortPriority(1)
             Button(action: dismiss) {
                 Image(systemName: "xmark").couliFont(.footnote, weight: .couliSemibold)
                     .foregroundColor(CouliColor.textSecondary)
@@ -50,15 +53,22 @@ public struct ProductStopBanner: View {
     }
 
     private var notice: some View {
-        Text(verbatim: message)
-            .couliFont(.footnote)
-            .foregroundColor(CouliColor.textPrimary)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityIdentifier("product.stop.reason")
+        VStack(alignment: .leading, spacing: 0) {
+            Text(verbatim: message)
+                .couliFont(.footnote)
+                .foregroundColor(CouliColor.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("product.stop.reason")
+        }
+        .frame(minHeight: CouliHitTarget.minimum, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        // 同行的按钮比文字高，系统可能按上缘先读按钮。两种排版均先说明原因再提供操作。
+        .accessibilitySortPriority(2)
     }
 
     private var search: some View {
         CouliButton(button, kind: .text, size: .compact, action: action)
             .accessibilityIdentifier("product.stop.similar")
+            .accessibilitySortPriority(1)
     }
 }

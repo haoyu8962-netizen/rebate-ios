@@ -7,7 +7,6 @@ import Trade
 /// （TODO(N-27) 待定稿，不得提审）。本模块不出现中文。
 public enum ProductKeys {
     public static let title = "product.title"
-    public static let back = "product.back"
     public static let askAI = "product.ask_ai"
     public static let image = "product.image"
     public static let research = "product.research"
@@ -31,7 +30,6 @@ public enum ProductKeys {
 public final class ProductPageConfig: ObservableObject {
     public let controller: ProductDetailController
     public let texts: SearchTexts
-    public var onBack: () -> Void = {}
     /// 30143：回到搜索（经 Router 打开 Search）。
     public var onResearch: () -> Void = {}
     /// 【问问 AI】（经 Router 打开 AgentChat，routes.json 登记的 AI 助手路由；页面本身在 APP-10）。
@@ -83,17 +81,12 @@ public struct ProductDetailScreen: View {
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            NavBar(
-                title: texts.text(ProductKeys.title), backLabel: texts.text(ProductKeys.back), onBack: config.onBack
-            )
-            .background(CouliColor.backgroundCanvas)
-            GeometryReader { proxy in
-                content(viewport: proxy.size.width)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .environment(\.productSafeAreaBottom, proxy.safeAreaInsets.bottom)
-            }
+        GeometryReader { proxy in
+            content(viewport: proxy.size.width)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .environment(\.productSafeAreaBottom, proxy.safeAreaInsets.bottom)
         }
+        .couliInlineTitle(texts.text(ProductKeys.title))
         .background(CouliColor.backgroundCanvas.ignoresSafeArea())
         .task { controller.start() }
         .onChange(of: controller.snapshot.stop) { stop in

@@ -166,7 +166,7 @@ extension FavoriteUITests {
         XCTAssertTrue(saved.isSelected)
         saved.tap()
         UIWait.until("详情取消收藏", ceiling: 8) { !saved.isSelected && saved.isEnabled }
-        app.buttons["返回"].firstMatch.tap()
+        app.productBack.tap()
         XCTAssertTrue(element(app, "favorites.clear").waitForExistence(timeout: 10))
         UIWait.until("列表不再显示已移除商品", ceiling: 8) { !row.exists }
     }

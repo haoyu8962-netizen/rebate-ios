@@ -20,18 +20,12 @@ public struct PurchaseOverlay: ViewModifier {
     let host: PurchaseOverlayHost
     @State private var toast: CouliToastMessage?
     @Environment(\.dynamicTypeSize) var dynamicTypeSize
-    /// 详情页自绘导航栏的高度（最小 44，随标题字号增高）：轻提示放在它下方约 8（画板「导航栏下约 8」，评审 r1 S2-1）。
-    @ScaledMetric(relativeTo: .body) private var navTitleLine: CGFloat = 26
 
     /// `host` 缺省 `.search`（不画常驻说明行的一侧，显示完整的安装说明合并句，宁可多说不可少说）；App 组装处都显式传。
     public init(controller: OpenPurchaseController, texts: SearchTexts, host: PurchaseOverlayHost = .search) {
         self.controller = controller
         text = PurchaseText(texts: texts)
         self.host = host
-    }
-
-    private var toastTopInset: CGFloat {
-        host == .detail ? max(CouliHitTarget.minimum, navTitleLine) : 0
     }
 
     var state: PurchaseState {
@@ -47,9 +41,11 @@ public struct PurchaseOverlay: ViewModifier {
         let actions = overlayActions()
         let alert = confirmation(actions)
         let systemModal = state.dialog?.isSheet == true || alert != nil
+        let inlineDialog = state.dialog != nil && !systemModal
+        let progress = state.phase == .loading || state.browserNotice
         return content
             // 居中弹窗：遮罩不关闭（要用户明确选择）；读屏双指擦除等同【取消】
-            .couliPanel(isPresented: state.dialog != nil && !systemModal) {
+            .couliPanel(isPresented: inlineDialog) {
                 dialog.frame(maxWidth: PurchaseLayout.maxContentWidth)
                     .accessibilityAction(.escape) { actions.dismiss() }
             }
@@ -74,7 +70,8 @@ public struct PurchaseOverlay: ViewModifier {
                 .accessibilityIdentifier("purchase.browser")
                 .accessibilityAction(.escape) { actions.cancelBrowser() }
             }
-            .couliToast($toast, topInset: toastTopInset)
+            .couliToast($toast)
+            .modifier(PurchaseNavigation(host: host, covered: progress || inlineDialog))
             // 过渡到系统弹窗、半屏时也隔离下方商品。两种呈现本身都在这层之外。
             .allowsHitTesting(!systemModal)
             .accessibilityElement(children: .contain)
@@ -275,5 +272,19 @@ struct DialogCard<Content: View, Buttons: View>: View {
                 .accessibilityLabel(Text(verbatim: close.label))
                 .accessibilityIdentifier("purchase.dialog.close")
             }
+    }
+}
+
+/// 详情的系统返回只在进度层、浏览器提示和内嵌确认期间暂停。系统半屏和系统警告框自行接管返回。
+private struct PurchaseNavigation: ViewModifier {
+    let host: PurchaseOverlayHost
+    let covered: Bool
+
+    func body(content: Content) -> some View {
+        if host == .detail {
+            content.toolbar(covered ? .hidden : .visible, for: .navigationBar)
+        } else {
+            content
+        }
     }
 }

@@ -41,8 +41,6 @@ struct ProductDetailRouteView: View {
 
     var body: some View {
         ProductRouteContent(search: search, destination: destination)
-            .toolbar(.hidden, for: .navigationBar)
-            .navigationBarBackButtonHidden(true)
             .couliToast($search.toast)
     }
 }

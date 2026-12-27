@@ -29,6 +29,11 @@ final class TradeSmokeTests: XCTestCase, TradeUITest {
         UIWait.until("改价弹窗关闭后重新提供购买入口", ceiling: 6) {
             !cancel.exists && buy.exists && buy.isHittable && buy.isEnabled
         }
+        // #24 test-change：取消后仍可侧滑并回到原列表，不能再发一次购买。
+        XCTAssertTrue(app.productBack.isHittable)
+        app.swipeFromLeadingEdge()
+        XCTAssertTrue(element(app, "search.card.0").waitForExistence(timeout: 8))
+        XCTAssertFalse(element(app, "purchase.opening").exists)
     }
 
     func testAuthorizationBlocksBackgroundUntilExplicitChoice() {
@@ -50,6 +55,12 @@ final class TradeSmokeTests: XCTestCase, TradeUITest {
         UIWait.until("未授权的选择框继续挡住商品详情", ceiling: 6) {
             !go.exists && retry.isHittable && plain.exists && plain.isHittable && (!buy.exists || !buy.isHittable)
         }
+        // #24 test-change：授权选择仍在前台时，侧滑不可返回列表、打开授权或触发无返利购买。
+        app.swipeFromLeadingEdge()
+        XCTAssertTrue(retry.isHittable && plain.isHittable)
+        XCTAssertFalse(go.exists)
+        XCTAssertFalse(element(app, "purchase.opening").exists)
+        XCTAssertFalse(element(app, "search.card.0").exists)
     }
 
     // #24 test-change：停用状态不能发起授权。系统侧滑和返回键都要能退出并保留「我的」。

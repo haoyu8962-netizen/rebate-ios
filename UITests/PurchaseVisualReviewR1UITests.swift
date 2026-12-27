@@ -104,7 +104,7 @@ final class PurchaseVisualReviewR1UITests: XCTestCase, ProductVisualUITest {
 
     func testSearchListTaobaoNotInstalledKeepsMergedHint() throws {
         let app = try launch("visual-link", extra: ["-CouliFakeInstalled", "taobao=false"])
-        app.buttons["返回"].firstMatch.tap()
+        app.productBack.tap()
         let card = node(app, "search.card.0")
         XCTAssertTrue(card.waitForExistence(timeout: 10), "回到搜索结果")
         let buttons = card.buttons.matching(NSPredicate(format: "NOT (label CONTAINS %@)", "说明"))
@@ -138,10 +138,12 @@ final class PurchaseVisualReviewR1UITests: XCTestCase, ProductVisualUITest {
         node(app, "purchase.dialog.cancel").tap()
         let toast = app.staticTexts["已取消购买，价格已更新为最新"].firstMatch
         XCTAssertTrue(toast.waitForExistence(timeout: 5), "取消后轻提示")
-        let back = app.buttons["返回"].firstMatch
+        // #24 test-change：先测限时提示，再检查返回键、标题和系统导航栏的完整下边界。
+        let toastTop = toast.frame.minY
+        let back = app.productBack
         let title = app.staticTexts["商品详情"].firstMatch
-        let navBottom = max(back.frame.maxY, title.frame.maxY)
-        XCTAssertGreaterThanOrEqual(toast.frame.minY, navBottom, "轻提示的框不得与导航栏重叠（画板：导航栏下约 8）")
+        let navBottom = max(back.frame.maxY, title.frame.maxY, app.navigationBars["商品详情"].frame.maxY)
+        XCTAssertGreaterThanOrEqual(toastTop, navBottom, "轻提示的框不得与导航栏重叠（画板：导航栏下约 8）")
     }
 
     // MARK: - S2-2 下单须知没有右上关闭
@@ -191,19 +193,40 @@ final class PurchaseVisualReviewR1UITests: XCTestCase, ProductVisualUITest {
     // #24 test-change：D-35 c 搜索卡收起，礼貌播报只一次，状态读在搜相似之前。
 
     func testSearchOffShelfStatusIsReadBeforeBuyAndAnnouncedOnce() throws {
-        let app = try launch("t-offshelf")
-        app.buttons["返回"].firstMatch.tap()
+        try assertSearchOffShelfOrder(extra: [])
+    }
+
+    // #24 test-change：横排和竖排都先朗读下架原因，再提供相似搜索和关闭操作。
+    func testSearchOffShelfOrderAtNarrowLargeText() throws {
+        try assertSearchOffShelfOrder(extra: [
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+            "-CouliDebugLayoutWidth", "320",
+        ])
+    }
+
+    private func assertSearchOffShelfOrder(extra: [String]) throws {
+        let app = try launch("t-offshelf", extra: extra)
+        app.productBack.tap()
         let card = node(app, "search.card.0")
         XCTAssertTrue(card.waitForExistence(timeout: 10), "回到搜索结果")
-        let buttons = card.buttons.matching(NSPredicate(format: "NOT (label CONTAINS %@)", "说明"))
-        buttons.element(boundBy: max(0, buttons.count - 1)).tap()
+        let buy = card.buttons["领券购买"].firstMatch
+        XCTAssertTrue(buy.waitForExistence(timeout: 5), "操作必须是领券购买")
+        reveal(app, buy)
+        XCTAssertTrue(buy.isHittable)
+        buy.tap()
         let status = app.descendants(matching: .any).containing(NSPredicate(format: "label CONTAINS %@", "商品已下架"))
         XCTAssertTrue(status.firstMatch.waitForExistence(timeout: 10), "列表卡下架后可读「商品已下架」")
         let items = try readingOrder(app)
         keep(items, "search-off-shelf-order")
         let statusIndex = try XCTUnwrap(items.firstIndex { $0.label.contains("商品已下架") })
         let similarIndex = try XCTUnwrap(items.firstIndex { $0.id == "product.stop.similar" })
-        XCTAssertLessThan(statusIndex, similarIndex)
+        XCTAssertLessThan(statusIndex, similarIndex,
+                          "下架原因 \(items[statusIndex].frame)，相似入口 \(items[similarIndex].frame)")
+        let reason = try XCTUnwrap(items.firstIndex { $0.id == "product.stop.reason" })
+        let close = try XCTUnwrap(items.firstIndex { $0.id == "product.stop.close" })
+        XCTAssertTrue(items[reason].label.contains("商品已下架"))
+        XCTAssertLessThan(reason, similarIndex)
+        XCTAssertLessThan(similarIndex, close)
         XCTAssertFalse(card.exists)
         XCTAssertFalse(items.contains { $0.label.hasPrefix("领券购买") })
         Thread.sleep(forTimeInterval: 2)
@@ -266,5 +289,11 @@ extension PurchaseVisualReviewR1UITests {
             XCTAssertFalse(alert.exists)
             app.terminate()
         }
+    }
+}
+
+extension PurchaseVisualReviewR1UITests: SearchResultsScrolling {
+    func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {
+        node(app, id)
     }
 }

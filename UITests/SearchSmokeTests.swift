@@ -212,7 +212,7 @@ final class SearchSmokeTests: XCTestCase {
         ]
         for (index, state) in states.enumerated() {
             let (name, id, title) = state
-            app.buttons["返回"].firstMatch.tap()
+            app.productBack.tap()
             if index == 0 {
                 search(app, "states")
             }
@@ -228,7 +228,7 @@ final class SearchSmokeTests: XCTestCase {
             if !title.isEmpty {
                 XCTAssertTrue(detail.label.contains(title), "打开的商品不对：\(name)")
             }
-            XCTAssertTrue(app.buttons["返回"].exists, "详情页可返回")
+            XCTAssertTrue(app.productBack.isHittable, "详情页可返回")
             pause(1)
             save(app, name)
         }

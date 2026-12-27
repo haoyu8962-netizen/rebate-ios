@@ -94,7 +94,7 @@ final class ProductVisualAccessibilityUITests: XCTestCase, ProductVisualUITest {
             buy.tap()
             XCTAssertTrue(node(app, "product.stopped.similar").waitForExistence(timeout: 10), app.debugDescription)
             XCTAssertEqual(node(app, "product.stopped.reason").label, "这件商品暂无返利")
-            let targets = ["返回": app.buttons["返回"].firstMatch, "问问 AI": node(app, "product.askAI"),
+            let targets = ["返回": app.productBack, "问问 AI": node(app, "product.askAI"),
                            "搜相似商品": node(app, "product.stopped.similar")]
             for (name, element) in targets {
                 XCTAssertTrue(element.exists, "缺「\(name)」")
@@ -124,11 +124,13 @@ final class ProductVisualAccessibilityUITests: XCTestCase, ProductVisualUITest {
             "-CouliDebugLayoutWidth", "320",
         ])
         let info = node(app, "product.info")
-        // 说明已在卡片中部。用限速短拖动，避免整屏惯性滑动直接跳过入口。
-        let upper = app.coordinate(withNormalizedOffset: CGVector(dx: 0.58, dy: 0.33))
-        let lower = app.coordinate(withNormalizedOffset: CGVector(dx: 0.58, dy: 0.59))
+        // #24 test-change：SE 大字号时原先起点（全屏 59%）落在固定购买栏里。按实际滚动区域拖动。
+        let visible = try productViewport(app)
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let upper = origin.withOffset(CGVector(dx: visible.midX, dy: visible.minY + visible.height * 0.23))
+        let lower = origin.withOffset(CGVector(dx: visible.midX, dy: visible.minY + visible.height * 0.77))
         for _ in 0..<8 where !info.isHittable {
-            let goBack = info.frame.midY < app.frame.midY
+            let goBack = info.frame.midY < visible.midY
             let (start, end) = goBack ? (upper, lower) : (lower, upper)
             start.press(forDuration: 0.06, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.16)
         }
@@ -137,15 +139,28 @@ final class ProductVisualAccessibilityUITests: XCTestCase, ProductVisualUITest {
         XCTAssertTrue(node(app, "product.disclaimer").waitForExistence(timeout: 6))
         node(app, "product.info.done").tap()
         let last = node(app, "product.feedback")
-        for _ in 0..<12 where !last.isHittable {
-            app.swipeUp()
+        for _ in 0..<12 where !last.isHittable || last.frame.maxY > visible.maxY + 0.5 {
+            lower.press(forDuration: 0.06, thenDragTo: upper, withVelocity: .fast, thenHoldForDuration: 0)
         }
         XCTAssertTrue(last.isHittable, "200% 下可滚到末尾反馈入口")
+        XCTAssertLessThanOrEqual(last.frame.maxY, visible.maxY + 0.5, "完整反馈入口应在固定栏上方")
         let buy = node(app, "product.buy")
         XCTAssertTrue(buy.isHittable, "主按钮被遮住")
         XCTAssertTrue(app.frame.contains(buy.frame), "主按钮在屏幕内")
         XCTAssertTrue(buy.label.contains("2.34"), "按钮读名保留完整金额：\(buy.label)")
         buy.tap()
         XCTAssertTrue(node(app, "purchase.opening").waitForExistence(timeout: 5), "200% 下主按钮点不动")
+    }
+
+    private func productViewport(_ app: XCUIApplication) throws -> CGRect {
+        let bar = app.navigationBars["商品详情"].firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 6))
+        let scroll = app.scrollViews.firstMatch
+        XCTAssertTrue(scroll.waitForExistence(timeout: 6))
+        let visible = scroll.frame.intersection(app.frame)
+        let top = max(visible.minY, bar.frame.maxY)
+        let bottom = min(visible.maxY, node(app, "product.askAI").frame.minY)
+        XCTAssertGreaterThan(bottom - top, 44, "底栏未遮住整个商品区")
+        return CGRect(x: visible.minX, y: top, width: visible.width, height: bottom - top)
     }
 }

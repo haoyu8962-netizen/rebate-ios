@@ -247,7 +247,6 @@ final class AppSearch: ObservableObject {
     /// 详情页的问 AI（带商品上下文）与【分享赚】入口。
     private func wireProductActions(_ page: ProductPageConfig, destination: RouteDestination) {
         let router = router
-        page.onBack = { router.close(destination) }
         page.onSimilar = { [weak router] product in
             let params = OpenPurchaseController.similarParams(product).mapValues { JSONValue.string($0) }
             router?.open(RouteRequest(route: AppSearchRoutes.search, values: params, from: .inApp))

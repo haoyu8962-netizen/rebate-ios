@@ -168,7 +168,7 @@ final class SearchRound2Tests: XCTestCase, SearchResultsScrolling {
         search(app, "milk")
         element(app, "search.card.0").tapCardBody()
         XCTAssertTrue(element(app, "product.image.loaded").waitForExistence(timeout: 10), "详情头图按 image 加载")
-        app.buttons["返回"].firstMatch.tap()
+        app.productBack.tap()
         search(app, "states")
         // #24 test-change BR-PRICE-08：过滤无返利对照卡后，首张可打开的正常报价卡命中图片 404。
         element(app, "search.card.0").tapCardBody()
@@ -200,7 +200,7 @@ final class SearchRound2Tests: XCTestCase, SearchResultsScrolling {
         XCTAssertTrue(element(app, "product.image.loaded").waitForExistence(timeout: 10))
         pause()
         save(app, "Product-image")
-        app.buttons["返回"].firstMatch.tap()
+        app.productBack.tap()
         search(app, "states")
         pause(1.5)
         save(app, "Search-states-image-placeholders")

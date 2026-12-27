@@ -244,7 +244,7 @@ extension ClipboardSmokeTests {
         detail.tap()
         XCTAssertTrue(element(app, "product.buy").waitForExistence(timeout: 15))
         XCTAssertFalse(element(app, "lookup.input").exists)
-        app.buttons["返回"].firstMatch.tap()
+        app.productBack.tap()
         XCTAssertTrue(detail.waitForExistence(timeout: 10))
         XCTAssertTrue(element(app, "lookup.result.0").waitForExistence(timeout: 8))
         element(app, "lookup.close").tap()
