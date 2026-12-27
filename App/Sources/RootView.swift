@@ -131,9 +131,19 @@ struct RootView: View {
     private var navigation: some View {
         NavigationStack(path: $router.path) {
             stackRoot
+                .background {
+                    if privacyDialogShown, router.path.isEmpty, privacy.routerPrivacy == .basicMode {
+                        PrivacyNavigationShield()
+                    }
+                }
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: RouteDestination.self) { destination in
                     RouteViewRegistry.view(for: destination)
+                        .background {
+                            if privacyDialogShown, router.path.last?.id == destination.id {
+                                PrivacyNavigationShield()
+                            }
+                        }
                 }
         }
         .environmentObject(agent)

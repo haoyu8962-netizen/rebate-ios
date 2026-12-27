@@ -86,15 +86,31 @@ final class PrivacyGateSmokeTests: XCTestCase {
         enable.tap()
         let first = app.staticTexts["个人信息保护提示"]
         XCTAssertTrue(first.waitForExistence(timeout: 10))
+        XCTAssertTrue(enable.waitForNonExistence(timeout: 3), "隐私弹窗下面的开关不应再响应操作与读屏")
+        XCTAssertTrue(app.navigationBars.firstMatch.waitForNonExistence(timeout: 3))
         save(app, "PrivacyCenter-reconsider")
         app.descendants(matching: .any)["privacy.link.privacy"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["agreement.offline.privacy"].waitForExistence(timeout: 10))
         XCTAssertFalse(first.exists)
         app.navigationBars["隐私政策"].buttons.firstMatch.tap()
         XCTAssertTrue(first.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars.firstMatch.waitForNonExistence(timeout: 3))
+        XCTAssertFalse(enable.exists)
         app.buttons["不同意"].tap()
-        XCTAssertTrue(app.buttons["仍不同意"].waitForExistence(timeout: 10))
-        app.buttons["仍不同意"].tap()
+        let decline = app.buttons["仍不同意"]
+        XCTAssertTrue(decline.waitForExistence(timeout: 10))
+        XCTAssertFalse(enable.exists)
+        app.descendants(matching: .any)["privacy.link.agreement"].tap()
+        let back = app.navigationBars["用户协议"].buttons.firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 10))
+        XCTAssertFalse(decline.exists)
+        back.tap()
+        XCTAssertTrue(decline.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars.firstMatch.waitForNonExistence(timeout: 3))
+        XCTAssertFalse(enable.exists)
+        XCTAssertFalse(first.exists)
+        save(app, "PrivacyCenter-second")
+        decline.tap()
         XCTAssertTrue(notice.waitForExistence(timeout: 12))
         XCTAssertFalse(first.exists)
         XCTAssertFalse(elementOfLogin(in: app).exists)
@@ -109,10 +125,36 @@ final class PrivacyGateSmokeTests: XCTestCase {
         enable.tap()
         let first = app.staticTexts["个人信息保护提示"]
         XCTAssertTrue(first.waitForExistence(timeout: 10))
+        XCTAssertTrue(enable.waitForNonExistence(timeout: 3), "弹窗下的设置按钮不能继续响应操作与读屏")
         app.buttons["同意"].tap()
         XCTAssertTrue(first.waitForNonExistence(timeout: 10))
         XCTAssertTrue(enable.waitForNonExistence(timeout: 10))
         XCTAssertTrue(app.buttons["settings.row.clear_cache"].waitForExistence(timeout: 10))
+        XCTAssertFalse(elementOfLogin(in: app).exists)
+    }
+
+    func testBasicShellIsInertUntilFinalRefusal() {
+        let app = launch(["-CouliPrivacyPreset", "basic", "-CouliFakeLoginServer", "-CouliUpdateReset", "1"])
+        let settings = app.buttons["basic.settings"]
+        let enable = app.buttons["basic.enableFull"]
+        let bar = ShellTabBar.bar(app)
+        XCTAssertTrue(enable.waitForExistence(timeout: 30))
+        XCTAssertTrue(settings.isHittable)
+        XCTAssertTrue(bar.exists)
+        enable.tap()
+        XCTAssertTrue(app.staticTexts["个人信息保护提示"].waitForExistence(timeout: 10))
+        XCTAssertTrue(enable.waitForNonExistence(timeout: 3))
+        XCTAssertFalse(settings.exists)
+        XCTAssertFalse(bar.exists)
+        app.buttons["不同意"].tap()
+        let decline = app.buttons["仍不同意"]
+        XCTAssertTrue(decline.waitForExistence(timeout: 6))
+        XCTAssertFalse(bar.exists)
+        XCTAssertFalse(enable.exists)
+        decline.tap()
+        XCTAssertTrue(enable.waitForExistence(timeout: 6))
+        XCTAssertTrue(settings.isHittable)
+        XCTAssertTrue(bar.exists)
         XCTAssertFalse(elementOfLogin(in: app).exists)
     }
 

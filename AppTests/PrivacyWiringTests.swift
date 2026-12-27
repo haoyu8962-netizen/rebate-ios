@@ -316,3 +316,68 @@ final class AppRoutingPrivacyTests: XCTestCase {
         XCTAssertEqual(routing.router.tabRoot.route, "Home")
     }
 }
+
+/// 补同意不重建原页面，也不能把已推入的协议正文和它的原生返回键一起隐藏。
+@MainActor
+final class PrivacyNavigationShieldTests: XCTestCase {
+    private typealias Host = PrivacyNavigationShield.Host
+
+    private func install(_ host: Host, in page: UIViewController) {
+        page.addChild(host)
+        page.view.addSubview(host.view)
+        host.didMove(toParent: page)
+    }
+
+    func testSecondUpdateAndRepeatedDismissalRestoreOriginalState() {
+        let page = UIViewController()
+        let nav = UINavigationController(rootViewController: page)
+        nav.loadViewIfNeeded()
+        let shield = Host()
+        install(shield, in: page)
+        let bar = nav.navigationBar
+        XCTAssertFalse(page.view.accessibilityElementsHidden)
+        XCTAssertTrue(page.view.isUserInteractionEnabled)
+        XCTAssertFalse(bar.accessibilityElementsHidden)
+        shield.cover()
+        shield.cover()
+        XCTAssertTrue(page.view.accessibilityElementsHidden)
+        XCTAssertFalse(page.view.isUserInteractionEnabled)
+        XCTAssertTrue(bar.accessibilityElementsHidden)
+        shield.restore()
+        shield.restore()
+        XCTAssertFalse(page.view.accessibilityElementsHidden)
+        XCTAssertTrue(page.view.isUserInteractionEnabled)
+        XCTAssertFalse(bar.accessibilityElementsHidden)
+    }
+
+    func testRestorePreservesRestrictionsFromOtherSources() {
+        let page = UIViewController()
+        let nav = UINavigationController(rootViewController: page)
+        nav.loadViewIfNeeded()
+        page.view.accessibilityElementsHidden = true
+        page.view.isUserInteractionEnabled = false
+        nav.navigationBar.accessibilityElementsHidden = true
+        let shield = Host()
+        install(shield, in: page)
+        shield.cover()
+        PrivacyNavigationShield.dismantleUIViewController(shield, coordinator: ())
+        XCTAssertTrue(page.view.accessibilityElementsHidden)
+        XCTAssertFalse(page.view.isUserInteractionEnabled)
+        XCTAssertTrue(nav.navigationBar.accessibilityElementsHidden)
+    }
+
+    func testLateShowCannotInterfereWithAChildRoute() {
+        let page = UIViewController()
+        let nav = UINavigationController(rootViewController: page)
+        nav.loadViewIfNeeded()
+        let shield = Host()
+        install(shield, in: page)
+        let policy = UIViewController()
+        nav.pushViewController(policy, animated: false)
+        policy.loadViewIfNeeded()
+        shield.cover()
+        XCTAssertFalse(policy.view.accessibilityElementsHidden)
+        XCTAssertTrue(policy.view.isUserInteractionEnabled)
+        XCTAssertFalse(nav.navigationBar.accessibilityElementsHidden)
+    }
+}
