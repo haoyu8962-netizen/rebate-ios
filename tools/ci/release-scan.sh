@@ -202,6 +202,11 @@ HITS_LOG="$WORK/hits"
     echo "StageBaichuan"
     echo "AlibcTradeUltimateSDK"
     echo "CLBaichuanAuthorize"
+    # APP-18 暂只准隔离 Staging 工程。正式接入需另核验业务契约、授权材料和运营商真机结果。
+    echo "TXCommonHandler"
+    echo "TXCustomModel"
+    echo "NumberAuthBridge"
+    echo "NumberAuthAssembly"
     echo "COULI_DEBUG_CLIPBOARD_APP07_IOS_4e1b9a"
     echo "CouliClipboardDiagnostics"
     echo "DebugClipboardEvaluation"
@@ -280,6 +285,11 @@ while IFS= read -r -d '' file; do
     rel="${file#"$APP"/}"
     [ -r "$file" ] || fail_scan "无法读取 $rel"
     case "$rel" in
+        ATAuthSDK.bundle/*|ATAuthSDKPrivacy.bundle/*|YTXMonitorPrivacy.bundle/*|YTXOperatorsPrivacy.bundle/*)
+            echo "  命中：$rel 隔离联调工程的号码认证资源"
+            echo "carrier-stage-resource" >>"$HITS_LOG"
+            HITS=$((HITS + 1))
+            ;;
         */yw_1222_baichuan.jpg|yw_1222_baichuan.jpg|AlibabaAuthSDK.bundle/*|mtopsdk_configuration.plist)
             echo "  命中：${rel}：隔离联调工程的百川资源"
             echo "baichuan-stage-resource" >>"$HITS_LOG"

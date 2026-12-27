@@ -8,7 +8,7 @@ protocol AliyunCarrierSDK: AnyObject {
     typealias Reply = @MainActor ([AnyHashable: Any]) -> Void
 
     func configure(complete: @escaping Reply)
-    func accelerate(seconds: TimeInterval, complete: @escaping Reply)
+    func accelerate(seconds: TimeInterval, allowed: @escaping @MainActor () -> Bool, complete: @escaping Reply)
     func authorize(_ page: CarrierLoginPresentation, timeout: TimeInterval,
                    action: @escaping @MainActor (CarrierPageAction) -> Void, complete: @escaping Reply)
     func dismiss()
@@ -62,10 +62,14 @@ final class AliyunCarrierLogin: CarrierLoginProvider {
         guard setup == .ready else { return prepared(false) }
         phase = .preparing
         let attempt = serial
-        sdk.accelerate(seconds: 3) { [weak self] result in
+        // 运营商环境检查可能晚于离开页面、超时或撤回同意。真正预取前还要核对这次请求。
+        sdk.accelerate(seconds: 3, allowed: { [weak self] in
+            guard let self else { return false }
+            return serial == attempt && phase == .preparing
+        }, complete: { [weak self] result in
             guard let self, attempt == serial, phase == .preparing else { return }
             prepared(Self.code(result) == "600000")
-        }
+        })
     }
 
     private func prepared(_ ready: Bool) {

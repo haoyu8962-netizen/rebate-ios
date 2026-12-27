@@ -6,6 +6,7 @@ import XCTest
 @MainActor
 private final class NumberAuthenticationStub: AliyunCarrierSDK {
     var setup: Reply?
+    var permitted: [@MainActor () -> Bool] = []
     var prefetch: [Reply] = []
     var authorize: [Reply] = []
     var alternate: (@MainActor (CarrierPageAction) -> Void)?
@@ -18,8 +19,9 @@ private final class NumberAuthenticationStub: AliyunCarrierSDK {
         setup = complete
     }
 
-    func accelerate(seconds: TimeInterval, complete: @escaping Reply) {
+    func accelerate(seconds: TimeInterval, allowed: @escaping @MainActor () -> Bool, complete: @escaping Reply) {
         XCTAssertEqual(seconds, 3)
+        permitted.append(allowed)
         prefetch.append(complete)
     }
 
@@ -58,6 +60,28 @@ final class AliyunCarrierLoginTests: XCTestCase {
         if presented {
             sdk.send("600001")
         }
+    }
+
+    // #24 test-change：检测运行环境的回调不能在页面消失或新一轮准备时继续旧的预取。
+    func testLateEnvironmentCheckCannotInitiatePrefetchForAnotherPage() throws {
+        let sdk = NumberAuthenticationStub()
+        let provider = AliyunCarrierLogin(sdk: sdk)
+        sdk.setup?(["resultCode": "600000"])
+        provider.prepare { [weak sdk] in sdk?.readiness.append($0) }
+        let old = try XCTUnwrap(sdk.permitted.first)
+        XCTAssertTrue(old())
+        provider.dismiss()
+        XCTAssertFalse(old())
+        provider.prepare { [weak sdk] in sdk?.readiness.append($0) }
+        let current = try XCTUnwrap(sdk.permitted.last)
+        XCTAssertFalse(old())
+        XCTAssertTrue(current())
+        sdk.prefetch.first?(["resultCode": "600000"])
+        XCTAssertTrue(sdk.readiness.isEmpty)
+        sdk.prefetch.last?(["resultCode": "600000"])
+        XCTAssertEqual(sdk.readiness, [true])
+        XCTAssertFalse(current())
+        provider.dismiss()
     }
 
     func testConfigurationWaitsForPageAndFailedPrefetchDoesNotPresent() {
