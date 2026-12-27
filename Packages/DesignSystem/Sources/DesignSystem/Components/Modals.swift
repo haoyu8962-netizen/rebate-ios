@@ -272,3 +272,26 @@ public extension View {
                                       restoreFocus: restoreFocusTo, dismissal: dismissal ?? .none, panel: sheet))
     }
 }
+
+public extension View {
+    /// 系统半屏使用展示时的编号。要求用户明确选择时不允许点遮罩或下滑关闭。
+    func couliSheet<Request: Identifiable>(
+        isPresented: Bool,
+        dismissOnScrim: (() -> Void)?,
+        restoreFocusTo: AccessibilityFocusState<Bool>.Binding,
+        request: Request?,
+        @ViewBuilder sheet: @escaping (Request) -> some View
+    ) -> some View {
+        let presentation = Binding(get: { isPresented ? request : nil }, set: { value in
+            if value == nil, isPresented {
+                dismissOnScrim?()
+            }
+        })
+        return allowsHitTesting(!isPresented)
+            .accessibilityHidden(isPresented)
+            .sheet(item: presentation, onDismiss: { restoreFocusTo.wrappedValue = true }, content: { item in
+                sheet(item)
+                    .interactiveDismissDisabled(dismissOnScrim == nil)
+            })
+    }
+}

@@ -12,6 +12,8 @@ public struct CouliSheet<Content: View, Actions: View>: View {
     private let closeID: String?
     private let probeID: String?
     private let systemPresentation: Bool
+    private let startsExpanded: Bool
+    @State private var detent: PresentationDetent = .large
     @Environment(\.dynamicTypeSize) private var typeSize
     private let topPadding: CGFloat
     private let alwaysScrollBody: Bool
@@ -38,6 +40,7 @@ public struct CouliSheet<Content: View, Actions: View>: View {
         topPadding: CGFloat = CouliSpacing.s3,
         alwaysScrollBody: Bool = false,
         systemPresentation: Bool = false,
+        startsExpanded: Bool = false,
         onClose: @escaping () -> Void,
         @ViewBuilder content: () -> Content,
         @ViewBuilder actions: () -> Actions
@@ -53,13 +56,18 @@ public struct CouliSheet<Content: View, Actions: View>: View {
         self.topPadding = topPadding
         self.alwaysScrollBody = alwaysScrollBody
         self.systemPresentation = systemPresentation
+        self.startsExpanded = startsExpanded
         self.onClose = onClose
         self.content = content()
         self.actions = actions()
     }
 
     public var body: some View {
-        if systemPresentation {
+        if systemPresentation, startsExpanded {
+            systemPanel
+                .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large], selection: $detent)
+                .presentationDragIndicator(.visible)
+        } else if systemPresentation {
             systemPanel
                 .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
                 .presentationDragIndicator(.visible)

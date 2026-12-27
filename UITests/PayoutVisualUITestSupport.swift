@@ -27,7 +27,8 @@ extension PayoutVisualUITest {
     }
 
     /// 冷启动 → 「我的」→【钱包】→ 点【提现】（实名未过时守卫直接落到实名页）。
-    func launchThroughWallet(_ fake: String = "", payout: [String: Any]? = nil) throws -> XCUIApplication {
+    func launchThroughWallet(_ fake: String = "", payout: [String: Any]? = nil,
+                             extra: [String] = []) throws -> XCUIApplication {
         let app = XCUIApplication()
         var payload: [String: Any] = try ["summary": summary("normal")]
         if let payout {
@@ -39,7 +40,7 @@ extension PayoutVisualUITest {
             "-CouliPrivacyPreset", "consented", "-CouliFakeLoginServer", "-CouliUpdateReset", "1",
             "-CouliHideDebugInfo", "1", "-CouliFakeTradeLoggedIn", "-CouliFakeTradeNoExternal",
             "-CouliStartTab", "me", "-CouliFakeWalletResetPending",
-        ]
+        ] + extra
         if !fake.isEmpty {
             app.launchArguments += ["-CouliFakeWallet", fake]
         }

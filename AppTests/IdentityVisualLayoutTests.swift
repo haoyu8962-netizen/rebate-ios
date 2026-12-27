@@ -104,16 +104,26 @@ final class IdentityVisualLayoutTests: PayoutVisualTestCase {
         XCTAssertEqual(realBackend?.calls.count, 1)
     }
 
-    /// W93：把手装饰 36×4、标题 22、三条要点（20 图标 + 17）、正文块、按钮纵排（主在上、间距 12、同宽）。
+    /// W93：系统把手、标题 22、三条要点（20 图标 + 17）、正文块、按钮纵排（主在上、间距 12、同宽）。
     func testW93ConsentLayout() async throws {
         let (host, _) = try await openRealName()
         _ = try await openConsent(host)
-        let handle = try rect("consent.handle")
-        assertNear(handle.width, 36, 0.6, "把手宽")
-        assertNear(handle.height, 4, 0.6, "把手高")
+        // #24 test-change：系统管理把手大小。核对原生档位、默认展开、禁止交互关闭及面板真实边界。
+        let window = try XCTUnwrap(host.window)
+        let controller = try XCTUnwrap(window.rootViewController?.presentedViewController)
+        let sheet = try XCTUnwrap(controller.sheetPresentationController)
+        XCTAssertTrue(sheet.prefersGrabberVisible)
+        XCTAssertTrue(controller.isModalInPresentation, "下滑或点遮罩不应代替用户决定")
+        XCTAssertEqual(Set(sheet.detents.map(\.identifier)), [.medium, .large])
+        XCTAssertEqual(sheet.selectedDetentIdentifier, .large)
+        let view = try XCTUnwrap(controller.view)
+        let screen = view.convert(view.bounds, to: window)
         let panel = try rect("consent.panel")
-        assertNear(handle.midX, panel.midX, 1, "水平居中")
-        try XCTAssertLessThan(handle.maxY, rect("consent.title").minY, "在标题上")
+        assertNear(screen.midX, window.bounds.midX, 1, "居中展示")
+        assertNear(panel.minX, screen.minX, 1, "左侧铺满")
+        assertNear(panel.maxX, screen.maxX, 1, "右侧铺满")
+        assertNear(panel.minY, screen.minY, 1, "系统面板上沿")
+        try XCTAssertLessThan(panel.minY, rect("consent.title").minY, "顶部把手留白")
         try assertBase("consent.title", 22, "标题 22")
         for index in 1...3 {
             try assertBase("consent.item.\(index)", 17, "要点 17")
@@ -128,7 +138,7 @@ final class IdentityVisualLayoutTests: PayoutVisualTestCase {
         assertNear(okay.width, cancel.width, 0.5, "同宽")
     }
 
-    /// W93：把手不是手势入口；遮罩用令牌（Android r1 同类）；底页对读屏隐藏由组件保证。
+    /// W93：系统遮罩压暗底页，另用 UI 测试确认点遮罩、侧滑和下拉都不会关闭。
     func testW93ScrimToken() async throws {
         let (host, _) = try await openRealName()
         let image = try await openConsent(host)
