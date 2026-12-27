@@ -88,8 +88,6 @@ struct OrderDetailRouteView: View {
 
     var body: some View {
         OrderDetailRouteContent(orders: orders, destination: destination)
-            .toolbar(.hidden, for: .navigationBar)
-            .navigationBarBackButtonHidden(true)
     }
 }
 

@@ -350,7 +350,6 @@ final class AppOrders: ObservableObject, OrderListEnv, PendingTrackEnv {
         let page = OrderDetailPageConfig(controller: controller, texts: texts, mask: mask)
         page.now = { [weak self] in self?.clock() ?? 0 }
         let router = router
-        page.onBack = { router.close(destination) }
         page.onOpen = { target in
             Self.exit(router, target.route, target.params.mapValues { .string($0) })
         }

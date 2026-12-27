@@ -9,7 +9,6 @@ public final class OrderDetailPageConfig: ObservableObject {
     public let controller: OrderDetailController
     public let texts: OrderTexts
     public let mask: AmountMaskStore
-    public var onBack: () -> Void = {}
     /// 经 Router 打开一个目标（详情按钮、「查看说明」、「查看商品」、【查看申诉进度】；路由名都在 routes.json）。
     public var onOpen: (_ target: RouteTarget) -> Void = { _ in }
     /// 【联系客服】（CONTACT_CS）走统一客服出口（APP-12）：返回 true = 已交给客服出口；false（没接）时照旧经 `onOpen` 打开 Help。
@@ -53,29 +52,22 @@ public struct OrderDetailScreen: View {
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            NavBar(
-                title: texts.text(OrderKeys.detailTitle),
-                backLabel: texts.text(OrderKeys.back),
-                onBack: config.onBack
-            )
-            .background(CouliColor.backgroundCanvas)
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .background(CouliColor.backgroundCanvas.ignoresSafeArea())
-        .task { controller.start() }
-        .couliToast($toast)
-        .onChange(of: controller.snapshot.copyToast) { value in
-            guard let value else { return }
-            toast = value.couli(texts)
-            controller.consumeCopyToast()
-        }
-        .onChange(of: controller.snapshot.toast) { value in
-            guard let value else { return }
-            toast = value.couli(texts)
-            controller.consumeToast()
-        }
+        content
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(CouliColor.backgroundCanvas.ignoresSafeArea())
+            .couliInlineTitle(texts.text(OrderKeys.detailTitle))
+            .task { controller.start() }
+            .couliToast($toast)
+            .onChange(of: controller.snapshot.copyToast) { value in
+                guard let value else { return }
+                toast = value.couli(texts)
+                controller.consumeCopyToast()
+            }
+            .onChange(of: controller.snapshot.toast) { value in
+                guard let value else { return }
+                toast = value.couli(texts)
+                controller.consumeToast()
+            }
     }
 
     @ViewBuilder var content: some View {
