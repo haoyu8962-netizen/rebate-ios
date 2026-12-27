@@ -238,53 +238,34 @@ final class SettingsVisualLayoutTests: SettingsVisualTestCase {
 
     // MARK: - 确认框（G-S07）
 
-    private func assertTitleCentered(_ prefix: String, _ image: UIImage, file: StaticString = #filePath,
-                                     line: UInt = #line) throws {
-        let panel = try rect(prefix + ".panel", file: file, line: line)
-        let title = try rect(prefix + ".title", file: file, line: line)
-        let pixels = ProductVisualPixels(image)
-        let ground = pixel(CouliColor.backgroundSurface, dark: false)
-        let band = CGRect(x: panel.minX + 4, y: title.minY, width: panel.width - 8, height: title.height)
-        let left = try XCTUnwrap(inkLeft(pixels, in: band, background: ground), "标题没有墨迹", file: file, line: line)
-        let right = try XCTUnwrap(inkRight(pixels, in: band, background: ground), "标题没有墨迹", file: file, line: line)
-        XCTAssertTrue(SettingsVisualJudge.centered(inkLeft: left, inkRight: right, in: panel),
-                      "标题居中：墨迹 \(left)…\(right)，面板 \(panel)", file: file, line: line)
-    }
-
-    /// 清缓存：标题居中、正文 14、次左主右、左右 24、内边距 20、元素间 16。
+    /// #24 test-change 系统排布按钮与标题，逐字验真实原生框及操作角色。
     func testClearCacheDialog() async throws {
+        try A11yTree.enable(self)
         try await open(waitFor: nil)
+        prepareAlert()
         try tapRow(SettingsItems.idClearCache)
-        let image = try await frame("settings.dialog.clear.panel")
-        let prefix = "settings.dialog.clear"
-        let panel = try rect(prefix + ".panel")
-        try assertTitleCentered(prefix, image)
-        assertNear(panel.minX, 24, 1, "左右 24")
-        assertNear(panel.width, 342, 1, "面板宽")
-        let title = try rect(prefix + ".title")
-        let message = try rect(prefix + ".message")
-        let secondary = try rect(prefix + ".secondary")
-        let primary = try rect(prefix + ".primary")
-        try assertBase(prefix + ".message", 14, "正文")
-        assertNear(title.minY - panel.minY, 20, 2, "内边距 20")
-        assertNear(message.minY - title.maxY, 16, 3, "元素间 16")
-        assertNear(secondary.minY - message.maxY, 16, 3, "元素间 16")
+        let result = try await confirmation("清除缓存")
+        let alert = result.controller
+        let primary = result.primary
+        let secondary = result.cancel
+        XCTAssertEqual(alert.message, "只清除图片和网页缓存，不会退出登录，也不会清除你的设置")
+        assertDisjoint(secondary, primary, "两个按钮")
         XCTAssertTrue(sameRow(secondary, primary), "并排")
-        XCTAssertLessThan(secondary.maxX, primary.minX, "次左主右")
-        assertNear(primary.minX - secondary.maxX, 12, 1, "按钮间 12")
+        XCTAssertLessThanOrEqual(secondary.maxX, primary.minX, "次左主右")
     }
 
     /// 退出：只有一句标题，没有正文块。
     func testLogoutDialog() async throws {
+        try A11yTree.enable(self)
         try await open(waitFor: nil)
+        prepareAlert()
         try actions.askLogout()
-        let image = try await frame("settings.dialog.logout.panel")
-        let prefix = "settings.dialog.logout"
-        try assertTitleCentered(prefix, image)
-        XCTAssertEqual(try text(prefix + ".title"), "确定退出登录？")
-        XCTAssertFalse(has(prefix + ".message"), "没有正文")
-        let primary = try rect(prefix + ".primary")
-        assertNear(try primary.minY - rect(prefix + ".title").maxY, 16, 3, "标题到按钮 16（不留空正文块）")
+        let result = try await confirmation("确定退出登录？")
+        let alert = result.controller
+        let primary = result.primary
+        let secondary = result.cancel
+        XCTAssertTrue(alert.message?.isEmpty ?? true, "没有正文")
+        assertDisjoint(secondary, primary, "两个按钮")
     }
 
     /// 确认框打开期间底层不可操作（覆盖层），点取消零动作（守卫，现状已符合）。

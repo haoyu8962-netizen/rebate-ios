@@ -90,18 +90,25 @@ final class SettingsVisualUITests: XCTestCase, MeVisualUITest {
         XCTAssertTrue(node(app, "settings.page").exists)
 
         reveal(app, "settings.row.clear_cache").tap()
-        XCTAssertTrue(app.buttons["取消"].firstMatch.waitForExistence(timeout: 5), "没有确认框")
-        app.buttons["取消"].firstMatch.tap()
+        let clearAlert = app.alerts["清除缓存"]
+        XCTAssertTrue(clearAlert.waitForExistence(timeout: 8))
+        XCTAssertTrue(clearAlert.staticTexts["只清除图片和网页缓存，不会退出登录，也不会清除你的设置"].exists)
+        XCTAssertEqual(Set(clearAlert.buttons.allElementsBoundByIndex.map(\.label)), ["取消", "清除"])
+        XCTAssertFalse(node(app, "settings.logout").isHittable)
+        clearAlert.buttons["取消"].firstMatch.tap()
+        XCTAssertTrue(clearAlert.waitForNonExistence(timeout: 6))
         XCTAssertFalse(meLog(app).contains("toast:已清除"), "取消零动作")
         reveal(app, "settings.row.clear_cache").tap()
-        XCTAssertTrue(app.buttons["清除"].firstMatch.waitForExistence(timeout: 5))
-        app.buttons["清除"].firstMatch.tap()
+        XCTAssertTrue(clearAlert.waitForExistence(timeout: 8))
+        clearAlert.buttons["清除"].firstMatch.tap()
         XCTAssertEqual(count(waitMeLog(app, "toast:已清除"), "toast:已清除"), 1, "清除一次")
 
         reveal(app, "settings.logout").tap()
-        XCTAssertTrue(app.buttons["取消"].firstMatch.waitForExistence(timeout: 5))
-        app.buttons["取消"].firstMatch.tap()
-        XCTAssertTrue(UIWait.until("确认框没有关", ceiling: 5) { !app.buttons["取消"].firstMatch.exists })
+        let logout = app.alerts["确定退出登录？"]
+        XCTAssertTrue(logout.waitForExistence(timeout: 8))
+        XCTAssertEqual(Set(logout.buttons.allElementsBoundByIndex.map(\.label)), ["取消", "退出登录"])
+        logout.buttons["取消"].firstMatch.tap()
+        XCTAssertTrue(logout.waitForNonExistence(timeout: 6))
 
         reveal(app, "settings.row.agreement").tap()
         let close = node(app, "settings.sheet.close")

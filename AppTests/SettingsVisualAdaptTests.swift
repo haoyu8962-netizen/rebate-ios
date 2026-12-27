@@ -100,15 +100,20 @@ final class SettingsVisualAdaptTests: SettingsVisualTestCase {
         }
     }
 
-    /// 退出确认：按钮放不下时整块换行（主在上），不重叠、不出面板。
+    /// #24 test-change 在系统确认框内测量大字号下的真实可访问按钮范围。
     func testLogoutDialog() async throws {
+        try A11yTree.enable(self)
         for width in widths {
             try await open(large(width, height: 1400, profile: "settings_member"))
+            prepareAlert()
             try actions.askLogout()
-            _ = try await frame("settings.dialog.logout.primary")
-            let panel = try rect("settings.dialog.logout.panel")
-            let primary = try rect("settings.dialog.logout.primary")
-            let secondary = try rect("settings.dialog.logout.secondary")
+            let result = try await confirmation("确定退出登录？")
+            let alert = result.controller
+            let primary = result.primary
+            let secondary = result.cancel
+            let view = try XCTUnwrap(alert.view)
+            let panel = UIAccessibility.convertToScreenCoordinates(view.bounds, in: view)
+            XCTAssertTrue(alert.traitCollection.preferredContentSizeCategory.isAccessibilityCategory)
             assertInside(primary, panel, "\(width) 主按钮")
             assertInside(secondary, panel, "\(width) 次按钮")
             assertDisjoint(primary, secondary, "\(width) 两按钮")

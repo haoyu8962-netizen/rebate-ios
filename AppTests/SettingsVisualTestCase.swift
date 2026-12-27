@@ -285,3 +285,58 @@ class SettingsVisualTestCase: WalletVisualTestCase {
         WalletStubProtocol.requests("GET", "/v1/me").count
     }
 }
+
+// #24 test-change 系统确认框没有自绘面板的测量编号。等真实的 UIKit 展示完成后再取图和按钮。
+extension SettingsVisualTestCase {
+    func prepareAlert() {
+        if #available(iOS 17, *), let page {
+            page.window?.traitOverrides.preferredContentSizeCategory = UIContentSizeCategory(page.canvas.size)
+        }
+    }
+
+    @discardableResult
+    func alertFrame(_ title: String, file: StaticString = #filePath, line: UInt = #line) async throws -> UIImage {
+        try await frame(file: file, line: line) { host in
+            guard let presented = host.window?.rootViewController?.presentedViewController else { return false }
+            guard let alert = presented as? UIAlertController else { return false }
+            return !alert.isBeingPresented && alert.viewIfLoaded?.window != nil && alert.title == title
+                && alert.preferredStyle == .alert && alert.actions.count == 2
+        }
+    }
+
+    struct Confirmation {
+        let controller: UIAlertController
+        let primary: CGRect
+        let cancel: CGRect
+    }
+
+    func confirmation(_ title: String) async throws -> Confirmation {
+        try await alertFrame(title)
+        let alert = try XCTUnwrap(page?.window?.rootViewController?.presentedViewController as? UIAlertController)
+        let view = try XCTUnwrap(alert.view)
+        let elements = A11yTree.elements(view)
+        XCTAssertEqual(alert.actions.filter { $0.style == .cancel }.map(\.title), ["取消"])
+        let label = title == "清除缓存" ? "清除" : "退出登录"
+        XCTAssertEqual(alert.actions.filter { $0.style == .destructive }.map(\.title), [label])
+        let primary = try XCTUnwrap(elements.first { $0.label == label && $0.traits.contains(.button) })
+        let cancel = try XCTUnwrap(elements.first { $0.label == "取消" && $0.traits.contains(.button) })
+        let heading = try XCTUnwrap(elements.first { $0.label == title && !$0.frame.isEmpty })
+        let bounds = UIAccessibility.convertToScreenCoordinates(view.bounds, in: view)
+        assertInside(heading.frame, bounds, "标题完整")
+        for button in [primary, cancel] {
+            XCTAssertGreaterThanOrEqual(button.frame.height, 44)
+            XCTAssertGreaterThanOrEqual(button.frame.width, 44)
+            XCTAssertGreaterThanOrEqual(button.frame.minY, heading.frame.maxY)
+            assertInside(button.frame, bounds, "按钮完整")
+        }
+        if let message = alert.message, !message.isEmpty {
+            let text = try XCTUnwrap(elements.first { $0.label == message && !$0.frame.isEmpty })
+            assertInside(text.frame, bounds, "说明完整")
+            XCTAssertGreaterThanOrEqual(text.frame.minY, heading.frame.maxY)
+            XCTAssertLessThanOrEqual(text.frame.maxY, min(primary.frame.minY, cancel.frame.minY))
+        } else {
+            XCTAssertEqual(heading.frame.midX, bounds.midX, accuracy: 1)
+        }
+        return Confirmation(controller: alert, primary: primary.frame, cancel: cancel.frame)
+    }
+}

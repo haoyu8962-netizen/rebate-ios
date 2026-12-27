@@ -110,17 +110,23 @@ final class SettingsVisualGuardTests: XCTestCase {
     func testViewWiringKept() throws {
         let source = folded(try featureSource())
         let kept = [
-            // #24 test-change 身份更换仍重建。内嵌确认期间暂停系统返回，原生半屏由系统接管。
+            // #24 test-change 半屏和两种确认均由系统接管返回，打开时隔离设置页，关闭恢复来源焦点。
             ".id(host.serial)",
             ".disabled(withdraw.busy)",
-            ".navigationBarBackButtonHidden(state.dialog != nil)",
-            ".allowsHitTesting(state.sheet == nil)",
-            ".accessibilityHidden(state.sheet != nil)",
+            ".allowsHitTesting(state.sheet == nil && state.dialog == nil)",
+            ".accessibilityHidden(state.sheet != nil || state.dialog != nil)",
             "item: agreementBinding(state, actions)",
             "current.actions.closeSheet(current.id)",
             "onDismiss: { agreementFocused = true }",
-            "restoreFocusTo: $logoutFocused",
-            "restoreFocusTo: $clearFocused",
+            "isPresented: presentation, presenting: item",
+            "actions.confirmClear(current)",
+            "actions.confirmLogout(current)",
+            "Button(role: .destructive)",
+            "Button(role: .cancel) { actions.cancelDialog(current) }",
+            "Task { @MainActor in actions.cancelDialog(item) }",
+            "restore(source)",
+            "logoutFocused = true",
+            "clearFocused = true",
             // 侧滑或箭头只关闭同一子页，换手机号的返回还要遵守两步流程。
             "close: controller.close(nickname:)",
             "close: controller.close(notify:)",
@@ -139,9 +145,6 @@ final class SettingsVisualGuardTests: XCTestCase {
             "MeAnnounce.post(error.message(texts), assertive: true)",
             "guard event != announced, let error = controller.state.error else { return }",
             "MeAnnounceProbe.focused?(\"nickname.error\")",
-            // 退出、清缓存确认只走编号回调
-            "actions.confirmLogout(dialog)",
-            "actions.confirmClear(dialog)",
             // 通知 Release 分支（G-S13）
             "if controller.hasSwitch, let service = state.service {",
         ]

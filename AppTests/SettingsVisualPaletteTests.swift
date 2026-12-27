@@ -54,18 +54,32 @@ final class SettingsVisualPaletteTests: SettingsVisualTestCase {
     }
 
     private func assertScrim(dark: Bool, file: StaticString = #filePath, line: UInt = #line) async throws {
-        let ground = Judge.hex(dark ? "#171513" : "#F6F5F3")
-        let expected = dark ? Judge.blend(Judge.hex("#000000"), opacity: 0x8C / 255, over: ground)
-            : Judge.blend(Judge.hex("#28251F"), opacity: 0.4, over: ground)
-        try await open(Setup(canvas: .init(dark: dark)), file: file, line: line)
-        try actions.askLogout()
-        let image = try await frame(file: file, line: line) { $0.controller?.state.dialog != nil }
+        let (host, initial) = try await open(Setup(canvas: .init(dark: dark)), file: file, line: line)
+        let root = try XCTUnwrap(host.window?.rootViewController, file: file, line: line)
         let margin = CGRect(x: 2, y: 300, width: 8, height: 40)
+        let ground = Judge.hex(dark ? "#171513" : "#F6F5F3")
+        XCTAssertGreaterThan(share(initial, in: margin, near: ground, tolerance: 4), 0.9, file: file, line: line)
+
+        // #24 test-change：用同一系统的独立原生确认框作对照，仍核对九成以上像素，避免没遮罩或叠了两层。
+        let reference = UIAlertController(title: "系统参考", message: nil, preferredStyle: .alert)
+        reference.addAction(UIAlertAction(title: "取消", style: .cancel))
+        reference.addAction(UIAlertAction(title: "确认", style: .destructive))
+        root.present(reference, animated: false)
+        let native = try await alertFrame("系统参考", file: file, line: line)
+        let point = CGPoint(x: margin.midX, y: margin.midY)
+        let expected = ProductVisualPixels(native).color(at: point)
+        XCTAssertLessThan(expected.red, ground.red, file: file, line: line)
+        XCTAssertGreaterThan(expected.blue, 0, file: file, line: line)
+        reference.dismiss(animated: false)
+        _ = try await frame(file: file, line: line) { _ in root.presentedViewController == nil }
+
+        try actions.askLogout()
+        let image = try await alertFrame("确定退出登录？", file: file, line: line)
         XCTAssertGreaterThan(share(image, in: margin, near: expected, tolerance: 4), 0.9,
-                             "遮罩 overlay.scrim（\(dark ? "深" : "浅")）", file: file, line: line)
+                             "原生遮罩（\(dark ? "深" : "浅")）", file: file, line: line)
     }
 
-    /// G-S07：遮罩走令牌（iOS 现状已是 `CouliScrim`，加守卫）。
+    /// G-S07：浅深色均与系统同外观的确认框一致。
     func testScrimLight() async throws {
         try await assertScrim(dark: false)
     }

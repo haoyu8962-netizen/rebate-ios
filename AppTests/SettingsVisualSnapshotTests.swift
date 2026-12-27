@@ -89,16 +89,16 @@ final class SettingsVisualSnapshotTests: SettingsVisualTestCase {
                 name: "SettingsClearCache-v2-light",
                 setup: beta(),
                 step: Self.toClear,
-                ready: "settings.dialog.clear.panel"
+                ready: "清除缓存"
             ),
             Shot(
                 name: "SettingsLogoutConfirm-v2-light",
                 setup: beta(),
                 step: Self.toLogout,
-                ready: "settings.dialog.logout.panel"
+                ready: "确定退出登录？"
             ),
             Shot(name: "SettingsLogoutConfirm-dark", setup: beta(dark), step: Self.toLogout,
-                 ready: "settings.dialog.logout.panel"),
+                 ready: "确定退出登录？"),
             Shot(
                 name: "SettingsCacheCleared-v2-light",
                 setup: beta(),
@@ -138,6 +138,8 @@ final class SettingsVisualSnapshotTests: SettingsVisualTestCase {
             // 保存后设置页会再读 Me：回答要带新昵称，否则行值显示旧昵称（夹具问题，不是产品差距）
             try test.page?.script.ok("GET /v1/me", MeSamples.me(nickname: SettingsVisualData.nickname("saved")))
             try test.tapRow(SettingsItems.idNickname)
+            // #24 test-change 等系统导航真正展示输入页再执行保存，避免夹具在页面入栈前就关掉它。
+            _ = try await test.frame("nickname.bar")
             try await test.save(SettingsVisualData.nickname("saved"),
                                 reply: .success(data: Data("{}".utf8), traceId: nil, idempotencyKey: nil))
         }
@@ -212,7 +214,7 @@ final class SettingsVisualSnapshotTests: SettingsVisualTestCase {
             Shot(name: "SettingsAgreementSheet-font200-w320-light", setup: beta(tall), step: Self.toAgreement,
                  ready: "settings.sheet.panel"),
             Shot(name: "SettingsLogoutConfirm-font200-w320-light", setup: beta(tall), step: Self.toLogout,
-                 ready: "settings.dialog.logout.panel"),
+                 ready: "确定退出登录？"),
             Shot(name: "SettingsNicknameLimit-font200-w320-light", setup: tall, step: Self.limit,
                  ready: "nickname.error"),
             Shot(name: "NotifySettings-font200-w320-light", setup: tall, step: Self.toNotify,
@@ -241,13 +243,21 @@ final class SettingsVisualSnapshotTests: SettingsVisualTestCase {
         toasts = []
         try await open(shot.setup, file: file, line: line)
         toasts = []
+        let isAlert = ["清除缓存", "确定退出登录？"].contains(shot.ready)
+        if isAlert {
+            prepareAlert()
+        }
         if let step = shot.step {
             try await step(self)
         }
         if shot.toast {
             await waitUntil("\(shot.name)：轻提示没有出现", timeout: 6, file: file, line: line) { !self.toasts.isEmpty }
         }
-        let image = try await frame(shot.ready, file: file, line: line)
+        let image = if isAlert {
+            try await alertFrame(shot.ready, file: file, line: line)
+        } else {
+            try await frame(shot.ready, file: file, line: line)
+        }
         compare(image, named: shot.name, canvas: shot.setup.canvas, file: file, testName: testName, line: line)
     }
 

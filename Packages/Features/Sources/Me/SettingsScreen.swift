@@ -90,7 +90,6 @@ struct SettingsBody: View {
             } else {
                 main(state, actions)
                     .meNavigation(texts.text("settings.title"))
-                    .navigationBarBackButtonHidden(state.dialog != nil)
             }
         }
         .background(CouliColor.backgroundCanvas.ignoresSafeArea())
@@ -113,7 +112,11 @@ struct SettingsBody: View {
                     .meNavigation(texts.text("nickname.title"))
                     .background(CouliColor.backgroundCanvas.ignoresSafeArea())
                     .environment(\.dynamicTypeSize, textSize)
-                    .onAppear { childVisible = true }
+                    .onAppear {
+                        if controller.nickname === nickname {
+                            childVisible = true
+                        }
+                    }
             }
         }
         .navigationDestination(isPresented: subpage(
@@ -126,7 +129,11 @@ struct SettingsBody: View {
                     .meNavigation(texts.text("notify.title"))
                     .background(CouliColor.backgroundCanvas.ignoresSafeArea())
                     .environment(\.dynamicTypeSize, textSize)
-                    .onAppear { childVisible = true }
+                    .onAppear {
+                        if controller.notify === notify {
+                            childVisible = true
+                        }
+                    }
             }
         }
     }
@@ -144,20 +151,20 @@ struct SettingsBody: View {
         list(controller.model(), actions)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("settings.page")
-            .allowsHitTesting(state.sheet == nil)
-            .accessibilityHidden(state.sheet != nil)
+            .allowsHitTesting(state.sheet == nil && state.dialog == nil)
+            .accessibilityHidden(state.sheet != nil || state.dialog != nil)
             .sheet(
                 item: agreementBinding(state, actions),
                 onDismiss: { agreementFocused = true },
                 content: { agreementSheet($0.id, $0.actions) }
             )
-            .couliDialog(isPresented: state.dialog?.kind == SettingsState.logoutDialog,
-                         restoreFocusTo: $logoutFocused) {
-                logoutDialog(state.dialog ?? MeDialog(kind: "", id: 0), actions)
-            }
-            .couliDialog(isPresented: state.dialog?.kind == SettingsState.clearDialog, restoreFocusTo: $clearFocused) {
-                clearDialog(state.dialog ?? MeDialog(kind: "", id: 0), actions)
-            }
+            .modifier(SettingsConfirmation(dialog: state.dialog, texts: texts, actions: actions) { kind in
+                if kind == SettingsState.logoutDialog {
+                    logoutFocused = true
+                } else if kind == SettingsState.clearDialog {
+                    clearFocused = true
+                }
+            })
             .disabled(withdraw.busy)
     }
 
@@ -189,25 +196,6 @@ struct SettingsBody: View {
                 settingsRow(row, actions)
             }
         }
-    }
-
-    private func logoutDialog(_ dialog: MeDialog, _ actions: SettingsActions) -> CouliDialog {
-        CouliDialog(
-            title: texts.text("settings.logout.confirm"), centeredTitle: true, probeID: "settings.dialog.logout",
-            primary: CouliDialogAction(texts.text("settings.logout.confirm_ok")) { actions.confirmLogout(dialog) },
-            secondary: CouliDialogAction(texts.text("settings.logout.confirm_cancel")) { actions.cancelDialog(dialog) }
-        )
-    }
-
-    private func clearDialog(_ dialog: MeDialog, _ actions: SettingsActions) -> CouliDialog {
-        CouliDialog(
-            title: texts.text("settings.clear_cache"), message: texts.text("settings.clear_cache.confirm"),
-            centeredTitle: true, probeID: "settings.dialog.clear",
-            primary: CouliDialogAction(texts.text("settings.clear_cache.confirm_ok")) { actions.confirmClear(dialog) },
-            secondary: CouliDialogAction(texts.text("settings.clear_cache.confirm_cancel")) {
-                actions.cancelDialog(dialog)
-            }
-        )
     }
 
     /// 已登录时账号资料（昵称、手机号行）的读取提示与【重试】（R1-05）：没有快照时的加载失败、已有快照时本页刷新失败都呈现（统一错误文案 +
