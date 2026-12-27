@@ -13,7 +13,7 @@ enum AppTradeRoutes {
 }
 
 /// 路由 AuthManage（APP-06b；routes.json auth=login，entry in_app / push）：授权管理页（Features/Purchase 的 AuthManageScreen）。
-/// 自己的顶栏，系统导航栏隐藏。进入页面不自动发起授权（共性第 14 条）。
+/// 随路由栈关闭页面时释放授权执行器。进入页面不自动发起授权（共性第 14 条）。
 struct AuthManageRouteView: View {
     let destination: RouteDestination
     @EnvironmentObject private var search: AppSearch
@@ -21,8 +21,6 @@ struct AuthManageRouteView: View {
     var body: some View {
         if let trade = search.trade {
             AuthManageRouteContent(trade: trade, destination: destination)
-                .toolbar(.hidden, for: .navigationBar)
-                .navigationBarBackButtonHidden(true)
         }
     }
 }

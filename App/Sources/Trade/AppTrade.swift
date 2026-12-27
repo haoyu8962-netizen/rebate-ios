@@ -203,7 +203,6 @@ final class AppTrade {
         refreshVisibility(path: router.path)
         let page = AuthManagePageConfig(controller: controller, texts: texts)
         let router = router
-        page.onBack = { router.close(destination) }
         page.onContact = { [weak self] in
             if let customerService = self?.customerService {
                 customerService(AppTradeRoutes.authManage)

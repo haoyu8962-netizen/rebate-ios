@@ -52,6 +52,34 @@ final class TradeSmokeTests: XCTestCase, TradeUITest {
         }
     }
 
+    // #24 test-change：停用状态不能发起授权。系统侧滑和返回键都要能退出并保留「我的」。
+    func testBlockedAuthManageEdgeSwipeReopenAndBack() {
+        let app = launch(["-CouliFakeTaobaoBinding", "blocked"])
+        ShellTabBar.tap(app, "我的")
+        let entry = element(app, "me.authManage")
+        let bar = app.navigationBars["授权管理"].firstMatch
+        for swipe in [true, false] {
+            XCTAssertTrue(entry.waitForExistence(timeout: 10))
+            entry.tap()
+            XCTAssertTrue(bar.waitForExistence(timeout: 10))
+            XCTAssertTrue(element(app, "authManage.blocked.taobao").waitForExistence(timeout: 10))
+            XCTAssertTrue(element(app, "authManage.contact.taobao").exists)
+            XCTAssertFalse(element(app, "authManage.authorize.taobao").exists)
+            if swipe {
+                save(app, "AuthManage-blocked-before-swipe")
+                let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.003, dy: 0.5))
+                let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5))
+                edge.press(forDuration: 0.08, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+            } else {
+                XCTAssertEqual(bar.buttons.count, 1)
+                bar.buttons.firstMatch.tap()
+            }
+            XCTAssertTrue(bar.waitForNonExistence(timeout: 6))
+            XCTAssertTrue(entry.waitForExistence(timeout: 10))
+            XCTAssertTrue(entry.isHittable)
+        }
+    }
+
     func testSmokePriceChangedCancelAndAuthManageEntry() {
         let app = launch(["-CouliFakeTipsRead"])
         product(app, "tb:t-price")
