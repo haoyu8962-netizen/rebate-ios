@@ -109,6 +109,7 @@ final class PayoutVisualUITests: XCTestCase, PayoutVisualUITest {
         passStepUp(app)
         let okay = app.buttons["知道了"].firstMatch
         XCTAssertTrue(okay.waitForExistence(timeout: 10), "44001 弹窗")
+        try assertDecisionStays(okay, in: app)
         let before = log(app).count
         okay.tap()
         Thread.sleep(forTimeInterval: 0.8)
@@ -165,6 +166,9 @@ final class PayoutVisualUITests: XCTestCase, PayoutVisualUITest {
         XCTAssertTrue(check.isSelected, "读屏读勾选状态")
         XCTAssertEqual(entries(app, after: before).filter { $0.hasPrefix("backend:") }, [], "勾选零提交")
         okay.tap()
+        // #24 test-change：实名同意期间标题暂时隐藏，须同时验证同意层消失、输入页离开，且成功只提交一次。
+        XCTAssertTrue(okay.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(node(app, "realname.submit").waitForNonExistence(timeout: 10))
         XCTAssertTrue(node(app, "realname.page").waitForNonExistence(timeout: 10), "成功后出栈")
         XCTAssertEqual(entries(app, after: before).filter { $0 == "backend:realname.submit" }.count, 1, "恰一次")
         app.terminate()
@@ -181,6 +185,7 @@ final class PayoutVisualUITests: XCTestCase, PayoutVisualUITest {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.04)).tap()
         Thread.sleep(forTimeInterval: 0.6)
         XCTAssertTrue(cancel.exists, "点遮罩不关闭")
+        try assertDecisionStays(cancel, in: app)
         cancel.tap()
         XCTAssertTrue(cancel.waitForNonExistence(timeout: 3))
         XCTAssertTrue(node(app, "realname.page").exists, "留在本页")

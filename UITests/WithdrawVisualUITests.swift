@@ -92,6 +92,7 @@ final class WithdrawVisualUITests: XCTestCase, WithdrawVisualUITest {
         let ok = app.buttons["知道了"].firstMatch
         XCTAssertTrue(ok.waitForExistence(timeout: 15), "44001 弹窗")
         XCTAssertTrue(app.buttons["联系客服申诉"].firstMatch.exists)
+        try assertDecisionStays(ok, in: app)
         let before = log(app).count
         ok.tap()
         Thread.sleep(forTimeInterval: 1.0)
@@ -119,6 +120,7 @@ final class WithdrawVisualUITests: XCTestCase, WithdrawVisualUITest {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.1)).tap()
         Thread.sleep(forTimeInterval: 1.0)
         XCTAssertEqual(entries(app, after: before), [], "点遮罩零请求")
+        try assertDecisionStays(app.buttons["再想想"].firstMatch, in: app)
         XCTAssertTrue(node(app, "pending.card").exists || app.buttons["再想想"].exists, "没有放弃")
         app.terminate()
     }

@@ -89,7 +89,7 @@ final class WithdrawVisualHost {
         } else {
             AnyView(EmptyView())
         }
-        let root = content
+        let root = WalletNavigationCanvas(content: content, size: canvas.size)
             .safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: canvas.top) }
             .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: canvas.bottom) }
             .environment(\.couliLayoutProbe, probes.probe)
@@ -195,6 +195,10 @@ final class WithdrawVisualHost {
     }
 
     var viewport: CGRect? {
-        scroller.map { $0.convert($0.bounds, to: nil) }
+        // #24 test-change：按实际可见区域测量。系统导航栈中的滚动视图会延伸到透明栏下方。
+        scroller.map { scroll in
+            let visible = scroll.bounds.inset(by: scroll.adjustedContentInset)
+            return scroll.convert(visible, to: nil)
+        }
     }
 }

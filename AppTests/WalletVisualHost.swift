@@ -98,7 +98,7 @@ final class WalletVisualHost {
         } else {
             AnyView(EmptyView())
         }
-        let root = content
+        let root = WalletNavigationCanvas(content: content, size: canvas.size)
             .safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: canvas.top) }
             .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: canvas.bottom) }
             .environment(\.couliLayoutProbe, probes.probe)
@@ -195,5 +195,33 @@ final class WalletVisualHost {
         _ = await fixture.network.client.send(ApiCall(operationId: "getMe"))
         WalletVisualScript.offline(script)
         try await showWallet(canvas)
+    }
+}
+
+/// #24 test-change：与实际路由一样，钱包各页位于系统导航栈上一层，不能漏掉系统返回、标题与安全区。
+struct WalletNavigationCanvas: View {
+    let content: AnyView
+    let size: DynamicTypeSize
+
+    static func navigationBarFrame(in window: UIWindow?) -> CGRect? {
+        guard let window else { return nil }
+        func walk(_ view: UIView) -> CGRect? {
+            guard !view.isHidden, view.alpha > 0 else { return nil }
+            if let bar = view as? UINavigationBar, !bar.bounds.isEmpty {
+                return bar.convert(bar.bounds, to: window)
+            }
+            return view.subviews.lazy.compactMap(walk).first
+        }
+        return walk(window)
+    }
+
+    var body: some View {
+        NavigationStack(path: .constant([true])) {
+            Color.clear
+                .toolbar(.hidden, for: .navigationBar)
+                .navigationDestination(for: Bool.self) { _ in
+                    content.environment(\.dynamicTypeSize, size)
+                }
+        }
     }
 }

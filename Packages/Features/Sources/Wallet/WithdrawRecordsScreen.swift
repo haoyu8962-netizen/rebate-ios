@@ -57,7 +57,7 @@ public struct WithdrawRecordsScreen: View {
         let snapshot = controller.state
         let actions = RecordsActions.make(controller, snapshot)
         WalletPageScaffold(
-            title: texts.text("withdraw_records.title"), backLabel: texts.text("wallet.back"), onBack: context.onBack,
+            title: texts.text("withdraw_records.title"),
             identifier: "records.page"
         ) {
             content(snapshot, actions)

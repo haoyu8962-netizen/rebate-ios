@@ -61,8 +61,9 @@ public struct RealNameScreen: View {
         let snapshot = controller.state
         let actions = RealNameActions.make(controller, snapshot)
         WalletPageScaffold(
-            title: texts.text("realname.title"), backLabel: texts.text("wallet.back"), onBack: context.onBack,
-            identifier: "realname.page"
+            title: texts.text("realname.title"),
+            identifier: "realname.page",
+            requiresDecision: snapshot.consentId != nil
         ) {
             ScrollViewReader { proxy in
                 ScrollView {

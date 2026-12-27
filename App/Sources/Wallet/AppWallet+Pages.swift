@@ -72,15 +72,8 @@ extension AppWallet {
         return made
     }
 
-    private func context(_ destination: RouteDestination) -> WalletPageContext {
-        let context = WalletPageContext(texts: deps.texts, readGate: gates.read)
-        let router = router
-        context.onBack = { router.close(destination) }
-        return context
-    }
-
     private func makeEntry(_ route: String, _ destination: RouteDestination) -> WalletPageEntry? {
-        let context = context(destination)
+        let context = WalletPageContext(texts: deps.texts, readGate: gates.read)
         switch route {
         case WalletRoutes.wallet:
             return walletEntry(destination, context)

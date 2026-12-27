@@ -48,6 +48,11 @@ final class WithdrawVisualLookUITests: XCTestCase, WithdrawVisualUITest {
         Thread.sleep(forTimeInterval: 1.2)
         let image = app.screenshot().image
         let ok = node(app, "wallet.help.ok")
+        // #24 test-change：系统半屏保留操作区边距，整颗按钮和点按区不能落进系统圆角。
+        XCTAssertGreaterThanOrEqual(ok.frame.minX - app.frame.minX, 15)
+        XCTAssertGreaterThanOrEqual(app.frame.maxX - ok.frame.maxX, 15)
+        XCTAssertGreaterThanOrEqual(app.frame.maxY - ok.frame.maxY, 15)
+        XCTAssertTrue(ok.isHittable)
         XCTAssertFalse(isBrandFill(image, ok.frame), "【知道了】描边，不是实底")
         XCTAssertLessThan(body.frame.height / CGFloat(lines(body)), 23, "正文 14/21（不是 17）：\(body.frame)")
         withSnapshotTesting(record: ProcessInfo.processInfo

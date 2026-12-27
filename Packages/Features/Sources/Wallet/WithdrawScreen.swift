@@ -80,8 +80,9 @@ public struct WithdrawScreen: View {
         let actions = WithdrawActions.make(controller, snapshot, risk: flowState.riskDialog?.id)
         let flowActions = FlowActions.make(flow, flowState)
         WalletPageScaffold(
-            title: texts.text("withdraw.title"), backLabel: texts.text("wallet.back"), onBack: context.onBack,
-            identifier: "withdraw.page"
+            title: texts.text("withdraw.title"),
+            identifier: "withdraw.page",
+            requiresDecision: flowState.abandonConfirmKey != nil || flowState.riskDialog != nil
         ) {
             content(snapshot, flowState, actions, flowActions)
         } bottom: {
@@ -101,14 +102,13 @@ public struct WithdrawScreen: View {
                              desc: texts.text("withdraw.risk_blocked.desc"), ok: flowActions.dismissRisk,
                              appeal: actions.appeal)
         }
-        .couliSheet(isPresented: feeHelp, dismissOnScrim: { feeHelp = false }, restoreFocusTo: $feeHelpFocused,
-                    sheet: { feeSheet })
-        .couliSheet(isPresented: rulesHelp && snapshot.phase == .content, dismissOnScrim: { rulesHelp = false },
-                    restoreFocusTo: $rulesHelpFocused, sheet: {
-                        if let display = snapshot.display(slaDefault: texts) {
-                            rulesSheet(snapshot, display: display, actions: actions)
-                        }
-                    })
+        .walletExplanation(isPresented: $feeHelp, restoreFocusTo: $feeHelpFocused) { feeSheet }
+        .walletExplanation(isPresented: Binding(get: { rulesHelp && snapshot.phase == .content },
+                                                set: { rulesHelp = $0 }), restoreFocusTo: $rulesHelpFocused) {
+            if let display = snapshot.display(slaDefault: texts) {
+                rulesSheet(snapshot, display: display, actions: actions)
+            }
+        }
         .onChange(of: snapshot.version) { _ in rulesHelp = false }
         .couliToast($toast)
         .onChange(of: flowState.toast) { value in

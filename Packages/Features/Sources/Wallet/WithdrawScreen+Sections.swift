@@ -213,7 +213,7 @@ extension WithdrawScreen {
     func amountField(_ display: WithdrawRulesDisplay, _ flowState: FlowState,
                      editable: Bool, _ actions: WithdrawActions) -> some View {
         WithdrawAmountBox(
-            text: Binding(get: { controller.state.amountText }, set: actions.amount),
+            text: Binding(get: { controller.state.amountText }, set: { @MainActor in actions.amount($0) }),
             placeholder: display.amountEditable ? nil : texts.text("withdraw.realname_placeholder"),
             label: texts.text("withdraw.amount_label"), editable: editable,
             muted: display.amountEditable && !editable, hasError: hasAmountError(flowState)

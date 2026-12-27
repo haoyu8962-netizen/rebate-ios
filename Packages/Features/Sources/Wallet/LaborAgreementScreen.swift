@@ -42,7 +42,7 @@ public struct LaborAgreementScreen: View {
         let snapshot = controller.state
         let actions = LaborActions.make(controller, snapshot)
         WalletPageScaffold(
-            title: texts.text("labor.title"), backLabel: texts.text("wallet.back"), onBack: context.onBack,
+            title: texts.text("labor.title"),
             identifier: "labor.page"
         ) {
             ScrollView {
