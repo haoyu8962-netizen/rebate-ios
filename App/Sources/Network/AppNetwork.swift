@@ -32,6 +32,7 @@ final class AppNetwork {
     let tokens: any SessionTokens
     let source: NetworkContextSource
     var onRegisteredForVersionCheck: (@MainActor () -> Void)?
+    private weak var startupConfig: AppConfig?
     private var subscriptions: Set<AnyCancellable> = []
 
     init(
@@ -92,6 +93,12 @@ final class AppNetwork {
         )
     }
 
+    func makeStartupConfig() -> AppConfig {
+        let config = AppConfig(client: client)
+        startupConfig = config
+        return config
+    }
+
     /// 此刻的请求归属（账号 + 会话世代 + 作废世代，受凭据可读性约束的一次读取）：只拿来固定与比较（桥读取的限流结算等，APP-12 R1-02）。
     func ownershipNow() -> RequestOwnership {
         client.currentOwnership(credentialsReadable: source.credentialsReadableNow)
@@ -132,6 +139,12 @@ final class AppNetwork {
             done(outcome.hasCredentials)
             guard outcome.hasCredentials, epoch == client.invalidationTicket else { return }
             onRegisteredForVersionCheck?()
+            if outcome == .registered {
+                startupConfig?.store.deviceRegistered { [weak self] in
+                    guard let self else { return false }
+                    return epoch == client.invalidationTicket && source.privacy?.routerPrivacy == .consented
+                }
+            }
             guard let consent else { return }
             await reportFirstConsent(consent)
         }

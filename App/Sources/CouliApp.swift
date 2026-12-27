@@ -37,7 +37,7 @@ struct CouliApp: App {
         // 在 attach 之前它不发任何请求。
         let network = Self.makeNetwork()
         // 配置存储（APP-03b）：LKG 清理项要在启动对账（创建 EnvironmentStore）之前登记进切换环境的注册表。
-        let config = AppConfig(client: network.client)
+        let config = network.makeStartupConfig()
         // 埋点队列的清理器先登记（直接删队列文件），再重试上次没清干净的撤回清理（清干净之前任何模块不得读取会话凭据），
         // 最后创建 EnvironmentStore 做启动对账：覆盖安装换了环境时旧队列也被清掉（APP-03b 共性 23）。
         let (trackerCleaner, environment) = Self.reconcileLaunch()

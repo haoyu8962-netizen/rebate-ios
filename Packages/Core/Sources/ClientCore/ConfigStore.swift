@@ -1,25 +1,5 @@
 import Foundation
 
-/// 一次 `/v1/config` 拉取的结果（fetcher 回调给 ConfigStore）。
-public struct ConfigReply: Sendable, Equatable {
-    public static let ok = "ok"
-    public static let notModified = "not_modified"
-    public static let failure = "failure"
-
-    /// ok / not_modified / failure。
-    public let kindRaw: String
-    /// ok 时的 data（JSON 对象文本）。
-    public let bodyJson: String?
-    /// 响应头 ETag（原样，不拆引号或 W/ 前缀）。
-    public let etag: String?
-
-    public init(kindRaw: String, bodyJson: String?, etag: String?) {
-        self.kindRaw = kindRaw
-        self.bodyJson = bodyJson
-        self.etag = etag
-    }
-}
-
 /// 配置存储（03 §4.3）：启动先读 LKG 文件，再后台拉 `/v1/config`；拉取失败继续用 LKG；没有 LKG 用包内默认配置。
 ///
 /// - 冷启动：同步读 LKG 文件（最近一次成功的响应），立即可读；随后发起后台拉取（不带 If-None-Match）。
@@ -67,6 +47,7 @@ public final class ConfigStore {
     private var appliedId: UInt64 = 0
     /// `requestFresh` 时有拉取在途：在途的这次结算后再发一次（在途的那次是此刻之前发出的，结果不能当作更新的配置）。
     private var pendingFresh = false
+    private var registration = RegistrationConfigRefresh()
     /// 切换环境时 +1：之前发出的拉取结果丢弃。
     private var generation: UInt64 = 0
     private var observers: [UUID: (ConfigStore) -> Void] = [:]
@@ -224,6 +205,13 @@ public final class ConfigStore {
         fetch(ifNoneMatch: nil)
     }
 
+    /// 仅接收真实新注册，已有本机凭证不代表当前连通。和已有的显式刷新合并，仍按原流程核验配置。
+    public func deviceRegistered(isCurrent: @escaping () -> Bool) {
+        if registration.registered(inFlight: inFlight != nil, isCurrent: isCurrent) {
+            fetch(ifNoneMatch: conditionalEtag)
+        }
+    }
+
     /// 回前台：带 ETag 拉取（在途时不再发）。
     public func onForeground() {
         refreshFreshness()
@@ -243,6 +231,7 @@ public final class ConfigStore {
     /// 切换环境：删 LKG 文件，丢掉当前配置与 LKG（回到包内默认），在途拉取的结果丢弃。删除失败抛错（清理器据此阻断）。
     public func clearForEnvironmentSwitch() throws {
         generation &+= 1
+        registration = RegistrationConfigRefresh()
         inFlight = nil
         pendingFresh = false
         appliedId = 0
@@ -329,9 +318,10 @@ private extension ConfigStore {
             return
         }
         inFlight = nil
+        let retryInterrupted = registration.settled(reply)
         apply(reply, id: id, sentEtag: sentEtag)
         refreshFreshness()
-        if pendingFresh {
+        if pendingFresh || retryInterrupted {
             pendingFresh = false
             fetch(ifNoneMatch: conditionalEtag)
         }
