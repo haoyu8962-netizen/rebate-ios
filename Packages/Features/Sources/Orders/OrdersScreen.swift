@@ -30,6 +30,7 @@ public struct OrdersScreen: View {
     @State var restoreSettle: OrderRestoreSettle?
     @AccessibilityFocusState var platformFocused: Bool
     @AccessibilityFocusState var monthFocused: Bool
+    @State private var restoreFilter: OrderFilterSheet?
     @FocusState var searchFocused: Bool
     /// 用户点开了搜索框（新稿没有常驻搜索框；有搜索词时另外一直展开，见 `searchShown`）。
     @State var searchOpen = false
@@ -141,14 +142,26 @@ public struct OrdersScreen: View {
             toast = value.couli(texts)
             controller.consumeToast()
         }
-        .couliSheet(
-            isPresented: config.sheet == .platform, dismissOnScrim: { config.sheet = nil },
-            restoreFocusTo: $platformFocused, sheet: { platformSheet }
-        )
-        .couliSheet(
-            isPresented: config.sheet == .month, dismissOnScrim: { config.sheet = nil }, restoreFocusTo: $monthFocused,
-            sheet: { monthSheet }
-        )
+        .sheet(item: config.filterSheet, onDismiss: restoreFilterFocus) { request in
+            OrderFilterContent(config: config, controller: controller, request: request)
+                .environment(\.dynamicTypeSize, dynamicTypeSize)
+                .onAppear { restoreFilter = request.kind }
+        }
+        .onChange(of: snapshot.query.round) { round in
+            if let request = config.filterPresentation, request.round != round {
+                config.closeFilter(request)
+            }
+        }
+    }
+
+    private func restoreFilterFocus() {
+        guard config.sheet == nil, config.pageCheck() != .stale else { return }
+        if restoreFilter == .platform {
+            platformFocused = true
+        } else if restoreFilter == .month {
+            monthFocused = true
+        }
+        restoreFilter = nil
     }
 }
 

@@ -126,8 +126,6 @@ enum OrderLayout {
     /// 大屏（最小宽度 ≥ 600）内容限宽居中（APP-05a 第 17 条）。
     static let maxContentWidth: CGFloat = 600
     static let imageSize: CGFloat = 64
-    /// 半屏选项区高度上限：屏高的 45%（一次定下的常量）。
-    @MainActor static let sheetOptionsMaxHeight = (UIScreen.main.bounds.height * 0.45).rounded()
 }
 
 /// 商品图：image_url 加载中、为 null 或失败时露出占位底（APP-06a 第 22 条）；装饰，读屏不读。无图时占位写「商品图」；

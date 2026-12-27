@@ -300,3 +300,32 @@ final class OrderListVisualUITests: XCTestCase, OrderVisualUITest {
         }
     }
 }
+
+extension OrderListVisualUITests {
+    /// 关闭和系统下滑都不提交条件，重开后仍能选平台。
+    func testFilterDismissalsDoNotSubmit() throws {
+        let app = try launchOrders(list: list(), expect: "A")
+        try requireLog(app)
+        let start = requests(app).filter { !$0.contains("cursor=") }
+        let close = node(app, "orders.filter.close")
+        let option = node(app, "orders.option.all")
+        node(app, "orders.filter.month").tap()
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        close.tap()
+        let gone = NSPredicate(format: "exists == false")
+        let closed = XCTNSPredicateExpectation(predicate: gone, object: close)
+        XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 5), .completed)
+        node(app, "orders.filter.platform").tap()
+        XCTAssertTrue(option.waitForExistence(timeout: 5))
+        let top = close.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let bottom = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.96))
+        top.press(forDuration: 0.1, thenDragTo: bottom, withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(UIWait.until("下滑关闭平台筛选", ceiling: 6) {
+            !option.exists && node(app, "orders.filter.platform").isHittable
+        })
+        XCTAssertEqual(requests(app).filter { !$0.contains("cursor=") }, start)
+        node(app, "orders.filter.platform").tap()
+        XCTAssertTrue(node(app, "orders.option.pdd").waitForExistence(timeout: 5))
+        close.tap()
+    }
+}

@@ -131,6 +131,52 @@ final class OrderReviewR3bTests: XCTestCase {
         XCTAssertNil(cache.readList(account: "user-b", scope: OrderQuery.selfScope), "不写进新账号的缓存")
     }
 
+    func testFilterReopeningIgnoresOldSelectionAndDismissal() async throws {
+        let (page, _) = await loadedList()
+        let before = OrdersStub.requests.count
+        page.sheet = .platform
+        let oldSheet = page.filterSheet
+        let first = try XCTUnwrap(oldSheet.wrappedValue)
+        page.closeFilter(first)
+        page.sheet = .platform
+        let current = try XCTUnwrap(page.filterPresentation)
+        XCTAssertNotEqual(current, first)
+        page.selectFilter("pdd", in: first)
+        page.closeFilter(first)
+        oldSheet.wrappedValue = nil
+        XCTAssertEqual(page.filterPresentation, current)
+        XCTAssertNil(page.controller.snapshot.query.platform)
+        XCTAssertEqual(OrdersStub.requests.count, before)
+        page.selectFilter("taobao", in: current)
+        page.selectFilter("pdd", in: current)
+        XCTAssertEqual(page.controller.snapshot.query.platform, "taobao")
+        XCTAssertNil(page.sheet)
+        await eventually { OrdersStub.requests.count == before + 1 }
+        XCTAssertEqual(OrdersStub.requests.count, before + 1)
+    }
+
+    func testFilterRejectsOutdatedQueryAndSession() async throws {
+        let (page, _) = await loadedList()
+        page.sheet = .month
+        let previous = try XCTUnwrap(page.filterPresentation)
+        XCTAssertTrue(page.controller.setPlatform("pdd"))
+        page.selectFilter("2026-08", in: previous)
+        XCTAssertNil(page.controller.snapshot.query.month)
+        await eventually { page.controller.snapshot.phase == .content }
+        page.sheet = .month
+        let current = try XCTUnwrap(page.filterPresentation)
+        let before = OrdersStub.requests.count
+        env.account = "user-b"
+        page.selectFilter("2026-08", in: current)
+        XCTAssertNil(page.controller.snapshot.query.month)
+        page.invalidate()
+        XCTAssertNil(page.sheet)
+        page.sheet = .platform
+        XCTAssertNil(page.sheet)
+        await settle()
+        XCTAssertEqual(OrdersStub.requests.count, before)
+    }
+
     // MARK: - RC-03
 
     private func legacyRecord() throws -> Data {

@@ -229,12 +229,16 @@ final class OrderListVisualLayoutTests: OrderVisualTestCase {
         page.orders.listConfig?.sheet = .platform
         _ = await page.stable { host, _ in host.probes["orders.sheet.option.taobao"] != nil }
         XCTAssertNil(host?.probes["orders.sheet.option.all.icon"], "全部平台没有图标")
+        let window = try XCTUnwrap(page.window)
+        let sheet = try XCTUnwrap(window.rootViewController?.presentedViewController?.view)
         for platform in OrderPlatformOptions.platforms {
             let row = try rect("orders.sheet.option.\(platform)")
             XCTAssertGreaterThanOrEqual(row.height, 43.5, "\(platform) 行高 ≥ 44")
             let icon = try rect("orders.sheet.option.\(platform).icon")
-            assertNear(icon.width, 20, 0.5, "\(platform) 图标 20")
-            assertNear(icon.height, 20, 0.5, "\(platform) 图标 20")
+            // iOS 26 统一缩放浮动半屏，20 点图标按半屏坐标核对。行的命中区仍须在窗口内实测 ≥ 44。
+            let local = sheet.convert(icon, from: window)
+            assertNear(local.width, 20, 0.5, "\(platform) 图标 20")
+            assertNear(local.height, 20, 0.5, "\(platform) 图标 20")
             assertInside(icon, row, "\(platform) 图标在行内")
         }
     }
