@@ -331,3 +331,36 @@ extension AgentScreenTests {
         }
     }
 }
+
+extension AgentScreenTests {
+    /// #24 test-change：使用和实际装配一致的系统粘贴控件，不能把「查余额」半截留在普通字号屏幕外。
+    func testAllShortcutsAndSystemPasteFitAtStandardText() async throws {
+        let chat = await openedChat { _ in nil }
+        var taps: [String] = []
+        var shortcuts = actions { taps.append($0) }
+        shortcuts.paste = AnyView(AgentPasteControl(enabled: true) { nil })
+        for width: CGFloat in [375, 390, 402, 440, 768] {
+            let page = await mount(chat, shortcuts, width: width)
+            let entries = A11yTree.elements(page.root)
+            let identifiers = ["agent.chip.orders", "agent.chip.help", "agent.chip.wallet"]
+            let buttons = try identifiers.map { id in
+                try XCTUnwrap(entries.first { $0.id == id }, "\(width) \(id) " + A11yTree.dump(entries))
+            }
+            var edge: CGFloat = 0
+            for button in buttons {
+                XCTAssertTrue(button.isButton)
+                XCTAssertGreaterThanOrEqual(button.frame.minX, edge)
+                XCTAssertGreaterThanOrEqual(button.frame.width, CouliHitTarget.minimum - 0.5)
+                XCTAssertGreaterThanOrEqual(button.frame.height, CouliHitTarget.minimum - 0.5)
+                XCTAssertLessThanOrEqual(button.frame.maxX, width, "\(width) \(button.id) \(button.frame)")
+                edge = button.frame.maxX
+            }
+            XCTAssertTrue(A11yTree.activate(buttons[2]))
+            await page.pump(0.1)
+            page.close()
+            canvas = nil
+        }
+        XCTAssertEqual(taps, Array(repeating: "wallet", count: 5))
+        XCTAssertTrue(chat.messages.isEmpty)
+    }
+}
