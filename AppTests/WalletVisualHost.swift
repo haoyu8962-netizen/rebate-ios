@@ -110,6 +110,7 @@ final class WalletVisualHost {
         }
         // 挂在 App 宿主的窗口场景上（不挂场景的独立 UIWindow 里 SwiftUI 不提交新一帧，APP-06v 宿主问题 1）
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        WalletNavigationCanvas.prepare(in: scene)
         let frame = scene.map { UIWindow(windowScene: $0) } ?? UIWindow()
         frame.frame = CGRect(x: 0, y: 0, width: canvas.width, height: canvas.height)
         frame.overrideUserInterfaceStyle = canvas.dark ? .dark : .light
@@ -202,6 +203,26 @@ final class WalletVisualHost {
 struct WalletNavigationCanvas: View {
     let content: AnyView
     let size: DynamicTypeSize
+
+    private static var prepared = false
+
+    /// #24 test-change 保持先以默认字号进系统导航、再进指定字号的顺序。iOS 26 在同一进程复用首个原生返回图标。
+    static func prepare(in scene: UIWindowScene?) {
+        guard !prepared, let scene else { return }
+        prepared = true
+        let root = WalletNavigationCanvas(
+            content: AnyView(Color.clear.couliInlineTitle("").toolbar(.visible, for: .navigationBar)),
+            size: .large
+        )
+        let host = UIHostingController(rootView: root)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = host
+        window.isHidden = false
+        window.layoutIfNeeded()
+        host.view.layoutIfNeeded()
+        window.isHidden = true
+        window.rootViewController = nil
+    }
 
     static func navigationBarFrame(in window: UIWindow?) -> CGRect? {
         guard let window else { return nil }

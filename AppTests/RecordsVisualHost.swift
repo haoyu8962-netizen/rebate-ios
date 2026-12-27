@@ -87,6 +87,7 @@ final class RecordsVisualHost {
             host.safeAreaRegions = []
         }
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        WalletNavigationCanvas.prepare(in: scene)
         let frame = scene.map { UIWindow(windowScene: $0) } ?? UIWindow()
         frame.frame = CGRect(x: 0, y: 0, width: canvas.width, height: canvas.height)
         frame.overrideUserInterfaceStyle = canvas.dark ? .dark : .light
