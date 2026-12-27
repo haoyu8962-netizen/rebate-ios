@@ -102,9 +102,9 @@ struct RootView: View {
             .modifier(PrivacyRenewalOverlay(renewal: privacy.renewal))
     }
 
-    /// 隐私弹窗显示条件（R1-01，判定见 `AppRouting.privacyDialogVisible`）；读发布值，界面随之刷新。
+    /// 与启动协调、强更及基本模式共用同一显示判断。RootView 已订阅隐私与导航栈的变化。
     private var privacyDialogShown: Bool {
-        AppRouting.privacyDialogVisible(isPrompting: privacy.isPrompting, path: router.path)
+        routing.showsPrivacyDialog
     }
 
     /// 可关闭更新提示（MainUpdatePrompt）：已同意隐私政策、停在 Tab 外壳（导航栈为空）、没有首启弹窗时才弹。

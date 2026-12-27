@@ -357,14 +357,14 @@ final class AppRouting {
 extension AppRouting {
     // MARK: - 隐私弹窗与强更页的叠放
 
-    /// 隐私弹窗（首启弹窗、二次说明、补同意）此刻显示：在 Tab 外壳上（导航栈为空），或叠在强更页上（栈顶是 ForceUpdate，
-    /// R1-01：基本模式下从强更页进需要同意的入口时弹补同意）。从弹窗里的协议链接推入的 Agreement 盖住时先让出，读完返回再出现。
+    /// 首次提示与强更页沿用原入口。基本模式也允许在当前只读页请求完整功能。
+    /// 读协议时弹窗让出导航栈，返回后仍显示原阶段，不能为了展示弹窗先丢掉发起页。
     var showsPrivacyDialog: Bool {
-        Self.privacyDialogVisible(isPrompting: privacy.isPrompting, path: router.path)
-    }
-
-    static func privacyDialogVisible(isPrompting: Bool, path: [RouteDestination]) -> Bool {
-        isPrompting && (path.isEmpty || path.last?.route == RoutePolicy.forceUpdate)
+        guard privacy.isPrompting else { return false }
+        guard let route = router.path.last?.route else { return router.path.isEmpty }
+        let basicPage = RoutePolicy.basicModeRoutes.contains(route)
+            && !RoutePolicy.privacyUndecidedReadableRoutes.contains(route)
+        return route == RoutePolicy.forceUpdate || (privacy.routerPrivacy == .basicMode && basicPage)
     }
 
     /// 隐私弹窗里的协议链接（F-ALL-06）：强更状态下按强更来源打开 Agreement，否则照常 App 内打开。

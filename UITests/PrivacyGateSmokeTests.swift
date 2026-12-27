@@ -73,6 +73,53 @@ final class PrivacyGateSmokeTests: XCTestCase {
         XCTAssertTrue(placeholder.waitForExistence(timeout: 10))
     }
 
+    func testBasicPrivacyCenterReopensPolicyAndStillDisagreeReturnsToBasic() {
+        let app = launch(["-CouliPrivacyPreset", "basic", "-CouliFakeLoginServer", "-CouliUpdateReset", "1"])
+        let notice = app.descendants(matching: .any)["basic.notice"]
+        XCTAssertTrue(notice.waitForExistence(timeout: 30))
+        app.buttons["basic.settings"].tap()
+        let center = app.buttons["settings.row.privacy_center"]
+        XCTAssertTrue(center.waitForExistence(timeout: 12))
+        center.tap()
+        let enable = app.buttons["privacy.enableFull"]
+        XCTAssertTrue(enable.waitForExistence(timeout: 10))
+        enable.tap()
+        let first = app.staticTexts["个人信息保护提示"]
+        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        save(app, "PrivacyCenter-reconsider")
+        app.descendants(matching: .any)["privacy.link.privacy"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["agreement.offline.privacy"].waitForExistence(timeout: 10))
+        XCTAssertFalse(first.exists)
+        app.navigationBars["隐私政策"].buttons.firstMatch.tap()
+        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        app.buttons["不同意"].tap()
+        XCTAssertTrue(app.buttons["仍不同意"].waitForExistence(timeout: 10))
+        app.buttons["仍不同意"].tap()
+        XCTAssertTrue(notice.waitForExistence(timeout: 12))
+        XCTAssertFalse(first.exists)
+        XCTAssertFalse(elementOfLogin(in: app).exists)
+    }
+
+    func testBasicSettingsCanEnableFullModeWithoutLogin() {
+        let app = launch(["-CouliPrivacyPreset", "basic", "-CouliFakeLoginServer", "-CouliUpdateReset", "1"])
+        XCTAssertTrue(app.buttons["basic.settings"].waitForExistence(timeout: 30))
+        app.buttons["basic.settings"].tap()
+        let enable = app.buttons["settings.enableFull"]
+        XCTAssertTrue(enable.waitForExistence(timeout: 10))
+        enable.tap()
+        let first = app.staticTexts["个人信息保护提示"]
+        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        app.buttons["同意"].tap()
+        XCTAssertTrue(first.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(enable.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["settings.row.clear_cache"].waitForExistence(timeout: 10))
+        XCTAssertFalse(elementOfLogin(in: app).exists)
+    }
+
+    private func elementOfLogin(in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)["login.page"].firstMatch
+    }
+
     func testAgreementLinkOpensThroughRouterAndDialogComesBack() {
         let app = launch(["-CouliPrivacyPreset", "reset"])
         XCTAssertTrue(app.staticTexts["个人信息保护提示"].waitForExistence(timeout: 30))

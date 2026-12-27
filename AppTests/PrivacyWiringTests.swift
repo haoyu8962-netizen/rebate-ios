@@ -135,6 +135,61 @@ final class AppRoutingPrivacyTests: XCTestCase {
         XCTAssertTrue(routing.router.path.isEmpty, "之后同意不自动打开被拒的目标")
     }
 
+    func testFullAccessFromSettingsAndCenterYieldsOnlyToOpenedPolicy() {
+        let routing = makeRouting(basicStore())
+        routing.shellAppeared()
+        for page in ["Settings", "PrivacyCenter"] {
+            routing.router.open(RouteRequest(route: page, from: .inApp))
+            XCTAssertEqual(routing.router.path.last?.route, page)
+        }
+        let origin = routing.router.path
+        XCTAssertFalse(routing.showsPrivacyDialog)
+        routing.privacy.requestFullFunction()
+        XCTAssertTrue(routing.showsPrivacyDialog)
+        XCTAssertEqual(routing.router.path, origin)
+        routing.openAgreementFromPrivacyDialog(type: "privacy")
+        XCTAssertEqual(routing.router.path.last?.route, "Agreement")
+        XCTAssertFalse(routing.showsPrivacyDialog)
+        guard routing.router.path.last?.route == "Agreement" else { return }
+        routing.router.path.removeLast()
+        XCTAssertTrue(routing.showsPrivacyDialog)
+        routing.privacy.disagree()
+        XCTAssertTrue(routing.showsPrivacyDialog, "仍须能看到第二次说明")
+        XCTAssertEqual(routing.router.path, origin)
+        routing.privacy.stillDisagree()
+        XCTAssertEqual(routing.privacy.state.decision, .basicMode)
+        XCTAssertFalse(routing.showsPrivacyDialog)
+        XCTAssertTrue(routing.router.path.isEmpty)
+        XCTAssertNil(UserDefaultsPendingBackend().read())
+    }
+
+    func testBasicModeCanRequestConsentFromEachEligiblePage() {
+        let routing = makeRouting(basicStore())
+        let destinations = ["Settings", "PrivacyCenter", "Search", "ProductDetail", "Help", "About"]
+        routing.privacy.requestFullFunction()
+        for route in destinations {
+            routing.router.path = [RouteDestination(route: route, readonly: true)]
+            XCTAssertTrue(routing.showsPrivacyDialog, route)
+        }
+        for route in ["Agreement", "Login", "Withdraw"] {
+            routing.router.path = [RouteDestination(route: route)]
+            XCTAssertFalse(routing.showsPrivacyDialog, route)
+        }
+    }
+
+    func testFullAccessFromSettingsDoesNotStartLoginByItself() {
+        let routing = makeRouting(basicStore())
+        routing.shellAppeared()
+        routing.router.open(RouteRequest(route: "Settings", from: .inApp))
+        routing.privacy.requestFullFunction()
+        XCTAssertTrue(routing.showsPrivacyDialog)
+        routing.privacy.agree()
+        XCTAssertFalse(routing.showsPrivacyDialog)
+        XCTAssertEqual(routing.privacy.state.decision, .consented)
+        XCTAssertFalse(routing.router.path.contains { $0.route == RoutePolicy.login })
+        XCTAssertNil(UserDefaultsPendingBackend().read())
+    }
+
     func testBasicModeHomeTabIsReadonly() {
         let routing = makeRouting(basicStore())
         XCTAssertEqual(routing.selectTab(.home), true)
