@@ -15,8 +15,8 @@ final class ShareImageFlowTests: XCTestCase, TradeUITest {
 
     private var didLaunch = false
 
-    private func editor() -> XCUIApplication {
-        let app = launch(["-CouliRouteAvailable", "ProductShare", "-CouliFakeTipsRead"])
+    private func editor(_ extra: [String] = []) -> XCUIApplication {
+        let app = launch(["-CouliRouteAvailable", "ProductShare", "-CouliFakeTipsRead"] + extra)
         didLaunch = true
         product(app, "tb:t-ok")
         let share = element(app, "product.share")
@@ -43,6 +43,43 @@ final class ShareImageFlowTests: XCTestCase, TradeUITest {
         element(app, "share.preview.select").tap()
         element(app, "share.preview.close").tap()
         UIWait.until("返回保留大图选择", ceiling: 5) { save.exists && save.isEnabled }
+    }
+
+    func testPermissionAppearsOnceOnPreviewAndThenInEditor() {
+        let app = editor(["-CouliFakeShare", "photoPrompt"])
+        element(app, "share.tile.0").tap()
+        let single = element(app, "share.preview.save")
+        XCTAssertTrue(single.waitForExistence(timeout: 6))
+        single.tap()
+        let prompt = app.alerts["用于把商品海报、邀请海报保存到你的相册"]
+        XCTAssertTrue(prompt.waitForExistence(timeout: 8))
+        XCTAssertEqual(app.alerts.count, 1)
+        XCTAssertEqual(prompt.buttons.count, 1)
+        save(app, "share-permission-preview")
+        prompt.buttons["继续"].tap()
+        UIWait.until("用途说明只出现一次", ceiling: 5) { !app.alerts.firstMatch.exists && single.isEnabled }
+        XCTAssertTrue(app.staticTexts["图片保存失败，请稍后重试"].waitForExistence(timeout: 5))
+        save(app, "share-permission-unavailable")
+        single.tap()
+        cancelGuide(app, name: "share-settings-preview")
+        element(app, "share.preview.close").tap()
+        let batch = element(app, "share.save")
+        UIWait.until("没有遗留弹窗", ceiling: 5) { batch.isHittable && batch.isEnabled }
+        batch.tap()
+        cancelGuide(app, name: "share-settings-editor")
+        XCTAssertTrue(batch.isEnabled)
+    }
+
+    private func cancelGuide(_ app: XCUIApplication, name: String) {
+        let guide = app.alerts["没有相册权限，无法保存图片。可以在系统设置中开启"]
+        XCTAssertTrue(guide.waitForExistence(timeout: 8))
+        XCTAssertEqual(app.alerts.count, 1)
+        XCTAssertEqual(guide.buttons.count, 2)
+        XCTAssertTrue(guide.buttons["去设置"].isHittable)
+        XCTAssertFalse(app.staticTexts["图片保存失败，请稍后重试"].exists)
+        save(app, name)
+        guide.buttons["取消"].tap()
+        UIWait.until("取消后关闭设置引导", ceiling: 5) { !app.alerts.firstMatch.exists }
     }
 
     func testSimulatorSaveOneThenTwoDeduplicatesAcrossPreview() throws {

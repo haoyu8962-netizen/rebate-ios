@@ -41,11 +41,29 @@ struct ProductShareSave: View {
         guard enabled else { return }
         let images = selected.compactMap(store.data)
         guard images.count == selected.count else { return }
+        config.toast = nil
         album.start(images, single: preview != nil, isCurrent: { [weak controller] in
             controller?.sessionCurrent == true
         }, notify: { [weak config] key, args in
             guard let config else { return }
-            config.toast = CouliToastMessage(config.texts.format(key, args))
+            config.toast = Self.feedback(
+                key,
+                message: config.texts.format(key, args),
+                guide: config.showingPhotoGuide()
+            )
         })
+    }
+
+    static func feedback(_ key: String, message: String, guide: Bool) -> CouliToastMessage? {
+        switch key {
+        case "share.saved":
+            CouliToastMessage(message, icon: .success)
+        case "share.save_images.failed":
+            guide ? nil : CouliToastMessage(message, icon: .warning)
+        case "share.save_images.partial":
+            CouliToastMessage(message, icon: .warning)
+        default:
+            CouliToastMessage(message, icon: .info)
+        }
     }
 }

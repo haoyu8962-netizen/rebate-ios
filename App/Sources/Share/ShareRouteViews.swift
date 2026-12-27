@@ -23,18 +23,7 @@ private struct ProductShareRouteContent: View {
     }
 
     var body: some View {
-        ProductShareScreen(config: config, previewModifier: SharePreviewPermissions())
+        ProductShareScreen(config: config, previewModifier: PermissionAlerts(inPreview: true))
             .couliToast($config.toast)
-    }
-}
-
-/// 大图是独立的全屏展示层。复用全局权限状态和说明，避免对话框出现在预览背后。
-private struct SharePreviewPermissions: ViewModifier {
-    @EnvironmentObject private var permissions: AppPermissions
-
-    func body(content: Content) -> some View {
-        content
-            .couliDialog(isPresented: permissions.rationale != nil) { permissions.rationaleDialog }
-            .couliDialog(isPresented: permissions.settingsGuide != nil) { permissions.settingsGuideDialog }
     }
 }

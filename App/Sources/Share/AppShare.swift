@@ -146,6 +146,7 @@ final class AppShare {
         bindAvailability(controller, destination: destination, product: product, owner: original?.owner)
         let page = ProductSharePageConfig(controller: controller, texts: texts, product: product)
         let router = router
+        page.showingPhotoGuide = { [weak web] in web?.permissions.settingsGuide != nil }
         page.onBack = { router.close(destination) }
         page.onAuthorize = { [weak controller] _ in
             guard controller?.sessionCurrent == true, router.path.last?.id == destination.id else { return }

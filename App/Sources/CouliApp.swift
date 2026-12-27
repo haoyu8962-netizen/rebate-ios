@@ -68,7 +68,7 @@ struct CouliApp: App {
         _privacy = StateObject(wrappedValue: privacy)
         _update = StateObject(wrappedValue: update)
         _config = StateObject(wrappedValue: config)
-        let permissions = AppPermissions()
+        let permissions = AppPermissions.make()
         // 两类 WebView 容器与 JSBridge（APP-04）：创建即把「作废在途桥调用」登记进撤回同意、切换环境两个注册表的第一位。
         let web = AppWeb(
             config: config, network: network, routing: routing, privacy: privacy, update: update,

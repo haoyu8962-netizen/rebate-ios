@@ -76,6 +76,8 @@ public final class ProductSharePageConfig: ObservableObject {
     public let product: [String: Any]?
     /// 页顶轻提示（已复制）。
     @Published public var toast: CouliToastMessage?
+    /// 权限被系统拒绝且已有设置引导时，不再叠一条通用保存失败。
+    public var showingPhotoGuide: () -> Bool = { false }
     /// 【知道了】【取消】：离开本页（回到详情）。
     public var onBack: () -> Void = {}
     /// 30101 / 30111【去授权】：打开授权（App 接授权管理页）；回来后本页【重试】是新请求。

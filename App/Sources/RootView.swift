@@ -18,7 +18,6 @@ struct RootView: View {
     @EnvironmentObject private var router: Router
     @EnvironmentObject private var privacy: PrivacyController
     @EnvironmentObject private var update: AppUpdate
-    @EnvironmentObject private var permissions: AppPermissions
     @EnvironmentObject private var login: AppLogin
     @EnvironmentObject private var search: AppSearch
     @EnvironmentObject private var clipboard: AppClipboard
@@ -102,12 +101,7 @@ struct RootView: View {
                     onGo: update.promptGoStore
                 ).dialog
             }
-            .couliDialog(isPresented: permissions.rationale != nil) {
-                permissions.rationaleDialog
-            }
-            .couliDialog(isPresented: permissions.settingsGuide != nil) {
-                permissions.settingsGuideDialog
-            }
+            .modifier(PermissionAlerts())
             .couliToast($update.toast)
             .couliToast($login.toast)
             // 剪贴板 parse 的多卡弹层（APP-07 G09）：盖在发起页上，发起页离开即消失

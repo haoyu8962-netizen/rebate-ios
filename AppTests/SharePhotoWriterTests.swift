@@ -108,7 +108,7 @@ final class SharePhotoWriterTests: XCTestCase {
         XCTAssertNil(permissions.rationale)
     }
 
-    func testOnlyContinueAllowsSingleSystemRequest() async {
+    func testOnlyContinueAllowsSingleSystemRequest() async throws {
         let permissions = AppPermissions(status: { _ in PermissionStatusRaw.notAsked }, systemRequest: { name in
             XCTAssertEqual(name, "photos")
             self.asks += 1
@@ -120,8 +120,9 @@ final class SharePhotoWriterTests: XCTestCase {
         }
         XCTAssertEqual(permissions.rationale?.purposeKey, "perm.photos.purpose")
         XCTAssertEqual(asks, 0)
-        permissions.continueFromRationale()
-        permissions.continueFromRationale()
+        let id = try XCTUnwrap(permissions.rationale?.id)
+        permissions.continueFromRationale(id)
+        permissions.continueFromRationale(id)
         let result = await task.value
         XCTAssertTrue(result.granted)
         XCTAssertEqual(asks, 1)
