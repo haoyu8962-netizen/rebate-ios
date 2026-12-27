@@ -84,7 +84,7 @@ public final class LoginViewModel: ObservableObject {
     public init(config: LoginPageConfig) {
         self.config = config
         let service = config.service
-        pageOwner = service.attemptOwner
+        pageOwner = service.beginPageAttempt()
         agreement = AgreementState(clock: { MainActor.assumeIsolated { service.now } })
         now = service.now
         if !config.restricted {
@@ -191,20 +191,18 @@ public final class LoginViewModel: ObservableObject {
     /// 页面消失（兜底）：停计时、作废本次尝试。确定出栈的同步出口在 RouterLoginHost.watchLoginPage（共性 9）。
     public func disappeared() {
         dialogID += 1
+        // 同一页从协议返回仍可编辑。保留这次离开后的归属，期间出栈或建了新页就会失效。
+        renewAttempt()
         presented = false
         invalidateInput()
         ticker?.cancel()
         ticker = nil
-        if pageOwner.isValid {
-            service.invalidateAttempt()
-        }
     }
 
     /// 页面内换号、返回或取消时，只有当前页面能作废旧操作并继续响应下一次点击。
     private func renewAttempt() {
         guard acceptingInput else { return }
-        service.invalidateAttempt()
-        pageOwner = service.attemptOwner
+        pageOwner = service.beginPageAttempt()
     }
 
     // MARK: - 输入
@@ -350,11 +348,8 @@ public extension LoginViewModel {
 
     /// 页面出现（含从协议页等返回）：立即按当前时钟与截止时间重算倒计时与限流状态；还有没走完的就重启计时（共性 20）。
     func appeared() {
-        if !presented {
-            pageOwner = service.attemptOwner
-            presented = true
-        }
-        guard acceptingInput else { return }
+        guard pageOwner.isValid else { return }
+        presented = true
         now = service.now
         // 离开期间走完的限流不补播（D10-2767）。
         limitTracked = sendRateLimited

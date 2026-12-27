@@ -26,6 +26,17 @@ public final class LoginService {
     let clock: () -> Int64
     public internal(set) var deadlines = SmsSendDeadlines()
     var owner = AttemptOwner()
+    /// 跟踪已由一个登录页占用的尝试。Route 出栈已换过 owner 时，无须在下一页初始化时再取消一次。
+    private weak var pageAttempt: AttemptOwner?
+
+    func beginPageAttempt() -> AttemptOwner {
+        if pageAttempt === owner {
+            invalidateAttempt()
+        }
+        pageAttempt = owner
+        return owner
+    }
+
     weak var activeCarrier: CarrierLoginSession?
     private var tasks: [UUID: () -> Void] = [:]
     private var sending = false
