@@ -130,13 +130,13 @@ extension HomeVisualUITestCase {
         return last
     }
 
-    /// #24 test-change：手势长度会改变 iOS 26 的标签栏上缘材质。停在同一像素后再走一遍定长手势，
+    /// #24 test-change：iOS 26 会根据最后滚动方向改变标签栏上缘的明暗。先向下拉，再向上推回同一像素，
     /// 保持标签栏展开、命中和像素校验，不增加遮挡范围，不修改基准图。
     func alignWithFixedApproach(_ id: String) throws {
         try alignForSnapshot(id, tolerance: Self.samePixel)
         let target = element(id)
-        let moved = backOff(target, by: Self.minimumDrag * 2, bottom: false)
-        XCTAssertGreaterThanOrEqual(moved, Self.minimumDrag, "必须从首卡上方重新对齐")
+        let moved = backOff(target, by: -Self.minimumDrag * 2, bottom: false)
+        XCTAssertLessThanOrEqual(moved, -Self.minimumDrag, "首卡必须先向下移动，再向上对齐")
         try alignForSnapshot(id, tolerance: Self.samePixel)
     }
 
