@@ -127,7 +127,12 @@ final class HomeVisualScreenSnapshotTests: HomeVisualUITestCase {
         let baseline = "testStressAndNoRebateBaselines()"
         for width in [320, 390] {
             try launch(.standard(scene: "stress_" + kind, width: width, category: "accessibilityExtraLarge"))
-            try alignForSnapshot("home.product.\(kind).0", tolerance: Self.samePixel)
+            let target = "home.product.\(kind).0"
+            if width == 320, kind == "feed" {
+                try alignWithFixedApproach(target)
+            } else {
+                try alignForSnapshot(target, tolerance: Self.samePixel)
+            }
             snapshot(name: "stress-\(kind)-w\(width)", maskTabBar: true, testName: baseline)
         }
         // #24 test-change BR-PRICE-08：无返利展开截图仅测合法展示的淘宝礼金卡，保留同屏其他正常商品。

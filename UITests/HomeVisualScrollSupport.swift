@@ -130,6 +130,16 @@ extension HomeVisualUITestCase {
         return last
     }
 
+    /// #24 test-change：手势长度会改变 iOS 26 的标签栏上缘材质。停在同一像素后再走一遍定长手势，
+    /// 保持标签栏展开、命中和像素校验，不增加遮挡范围，不修改基准图。
+    func alignWithFixedApproach(_ id: String) throws {
+        try alignForSnapshot(id, tolerance: Self.samePixel)
+        let target = element(id)
+        let moved = backOff(target, by: Self.minimumDrag * 2, bottom: false)
+        XCTAssertGreaterThanOrEqual(moved, Self.minimumDrag, "必须从首卡上方重新对齐")
+        try alignForSnapshot(id, tolerance: Self.samePixel)
+    }
+
     @discardableResult
     private func scrollList(by delta: CGFloat) -> CGFloat {
         let list = element("home.list")
