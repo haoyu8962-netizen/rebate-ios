@@ -4,6 +4,7 @@ import Clipboard
 import Foundation
 import Login
 import MeCore
+import Router
 import XCTest
 
 extension InviteLinkWiringTests {
@@ -47,6 +48,44 @@ extension InviteLinkWiringTests {
         XCTAssertNotEqual(digest, ClipboardText.sha256(text))
         XCTAssertTrue(app.inviteHistory.recentlyPrompted(digest))
         XCTAssertFalse(app.inviteHistory.stamps().contains { $0.hash.contains("K7M2QX") })
+    }
+
+    func testSearchInvitationSendsOnlyTheConfirmedMembersCodeOnce() async throws {
+        script.ok("POST /v1/me/inviter", "{}")
+        let fixture = try await eligibleMember()
+        let app = clipboard(fixture)
+        let search = RouteDestination(route: AppClipboard.searchRoute)
+        fixture.router.path = [search]
+        app.submitSearchText("好友邀请码 K7M2QX 欢迎加入", origin: search.id.uuidString, source: .searchField)
+        let prompt = try XCTUnwrap(app.result)
+        guard case let .inviteConfirm(code) = prompt.kind else { return XCTFail("只应显示邀请确认") }
+        XCTAssertEqual(code, "K7M2QX")
+        XCTAssertTrue(requests("POST", "/v1/me/inviter").isEmpty)
+        XCTAssertFalse(fixture.me.inviteBound)
+        app.confirmInvite(prompt.id)
+        app.confirmInvite(prompt.id)
+        await waitUntil("搜索邀请确认后没有完成绑定") { fixture.me.inviteBound || app.result != nil }
+        XCTAssertTrue(fixture.me.inviteBound)
+        XCTAssertEqual(fixture.router.path.last?.id, search.id)
+        let sent = requests("POST", "/v1/me/inviter")
+        XCTAssertEqual(sent.count, 1)
+        XCTAssertEqual(sent.first?.json as? [String: String], ["invite_code": "K7M2QX"])
+        XCTAssertTrue(requests("POST", "/v1/inputs/parse").isEmpty)
+    }
+
+    func testSearchInvitationDroppedOnAccountChange() async throws {
+        let fixture = try await eligibleMember()
+        let app = clipboard(fixture)
+        let search = RouteDestination(route: AppClipboard.searchRoute)
+        fixture.router.path = [search]
+        app.submitSearchText("邀请码 K7M2QX", origin: search.id.uuidString, source: .searchField)
+        let id = try XCTUnwrap(app.result?.id)
+        try fixture.switchAccount(to: "user-b")
+        app.confirmInvite(id)
+        await settle()
+        XCTAssertNil(fixture.login.pendingInvite.peek())
+        XCTAssertTrue(requests("POST", "/v1/me/inviter").isEmpty)
+        XCTAssertTrue(requests("POST", "/v1/inputs/parse").isEmpty)
     }
 
     func testIneligibleSelfAndStaleConfirmationNeverSubmit() async throws {

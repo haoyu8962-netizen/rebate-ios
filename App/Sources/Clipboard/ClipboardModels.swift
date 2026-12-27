@@ -34,6 +34,11 @@ struct ParseRetry {
     let upload: String
     let title: String?
     var source: ParseSource = .normal
+
+    /// X-74：搜索请求的每一行都是独立候选。部分命中或重试只返回一件也保留列表上下文。
+    var prefersSheet: Bool {
+        source == .disabledSearch || source == .automatic || (source == .searchField && upload.contains("\n"))
+    }
 }
 
 enum ParseSource {

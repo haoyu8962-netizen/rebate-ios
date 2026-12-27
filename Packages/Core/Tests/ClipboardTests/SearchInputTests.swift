@@ -31,12 +31,43 @@ final class SearchInputTests: XCTestCase {
     func testProductSubmissionStripsUnrelatedTextAndDeduplicatesWithoutChangingOrder() {
         let text = "手机号 13800000000 「全脂牛奶」 " + [second, first, second].joined(separator: "\n")
         XCTAssertEqual(SearchInput.resolve(text, rules: .defaults, shareDomains: []),
-                       .product(upload: second + "\n" + first + "\n全脂牛奶", title: "全脂牛奶"))
+                       .product(upload: second + "\n" + first, title: "全脂牛奶"))
         XCTAssertEqual(
             SearchInput.resolve(token, rules: .defaults, shareDomains: []),
             .product(upload: token, title: nil)
         )
         XCTAssertEqual(SearchInput.resolve("「手机 13800000000」 " + first, rules: .defaults, shareDomains: []),
+                       .product(upload: first, title: nil))
+    }
+
+    // #24 test-change X-74：标题只作本机的搜索提示，不再混入链接请求。
+    func testMaterialIncludesOnlySupportedLinksAndNeverBecomesAnInvitationOrQuery() {
+        let material = "【线报】「全脂牛奶」 明天收货 邀请码 K7M2QX " + token + " https://invalid.test/demo "
+        let valid = material + second + " " + first + " " + second
+        XCTAssertEqual(SearchInput.resolve(valid, rules: .defaults, shareDomains: []),
+                       .product(upload: second + "\n" + first, title: "全脂牛奶"))
+        for text in [material, "线报素材 仅此一句", "线报：收件人 小明", "【线报】" + token] {
+            XCTAssertFalse(SearchInput.isKeyword(text))
+            XCTAssertEqual(SearchInput.resolve(text, rules: .defaults, shareDomains: []), .unrecognized)
+        }
+        let grouped = "购物群\n今日线报：仅限好友 " + first
+        XCTAssertNil(SearchInput.titleHint(grouped))
+        XCTAssertNil(SearchInput.titleHint("【线报】「【线报】同款」 " + first))
+        XCTAssertEqual(SearchInput.resolve(grouped, rules: .defaults, shareDomains: []),
+                       .product(upload: first, title: nil))
+        XCTAssertEqual(SearchInput.resolve("普通面料素材", rules: .defaults, shareDomains: []), .keyword)
+    }
+
+    func testInviteTextAndApprovedLandingRequireExplicitConfirmation() {
+        for text in ["邀请码 Ｋ７ｍ２Ｑｘ", "https://l.couliapp.com/i/K7M2QX"] {
+            XCTAssertFalse(SearchInput.isKeyword(text))
+            XCTAssertEqual(SearchInput.resolve(text, rules: .defaults, shareDomains: ["l.couliapp.com"]),
+                           .invite(code: "K7M2QX"))
+        }
+        XCTAssertEqual(SearchInput.resolve("https://example.invalid/i/K7M2QX", rules: .defaults, shareDomains: []),
+                       .unsupported)
+        XCTAssertEqual(SearchInput.resolve("邀请码 000000", rules: .defaults, shareDomains: []), .unrecognized)
+        XCTAssertEqual(SearchInput.resolve("邀请码 K7M2QX " + first, rules: .defaults, shareDomains: []),
                        .product(upload: first, title: nil))
     }
 

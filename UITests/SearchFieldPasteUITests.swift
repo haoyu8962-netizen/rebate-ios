@@ -91,6 +91,54 @@ final class SearchFieldPasteUITests: XCTestCase {
         verifyParse(1)
     }
 
+    func testMaterialSubmitsOnlyTwoDistinctProductsAndStaysOnSearch() {
+        open()
+        let first = link + "?tk=batch"
+        let input = "【线报】「牛奶」 " + first + " 包邮 https://item.jd.com/123.html " + first
+        fill(input)
+        app.buttons["search.submit"].firstMatch.tap()
+        XCTAssertTrue(item("clipboard.cardList").waitForExistence(timeout: 12))
+        XCTAssertTrue(item("clipboard.card.0").exists)
+        XCTAssertTrue(item("clipboard.card.1").exists)
+        XCTAssertFalse(item("clipboard.card.2").exists)
+        XCTAssertFalse(item("product.buy").exists)
+        evidence("search-paste-material-two")
+        item("clipboard.cards.close").tap()
+        UIWait.until("关闭查返利列表回到原输入框") { self.field.isHittable }
+        XCTAssertEqual(field.value as? String, input)
+        verifyParse(1)
+    }
+
+    func testInviteOnlyPromptsAfterSubmitAndDismissesWithoutLogin() {
+        open()
+        // 24 小时同文去重跨启动保留。每轮使用独立的邀请文案，保留真实的提示记录。
+        let invitation = "好友邀请码 K7M2QX \(UUID().uuidString)"
+        fill(invitation)
+        XCTAssertFalse(item("clipboard.invitePrompt").exists)
+        app.buttons["search.submit"].firstMatch.tap()
+        XCTAssertTrue(item("clipboard.invite.confirm").waitForExistence(timeout: 8))
+        XCTAssertTrue(item("clipboard.invite.close").isHittable)
+        evidence("search-paste-invite-confirm")
+        item("clipboard.invite.close").tap()
+        UIWait.until("关闭不绑定") { !self.item("clipboard.invite.confirm").exists }
+        XCTAssertEqual(field.value as? String, invitation)
+        XCTAssertFalse(item("product.buy").exists)
+        verifyParse(0)
+    }
+
+    func testMaterialWithoutSupportedProductNeverSendsTextOrStartsSearch() {
+        open()
+        fill("【线报】今天仅限两件")
+        app.buttons["search.submit"].firstMatch.tap()
+        XCTAssertTrue(item("clipboard.unrecognized").waitForExistence(timeout: 8))
+        XCTAssertFalse(item("search.card.0").exists)
+        XCTAssertFalse(item("clipboard.invitePrompt").exists)
+        item("clipboard.searchByName").tap()
+        XCTAssertTrue(item("clipboard.searchPaste").waitForExistence(timeout: 5))
+        XCTAssertFalse(item("search.card.0").exists)
+        verifyParse(0)
+    }
+
     func testPlainTextSearchAndClearDoNotTriggerParser() {
         open()
         fill(link)

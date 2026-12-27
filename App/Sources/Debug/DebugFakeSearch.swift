@@ -229,7 +229,11 @@ enum DebugFakeSearch {
         milk["link_id"] = "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a99"
         let hit: [String: Any] = ["platform": "taobao", "kind": "url", "raw": "https://e.tb.cn/h.Demo01?tk=Sample"]
         var results: [[String: Any]] = [["hit": hit, "card": milk]]
-        if has("multi30132") {
+        if text == "https://e.tb.cn/h.Demo01?tk=batch\nhttps://item.jd.com/123.html", let paper = second("jd").first {
+            // X-74：用实际送达的两行候选触发多卡，漏传商品或夹带线报文字都不会命中。
+            results.append(["hit": ["platform": "jd", "kind": "url", "raw": "https://item.jd.com/123.html"],
+                            "card": paper])
+        } else if has("multi30132") {
             results.append(["hit": ["platform": "taobao", "kind": "text", "raw": "「全脂纯牛奶 250ml」"], "error_code": 30132])
         } else if has("multi") {
             results.append(["hit": ["platform": "taobao", "kind": "url", "raw": "https://e.tb.cn/unsupported"],

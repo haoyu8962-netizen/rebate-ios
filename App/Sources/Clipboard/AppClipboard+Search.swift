@@ -55,17 +55,10 @@ extension AppClipboard {
         result = nil
         let rules = rules()
         let domains = shareDomains()
-        if source == .disabledSearch, ClipboardText.length(text) <= rules.maxLength,
-           ClipboardClassifier.inviteTriggered(text, shareDomains: domains, rules: rules) {
-            let decision = ManualPasteAction.decide(entry: ManualPasteAction.entrySearchTyping, text: text,
-                                                    rules: rules, shareDomains: domains)
-            if decision.actionRaw == ManualPasteAction.invite, let code = decision.code {
-                offerInvite(code, text: text, origin: origin, autoTask: false)
-                return
-            }
-        }
         let input = SearchInput.resolve(text, rules: rules, shareDomains: domains)
         switch input {
+        case let .invite(code):
+            offerInvite(code, text: text, origin: origin, autoTask: false)
         case let .product(upload, title):
             manualParse(upload, title: title, origin: origin, source: source)
         case .unsupported:
@@ -85,7 +78,7 @@ extension AppClipboard {
     }
 
     private func searchFailure(_ origin: String, key: String, text: String) {
-        show(origin, .unrecognized(ClipboardDraftTexts.text(key), prefill: ClipboardText.productTitleHint(text)))
+        show(origin, .unrecognized(ClipboardDraftTexts.text(key), prefill: SearchInput.titleHint(text)))
     }
 
     func completeManualParse(_ action: ParseAction, origin: String, retry: ParseRetry) {
@@ -98,7 +91,7 @@ extension AppClipboard {
             action,
             origin: origin,
             retry: retry,
-            preferSheet: retry.source == .disabledSearch || retry.source == .automatic
+            preferSheet: retry.prefersSheet
         )
     }
 }
