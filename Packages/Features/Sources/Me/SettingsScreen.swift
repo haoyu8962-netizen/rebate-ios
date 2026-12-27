@@ -69,6 +69,7 @@ struct SettingsBody: View {
     @AccessibilityFocusState private var logoutFocused: Bool
     @AccessibilityFocusState private var clearFocused: Bool
     @AccessibilityFocusState private var agreementFocused: Bool
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var texts: MeTexts {
         controller.deps.texts
@@ -103,7 +104,7 @@ struct SettingsBody: View {
             case .none:
                 main(state, actions)
                     .meNavigation(texts.text("settings.title"))
-                    .navigationBarBackButtonHidden(state.dialog != nil || state.sheet != nil)
+                    .navigationBarBackButtonHidden(state.dialog != nil)
             }
         }
         .background(CouliColor.backgroundCanvas.ignoresSafeArea())
@@ -114,11 +115,12 @@ struct SettingsBody: View {
         list(controller.model(), actions)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("settings.page")
-            .couliSheet(
-                isPresented: state.sheet != nil,
-                dismissOnScrim: { state.sheet.map(actions.closeSheet) },
-                restoreFocusTo: $agreementFocused,
-                sheet: { agreementSheet(state.sheet ?? 0, actions) }
+            .allowsHitTesting(state.sheet == nil)
+            .accessibilityHidden(state.sheet != nil)
+            .sheet(
+                item: agreementBinding(state, actions),
+                onDismiss: { agreementFocused = true },
+                content: { agreementSheet($0.id, $0.actions) }
             )
             .couliDialog(isPresented: state.dialog?.kind == SettingsState.logoutDialog,
                          restoreFocusTo: $logoutFocused) {
@@ -293,15 +295,32 @@ struct SettingsBody: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("settings.guestFooter")
     }
+}
 
-    private func agreementSheet(_ sheet: Int, _ actions: SettingsActions) -> some View {
+private extension SettingsBody {
+    struct AgreementPresentation: Identifiable {
+        let id: Int
+        let actions: SettingsActions
+    }
+
+    /// 下滑、读屏返回、关闭按钮都用半屏打开时的编号。迟到的取消不能关闭新半屏或重放一次打开。
+    func agreementBinding(_ state: SettingsState, _ actions: SettingsActions) -> Binding<AgreementPresentation?> {
+        let current = state.sheet.map { AgreementPresentation(id: $0, actions: actions) }
+        return Binding(get: { current }, set: { value in
+            if value == nil, let current {
+                current.actions.closeSheet(current.id)
+            }
+        })
+    }
+
+    func agreementSheet(_ sheet: Int, _ actions: SettingsActions) -> some View {
         let choices = SettingsItems.model(
             level: MeLevel.guest, platform: MePlatform.ios, phoneBound: nil, nicknameEditable: false,
             serviceSwitchAvailable: false, deleteAccountAvailable: false
         ).groups.flatMap(\.rows).first { $0.id == SettingsItems.idAgreement }?.choices ?? []
         return CouliSheet(
             title: texts.text("settings.agreement"), closeLabel: texts.text("me.close"),
-            closeID: "settings.sheet.close", probeID: "settings.sheet",
+            closeID: "settings.sheet.close", probeID: "settings.sheet", systemPresentation: true,
             onClose: { actions.closeSheet(sheet) },
             content: {
                 VStack(spacing: 0) {
@@ -312,7 +331,7 @@ struct SettingsBody: View {
                         let title = choice.type == "agreement" ? "settings.agreement.user"
                             : "settings.agreement.privacy"
                         MeRow(title: texts.text(title), identifier: "settings.agreement." + choice.type,
-                              style: .settings, settingsMinHeight: CouliHitTarget.minimum,
+                              style: .settings, settingsMinHeight: CouliHitTarget.systemSheetMinimum,
                               probe: "settings.agreement." + choice.type) {
                             actions.agreement(choice, sheet)
                         }
@@ -321,6 +340,7 @@ struct SettingsBody: View {
             },
             actions: { EmptyView() }
         )
+        .environment(\.dynamicTypeSize, textSize)
         .accessibilityIdentifier("settings.agreementSheet")
     }
 }

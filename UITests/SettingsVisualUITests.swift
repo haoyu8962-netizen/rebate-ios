@@ -31,6 +31,39 @@ final class SettingsVisualUITests: XCTestCase, MeVisualUITest {
         log.filter { $0 == entry }.count
     }
 
+    /// 下滑关闭不能触发协议路由，下一次选择只产生一次打开。
+    func testDismissAgreementSheetKeepsSettingsAndOpensOnceOnNextChoice() throws {
+        let app = try launchMe()
+        try requireMeLog(app)
+        enterSettings(app)
+        let entry = reveal(app, "settings.row.agreement")
+        let position = entry.frame.minY
+        entry.tap()
+        let close = node(app, "settings.sheet.close")
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        let first = node(app, "settings.agreement.agreement")
+        let second = node(app, "settings.agreement.privacy")
+        XCTAssertTrue(first.isHittable && second.isHittable)
+        XCTAssertGreaterThanOrEqual(first.frame.height, 43.5)
+        XCTAssertGreaterThanOrEqual(second.frame.height, 43.5)
+        XCTAssertLessThanOrEqual(first.frame.maxY, second.frame.minY + 0.5)
+        XCTAssertFalse(entry.exists && entry.isHittable)
+        XCTAssertTrue(first.label.contains("用户协议"))
+        XCTAssertTrue(second.label.contains("隐私政策"))
+        let start = close.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.96))
+        start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(UIWait.until("下滑仅关闭协议半屏", ceiling: 6) { !first.exists && entry.isHittable })
+        XCTAssertEqual(position, entry.frame.minY, accuracy: 2)
+        XCTAssertFalse(meLog(app).contains("route:Agreement"))
+        entry.tap()
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        tapEdge(first, .bottom)
+        XCTAssertEqual(count(waitMeLog(app, "route:Agreement"), "route:Agreement"), 1)
+        XCTAssertTrue(app.navigationBars["用户协议"].waitForExistence(timeout: 5))
+        XCTAssertFalse(second.exists)
+    }
+
     /// 已登录读屏顺序：标题 → 分组名 → 行 → 剪贴板 → 清缓存 → 退出；计数元素各一次。
     func testMemberReadingOrder() throws {
         let app = try launchMe()
@@ -86,6 +119,7 @@ final class SettingsVisualUITests: XCTestCase, MeVisualUITest {
         tapEdge(row, .left)
         let log = waitMeLog(app, "route:Agreement")
         XCTAssertEqual(count(log, "route:Agreement"), 1, "半屏行左缘真点，恰好一次：\(log)")
+        XCTAssertTrue(app.navigationBars["隐私政策"].waitForExistence(timeout: 5))
     }
 
     /// 昵称：标签作输入框名称、计数不进读屏（画板 aria-hidden）；敏感词错误 assertive 一次；键盘在时【保存】仍可点；改好回设置页提示一次。

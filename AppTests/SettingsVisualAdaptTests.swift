@@ -6,7 +6,7 @@ import UIKit
 import XCTest
 
 /// APP-12w-a 大字号 / 窄屏 / 大屏（brief §2.1、§4.6、§4.7；AX3 ≈ 200%）。不截断不缩小，宽度与位置都比；字号确实放大。
-/// 半屏、确认框是页内覆盖层，`dynamicTypeSize` 环境进得去，这里直接断言放大（系统 `.sheet` 那个坑不涉及）。
+/// 系统半屏也要跟随页面字号。完整文本及实际字号都从页面测量。
 @MainActor
 final class SettingsVisualAdaptTests: SettingsVisualTestCase {
     private let ax3 = DynamicTypeSize.accessibility3
@@ -92,7 +92,11 @@ final class SettingsVisualAdaptTests: SettingsVisualTestCase {
             let panel = try rect("settings.sheet.panel")
             try assertWhole("settings.sheet.title", inside: panel, "\(width) 标题")
             try assertWhole("settings.agreement.agreement.title", inside: panel, "\(width) 用户协议")
+            try assertWhole("settings.agreement.privacy.title", inside: panel, "\(width) 隐私政策")
             try assertLarge("settings.agreement.privacy.title", "\(width) 隐私政策")
+            let sheet = try XCTUnwrap(page?.window?.rootViewController?.presentedViewController?
+                .sheetPresentationController)
+            XCTAssertEqual(sheet.detents.map(\.identifier), [.large])
         }
     }
 

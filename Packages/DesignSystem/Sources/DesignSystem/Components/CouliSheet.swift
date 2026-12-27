@@ -77,6 +77,10 @@ public struct CouliSheet<Content: View, Actions: View>: View {
         }
     }
 
+    private var closeInset: CGFloat {
+        systemPresentation ? (CouliHitTarget.systemSheetMinimum - CouliHitTarget.minimum) / 2 : 0
+    }
+
     private var header: some View {
         HStack(alignment: .top) {
             if showsTitle {
@@ -101,9 +105,11 @@ public struct CouliSheet<Content: View, Actions: View>: View {
                     CouliIconView(.close)
                         .foregroundColor(CouliColor.textSecondary)
                         .couliHitTarget()
+                        .padding(closeInset)
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(CouliPlainButtonStyle(cornerRadius: CouliRadius.small))
-                .padding(-CouliSpacing.s2)
+                .buttonStyle(CouliPlainButtonStyle(cornerRadius: CouliRadius.small, ringInside: systemPresentation))
+                .padding(-CouliSpacing.s2 - closeInset)
                 .accessibilityLabel(Text(verbatim: closeLabel))
                 .accessibilityFocused($closeFocused)
                 .accessibilitySortPriority(systemPresentation ? 1 : 0)

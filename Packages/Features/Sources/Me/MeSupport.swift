@@ -114,7 +114,8 @@ struct MeRow: View {
             Button(action: action) {
                 content(chevron: showsChevron)
             }
-            .buttonStyle(CouliPlainButtonStyle(cornerRadius: 0))
+            // 相邻行只有一道分隔线。焦点画在行内，避免读屏框向两边各扩 4 点而互相重叠。
+            .buttonStyle(CouliPlainButtonStyle(cornerRadius: 0, ringInside: true))
             .disabled(!enabled)
             .accessibilityIdentifier(identifier)
         } else {

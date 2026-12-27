@@ -204,26 +204,25 @@ final class SettingsVisualLayoutTests: SettingsVisualTestCase {
 
     // MARK: - 协议半屏（G-S08）
 
-    /// 半屏两条列表行（17、箭头 20、分隔线、≥44），不再是次按钮；把手、标题 17、上圆角面板通栏。
+    /// 两行的高度和边线验屏上实量。边距和图标的设计尺寸在半屏的本地坐标系量。
     func testAgreementSheetRows() async throws {
         try await open(waitFor: nil)
         try tapRow(SettingsItems.idAgreement)
         let image = try await frame("settings.agreement.privacy.title")
-        let panel = try rect("settings.sheet.panel")
-        assertNear(panel.width, 390, 1, "面板通栏")
-        XCTAssertGreaterThanOrEqual(panel.maxY, 1065, "贴底（面板内容止于安全区，底色铺到屏底）")
-        assertNear(try rect("settings.sheet.handle").width, 36, 1, "把手 36")
+        let (window, sheet) = try agreementPanel()
         try assertBase("settings.sheet.title", 17, "标题")
         XCTAssertEqual(try text("settings.sheet.title"), "用户协议与隐私政策")
         for (type, title) in [("agreement", "用户协议"), ("privacy", "隐私政策")] {
             let id = "settings.agreement.\(type)"
             let row = try rect(id)
             XCTAssertGreaterThanOrEqual(row.height, 43.5, "\(type) 行 ≥ 44")
-            assertNear(row.minX, 16, 1, "\(type) 左边距")
-            assertNear(row.width, 358, 1, "\(type) 通栏")
+            let local = sheet.convert(row, from: window)
+            assertNear(local.minX, 16, 1, "\(type) 左边距")
+            assertNear(local.width, 358, 1, "\(type) 通栏")
             XCTAssertEqual(try text(id + ".title"), title)
             try assertBase(id + ".title", 17, "\(type) 标题")
-            assertNear(try rect(id + ".chevron").width, 20, 1, "\(type) 箭头")
+            let icon = try rect(id + ".chevron")
+            assertNear(sheet.convert(icon, from: window).width, 20, 1, "\(type) 箭头")
         }
         let upper = try rect("settings.agreement.agreement")
         let line = try rect("settings.agreement.divider")
@@ -297,5 +296,28 @@ final class SettingsVisualLayoutTests: SettingsVisualTestCase {
         await settle()
         XCTAssertNil(try settings.state.dialog)
         XCTAssertEqual(host.fixture.system.cleared, 0)
+    }
+}
+
+private extension SettingsVisualLayoutTests {
+    /// #24 test-change 系统决定外框、圆角与把手大小。面板铺满系统容器，内容到容器底部安全区。
+    func agreementPanel() throws -> (UIWindow, UIView) {
+        let window = try XCTUnwrap(page?.window)
+        let controller = try XCTUnwrap(window.rootViewController?.presentedViewController)
+        let sheet = try XCTUnwrap(controller.sheetPresentationController)
+        XCTAssertTrue(sheet.prefersGrabberVisible)
+        XCTAssertFalse(controller.isModalInPresentation)
+        XCTAssertEqual(Set(sheet.detents.map(\.identifier)), [.medium, .large])
+        let view = try XCTUnwrap(controller.view)
+        let panel = try rect("settings.sheet.panel")
+        let screen = view.convert(view.bounds, to: window)
+        XCTAssertTrue(window.bounds.insetBy(dx: -1, dy: -1).contains(screen))
+        assertNear(screen.midX, window.bounds.midX, 1, "系统半屏居中")
+        assertNear(panel.minX, screen.minX, 1, "面板左侧铺满")
+        assertNear(panel.maxX, screen.maxX, 1, "面板右侧铺满")
+        assertNear(panel.minY, screen.minY, 1, "面板始于系统半屏上沿")
+        let safe = view.bounds.inset(by: view.safeAreaInsets)
+        assertNear(panel.maxY, view.convert(safe, to: window).maxY, 1, "内容到系统半屏底部安全区")
+        return (window, view)
     }
 }

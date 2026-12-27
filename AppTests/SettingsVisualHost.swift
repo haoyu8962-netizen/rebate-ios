@@ -8,8 +8,8 @@ import XCTest
 
 /// 真实 App 组装的设置页（APP-12w）：MeAppFixture → 经真实 Router 打开 Settings → 生产的 `SettingsScreen`，外面套生产同样的 `NavigationStack`。
 /// 公开版（注入 DeleteAccount，G-S05）、Release 无开关（G-S13）、挂住保存走 `useCustomPage`：同一个生产页面 + 生产执行器，环境 / 后端包一层。
-/// 半屏、确认框是 DS 的页内覆盖层（`ModalOverlayModifier`），不是系统 `.sheet`：`dynamicTypeSize` 环境进得去，也没有 iOS 26 半屏 374/390 缩放，
-/// 进程内直接测；系统 `.sheet` 的那两条坑在本组不涉及（交回 §0）。安全区 顶 54 / 底 34；时钟固定到 visualSettings.clock。
+/// 协议用系统半屏，确认框仍在页面内。位置探针为窗口坐标，包含系统半屏的显示缩放。
+/// 安全区顶 54 / 底 34，时钟固定到 visualSettings.clock。
 @MainActor
 final class SettingsVisualHost {
     struct Canvas {
