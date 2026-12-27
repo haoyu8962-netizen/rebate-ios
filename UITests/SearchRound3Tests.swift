@@ -87,7 +87,9 @@ final class SearchRound3Tests: XCTestCase {
         XCTAssertFalse(element(app, "search.card.0").isHittable, "已经滚下去")
         let top = topCard(app)
         save(app, "R3-Restore-1-search-scrolled")
-        card.tapCardBody()
+        // #24 test-change：小屏滚到底时，第四张卡标题的上边缘已在筛选栏下面。点同一张卡的商品图。
+        XCTAssertTrue(card.isHittable, "第四张商品卡可点")
+        card.coordinate(withNormalizedOffset: CGVector(dx: 0.18, dy: 0.32)).tap()
         XCTAssertTrue(element(app, "product.header").waitForExistence(timeout: 10), "没有进详情")
         pause()
         save(app, "R3-Restore-2-detail-before-kill")
@@ -134,6 +136,8 @@ final class SearchRound3Tests: XCTestCase {
         }
         XCTAssertFalse(element(restored, "search.card.0").isHittable, "回到原来的滚动位置，不是列表顶部")
         save(restored, "R3-Restore-4-search-after-back")
+        let field = restored.searchFields.firstMatch
+        XCTAssertFalse(field.buttons.firstMatch.exists, "恢复后未在编辑，不能意外清空已经提交的词")
         // R3-01：恢复前后视口顶部是同一张卡（不是更前面的卡）；恢复只把它顶对齐，卡内偏移不恢复（共性 43）。
         let after = topCard(restored)
         XCTAssertEqual(

@@ -142,6 +142,7 @@ private struct SearchInputBar: ViewModifier {
 
     private var activity: some View {
         SearchActivity(active: $presented, completion: completion)
+            .background(SearchFieldPresentation())
     }
 
     private var query: Binding<String> {
@@ -166,5 +167,39 @@ private struct SearchActivity: View {
                     dismissSearch()
                 }
             }
+    }
+}
+
+/// 恢复搜索页或携带关键词打开时尚未开始编辑。只设置这一页导航项上的系统搜索栏，避免误清空已有的搜索结果。
+private struct SearchFieldPresentation: UIViewControllerRepresentable {
+    func makeUIViewController(context _: Context) -> Observer {
+        let observer = Observer()
+        observer.view.isUserInteractionEnabled = false
+        observer.view.backgroundColor = .clear
+        return observer
+    }
+
+    func updateUIViewController(_ controller: Observer, context _: Context) {
+        controller.updateClearButton()
+    }
+
+    final class Observer: UIViewController {
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            updateClearButton()
+        }
+
+        override func viewDidLayoutSubviews() {
+            super.viewDidLayoutSubviews()
+            updateClearButton()
+        }
+
+        func updateClearButton() {
+            guard viewIfLoaded?.window != nil,
+                  let top = navigationController?.topViewController, view.isDescendant(of: top.view),
+                  let field = top.navigationItem.searchController?.searchBar.searchTextField,
+                  field.clearButtonMode != .whileEditing else { return }
+            field.clearButtonMode = .whileEditing
+        }
     }
 }
