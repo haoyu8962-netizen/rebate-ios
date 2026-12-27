@@ -17,8 +17,8 @@ enum WithdrawVisualBaseline {
         "Packages/Core/Sources/WalletCore/RealNameController.swift": "08ef3d077ea9d2fe6de360be5d376e786de99caa34b2a173cebc46e9bb738a81",
         "Packages/Core/Sources/WalletCore/SensitiveFlow+Apply.swift": "16bcbbff1d30f05f3f2f8df4ff9ab35ae702d28b9f129279184bcd6e9c79dc9c",
         "Packages/Core/Sources/WalletCore/SensitiveFlow+Deletion.swift": "b3d649dfcf35513c0deb654d8220c8287763d34d27eb681863351f0b4d44d440",
-        "Packages/Core/Sources/WalletCore/SensitiveFlow+Pending.swift": "3c093b6e99ac37171bfcd7ed36a2677b89a16af42594fd23501792220a541007",
-        "Packages/Core/Sources/WalletCore/SensitiveFlow.swift": "aaae7fe4509f5e755700036191990b217d128449557e37b3dab4f35031a98eb1",
+        "Packages/Core/Sources/WalletCore/SensitiveFlow+Pending.swift": "dbbfa72e0f284ec2c81ae042389d6868d0fe98c77bcb7c3afb42e5b0bb9d68a7",
+        "Packages/Core/Sources/WalletCore/SensitiveFlow.swift": "8deb3dc4e7c6faaad7c0b48c11e5070cc0e95a00ef429889fcbe4928e355dbed",
         "Packages/Core/Sources/WalletCore/SensitiveOutcome.swift": "099af7353e9b491c31bec263fed24446fb1fb1a5fa78a2e549009d3eda0cc68b",
         "Packages/Core/Sources/WalletCore/SensitiveOutcome+Deletion.swift": "a570433d6cad591bf2bd0f64b06abbf8ce88a95cac32b9801a0c97e682d503c6",
         "Packages/Core/Sources/WalletCore/StepUpController+PhoneChange.swift": "2cb0ed7566e3ef933454294caed496f99f55a6b55a16bd5bde32745954b73d92",
@@ -96,7 +96,7 @@ enum WithdrawVisualBaseline {
     /// `WithdrawActions`（结构 + make）折叠空白后的 SHA-256。
     static let withdrawActions = "127bb90b1b51b100b6ce5245dfa37296cda357be89e4f087529dca0fbbd6689f"
     /// `FlowActions`（结构 + make）折叠空白后的 SHA-256。
-    static let flowActions = "cfd0ad230ece2fce734c91c2dc9873eeec6fdb7245610fdae4b7bc20d4a598c4"
+    static let flowActions = "b3a38b4b8af2fed27608f3201833ee427940a9b45a4cd539c81c01dccfc3bd99"
 }
 
 // swiftlint:enable line_length
