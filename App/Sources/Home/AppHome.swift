@@ -35,7 +35,7 @@ import UIKit
     private var confirmedMemberScope: HomeScopeKey?
     var track: (TrackEvent) -> Void = { _ in }
     var onOpenEnvironmentSwitch: () -> Void = {}
-    @Published var lesson: HomeTap? {
+    @Published var lesson: HomeLessonRequest? {
         didSet { updateSignals() }
     }
 
