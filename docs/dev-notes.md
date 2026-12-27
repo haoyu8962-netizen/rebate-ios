@@ -35,6 +35,10 @@
     python3 tools/testing/bridge-conformance.py "$H5/dist/web/conformance" -- \
       xcodebuild test -scheme Couli -configuration Debug -destination "platform=iOS Simulator,id=$UDID" \
       -parallel-testing-enabled NO -only-testing:CouliUITests/BridgeConformanceCompletenessTests \
-      -only-testing:CouliUITests/BridgeConformanceUITests
+      -only-testing:CouliUITests/BridgeConformanceUITests \
+      -only-testing:CouliUITests/BridgeConformanceBatches \
+      -only-testing:CouliTests/DebugConformancePageTests -only-testing:CouliTests/DebugConformanceTransportTests
 
 测试页处于导航栈底，没有业务页面归属。默认检查真实服务对无归属调用的拒绝。仅用模拟器内存端口另测有效参数、分派次数与正常返回。模拟断网时先经本机服务完成设备注册，再对指定请求返回传输失败，避免签名请求被未注册设备提前拒绝。专用模拟器测试可能写入测试剪贴板与申请系统权限。不能由这组结果推断正式服务可用、相册实际写入或第三方跳转成功。
+
+命名批次分别检查未登录、超时取消、权限与分享、以普通网页打开和两种容器。日志的 COULI_H5 行保留网页原判，match=false 不能算网页通过。当前锁定页面未提供「保存图片」四种权限与错误分支及「打开客服」超时的用户点按，宿主先回 90404。关闭容器前的保存同样未触发，不能据此断言测过挂起中关闭。外跳目标全部为 trade_only，超时分支先回 90403。上述拒绝必须在业务端口调用前发生，更新网页与契约时重新核对判断。

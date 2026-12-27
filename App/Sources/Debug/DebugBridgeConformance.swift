@@ -113,7 +113,7 @@ enum DebugBridgeConformance {
     ) -> TrustedWebController {
         let probe = DebugConformanceProbe(web: web)
         return TrustedWebController(
-            url: url, appVersion: AppWeb.appVersion,
+            url: DebugConformanceSelection.current.target(url), appVersion: AppWeb.appVersion,
             hostFactory: { [weak web] ui in
                 let host = BridgeHost(
                     protocol: provider, caller: caller, services: probe, ui: ui,
@@ -148,6 +148,7 @@ final class DebugConformanceResults: ObservableObject {
     @Published var router = ""
     #if !STAGING && targetEnvironment(simulator)
     @Published var probeCalls = ""
+    @Published var pageHost = ""
     #endif
     private var routerChanges = 0
 
@@ -192,6 +193,11 @@ struct DebugConformanceResultsOverlay: View {
                 .accessibilityLabel(Text(verbatim: results.router))
                 .accessibilityIdentifier("conformance.router")
             #if !STAGING && targetEnvironment(simulator)
+            if !results.pageHost.isEmpty {
+                Text(verbatim: "h")
+                    .accessibilityLabel(Text(verbatim: results.pageHost))
+                    .accessibilityIdentifier("conformance.host")
+            }
             if !results.probeCalls.isEmpty {
                 Text(verbatim: "p")
                     .accessibilityLabel(Text(verbatim: results.probeCalls))
@@ -214,7 +220,18 @@ struct DebugBridgeConformanceView: View {
     @EnvironmentObject private var web: AppWeb
 
     var body: some View {
+        #if !STAGING && targetEnvironment(simulator)
+        if DebugConformanceSelection.current.overlay {
+            Color.clear.sheet(isPresented: .constant(true)) {
+                DebugConformanceContainer(web: web, mode: mode)
+                    .overlay(alignment: .topLeading) { DebugConformanceResultsOverlay() }
+            }
+        } else {
+            DebugConformanceContainer(web: web, mode: mode)
+        }
+        #else
         DebugConformanceContainer(web: web, mode: mode)
+        #endif
     }
 }
 
@@ -264,6 +281,13 @@ private struct DebugConformanceContainer: View {
             guard let json = try? await controller.webView.evaluateJavaScript(script) as? String,
                   json != "null"
             else { continue }
+            #if !STAGING && targetEnvironment(simulator)
+            if !DebugConformanceSelection.current.cases.isEmpty,
+               let host = try? await controller.webView
+               .evaluateJavaScript("window.__RESULT_CONTEXT__?.host") as? String {
+                DebugConformanceResults.shared.pageHost = host
+            }
+            #endif
             if let file = DebugBridgeConformance.resultFile(mode) {
                 try? Data(json.utf8).write(to: file, options: .atomic)
             }
