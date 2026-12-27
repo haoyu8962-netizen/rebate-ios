@@ -110,16 +110,21 @@ final class SettingsVisualGuardTests: XCTestCase {
     func testViewWiringKept() throws {
         let source = folded(try featureSource())
         let kept = [
-            // 换身份整页重建；撤回中整页禁用；有弹层时藏返回
+            // #24 test-change 身份更换仍重建。内嵌确认期间暂停系统返回，原生半屏由系统接管。
             ".id(host.serial)",
             ".disabled(withdraw.busy)",
-            ".navigationBarBackButtonHidden(state.dialog != nil || state.sheet != nil)",
-            // 半屏遮罩按一次性编号关闭；三处弹层关闭后焦点回触发行
-            "dismissOnScrim: { state.sheet.map(actions.closeSheet) }",
-            "restoreFocusTo: $agreementFocused",
+            ".navigationBarBackButtonHidden(state.dialog != nil)",
+            ".allowsHitTesting(state.sheet == nil)",
+            ".accessibilityHidden(state.sheet != nil)",
+            "item: agreementBinding(state, actions)",
+            "current.actions.closeSheet(current.id)",
+            "onDismiss: { agreementFocused = true }",
             "restoreFocusTo: $logoutFocused",
             "restoreFocusTo: $clearFocused",
-            // 子页返回只关子页
+            // 侧滑或箭头只关闭同一子页，换手机号的返回还要遵守两步流程。
+            "close: controller.close(nickname:)",
+            "close: controller.close(notify:)",
+            "if !presented, active, let page { close(page) }",
             ".meSubpageBack(texts.text(\"me.back\"), action: actions.closeSub)",
             // 42901 页面层
             "retryEnabled: !controller.readBlocked",

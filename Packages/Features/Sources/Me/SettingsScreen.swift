@@ -45,7 +45,7 @@ public struct SettingsActions {
 
 /// 设置（Settings 路由；设计稿
 /// Settings、SettingsGuest、SettingsAgreementSheet、SettingsClearCache、SettingsCacheCleared、SettingsLogoutConfirm；
-/// 基本模式五项）。修改昵称、通知设置是页内子页（G32）：同一个导航实例里切换视图，返回先关子页。身份变了 App 换上新执行器，整页按新身份重建
+/// 基本模式五项）。修改昵称、通知设置是页内子页（G32）：沿用设置路由的身份，系统返回先关闭子页。身份变了 App 换上新执行器，整页按新身份重建
 /// （旧确认框、半屏、子页随旧执行器消失）。
 public struct SettingsScreen: View {
     @ObservedObject var host: MePageHost<SettingsController>
@@ -56,9 +56,8 @@ public struct SettingsScreen: View {
 
     public var body: some View {
         SettingsBody(controller: host.controller, repo: host.controller.deps.repo,
-                     withdraw: host.controller.deps.withdraw)
+                     withdraw: host.controller.deps.withdraw, appear: host.onAppear)
             .id(host.serial)
-            .onAppear { host.onAppear() }
     }
 }
 
@@ -66,6 +65,8 @@ struct SettingsBody: View {
     @ObservedObject var controller: SettingsController
     @ObservedObject var repo: MeRepository
     @ObservedObject var withdraw: MeWithdrawState
+    let appear: () -> Void
+    @State private var childVisible = false
     @AccessibilityFocusState private var logoutFocused: Bool
     @AccessibilityFocusState private var clearFocused: Bool
     @AccessibilityFocusState private var agreementFocused: Bool
@@ -78,37 +79,65 @@ struct SettingsBody: View {
     var body: some View {
         let state = controller.state
         let actions = SettingsActions.make(controller, state)
-        // 不用 Group：Group 的修饰器分发到每个分支，轻提示桥跟着分支走；保存昵称后提示只闪一下（变异已证实问题在这个容器）。
-        // 推断是「关子页 + 出提示」同一拍到达、提示被将要拆掉的昵称分支收下，真机未核。ZStack 是单一容器，桥不随分支换。
+        let nickname = controller.nickname
+        let notify = controller.notify
         ZStack {
-            switch state.sub {
-            case .nickname:
-                if let nickname = controller.nickname {
-                    NicknameView(controller: nickname, gate: nickname.gate)
-                        .meNavigation(texts.text("nickname.title"))
-                        .meSubpageBack(texts.text("me.back"), action: actions.closeSub)
-                }
-            case .notify:
-                if let notify = controller.notify {
-                    NotifySettingsView(controller: notify, gate: notify.gate)
-                        .meNavigation(texts.text("notify.title"))
-                        .meSubpageBack(texts.text("me.back"), action: actions.closeSub)
-                }
-            case .phoneChange:
-                // APP-13a-2：返回与系统返回都走 closeSub（先交子页：第 2 步 → 第 1 步）
-                if let phoneChange = controller.phoneChange {
-                    PhoneChangeView(controller: phoneChange)
-                        .meNavigation(texts.text("phone_change.title"))
-                        .meSubpageBack(texts.text("me.back"), action: actions.closeSub)
-                }
-            case .none:
+            if state.sub == .phoneChange, let phoneChange = controller.phoneChange {
+                // 换号的第 2 步必须先回第 1 步，两步共用一个设置路由。
+                PhoneChangeView(controller: phoneChange)
+                    .meNavigation(texts.text("phone_change.title"))
+                    .meSubpageBack(texts.text("me.back"), action: actions.closeSub)
+            } else {
                 main(state, actions)
                     .meNavigation(texts.text("settings.title"))
                     .navigationBarBackButtonHidden(state.dialog != nil)
             }
         }
         .background(CouliColor.backgroundCanvas.ignoresSafeArea())
-        .meToast(state.toast, texts: texts) { controller.consumeToast($0) }
+        // 子页关闭时控制器已经刷新资料或写入新昵称。只在设置重新可见后消费成功提示。
+        .meToast(childVisible ? nil : state.toast, texts: texts) { controller.consumeToast($0) }
+        .onAppear {
+            if childVisible {
+                childVisible = false
+            } else {
+                appear()
+            }
+        }
+        .navigationDestination(isPresented: subpage(
+            nickname,
+            active: state.sub == .nickname,
+            close: controller.close(nickname:)
+        )) {
+            if let nickname {
+                NicknameView(controller: nickname, gate: nickname.gate)
+                    .meNavigation(texts.text("nickname.title"))
+                    .background(CouliColor.backgroundCanvas.ignoresSafeArea())
+                    .environment(\.dynamicTypeSize, textSize)
+                    .onAppear { childVisible = true }
+            }
+        }
+        .navigationDestination(isPresented: subpage(
+            notify,
+            active: state.sub == .notify,
+            close: controller.close(notify:)
+        )) {
+            if let notify {
+                NotifySettingsView(controller: notify, gate: notify.gate)
+                    .meNavigation(texts.text("notify.title"))
+                    .background(CouliColor.backgroundCanvas.ignoresSafeArea())
+                    .environment(\.dynamicTypeSize, textSize)
+                    .onAppear { childVisible = true }
+            }
+        }
+    }
+
+    /// G32 用同一路由内的系统导航。返回和侧滑只关闭打开时的子页，迟到的回写不会关掉新子页。
+    private func subpage<Page>(_ page: Page?, active: Bool, close: @escaping (Page) -> Void) -> Binding<Bool> {
+        Binding(get: { active && page != nil }, set: { presented in
+            if !presented, active, let page {
+                close(page)
+            }
+        })
     }
 
     private func main(_ state: SettingsState, _ actions: SettingsActions) -> some View {

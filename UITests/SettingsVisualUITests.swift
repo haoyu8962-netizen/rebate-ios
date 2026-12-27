@@ -122,6 +122,42 @@ final class SettingsVisualUITests: XCTestCase, MeVisualUITest {
         XCTAssertTrue(app.navigationBars["隐私政策"].waitForExistence(timeout: 5))
     }
 
+    /// 昵称的草稿只存于本次子页。侧滑关闭后可以正常打开下一页，使用系统返回回到设置。
+    func testSubpageInteractiveBackDiscardsOnlyUnsavedDraft() throws {
+        let app = try launchMe()
+        try requireMeLog(app)
+        enterSettings(app)
+        let nickname = reveal(app, "settings.row.nickname")
+        let initial = nickname.frame.minY
+        let read = "request:GET /v1/me"
+        let reads = count(meLog(app), read)
+        nickname.tap()
+        let input = node(app, "nickname.input")
+        XCTAssertTrue(input.waitForExistence(timeout: 10))
+        let original = try XCTUnwrap(input.value as? String)
+        node(app, "nickname.clear").tap()
+        input.tap()
+        input.typeText("temp")
+        XCTAssertEqual(input.value as? String, "temp")
+        app.swipeFromLeadingEdge()
+        XCTAssertTrue(UIWait.until("侧滑关闭修改昵称", ceiling: 7) { !input.exists && nickname.isHittable })
+        XCTAssertEqual(nickname.frame.minY, initial, accuracy: 2)
+        XCTAssertEqual(count(waitMeLog(app, read, count: reads + 1), read), reads + 1)
+        nickname.tap()
+        XCTAssertTrue(input.waitForExistence(timeout: 8))
+        XCTAssertEqual(input.value as? String, original)
+        app.navigationBars["修改昵称"].buttons.firstMatch.tap()
+        let notify = reveal(app, "settings.row.notify")
+        notify.tap()
+        let page = node(app, "notify.page")
+        XCTAssertTrue(page.waitForExistence(timeout: 8))
+        app.swipeFromLeadingEdge()
+        XCTAssertTrue(UIWait.until("侧滑关闭通知设置", ceiling: 7) { !page.exists && notify.isHittable })
+        XCTAssertTrue(node(app, "settings.page").exists)
+        XCTAssertFalse(meLog(app).contains("route:Login"))
+        XCTAssertEqual(count(waitMeLog(app, read, count: reads + 3), read), reads + 3)
+    }
+
     /// 昵称：标签作输入框名称、计数不进读屏（画板 aria-hidden）；敏感词错误 assertive 一次；键盘在时【保存】仍可点；改好回设置页提示一次。
     func testNicknameFlow() throws {
         let app = try launchMe()
