@@ -51,7 +51,10 @@ public struct AuthManageScreen: View {
             .task { config.start() }
             .onChange(of: controller.state.toast) { value in
                 guard let value else { return }
-                toast = CouliToastMessage(text.withTrace(value.key, platform: "", traceId: value.traceId))
+                toast = CouliToastMessage(
+                    text.withTrace(value.key, platform: "", traceId: value.traceId),
+                    icon: .warning
+                )
                 controller.consumeToast()
             }
     }

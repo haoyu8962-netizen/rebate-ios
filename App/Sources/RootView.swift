@@ -90,17 +90,7 @@ struct RootView: View {
             .couliDialog(isPresented: privacyDialogShown) {
                 privacyDialog()
             }
-            .couliDialog(isPresented: showsUpdatePrompt) {
-                UpdatePromptDialog(
-                    result: UpdateCheckResultView(
-                        title: update.ui.result?.updateTitle,
-                        notes: update.ui.result?.updateNotes,
-                        latest: update.ui.targetVersion
-                    ),
-                    onLater: update.dismissPrompt,
-                    onGo: update.promptGoStore
-                ).dialog
-            }
+            .modifier(UpdatePromptDialog(update: update, eligible: { showsUpdatePrompt }))
             .modifier(PermissionAlerts())
             .couliToast($update.toast)
             .couliToast($login.toast)

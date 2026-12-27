@@ -144,7 +144,13 @@ final class UpdateSmokeTests: XCTestCase {
         let app = launch("recommend")
         let later = app.buttons["暂不更新"]
         XCTAssertTrue(later.waitForExistence(timeout: 30), "没有弹可关闭更新提示")
-        XCTAssertTrue(app.buttons["去更新"].exists)
+        let alert = app.alerts["新版本"]
+        XCTAssertEqual(app.alerts.count, 1)
+        XCTAssertTrue(alert.buttons["去更新"].exists)
+        XCTAssertTrue(alert.staticTexts["修复若干问题"].exists)
+        XCTAssertEqual(alert.buttons.count, 2)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.15)).tap()
+        XCTAssertTrue(alert.exists, "点遮罩不能关闭可选更新")
         save(app, "MainUpdatePrompt")
         later.tap()
         XCTAssertTrue(later.waitForNonExistence(timeout: 10))
@@ -155,6 +161,27 @@ final class UpdateSmokeTests: XCTestCase {
         XCTAssertTrue(ShellTabBar.bar(again).waitForExistence(timeout: 30))
         XCTAssertFalse(again.buttons["暂不更新"].waitForExistence(timeout: 3), "同一版本不再弹")
         save(again, "MainUpdatePrompt-after-later")
+    }
+
+    func testRecommendedVersionAtLargeTextAndStoreUnavailable() {
+        let app = launch("recommend", extra: ["-UIPreferredContentSizeCategoryName",
+                                              "UICTContentSizeCategoryAccessibilityM"])
+        let alert = app.alerts["新版本"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 30))
+        let later = alert.buttons["暂不更新"]
+        let go = alert.buttons["去更新"]
+        XCTAssertTrue(later.isHittable && go.isHittable)
+        XCTAssertGreaterThanOrEqual(later.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(go.frame.height, 44)
+        XCTAssertFalse(later.frame.intersects(go.frame))
+        save(app, "MainUpdatePrompt-large")
+        go.tap()
+        let message = app.staticTexts["暂时无法更新，应用商店里还没有可以安装的新版本，请稍后再试"]
+        XCTAssertTrue(message.waitForExistence(timeout: 6))
+        save(app, "MainUpdatePrompt-store-unavailable")
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(ShellTabBar.bar(app).exists)
+        XCTAssertFalse(app.otherElements["update.force"].exists)
     }
 
     func testDebugPanelSwitchToForceFromHome() {

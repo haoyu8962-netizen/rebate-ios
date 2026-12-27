@@ -171,14 +171,14 @@ final class AppUpdate: ObservableObject {
     func routeGoStore(isCurrent: @escaping @MainActor () -> Bool) {
         guard isCurrent(), !ui.working else { return }
         guard canCheck else {
-            toast = CouliToastMessage(DefaultTexts.text("app_update.unavailable") ?? "")
+            toast = CouliToastMessage(DefaultTexts.text("app_update.unavailable") ?? "", icon: .warning)
             return
         }
         setWorking(true)
         request { [weak self] outcome in
             guard let self, canCheck, isCurrent(), ui.status != .belowMin else { return }
             guard case .success = outcome, ui.status == .belowRecommended else {
-                toast = CouliToastMessage(DefaultTexts.text("app_update.unavailable") ?? "")
+                toast = CouliToastMessage(DefaultTexts.text("app_update.unavailable") ?? "", icon: .warning)
                 return
             }
             promptGoStore()
@@ -271,12 +271,12 @@ final class AppUpdate: ObservableObject {
         guard let result = gate.lastResult else { return }
         let choice = gate.pickStore(result: result, now: clock(), canOpen: stores.canOpen)
         guard let key = choice.storeKey else {
-            toast = CouliToastMessage(DefaultTexts.text("app_update.unavailable") ?? "")
+            toast = CouliToastMessage(DefaultTexts.text("app_update.unavailable") ?? "", icon: .warning)
             return
         }
         stores.open(key) { [weak self] opened in
             if !opened {
-                self?.toast = CouliToastMessage(DefaultTexts.text("app_update.unavailable") ?? "")
+                self?.toast = CouliToastMessage(DefaultTexts.text("app_update.unavailable") ?? "", icon: .warning)
             }
         }
     }

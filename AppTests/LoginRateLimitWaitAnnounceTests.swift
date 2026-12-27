@@ -109,6 +109,7 @@ final class LoginRateLimitWaitAnnounceTests: MeTestCase {
         await waitUntil("验证码步 42901 照旧轻提示") { model.toast != nil }
         XCTAssertTrue(model.sendRateLimited)
         XCTAssertEqual(model.step, .code)
+        XCTAssertEqual(model.toast?.icon, .warning)
         XCTAssertEqual(model.announcementCount, before, "验证码步不播收到时的常驻说明")
     }
 

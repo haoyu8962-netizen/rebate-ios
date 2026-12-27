@@ -218,7 +218,7 @@ final class AppLogin: ObservableObject {
     private func openSessionExpiredLogin() {
         let router = routing.router
         if router.path.last?.route == RoutePolicy.login {
-            toast = CouliToastMessage(LoginDraftTexts.text(LoginKeys.sessionExpired))
+            toast = CouliToastMessage(LoginDraftTexts.text(LoginKeys.sessionExpired), icon: .warning)
             return
         }
         sessionExpiredPending = true
@@ -281,7 +281,7 @@ final class AppLogin: ObservableObject {
         }
         config.onForceUpdate = { [weak self] key in
             // 10405：提示先更新（error.10405.no_account 等），关闭登录页回到强更页（BR-ID-01 细则「受限登录」）。
-            self?.toast = CouliToastMessage(LoginDraftTexts.text(key ?? "error.10405"))
+            self?.toast = CouliToastMessage(LoginDraftTexts.text(key ?? "error.10405"), icon: .warning)
             router.removeRoute(RoutePolicy.login)
             self?.routing.sessionStateChanged(resumePending: false)
         }

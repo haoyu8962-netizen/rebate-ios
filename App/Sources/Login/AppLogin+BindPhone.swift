@@ -101,7 +101,7 @@ extension AppLogin {
         guard change.saved, client.isolatedSessionScope == Session.SessionScope.full else {
             if !change.saved, wasVisible, !routing.mustShowForceUpdate {
                 router.open(RouteRequest(route: RoutePolicy.login, from: .inApp))
-                toast = CouliToastMessage(LoginDraftTexts.text(BindPhoneKeys.mergeUnavailable))
+                toast = CouliToastMessage(LoginDraftTexts.text(BindPhoneKeys.mergeUnavailable), icon: .warning)
             }
             return
         }

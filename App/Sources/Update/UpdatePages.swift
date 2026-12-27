@@ -195,33 +195,64 @@ private struct ForceUpdateDeletionLink: View {
 /// 可关闭更新提示（设计稿 MainUpdatePrompt）：标题取 update_title（没有时用强更页标题），说明取 update_notes
 /// （没有时用「当前版本过低，请更新后继续使用」）；【暂不更新】【去更新】。点遮罩不关闭。
 @MainActor
-struct UpdatePromptDialog {
-    let result: UpdateCheckResultView
-    let onLater: () -> Void
-    let onGo: () -> Void
+struct UpdatePromptDialog: ViewModifier {
+    @ObservedObject var update: AppUpdate
+    @EnvironmentObject private var permissions: AppPermissions
+    let eligible: () -> Bool
 
-    var dialog: CouliDialog {
-        CouliDialog(
-            title: result.title,
-            centeredTitle: true,
-            primary: CouliDialogAction(DefaultTexts.text("app_update.go_store") ?? "", action: onGo),
-            secondary: CouliDialogAction(DefaultTexts.text("app_update.later") ?? "", action: onLater)
-        ) {
-            Text(verbatim: result.body)
-                .couliFont(.footnote)
-                .foregroundColor(CouliColor.textPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("update.prompt.body")
+    private var current: UpdateCheckResultView? {
+        guard eligible(), permissions.rationale == nil, permissions.settingsGuide == nil else { return nil }
+        return update.promptRequest
+    }
+
+    func body(content: Content) -> some View {
+        // 用系统的 item 弹窗。前台复查换了版本或文案时，系统替换旧内容。
+        // 仅按钮显式写入关闭记录。强更、打开其他页面等撤下提示都不记作「暂不更新」。
+        content.alert(item: .constant(current)) { item in
+            Alert(title: Text(verbatim: item.title), message: Text(verbatim: item.body),
+                  primaryButton: .default(Text(verbatim: DefaultTexts.text("app_update.go_store") ?? "")) {
+                      if current == item {
+                          update.answerPrompt(item, goToStore: true)
+                      }
+                  },
+                  secondaryButton: .cancel(Text(verbatim: DefaultTexts.text("app_update.later") ?? "")) {
+                      if current == item {
+                          update.answerPrompt(item, goToStore: false)
+                      }
+                  })
+        }
+    }
+}
+
+extension AppUpdate {
+    var promptRequest: UpdateCheckResultView? {
+        guard canCheck, showsPrompt else { return nil }
+        return UpdateCheckResultView(title: ui.result?.updateTitle, notes: ui.result?.updateNotes,
+                                     latest: ui.targetVersion)
+    }
+
+    func answerPrompt(_ request: UpdateCheckResultView, goToStore: Bool) {
+        guard promptRequest == request else { return }
+        if goToStore {
+            promptGoStore()
+        } else {
+            dismissPrompt()
         }
     }
 }
 
 /// 提示里要显示的两段文字。
-struct UpdateCheckResultView: Equatable {
+struct UpdateCheckResultView: Hashable, Identifiable {
+    var id: Self {
+        self
+    }
+
+    let version: String?
     let title: String
     let body: String
 
     init(title: String?, notes: String?, latest: String?) {
+        version = latest
         self.title = title.flatMap { $0.isEmpty ? nil : $0 } ?? UpdateDraftTexts.title(version: latest)
         body = notes.flatMap { $0.isEmpty ? nil : $0 } ?? UpdateDraftTexts.subtitle
     }

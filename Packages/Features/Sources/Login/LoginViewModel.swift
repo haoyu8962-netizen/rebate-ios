@@ -309,7 +309,7 @@ public final class LoginViewModel: ObservableObject {
     func showToast(_ key: String?, _ trace6: String) {
         let message = format(key ?? LoginKeys.generic, "trace6", trace6)
         if !message.isEmpty {
-            toast = CouliToastMessage(message)
+            toast = CouliToastMessage(message, icon: .warning)
         }
     }
 
@@ -325,7 +325,7 @@ public final class LoginViewModel: ObservableObject {
         if config.sessionExpired {
             config.carrier?.cancel()
             config.sessionExpired = false
-            toast = CouliToastMessage(text(LoginKeys.sessionExpired))
+            toast = CouliToastMessage(text(LoginKeys.sessionExpired), icon: .warning)
         } else {
             prepareCarrierLogin()
         }

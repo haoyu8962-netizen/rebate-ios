@@ -76,7 +76,7 @@ extension LoginViewModel {
 
     private func toastText(_ message: String) {
         if !message.isEmpty {
-            toast = CouliToastMessage(message)
+            toast = CouliToastMessage(message, icon: .warning)
         }
     }
 }

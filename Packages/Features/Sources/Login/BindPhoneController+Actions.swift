@@ -219,7 +219,7 @@ public extension BindPhoneController {
             if allowed {
                 pending = nil
                 code = ""
-                toast = CouliToastMessage(text(textKey))
+                toast = CouliToastMessage(text(textKey), icon: .info)
             }
         default:
             break

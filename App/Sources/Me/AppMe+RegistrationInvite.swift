@@ -88,7 +88,7 @@ extension AppMe {
             }
             if bypass {
                 if let failure {
-                    login.toast = CouliToastMessage(failure)
+                    login.toast = CouliToastMessage(failure, icon: .warning)
                 }
                 return
             }
@@ -157,7 +157,7 @@ extension AppMe {
             }
         }
         if let message = step.message {
-            login?.toast = CouliToastMessage(message)
+            login?.toast = CouliToastMessage(message, icon: .warning)
         }
         finishRegistrationInvite(step)
     }

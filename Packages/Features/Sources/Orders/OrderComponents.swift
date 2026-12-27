@@ -239,6 +239,6 @@ enum OrderErrorText {
 extension OrderToast {
     /// 转成页顶轻提示（经统一的错误消息生成，带 trace6）。
     func couli(_ texts: OrderTexts) -> CouliToastMessage {
-        CouliToastMessage(message(texts))
+        CouliToastMessage(message(texts), icon: key == "order_detail.copy.done" && error == nil ? .copy : .warning)
     }
 }

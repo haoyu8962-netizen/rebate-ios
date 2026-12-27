@@ -202,6 +202,7 @@ final class UpdateWiringTests: XCTestCase {
         update.promptGoStore()
         XCTAssertFalse(update.showsPrompt)
         XCTAssertEqual(update.toast?.text, "暂时无法更新，应用商店里还没有可以安装的新版本，请稍后再试")
+        XCTAssertEqual(update.toast?.icon, .warning)
         XCTAssertEqual(stores.opened, [])
     }
 
