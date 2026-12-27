@@ -83,7 +83,7 @@ final class FuIosDeletionPendingCardTests: App13a1ControllerTestCase {
         let owner = controller.identity.owner
         controller.askAbandon(key: key, owner: owner)
         XCTAssertEqual(controller.flow.state.abandonConfirmKey, key, "前提：弹出放弃二次确认")
-        controller.abandon(key: key, owner: owner)
+        controller.abandon(try XCTUnwrap(controller.flow.state.abandonPrompt), owner: owner)
         await waitFor("放弃没有结算") { controller.flow.state.pending == nil }
         await page.idle()
         XCTAssertEqual(page.api.base.calls("abandonIdempotencyKey").count, 1, "作废请求发出 1 次")

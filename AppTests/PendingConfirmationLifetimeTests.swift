@@ -66,3 +66,46 @@ final class PendingConfirmationLifetimeTests: WalletFlowTestCase {
         XCTAssertNotNil(flow.state.pending)
     }
 }
+
+extension PendingConfirmationLifetimeTests {
+    func testPayoutPreservesMaskedSummaryAndRejectsExpiredAbandonActions() async throws {
+        script.ok("GET /v1/me/payout-account", "{}")
+        script.on("PUT /v1/me/payout-account", .disconnect)
+        let fixture = make()
+        let controller = try await payout(fixture)
+        let flow = controller.flow
+        fixture.wallet.deps.tokens.put(action: "payout_account_change", account: "user-a", token: "t", expireAtMs: .max)
+        func form() -> PayoutActions {
+            PayoutActions.make(controller, controller.state, risk: flow.state.riskDialog?.id)
+        }
+        form().logon("13800135678")
+        form().payee("测试三")
+        form().save()
+        await waitUntil { flow.state.pending != nil }
+        let pending = try XCTUnwrap(flow.state.pending)
+        let account = try XCTUnwrap(PayoutPendingSummary.decode(pending.summary))
+        XCTAssertEqual(account.account, "138****5678")
+        XCTAssertEqual(account.payee, "**三")
+        let card = flowActions(flow)
+        card.askAbandon()
+        let stale = flowActions(flow)
+        stale.cancelAbandon()
+        card.askAbandon()
+        let current = flowActions(flow)
+        card.confirm()
+        stale.cancelAbandon()
+        stale.abandon()
+        await settle()
+        XCTAssertEqual(flow.state.abandonConfirmKey, pending.key)
+        XCTAssertEqual(flow.state.pending, pending)
+        XCTAssertEqual(WalletStubProtocol.requests("PUT", "/v1/me/payout-account").count, 1)
+        XCTAssertTrue(WalletStubProtocol.requests("POST", "/v1/idempotency-keys/abandon").isEmpty)
+        current.abandon()
+        current.abandon()
+        await waitUntil { flow.state.pending == nil }
+        let posts = WalletStubProtocol.requests("POST", "/v1/idempotency-keys/abandon")
+        XCTAssertEqual(posts.count, 1)
+        XCTAssertEqual(posts.first?.json["action"] as? String, "payout_account_change")
+        XCTAssertEqual(posts.first?.json["idempotency_key"] as? String, pending.key)
+    }
+}

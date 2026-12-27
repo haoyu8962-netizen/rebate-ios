@@ -17,6 +17,12 @@ public struct RiskDialog: Equatable, Sendable {
     public let id: Int
 }
 
+/// 每次二次确认单独分配一个实例。即使重开的是同一笔提交，旧弹窗也不能消费它。
+public struct PendingAbandonPrompt: Equatable, Sendable {
+    let key: String
+    private let instance = UUID()
+}
+
 /// 敏感写操作的页面状态（提现、收款账号变更共用）。`pendingVersion` 每次进入或离开待确认加一：一个键结束后，其余在途请求的响应只用于核对，
 /// 不再改变页面（BR-ID-10 细则）。
 public struct FlowState: Equatable, Sendable {
@@ -42,8 +48,13 @@ public struct FlowState: Equatable, Sendable {
     /// 字段错误事件编号：每次 20001 换新（移焦点并播报一次，APP-09 共性第 24 条）。
     public var fieldErrorId = 0
     public var riskDialog: RiskDialog?
-    /// 放弃的二次确认（绑定点击时的键与表单身份）。
-    public var abandonConfirmKey: String?
+    /// 放弃的二次确认。请求标识仅在当前表单内使用，不参与网络参数或本地未决记录。
+    public internal(set) var abandonPrompt: PendingAbandonPrompt?
+
+    public var abandonConfirmKey: String? {
+        abandonPrompt?.key
+    }
+
     /// 未决记录读不出（安全存储故障）：不能确认未决状态，【提交】置灰。
     public var pendingUnreadable = false
     /// 一次性轻提示（已放弃、已经处理完成）。
