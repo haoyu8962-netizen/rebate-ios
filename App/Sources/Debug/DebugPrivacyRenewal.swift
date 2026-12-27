@@ -50,8 +50,9 @@ final class DebugPrivacyRenewal: @unchecked Sendable {
 
     func answer(_ method: String, _ path: String, _ body: [String: Any]) -> (Int, String)? {
         guard Self.enabled else { return nil }
+        let fromSheet = ProcessInfo.processInfo.arguments.contains("-CouliRenewalFromSheet")
         switch (method, path) {
-        case ("GET", "/v1/me"):
+        case ("GET", "/v1/me") where !fromSheet, ("POST", "/v1/auth/step-up") where fromSheet:
             return lock.withLock { accepted } ? nil : (10004, #"{"consent_type":"privacy"}"#)
         case ("GET", "/v1/agreements/privacy"):
             return (0, Self.text([
