@@ -262,6 +262,35 @@ final class PurchaseVisualReviewR1UITests: XCTestCase, ProductVisualUITest {
 }
 
 extension PurchaseVisualReviewR1UITests {
+    /// #24 test-change 读取整个 App 的辅助功能快照，系统授权半屏与取消警告都要隔离背景导航。
+    func testSystemPurchaseModalsHideNavigationThenRestoreIt() throws {
+        let app = try launch("t-auth")
+        XCTAssertTrue(app.productBack.isHittable)
+        buy(app)
+        let authorize = node(app, "purchase.auth.go")
+        XCTAssertTrue(authorize.waitForExistence(timeout: 10))
+        try assertNavigationHidden(app)
+        try dragAway(node(app, "purchase.authSheet"), in: app)
+        XCTAssertTrue(app.alerts["未授权将无法获得返利"].waitForExistence(timeout: 10))
+        try assertNavigationHidden(app)
+        let cancel = app.buttons["先不买了"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        cancel.tap()
+        XCTAssertTrue(UIWait.until("取消后恢复商品操作", ceiling: 7) { self.node(app, "product.buy").isHittable })
+        XCTAssertTrue(app.productBack.isHittable)
+        XCTAssertTrue(try PurchaseVisualLog.read(app).jumps.isEmpty)
+    }
+
+    private func assertNavigationHidden(_ app: XCUIApplication) throws {
+        let items = try readingOrder(app)
+        let background = items.filter {
+            $0.id.hasPrefix("product.") || $0.id == "BackButton" || ["商品详情", "返回"].contains($0.label)
+        }
+        XCTAssertTrue(background.isEmpty, "\(background)")
+        let bar = app.navigationBars["商品详情"].firstMatch
+        XCTAssertFalse(bar.exists && bar.buttons.firstMatch.isHittable)
+    }
+
     /// #24 test-change：系统改价确认只放行这次购买，不能吃掉随后出现的未读下单须知。
     func testSystemPriceConfirmationThenUnreadTipUsesSamePurchase() throws {
         for (scenario, title, amount) in [
@@ -272,6 +301,7 @@ extension PurchaseVisualReviewR1UITests {
             buy(app)
             let alert = app.alerts[title]
             XCTAssertTrue(alert.waitForExistence(timeout: 10), app.debugDescription)
+            try assertNavigationHidden(app)
             let message = alert.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " ")
             XCTAssertTrue(message.contains("46.78 元") && message.contains(amount), message)
             XCTAssertTrue(message.contains("继续购买？最终价格以下单页为准"), message)

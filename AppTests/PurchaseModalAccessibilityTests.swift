@@ -24,11 +24,11 @@ final class PurchaseModalAccessibilityTests: ProductVisualTestCase {
         let go = try await find("purchase.auth.go", in: window)
         let foreground = A11yTree.elements(window)
         XCTAssertTrue(go.isButton)
-        assertProductHidden(in: window)
+        try assertProductHidden(in: window)
         let close = try XCTUnwrap(foreground.first { $0.label == "关闭" && $0.isButton })
         XCTAssertTrue(A11yTree.activate(close))
         let retry = try await find("purchase.auth.retry", in: window)
-        assertProductHidden(in: window)
+        try assertProductHidden(in: window)
         XCTAssertTrue(A11yTree.escape(from: retry.object))
         _ = try await find("product.buy", in: window)
         XCTAssertFalse(A11yTree.elements(window).contains { $0.id == "purchase.auth.go" })
@@ -55,7 +55,7 @@ final class PurchaseModalAccessibilityTests: ProductVisualTestCase {
         }
         XCTAssertTrue(A11yTree.activate(buy))
         let cancel = try await find("purchase.dialog.cancel", in: window)
-        assertProductHidden(in: window)
+        try assertProductHidden(in: window)
         // #24 test-change：原生确认框支持系统辅助功能返回。点按取消与恢复交互另由 TradeSmokeTests 验证。
         let labels = A11yTree.elements(window).map(\.label).joined(separator: " ")
         XCTAssertTrue(labels.contains("价格已变动"), labels)
@@ -69,11 +69,24 @@ final class PurchaseModalAccessibilityTests: ProductVisualTestCase {
         XCTAssertNil(A11yTree.node("purchase.dialog.cancel", in: window))
     }
 
-    private func assertProductHidden(in window: UIWindow, line: UInt = #line) {
-        let nodes = A11yTree.elements(window)
-        // #24 test-change：顶栏标题和返回键没有 product 前缀，也不得与购买弹窗同时朗读。
-        XCTAssertFalse(nodes.contains { $0.id.hasPrefix("product.") }, A11yTree.dump(nodes), line: line)
-        XCTAssertFalse(nodes.contains { ["商品详情", "返回"].contains($0.label) }, A11yTree.dump(nodes), line: line)
+    // #24 test-change 遍历窗口的所有子视图也能进入系统弹窗背后的导航栏。
+    // 确认 UIKit 实际隔离了前景，再查前景的朗读元素。外部 UI 测试另从整个 App 的系统快照验标题、返回与恢复。
+    private func assertProductHidden(in window: UIWindow, line: UInt = #line) throws {
+        let all = A11yTree.elements(window)
+        XCTAssertFalse(all.contains { $0.id.hasPrefix("product.") }, A11yTree.dump(all), line: line)
+        let controller = try XCTUnwrap(window.rootViewController?.presentedViewController, line: line)
+        let container = try XCTUnwrap(controller.presentationController?.containerView, line: line)
+        XCTAssertTrue(container.window === window, line: line)
+        XCTAssertTrue(hasModalBarrier(in: container), "弹窗必须隔离背景辅助功能", line: line)
+        let nodes = A11yTree.elements(container)
+        XCTAssertTrue(nodes.contains { $0.isButton && $0.id.hasPrefix("purchase.") }, A11yTree.dump(nodes), line: line)
+        XCTAssertFalse(nodes.contains { ["商品详情", "返回"].contains($0.label) || $0.id == "BackButton" },
+                       A11yTree.dump(nodes), line: line)
+    }
+
+    private func hasModalBarrier(in view: UIView) -> Bool {
+        guard !view.isHidden, view.alpha > 0, !view.bounds.isEmpty else { return false }
+        return view.accessibilityViewIsModal || view.subviews.contains { hasModalBarrier(in: $0) }
     }
 
     private func find(_ id: String, in window: UIWindow) async throws -> A11yNode {
