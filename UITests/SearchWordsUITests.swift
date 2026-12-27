@@ -90,6 +90,32 @@ extension SearchSmokeTests {
         XCTAssertFalse(field.exists)
     }
 
+    // #24 test-change：系统清除图标的可见边界小于实际触控区，直接点击 44pt 区域的四角。
+    func testSearchClearsOnlyDuringEditingAndRetainsSubmittedKeyword() {
+        let app = launch()
+        defer { app.terminate() }
+        search(app, "milk")
+        let field = app.searchFields.firstMatch
+        let clear = field.buttons.firstMatch
+        UIWait.until("已提交搜索词保留，非编辑状态不清除") {
+            field.value as? String == "milk" && !clear.exists
+        }
+        field.tap()
+        for delta in [CGVector(dx: -21, dy: -21), CGVector(dx: 21, dy: 21),
+                      CGVector(dx: -21, dy: 21), CGVector(dx: 21, dy: -21)] {
+            if !clear.exists {
+                field.typeText("milk")
+            }
+            XCTAssertTrue(clear.waitForExistence(timeout: 4))
+            XCTAssertTrue(clear.isHittable)
+            let center = clear.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            center.withOffset(delta).tap()
+            UIWait.until("图标外围可以清空且不触发第二次搜索") {
+                !clear.exists && app.buttons["milk"].exists && !app.buttons["search.submit"].exists
+            }
+        }
+    }
+
     // #24 test-change：改词中取消不提交，不丢平台、有券开关和列表位置。
     func testSystemSearchCancelEditReturnsToSameResults() {
         let app = launch()

@@ -49,6 +49,8 @@ private struct SearchInputBar: ViewModifier {
             .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { note in
                 guard onScreen, !unavailable, let field = note.object as? UISearchTextField,
                       field.isFirstResponder else { return }
+                // 结果页保留已提交的词，点回输入框再用系统清除键，避免失焦后把结果与空输入并列。
+                field.clearButtonMode = .whileEditing
                 composition.field = field
                 editing = true
             }

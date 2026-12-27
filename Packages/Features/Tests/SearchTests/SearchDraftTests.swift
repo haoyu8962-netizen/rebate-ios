@@ -16,7 +16,7 @@ final class SearchDraftTests: XCTestCase {
         return page
     }
 
-    func testCompositionFollowsLiveMarkedRangeAndDropsRemovedTextField() {
+    func testCompositionFollowsLiveMarkedRangeAndDropsRemovedTextField() async {
         let composition = SearchComposition()
         var field: UITextField? = UITextField()
         composition.field = field
@@ -28,6 +28,11 @@ final class SearchDraftTests: XCTestCase {
         field?.setMarkedText("guo", selectedRange: NSRange(location: 3, length: 0))
         XCTAssertTrue(composition.isComposing)
         field = nil
+        // #24 test-change：UIKit 在 iOS 27 可能保留组词框到下一轮事件处理，仍要求原弱引用归零。
+        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+        while composition.field != nil, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(15))
+        }
         XCTAssertNil(composition.field)
         XCTAssertFalse(composition.isComposing)
     }
