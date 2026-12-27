@@ -45,10 +45,11 @@ public struct PurchaseOverlay: ViewModifier {
     public func body(content: Content) -> some View {
         // 渲染时一次取出全部按钮回调（r3g NEW-02）：每个回调只带这次渲染的票据，执行时不读当前状态。
         let actions = overlayActions()
-        let showingSheet = state.dialog?.isSheet == true
+        let alert = confirmation(actions)
+        let systemModal = state.dialog?.isSheet == true || alert != nil
         return content
             // 居中弹窗：遮罩不关闭（要用户明确选择）；读屏双指擦除等同【取消】
-            .couliPanel(isPresented: state.dialog.map { !$0.isSheet } ?? false) {
+            .couliPanel(isPresented: state.dialog != nil && !systemModal) {
                 dialog.frame(maxWidth: PurchaseLayout.maxContentWidth)
                     .accessibilityAction(.escape) { actions.dismiss() }
             }
@@ -74,10 +75,11 @@ public struct PurchaseOverlay: ViewModifier {
                 .accessibilityAction(.escape) { actions.cancelBrowser() }
             }
             .couliToast($toast, topInset: toastTopInset)
-            // 过渡到系统半屏时也要隔离下方商品。修饰符放在 sheet 之内，不能挡住授权和关闭键。
-            .allowsHitTesting(!showingSheet)
+            // 过渡到系统弹窗、半屏时也隔离下方商品。两种呈现本身都在这层之外。
+            .allowsHitTesting(!systemModal)
             .accessibilityElement(children: .contain)
-            .accessibilityHidden(showingSheet)
+            .accessibilityHidden(systemModal)
+            .modifier(PurchaseConfirmationAlert(item: alert))
             .sheet(item: sheetBinding(actions)) { item in
                 PurchaseSheet(controller: controller, text: text, item: item)
                     .frame(maxWidth: PurchaseLayout.maxContentWidth)
@@ -273,28 +275,5 @@ struct DialogCard<Content: View, Buttons: View>: View {
                 .accessibilityLabel(Text(verbatim: close.label))
                 .accessibilityIdentifier("purchase.dialog.close")
             }
-    }
-}
-
-/// 价格对照的一行（之前 / 现在）。
-struct PriceRow: View {
-    let label: String
-    let amount: String
-    let spoken: String
-    let emphasized: Bool
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(verbatim: label)
-                .couliFont(.footnote)
-                .foregroundColor(CouliColor.textSecondary)
-            Spacer(minLength: CouliSpacing.s2)
-            Text(verbatim: amount)
-                .couliFont(emphasized ? .body : .footnote, weight: emphasized ? .couliSemibold : .regular)
-                .foregroundColor(CouliColor.textPrimary)
-                .fixedSize()
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: label + " " + spoken))
     }
 }

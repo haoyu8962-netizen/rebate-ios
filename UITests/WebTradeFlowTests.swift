@@ -48,7 +48,8 @@ final class WebTradeFlowTests: XCTestCase, TradeUITest {
         let price = app.buttons["变价商品"].firstMatch
         let webPoint = price.frame
         price.tap()
-        let dialog = element(app, "purchase.priceChanged")
+        // #24 test-change：只匹配系统改价确认，不把底层商品或别的弹窗算作确认。
+        let dialog = app.alerts["价格已变动"]
         XCTAssertTrue(dialog.waitForExistence(timeout: 12))
         pause(0.4)
         // #24 test-change：系统自动化仍能列出部分背景控件。弹窗在场时必须不可点，关闭后恢复。

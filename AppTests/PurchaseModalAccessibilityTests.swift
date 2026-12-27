@@ -56,7 +56,15 @@ final class PurchaseModalAccessibilityTests: ProductVisualTestCase {
         XCTAssertTrue(A11yTree.activate(buy))
         let cancel = try await find("purchase.dialog.cancel", in: window)
         assertProductHidden(in: window)
-        XCTAssertTrue(A11yTree.activate(cancel))
+        // #24 test-change：原生确认框支持系统辅助功能返回。点按取消与恢复交互另由 TradeSmokeTests 验证。
+        let labels = A11yTree.elements(window).map(\.label).joined(separator: " ")
+        XCTAssertTrue(labels.contains("价格已变动"), labels)
+        XCTAssertTrue(labels.contains("之前（券后） 46.78 元"), labels)
+        XCTAssertTrue(labels.contains("现在 49.9 元"), labels)
+        XCTAssertTrue(labels.contains("继续购买？最终价格以下单页为准"), labels)
+        XCTAssertTrue(cancel.isButton && cancel.label == "取消")
+        XCTAssertTrue(A11yTree.elements(window).contains { $0.isButton && $0.label == "继续购买" })
+        XCTAssertTrue(A11yTree.escape(from: cancel.object))
         _ = try await find("product.buy", in: window)
         XCTAssertNil(A11yTree.node("purchase.dialog.cancel", in: window))
     }

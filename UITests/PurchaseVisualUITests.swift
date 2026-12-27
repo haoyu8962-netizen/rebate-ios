@@ -82,7 +82,8 @@ final class PurchaseVisualUITests: XCTestCase, ProductVisualUITest {
     func testSuccessfulZeroRetainsRebateAndOnlyPromptsForPriceChange() throws {
         let app = try launchProduct(card("t-pricegone"))
         buy(app)
-        let dialog = node(app, "purchase.priceChanged")
+        // #24 test-change：只匹配系统改价确认，不把底层商品或别的弹窗算作确认。
+        let dialog = app.alerts["价格已变动"]
         XCTAssertTrue(dialog.waitForExistence(timeout: 10), app.debugDescription)
         // #24 test-change：弹窗挡住下层两项操作。旁白可达性由 PurchaseModalAccessibilityTests 单独遍历。
         UIWait.until("变价弹窗先获得前景") { self.node(app, "purchase.dialog.cancel").isHittable }
@@ -90,7 +91,8 @@ final class PurchaseVisualUITests: XCTestCase, ProductVisualUITest {
         XCTAssertFalse(node(app, "product.buy").isHittable)
         XCTAssertFalse(dialog.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "无返利")).firstMatch.exists)
         XCTAssertFalse(dialog.buttons["仍去购买（无返利）"].exists)
-        XCTAssertFalse(node(app, "purchase.rebateGone").exists)
+        XCTAssertEqual(app.alerts.count, 1)
+        XCTAssertFalse(app.alerts["该商品当前暂无返利，继续购买？"].exists)
         XCTAssertFalse(node(app, "purchase.compare").exists)
         let before = try PurchaseVisualLog.read(app)
         XCTAssertTrue(before.jumps.isEmpty)

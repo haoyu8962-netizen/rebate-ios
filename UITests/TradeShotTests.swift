@@ -207,7 +207,8 @@ final class TradeShotTests: XCTestCase, TradeUITest {
             app = launch(["-CouliFakeTipsRead"] + extra)
             product(app, "tb:t-pricegone")
             element(app, "product.buy").tap()
-            XCTAssertTrue(element(app, "purchase.priceChanged").waitForExistence(timeout: 10))
+            // #24 test-change：只匹配系统改价确认，不把底层商品或别的弹窗算作确认。
+            XCTAssertTrue(app.alerts["价格已变动"].waitForExistence(timeout: 10))
             pause()
             save(app, prefix + "PriceChanged")
             let button = element(app, "purchase.dialog.continue")

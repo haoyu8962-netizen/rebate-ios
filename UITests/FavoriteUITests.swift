@@ -146,7 +146,8 @@ extension FavoriteUITests {
         let buy = row.buttons.matching(NSPredicate(format: "label CONTAINS %@", "购买")).firstMatch
         XCTAssertTrue(buy.waitForExistence(timeout: 6), row.debugDescription)
         buy.tap()
-        let prompt = element(app, "purchase.priceChanged")
+        // #24 test-change：只匹配系统改价确认，不把底层商品或别的弹窗算作确认。
+        let prompt = app.alerts["价格已变动"]
         XCTAssertTrue(prompt.waitForExistence(timeout: 10), app.debugDescription)
         save(app, "favorites-compare")
         element(app, "purchase.dialog.cancel").tap()

@@ -133,7 +133,8 @@ final class PurchaseVisualReviewR1UITests: XCTestCase, ProductVisualUITest {
     func testToastSitsBelowNavigationBar() throws {
         let app = try launch("t-price")
         buy(app)
-        XCTAssertTrue(node(app, "purchase.priceChanged").waitForExistence(timeout: 10), "没有改价确认")
+        // #24 test-change：只匹配系统改价确认，不把底层商品或别的弹窗算作确认。
+        XCTAssertTrue(app.alerts["价格已变动"].waitForExistence(timeout: 10), "没有改价确认")
         node(app, "purchase.dialog.cancel").tap()
         let toast = app.staticTexts["已取消购买，价格已更新为最新"].firstMatch
         XCTAssertTrue(toast.waitForExistence(timeout: 5), "取消后轻提示")
@@ -224,5 +225,46 @@ final class PurchaseVisualReviewR1UITests: XCTestCase, ProductVisualUITest {
         log = try PurchaseVisualLog.read(app)
         XCTAssertEqual(log.announcements.filter { $0.contains("商品已下架") }.count, 1, "已是下架时不再播")
         XCTAssertEqual(log.opens.count, 1, "下架卡再点不发 open")
+    }
+}
+
+extension PurchaseVisualReviewR1UITests {
+    /// #24 test-change：系统改价确认只放行这次购买，不能吃掉随后出现的未读下单须知。
+    func testSystemPriceConfirmationThenUnreadTipUsesSamePurchase() throws {
+        for (scenario, title, amount) in [
+            ("t-price", "价格已变动", "49.9 元"),
+            ("t-couponzero", "优惠券已失效，价格已变动", "56.78 元"),
+        ] {
+            let app = try launch(scenario, extra: [Self.tipsUnread])
+            buy(app)
+            let alert = app.alerts[title]
+            XCTAssertTrue(alert.waitForExistence(timeout: 10), app.debugDescription)
+            let message = alert.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " ")
+            XCTAssertTrue(message.contains("46.78 元") && message.contains(amount), message)
+            XCTAssertTrue(message.contains("继续购买？最终价格以下单页为准"), message)
+            XCTAssertFalse(message.contains("无返利"), message)
+            // 系统会把同一个按钮及其辅助功能容器都列出来，核对可选动作、实际命中和两次用户操作。
+            let labels = Set(alert.buttons.allElementsBoundByIndex.map(\.label))
+            XCTAssertEqual(labels, ["取消", "继续购买"], alert.debugDescription)
+            let cancel = alert.buttons["purchase.dialog.cancel"].firstMatch
+            let next = alert.buttons["purchase.dialog.continue"].firstMatch
+            XCTAssertTrue(cancel.isHittable && cancel.label == "取消")
+            XCTAssertTrue(next.isHittable && next.label == "继续购买")
+            next.tap()
+            let go = node(app, "purchase.jumpTip.go")
+            XCTAssertTrue(go.waitForExistence(timeout: 10), app.debugDescription)
+            UIWait.until("变价确认关闭，首次购买须知接手") { !alert.exists && go.isHittable }
+            let before = try PurchaseVisualLog.read(app)
+            XCTAssertTrue(before.jumps.isEmpty)
+            XCTAssertEqual(before.opens.count, 1)
+            go.tap()
+            let after = try waitLog(app, seconds: 10) { !$0.jumps.isEmpty }
+            XCTAssertEqual(after.opens.count, 1)
+            XCTAssertFalse(after.opens.contains { $0.noRebate })
+            // 测试包没有百川，SDK 初始化失败后，按本次方案走第一条可用的 Universal Link。
+            XCTAssertEqual(after.jumps.first, "universal_link")
+            XCTAssertFalse(alert.exists)
+            app.terminate()
+        }
     }
 }

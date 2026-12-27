@@ -329,3 +329,49 @@ final class DialogTicketR3gTests: XCTestCase {
         await eventually { rig.opens().count == 3 }
     }
 }
+
+extension DialogTicketR3gTests {
+    /// #24 test-change：系统关闭通知可以晚于按钮和下一张弹窗。旧确认与系统关闭都须持原票据。
+    func testSystemPriceConfirmationAndDismissalCannotUseReplacementTicket() async throws {
+        for kind in [R3gKind.confirmPrice, .couponGone] {
+            let session = R3gSession()
+            let rig = rig(session, kind: kind)
+            let overlay = PurchaseOverlay(controller: rig.controller, texts: R3gTexts())
+            XCTAssertNil(overlay.confirmation(overlay.overlayActions()))
+            await reach(kind, rig)
+            let old = try XCTUnwrap(overlay.confirmation(overlay.overlayActions()))
+            let oldBinding = PurchaseConfirmationAlert(item: old).presentation
+            XCTAssertTrue(oldBinding.wrappedValue)
+            XCTAssertTrue(old.message.contains("46.78"))
+            XCTAssertTrue(old.message.contains(kind == .confirmPrice ? "49.9" : "46.78"))
+            XCTAssertEqual(
+                old.title,
+                kind == .confirmPrice ? PurchaseKeys.priceChangedTitle : PurchaseKeys.couponGoneTitle
+            )
+            XCTAssertFalse(old.message.contains(PurchaseKeys.rebateGoneLine))
+            oldBinding.wrappedValue = false
+            await eventually { rig.controller.state.dialog == nil }
+            await settle()
+            session.switchToB()
+            await reach(kind, rig)
+            await settle()
+            let before = effects(rig)
+            old.actions.confirm()
+            oldBinding.wrappedValue = false
+            await settle()
+            XCTAssertEqual(effects(rig), before)
+            let next = try XCTUnwrap(overlay.confirmation(overlay.overlayActions()))
+            next.actions.confirm()
+            PurchaseConfirmationAlert(item: next).presentation.wrappedValue = false
+            await eventually {
+                if case .jumpTip = rig.controller.state.dialog {
+                    return true
+                }
+                return false
+            }
+            XCTAssertNil(overlay.confirmation(overlay.overlayActions()))
+            XCTAssertTrue(rig.ports.launched.isEmpty)
+            XCTAssertTrue(rig.ports.browsed.isEmpty)
+        }
+    }
+}

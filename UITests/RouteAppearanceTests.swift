@@ -236,7 +236,7 @@ extension RouteAppearanceTests {
         app = launch(theme + ["-CouliFakeTipsRead"])
         product(app, "tb:t-price")
         tap(app, "product.buy")
-        try inspect(app, "PriceChanged", ready: "purchase.priceChanged")
+        try inspect(app, "PriceChanged", ready: "purchase.dialog.cancel")
     }
 
     func testDeleteAccount() throws {
@@ -284,7 +284,7 @@ extension RouteAppearanceTests {
         tap(app, "me.grid.help")
         try inspect(app, "WebPage", ready: "变价商品")
         tap(app, "变价商品")
-        try inspect(app, "WebPriceChange", ready: "purchase.priceChanged")
+        try inspect(app, "WebPriceChange", ready: "purchase.dialog.cancel")
     }
 
     func testInvitationEntry() throws {

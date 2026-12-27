@@ -84,7 +84,8 @@ final class TradeSmokeTests: XCTestCase, TradeUITest {
         let app = launch(["-CouliFakeTipsRead"])
         product(app, "tb:t-price")
         element(app, "product.buy").tap()
-        XCTAssertTrue(element(app, "purchase.priceChanged").waitForExistence(timeout: 10), "改价没有先确认")
+        // #24 test-change：只匹配系统改价确认，不把底层商品或别的弹窗算作确认。
+        XCTAssertTrue(app.alerts["价格已变动"].waitForExistence(timeout: 10), "改价没有先确认")
         element(app, "purchase.dialog.cancel").tap()
         XCTAssertTrue(app.staticTexts["已取消购买，价格已更新为最新"].waitForExistence(timeout: 5))
         XCTAssertTrue(element(app, "product.buy").isEnabled, "新券后价已知：照常可买（共性第 34 条）")

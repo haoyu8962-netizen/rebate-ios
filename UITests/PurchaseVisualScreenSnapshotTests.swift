@@ -146,13 +146,21 @@ final class PurchaseVisualScreenSnapshotTests: XCTestCase, ProductVisualUITest {
 
     private func shoot(_ boards: [Board], testName: String, file: StaticString = #filePath,
                        line: UInt = #line) throws {
+        // #24 test-change：确认框由系统呈现，分别核对券失效和改价标题。其余状态仍按原控件等待。
         for board in boards {
             XCUIDevice.shared.appearance = board.dark ? .dark : .light
             let extra = board.extra + (board.dark ? ["-CouliFollowSystemAppearance", "YES"] : [])
             let app = try launchProduct(visualCard(board.cardID, overrides: ["link_id": board.link]), extra: extra)
             node(app, "product.buy").tap()
             if let id = board.waitFor {
-                XCTAssertTrue(node(app, id).waitForExistence(timeout: 12), "\(board.name)：没等到 \(id)", file: file,
+                let target: XCUIElement
+                if id == "purchase.priceChanged" {
+                    let title = board.link.hasPrefix("t-coupon") ? "优惠券已失效，价格已变动" : "价格已变动"
+                    target = app.alerts[title]
+                } else {
+                    target = node(app, id)
+                }
+                XCTAssertTrue(target.waitForExistence(timeout: 12), "\(board.name)：没等到 \(id)", file: file,
                               line: line)
             }
             if let then = board.then {
