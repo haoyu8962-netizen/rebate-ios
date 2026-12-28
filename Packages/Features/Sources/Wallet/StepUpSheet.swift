@@ -185,7 +185,14 @@ struct StepUpSheetBody: View {
                         .accessibilityFocused($titleFocused)
                         .accessibilityIdentifier("stepUp.title")
                     // 发码没有发出（发送失败态，D10-1790）不显示「已发送」那句：失败提示在格下一行
-                    if !state.sendFailed {
+                    if state.deliveryUnknown, !state.sendFailed {
+                        RecordText(texts.text("phone_change.delivery_unknown"), style: .footnote,
+                                   color: CouliColor.textSecondary, probe: "stepUp.deliveryUnknown")
+                            .accessibilityIdentifier("stepUp.deliveryUnknown")
+                            .task(id: state.deliveryNotice) {
+                                WalletAnnounce.post(texts.text("phone_change.delivery_unknown"), assertive: true)
+                            }
+                    } else if !state.sendFailed {
                         RecordText(texts.text(state.phase == .noPhone ? "step_up.no_phone" : "step_up.sent"),
                                    style: .footnote, color: CouliColor.textSecondary, probe: "stepUp.sent")
                             .accessibilityIdentifier(state.phase == .noPhone ? "stepUp.noPhone" : "stepUp.sent")

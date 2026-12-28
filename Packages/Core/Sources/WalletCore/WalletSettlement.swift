@@ -90,6 +90,7 @@ public final class WalletSettlement {
     func settleSms(_ arrival: SmsArrival, owner: WalletOwner, sms: SmsDeadlines, gate: RetryAfterGate) {
         let (slot, ticket) = (arrival.slot, arrival.ticket)
         settle(owner, slot: "sms", gate: gate, stale: { sms.release(slot, ticket: ticket) }, apply: { _ in
+            sms.recordChangeDelivery(arrival)
             if let deadline = arrival.deadline {
                 sms.start(slot, deadline: deadline)
             }

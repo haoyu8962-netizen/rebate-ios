@@ -18,6 +18,12 @@ public struct StepUpUiState: Equatable, Sendable {
     public var awaitingIdentity = false
     /// 最近一次发码没有发出（本地拒绝、一条没发，或结果回来时身份核对不过）：说明位不显示「已发送」；再次发码时清掉（D10-1790）。
     public var sendFailed = false
+    /// 换号验证已生成新码，但短信服务商没有及时确认送达。仍可手动输入最新码。
+    public internal(set) var deliveryNotice: Int?
+    public var deliveryUnknown: Bool {
+        deliveryNotice != nil
+    }
+
     public var showsSending: Bool {
         phase == .sending && !awaitingIdentity
     }
@@ -76,6 +82,8 @@ public final class StepUpController: ObservableObject {
     let tasks = SettlingTasks()
     let deferral = IdentityDeferral()
     var waitOther: (() -> Void)?
+    var stopChangeWatch: (() -> Void)?
+    var changeRound: ChangeRound?
 
     init(deps: WalletDeps, alive: @escaping () -> Bool) {
         self.deps = deps
@@ -106,7 +114,12 @@ public final class StepUpController: ObservableObject {
     /// 输入回调（渲染时的面板实例）：只留数字，最多 6 位。
     public func onCodeChange(_ text: String, instance: Int) {
         guard var current = state, owns(current, instance: instance), current.phase != .verifying else { return }
-        current.code = String(text.filter { $0.isASCII && $0.isNumber }.prefix(StepUpUiState.codeLength))
+        let next = String(text.filter { $0.isASCII && $0.isNumber }.prefix(StepUpUiState.codeLength))
+        // 发码中仍允许自动填充。续写或删去末尾几位仍属旧输入，替换或清空后新输的数字属于新一轮。
+        if next.isEmpty || (!current.code.hasPrefix(next) && !next.hasPrefix(current.code)) {
+            changeRound?.discardOldInput = false
+        }
+        current.code = next
         state = current
     }
 
@@ -234,6 +247,9 @@ public final class StepUpController: ObservableObject {
         requests.cancelAll()
         waitOther?()
         waitOther = nil
+        stopChangeWatch?()
+        stopChangeWatch = nil
+        changeRound = nil
         if state != nil {
             deps.env.sensitiveOverlay(false)
         }

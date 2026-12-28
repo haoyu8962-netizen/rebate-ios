@@ -257,6 +257,7 @@ public final class SmsDeadlines {
 
     private var until: [String: Int64] = [:]
     private var sending: [String: Int] = [:]
+    private var changeDeliveries: [String: SmsArrival.Delivery] = [:]
     private var awaiting: Set<String> = []
     private var tickets = 0
     public let changes = WalletSignal<Void>()
@@ -275,13 +276,23 @@ public final class SmsDeadlines {
     /// 占用槽位：返回这次请求的票据；已有在途发码返回 nil。
     public func acquire(_ slot: Slot) -> Int? {
         guard sending[slot.id] == nil else { return nil }
+        changeDeliveries[slot.id] = nil
         tickets += 1
         sending[slot.id] = tickets
         changes.send(())
         return tickets
     }
 
-    /// 释放本次请求的占用：槽位已被清空（会话换代）或换成别的请求占用的，不动它。
+    /// 只传递本轮生成新码的结果，不共享用户已输入的数字。换会话或换票据后迟到的结果不生效。
+    func recordChangeDelivery(_ arrival: SmsArrival) {
+        guard sending[arrival.slot.id] == arrival.ticket, let delivery = arrival.changeDelivery else { return }
+        changeDeliveries[arrival.slot.id] = delivery
+    }
+
+    func changeDelivery(for slot: Slot) -> SmsArrival.Delivery? {
+        changeDeliveries[slot.id]
+    }
+
     func awaitingIdentity(_ slot: Slot) -> Bool {
         awaiting.contains(slot.id)
     }
@@ -303,9 +314,14 @@ public final class SmsDeadlines {
         sending[slot.id] != nil
     }
 
+    func activeTicket(_ slot: Slot) -> Int? {
+        sending[slot.id]
+    }
+
     public func clear() {
         until = [:]
         sending = [:]
+        changeDeliveries = [:]
         awaiting = []
         changes.send(())
     }

@@ -8,6 +8,18 @@ struct SmsArrival {
     let result: ApiResult
     let arrived: Int64
 
+    enum Delivery { case sent, unknown }
+
+    /// BR-ID-05。只有生成新验证码才作废旧输入，明确拒绝或连接失败时保留原输入。
+    var changeDelivery: Delivery? {
+        guard slot.action == StepUpController.phoneChangeAction else { return nil }
+        switch result {
+        case .success: return .sent
+        case .failure(50401, _, _, _, _, _): return .unknown
+        default: return nil
+        }
+    }
+
     /// 成功时的重新获取截止时间（到达时刻起按 resend_after_sec，未返回按 60 秒）；不是成功为 nil。
     var deadline: Int64? {
         guard case let .success(data, _, _) = result else { return nil }
@@ -45,6 +57,9 @@ extension StepUpController {
         }
         // 同一账号、号码、action 的发码截止时间还没到（重开面板、别的页面刚发过）：不再发，恢复倒计时（共性第 6 条）
         let slot = SmsDeadlines.Slot(account: account, phone: phone, action: current.action)
+        if current.action == Self.phoneChangeAction {
+            watchChangeSlot(slot, panel: current.instance)
+        }
         let left = deps.sms.remaining(slot, now: deps.env.nowMillis())
         if left > 0 {
             current.phase = .ready
@@ -101,7 +116,7 @@ extension StepUpController {
         }
         guard admit(panel, owner, waiting: deps.sms.awaitingIdentity(arrival.slot), stale: { sendFailed() },
                     resume: resume) else { return }
-        onSent(result, deadline: arrival.deadline, probe: probe)
+        onSent(result, deadline: arrival.deadline, probe: probe, delivery: arrival.changeDelivery)
     }
 
     /// 别的面板正在发码：等它结束，按共享截止时间恢复倒计时（不自动再发）。
@@ -130,6 +145,7 @@ extension StepUpController {
         waitOther?()
         waitOther = nil
         now.phase = .ready
+        finishChange(&now, delivery: deps.sms.changeDelivery(for: slot))
         state = now
         let left = deps.sms.remaining(slot, now: deps.env.nowMillis())
         if left > 0 {
@@ -137,9 +153,14 @@ extension StepUpController {
         }
     }
 
-    func onSent(_ result: ApiResult, deadline: Int64?, probe: SendProbe) {
+    func onSent(_ result: ApiResult, deadline: Int64?, probe: SendProbe, delivery: SmsArrival.Delivery? = nil) {
         guard var current = state else { return }
         current.phase = .ready
+        finishChange(&current, delivery: delivery)
+        if delivery == .unknown {
+            state = current
+            return
+        }
         if case .success = result, let deadline {
             current.error = nil
             state = current
@@ -183,5 +204,56 @@ extension StepUpController {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
             }
         }
+    }
+}
+
+extension StepUpController {
+    /// 面板自己的输入归属。共享槽位只提供票据和结果，不保存或传递验证码。
+    struct ChangeRound {
+        let ticket: Int
+        var discardOldInput: Bool
+    }
+
+    private func watchChangeSlot(_ slot: SmsDeadlines.Slot, panel: Int) {
+        stopChangeWatch?()
+        stopChangeWatch = deps.sms.changes.subscribe { [weak self] in
+            MainActor.assumeIsolated { self?.changeSlotUpdated(slot, panel: panel) }
+        }
+        changeSlotUpdated(slot, panel: panel)
+    }
+
+    /// 自己发起或正在等待的面板照常由身份核对后的回调交付。其余同槽面板只接收亲历的这一轮。
+    private func changeSlotUpdated(_ slot: SmsDeadlines.Slot, panel: Int) {
+        guard var current = state, current.instance == panel else { return }
+        if let ticket = deps.sms.activeTicket(slot) {
+            if changeRound?.ticket != ticket {
+                changeRound = ChangeRound(ticket: ticket, discardOldInput: !current.code.isEmpty)
+            }
+            return
+        }
+        guard changeRound != nil, current.phase == .ready, !current.awaitingIdentity else { return }
+        guard deps.env.isCurrent(current.owner), let delivery = deps.sms.changeDelivery(for: slot) else {
+            changeRound = nil
+            return
+        }
+        finishChange(&current, delivery: delivery)
+        state = current
+        let now = deps.env.nowMillis()
+        let left = deps.sms.remaining(slot, now: now)
+        if left > 0 {
+            countdown(to: now + left)
+        }
+    }
+
+    private func finishChange(_ current: inout StepUpUiState, delivery: SmsArrival.Delivery?) {
+        guard current.action == Self.phoneChangeAction, let round = changeRound else { return }
+        changeRound = nil
+        guard let delivery else { return }
+        if round.discardOldInput {
+            current.code = ""
+        }
+        current.error = nil
+        current.sendFailed = false
+        current.deliveryNotice = delivery == .unknown ? round.ticket : nil
     }
 }
