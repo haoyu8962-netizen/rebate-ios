@@ -206,7 +206,8 @@ struct SettingsBody: View {
                 actions.row(row)
             }
         case SettingsItems.idPhone:
-            let value = me.map { texts.text($0.phoneBound ? "settings.phone.bound" : "settings.phone.unbound") } ?? ""
+            let status = me.map { texts.text($0.phoneBound ? "settings.phone.bound" : "settings.phone.unbound") } ?? ""
+            let value = me?.maskedPhone ?? status
             MeRow(title: title, value: value, clickable: row.clickable, identifier: identifier, style: .settings,
                   probe: identifier) { actions.row(row) }
         case SettingsItems.idClearCache:

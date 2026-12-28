@@ -99,7 +99,7 @@ final class SettingsVisualLayoutTests: SettingsVisualTestCase {
                        "「重新显示下单须知」右侧没有箭头墨迹")
     }
 
-    /// G-S04：手机号维持「已绑定 / 未绑定」，不拼脱敏号。
+    /// 未返回有效的脱敏号码时仍按原有状态展示「已绑定 / 未绑定」。
     func testPhoneValueKeepsBoundText() async throws {
         try await open(waitFor: "settings.row.phone.value")
         XCTAssertEqual(try text("settings.row.phone.value"), "已绑定")
