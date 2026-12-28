@@ -18,10 +18,11 @@ final class AppShare {
     static let authManageRoute = "AuthManage"
 
     let texts = AppShareTexts()
-    /// 剪贴板唯一写入口（APP-07）；nil = 不接（单测组合），复制不做事。
+    /// 剪贴板唯一写入口（APP-07）。未接入时不能确认写入成功。
     weak var clipboard: AppClipboard?
     weak var me: AppMe?
     weak var web: AppWeb?
+    private let copyContexts = ShareCopyContexts()
     private let network: AppNetwork
     private let router: Router
     private let lifetimes: WebRouteLifetimes
@@ -143,8 +144,8 @@ final class AppShare {
             web?.tracker.track(Self.event(action))
         }
         controller.onMinor = { [weak self] in self?.me?.promotionBlocked = true }
-        bindAvailability(controller, destination: destination, product: product, owner: original?.owner)
         let page = ProductSharePageConfig(controller: controller, texts: texts, product: product)
+        bindAvailability(page, destination: destination, product: product, owner: original?.owner)
         let router = router
         page.showingPhotoGuide = { [weak web] in web?.permissions.settingsGuide != nil }
         page.onBack = { router.close(destination) }
@@ -152,17 +153,37 @@ final class AppShare {
             guard controller?.sessionCurrent == true, router.path.last?.id == destination.id else { return }
             router.open(RouteRequest(route: Self.authManageRoute, from: .inApp))
         }
-        page.onCopy = { [weak self, weak controller] text in
-            guard controller?.canAct == true, self?.router.path.last?.id == destination.id else { return false }
+        wireCopy(page, destination: destination)
+        return page
+    }
+
+    private func wireCopy(_ page: ProductSharePageConfig, destination: RouteDestination) {
+        copyContexts.register(page, web: web)
+        page.copyContextCurrent = { [weak self, weak web] in
+            guard let self, let web, self.web === web, !destination.readonly, !web.privacy.isPrompting,
+                  router.path.last?.id == destination.id, web.routing.router.path.last?.id == destination.id,
+                  UIApplication.shared.applicationState == .active else { return false }
+            let state = web.callerState(fromForceUpdatePage: false)
+            return state.loggedIn && state.privacy == BridgePrivacy.consented && state.update == BridgeUpdateState
+                .supported
+        }
+        #if DEBUG && targetEnvironment(simulator)
+        if DebugShareCopy.requested {
+            // 测试参数不合法、夹具尚未接通时仍然禁止触及真实设备能力。
+            return
+        }
+        #endif
+        page.onCopy = { [weak self, weak page] text in
+            guard let page, page.controller.canAct, page.copyContextCurrent() else { return false }
             return self?.clipboard?.writer.write(text) ?? false
         }
-        return page
     }
 }
 
 extension AppShare {
-    private func bindAvailability(_ controller: ShareController, destination: RouteDestination,
+    private func bindAvailability(_ page: ProductSharePageConfig, destination: RouteDestination,
                                   product: [String: Any]?, owner: RequestOwnership?) {
+        let controller = page.controller
         let request = controller.request
         let products = clipboard?.products
         controller.accessFailure = { [weak self, weak products] in
@@ -176,8 +197,11 @@ extension AppShare {
             return nil
         }
         let token = products.map { Self.observeProduct(controller, products: $0, title: product?["title"] as? String) }
-        lifetimes.register(destination) { [weak controller] in
+        let access = ShareCopyContexts.observeEligibility(page, me: me, clipboard: clipboard)
+        lifetimes.register(destination) { [weak controller, weak page] in
+            access?.cancel()
             token?.cancel()
+            page?.invalidateCopy()
             controller?.leave()
         }
     }

@@ -4,7 +4,7 @@ import Router
 import SwiftUI
 
 /// 路由 ProductShare（APP-13s；params platform、product_key 必填，link_id 可选；routes.json auth=phone，entry in_app）。
-/// 系统导航栏（标题 + 系统返回，可侧滑返回）；本页轻提示（已复制）挂在这里。
+/// 系统导航栏（标题 + 系统返回，可侧滑返回）；本页轻提示挂在这里。
 struct ProductShareRouteView: View {
     let destination: RouteDestination
     @EnvironmentObject private var search: AppSearch
@@ -25,5 +25,12 @@ private struct ProductShareRouteContent: View {
     var body: some View {
         ProductShareScreen(config: config, previewModifier: PermissionAlerts(inPreview: true))
             .couliToast($config.toast)
+            #if DEBUG && targetEnvironment(simulator)
+            .overlay {
+                if DebugShareCopy.requested {
+                    DebugShareCopyProbe(config: config)
+                }
+            }
+            #endif
     }
 }

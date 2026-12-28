@@ -6,7 +6,7 @@ import UIKit
 
 /// 分享页已生成时的内容（ProductShare-v2）：可滚内容列 + 固定底栏。
 struct ProductShareContent: View {
-    let config: ProductSharePageConfig
+    @ObservedObject var config: ProductSharePageConfig
     @ObservedObject var controller: ShareController
     let materials: ShareMaterials
     @ObservedObject var album: ShareAlbum
@@ -147,12 +147,12 @@ struct ProductShareContent: View {
     @ViewBuilder private var secondaryButtons: some View {
         CouliButton(
             texts.text(materials.tpwd != nil ? ProductShareKeys.copyTpwdOnly : ProductShareKeys.copyLinkOnly),
-            kind: .secondary, isEnabled: controller.canAct, fillsWidth: true, mutedWhenDisabled: true
+            kind: .secondary, isEnabled: config.canCopy, fillsWidth: true, mutedWhenDisabled: true
         ) {
             config.copy(fullText: false)
         }
         .accessibilityIdentifier("share.copyCode")
-        CouliButton(texts.text(ProductShareKeys.copyText), kind: .secondary, isEnabled: controller.canAct,
+        CouliButton(texts.text(ProductShareKeys.copyText), kind: .secondary, isEnabled: config.canCopy,
                     fillsWidth: true, mutedWhenDisabled: true) {
             config.copy(fullText: true)
         }

@@ -65,6 +65,10 @@ enum ShareDraftTexts {
         "share.image.selected": "已选，第 {n} 张",
         "share.image.failed": "图片加载失败",
         // 分享文案（ShareCopyEditor）
+        "share.copy.confirmed": "已复制",
+        "share.copy.failed": "复制失败，请重试",
+        "share.copy.return": "返回编辑",
+        "share.wechat_open_failed": "未能打开微信，请手动粘贴分享",
         "share.copy.title": "分享文案",
         "share.copy.edit": "编辑文案",
         "share.copy.edited": "已编辑",

@@ -1,3 +1,4 @@
+import Combine
 import DesignSystem
 import ProductSearch
 import SwiftUI
@@ -74,7 +75,7 @@ public final class ProductSharePageConfig: ObservableObject {
     public let texts: SearchTexts
     /// 详情交来的商品卡（摘要用）；nil 时摘要只写平台与文案标题段。
     public let product: [String: Any]?
-    /// 页顶轻提示（已复制）。
+    /// 页顶轻提示（写入、手动打开和保存结果）。
     @Published public var toast: CouliToastMessage?
     /// 权限被系统拒绝且已有设置引导时，不再叠一条通用保存失败。
     public var showingPhotoGuide: () -> Bool = { false }
@@ -82,26 +83,31 @@ public final class ProductSharePageConfig: ObservableObject {
     public var onBack: () -> Void = {}
     /// 30101 / 30111【去授权】：打开授权（App 接授权管理页）；回来后本页【重试】是新请求。
     public var onAuthorize: (_ code: Int) -> Void = { _ in }
-    /// 写剪贴板（App 的唯一写入口）；写成返回 true。
+    /// 未接入 SDK 时不探测安装状态，不提供打开入口。
+    public var wechatStatus: () -> ShareWechatStatus = { .disabled }
+    public var onOpenWechat: () -> Bool = { false }
+    public var copyContextCurrent: () -> Bool = { true }
+    @Published public internal(set) var copyReceipt: ShareCopyReceipt?
+    var copyBusy = false
+    var copyRevision = UUID()
+    var copyWarningID: UUID?
+    var openingWechatID: UUID?
+    var copyLifetime: AnyCancellable?
+    /// 写剪贴板（App 的唯一写入口），写成返回 true。
     public var onCopy: (_ text: String) -> Bool = { _ in false }
 
     public init(controller: ShareController, texts: SearchTexts, product: [String: Any]?) {
         self.controller = controller
         self.texts = texts
         self.product = product
-    }
-
-    /// 复制一段文字：写成功给「已复制」轻提示（复制是本机结果，不代表已发给好友）。
-    func copy(fullText: Bool) {
-        guard controller.copyToClipboard(fullText: fullText, write: onCopy) else { return }
-        toast = CouliToastMessage(texts.text(ProductShareKeys.copied))
+        observeCopyLifetime()
     }
 }
 
 /// 分享商品页（ProductShare-v2 / Jd / Edit / Edited / EditOverwriteConfirm / NoImage；APP-13s）：系统导航栏（标题 + 系统返回，可侧滑）→
 /// 可滚内容（预估推广收益提示 → 商品摘要 → 商品图网格 → 分享文案 → 口令 / 链接卡）→ 固定底栏（只复制口令 / 链接、复制文案、主按钮【分享】）。
 /// 生成中按本端整页加载（转圈 + 说明 +【取消】）；生成失败用系统弹窗【知道了】【重试】（ProductShareUnavailable-v2 的按钮）。
-/// 本切片不画：微信好友 / 朋友圈（未接微信 SDK，按本机没有微信处理）、查看分享订单。
+/// 微信只支持从复制确认页手动打开，未配置时不显示入口。
 public struct ProductShareScreen<PreviewModifier: ViewModifier>: View {
     private let previewModifier: PreviewModifier
     private let config: ProductSharePageConfig
@@ -171,6 +177,7 @@ public struct ProductShareScreen<PreviewModifier: ViewModifier>: View {
                     controller.finishHandoff(id, outcome: outcome)
                 })
             )
+            .modifier(ShareCopyPresentation(config: config))
     }
 
     @ViewBuilder private var content: some View {
