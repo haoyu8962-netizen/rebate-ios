@@ -35,7 +35,7 @@ enum WithdrawVisualBaseline {
         "Packages/Core/Sources/WalletCore/WalletVectorWiring.swift": "c7651e991848e90621ca8d43cd3de513b5cab48353fc8985777c00dc9ceb2778",
         "Packages/Core/Sources/WalletCore/WithdrawController+Actions.swift": "87ca7eb92297746156de19a4d2db3310efd3e46c427d031b4f03c5e2e9aec5b4",
         "Packages/Core/Sources/WalletCore/WithdrawController+Rules.swift": "4f0dc0ff7669fd9c956ec02f0317550efb89f40678e82640735e9436d0adc6c1",
-        "Packages/Core/Sources/WalletCore/WithdrawController.swift": "22458f25dac480d61158f166e6f82babd98a0dada841d03750d434a437556064",
+        "Packages/Core/Sources/WalletCore/WithdrawController.swift": "3504400dd8fe05e2cda2fd8e9f039f6eb5e021cca33870ecdbff23e530ae6987",
         "Packages/Core/Sources/WalletCore/WithdrawLogic.swift": "6f2d605b0c40a9b4c6f648afbe9c8cd03280ed3125f1ec1e1ce4b525325ac5e4",
         "Packages/Core/Sources/WalletCore/WithdrawRecordSections.swift": "570205c5195f28ed86deed1a77c7541d70033d4786bb13a9d7fee9db942e3494",
         "Packages/Core/Sources/WalletCore/WithdrawRecordsController+Items.swift": "94bbc78d8fe73f0bbe552551fa9539134477678e048437b545ecb10edd31a202",
