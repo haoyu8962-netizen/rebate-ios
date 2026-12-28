@@ -5,6 +5,11 @@ import Foundation
 struct DebugConformanceSelection {
     let cases: Set<String>
     let overlay: Bool
+    private(set) var photo: Photo?
+
+    enum Photo: String {
+        case granted, partial, failed, denied, cancelled, closing
+    }
 
     static let current = DebugConformanceSelection(arguments: ProcessInfo.processInfo.arguments)
 
@@ -23,7 +28,22 @@ struct DebugConformanceSelection {
             return
         }
         cases = Set(selection.split(separator: ",").map(String.init))
-        overlay = value("-CouliConformanceHost") == "overlay"
+        let host = value("-CouliConformanceHost")
+        overlay = host == "overlay"
+        // 独立的相册交互批次必须逐项显式开启，不从系统偏好、重复参数、批量选择或默认宿主推断。
+        guard Self.uniquePhotoOptions(arguments), host == "standalone" || overlay,
+              selection == "media.saveImage/normal", value("-CouliBridgeConformance") == "logged_in",
+              let name = value("-CouliConformancePhoto") else { return }
+        photo = Photo(rawValue: name)
+    }
+
+    private static func uniquePhotoOptions(_ arguments: [String]) -> Bool {
+        let keys = [
+            "-CouliBridgeConformance", "-CouliConformanceProbe", "-CouliConformanceHost",
+            "-CouliConformanceOffline", "-CouliConformanceCases", "-CouliConformanceInteractive",
+            "-CouliConformancePhoto", "-CouliFakeLoginServer",
+        ]
+        return keys.allSatisfy { key in arguments.filter { $0 == key }.count == 1 }
     }
 
     func target(_ base: URL) -> URL {
@@ -32,6 +52,10 @@ struct DebugConformanceSelection {
             URLQueryItem(name: "cases", value: cases.sorted().joined(separator: ",")),
             URLQueryItem(name: "host", value: overlay ? "overlay" : "standalone"),
         ]
+        if let photo, base.absoluteString == DebugBridgeConformance.pageURL?.absoluteString {
+            parts.queryItems?.append(URLQueryItem(name: "interaction", value: "ios"))
+            parts.queryItems?.append(URLQueryItem(name: "photo", value: photo.rawValue))
+        }
         return parts.url ?? base
     }
 

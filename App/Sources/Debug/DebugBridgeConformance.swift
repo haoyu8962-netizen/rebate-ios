@@ -112,7 +112,7 @@ enum DebugBridgeConformance {
         caller: @escaping @MainActor () -> BridgeCallerState, onClose: @escaping @MainActor () -> Void
     ) -> TrustedWebController {
         let probe = DebugConformanceProbe(web: web)
-        return TrustedWebController(
+        let controller = TrustedWebController(
             url: DebugConformanceSelection.current.target(url), appVersion: AppWeb.appVersion,
             hostFactory: { [weak web] ui in
                 let host = BridgeHost(
@@ -125,6 +125,8 @@ enum DebugBridgeConformance {
             },
             onOpenExternal: { _ in }, onClose: onClose
         )
+        probe.photo?.attach(to: controller)
+        return controller
     }
     #endif
 
@@ -149,6 +151,8 @@ final class DebugConformanceResults: ObservableObject {
     #if !STAGING && targetEnvironment(simulator)
     @Published var probeCalls = ""
     @Published var pageHost = ""
+    @Published var photoLabel = ""
+    var photoSession: DebugPhotoSession?
     #endif
     private var routerChanges = 0
 
@@ -197,6 +201,11 @@ struct DebugConformanceResultsOverlay: View {
                 Text(verbatim: "h")
                     .accessibilityLabel(Text(verbatim: results.pageHost))
                     .accessibilityIdentifier("conformance.host")
+            }
+            if !results.photoLabel.isEmpty {
+                Text(verbatim: "i")
+                    .accessibilityLabel(Text(verbatim: results.photoLabel))
+                    .accessibilityIdentifier("conformance.photo")
             }
             if !results.probeCalls.isEmpty {
                 Text(verbatim: "p")
@@ -259,6 +268,12 @@ private struct DebugConformanceContainer: View {
                 // nav.close：容器已关闭（调试页是栈底，没有可返回的页面，这里只显示已关闭）。
                 Text(verbatim: "container closed by nav.close")
                     .accessibilityIdentifier("conformance.closed")
+                #if !STAGING && targetEnvironment(simulator)
+                if let photo = DebugConformanceResults.shared.photoSession, photo.scenario == .closing {
+                    Button("Resume") { photo.resumeGrant() }
+                        .accessibilityIdentifier("conformance.photo.resume")
+                }
+                #endif
                 Spacer()
             } else {
                 TrustedWebScreen(controller: controller)
@@ -266,9 +281,21 @@ private struct DebugConformanceContainer: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: DebugBridgeConformance.closedNotification)) { _ in
             closed = true
+            #if !STAGING && targetEnvironment(simulator)
+            if let photo = DebugConformanceResults.shared.photoSession {
+                photo.stopObserving()
+                controller.teardown()
+            }
+            #endif
         }
         .task {
             controller.start()
+            #if !STAGING && targetEnvironment(simulator)
+            if let photo = DebugConformanceResults.shared.photoSession {
+                await photo.observePage()
+                return
+            }
+            #endif
             await exportLoop()
         }
     }

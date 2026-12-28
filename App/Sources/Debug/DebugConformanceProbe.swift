@@ -10,6 +10,7 @@ import Web
 final class DebugConformanceProbe: BridgeServices {
     private let base: AppBridgeServices
     private let selection = DebugConformanceSelection.current
+    let photo = DebugConformanceSelection.current.photo.map { DebugPhotoSession(scenario: $0) }
     private var writtenText: String?
     private var counts: [String: Int] = [:]
 
@@ -195,6 +196,9 @@ extension DebugConformanceProbe: BridgeTradeActions, BridgeImages, InviteSharing
     func closeImagePreview() {}
 
     func saveImages(_ urls: [String], isCurrent: @escaping @MainActor () -> Bool) async -> BridgeOutcome {
+        if let photo {
+            return await photo.save(urls, isCurrent: isCurrent)
+        }
         guard isCurrent(), urls == Self.images else { return .fail(BridgeCode.invalidParams) }
         if await waitForCancellation("media.saveImage") {
             return .fail(BridgeCode.nativeError)
