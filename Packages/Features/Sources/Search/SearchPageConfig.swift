@@ -32,17 +32,21 @@ public enum SearchKeys {
     public static let sheetClose = "search.filter.sheet.close"
     public static let keyboardDone = "search.price.keyboard_done"
     public static let emptyTitle = "search.empty.title"
-    public static let emptyMessage = "search.empty.message"
-    public static let fallbackTitle = "search.fallback.title"
-    public static let fallbackNote = "search.fallback.note"
+    public static let emptyMessage = "search.empty.desc"
+    static let emptyFiltered = "search.empty_filtered.title"
+    static let currentConditions = "filter.current"
+    static let priceSummary = "search.filter.price_summary"
+    static let clearFilters = "filter.clear"
+    public static let fallbackTitle = "search.recommend.title"
+    public static let fallbackNote = "search.recommend.note"
     public static let unavailableTitle = "search.unavailable.title"
     public static let loadMore = "search.load_more"
-    public static let loading = "search.loading"
-    public static let end = "search.end"
+    public static let loading = "state.loading"
+    public static let end = "list.no_more"
     public static let staleNotice = "search.stale_notice"
     public static let disclaimerTitle = "card.disclaimer_title"
     public static let disclaimerClose = "card.disclaimer_close"
-    public static let retry = "external_page.retry"
+    public static let retry = "state.retry"
     /// 购买超时条（ProductBuyTimeout，契约 buy.timeout；APP-06b 共性第 29 条）。
     public static let buyTimeout = "buy.timeout"
 
@@ -221,7 +225,7 @@ public final class SearchPageConfig: ObservableObject {
     private var purchaseObservation: SearchObservation?
     /// 最近一次记下滚动锚点时的查询轮次（新一轮查询开始时重置锚点，R2-02）。
     private var anchorRound: Int?
-    private var started = false
+    private(set) var started = false
     private var lastSaved: SearchPageState?
     private var observation: AnyCancellable?
     private var offsetSave: DispatchWorkItem?

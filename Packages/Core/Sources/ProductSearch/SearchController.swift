@@ -42,6 +42,8 @@ public struct SearchSnapshot {
     public var blocked = false
     /// 第几轮新查询（首屏请求开始时 +1；翻页不变）。页面只在它变化时回到列表顶部（共性 17）。
     public var queryRound = 0
+    /// 同一查询下连续翻页可能得到完全相同的错误，重试操作和读屏等待按请求区分。
+    public internal(set) var pagingAttempt = 0
 
     public init() {}
 
@@ -208,17 +210,18 @@ public final class SearchController: ObservableObject {
     @discardableResult
     public func submit(_ keyword: String) -> Bool {
         guard !block.active, !left else { return false }
-        userAction()
         let normalized = SearchQuery.normalizeKeyword(keyword)
+        guard !normalized.isEmpty, normalized.unicodeScalars.count <= SearchQuery.keywordMax else { return false }
+        userAction()
         refreshTabs(wanted: snapshot.platform)
-        let previous = snapshot.keyword
-        snapshot.keyword = normalized
+        let previous = snapshot
+        snapshot = previous.submitting(normalized)
         guard run(auto: false) else {
-            snapshot.keyword = previous
+            snapshot = previous
             publish()
             return false
         }
-        if previous != normalized {
+        if previous.keyword != normalized {
             onResultSourceChanged?()
         }
         snapshot.notice = nil
@@ -287,6 +290,7 @@ public final class SearchController: ObservableObject {
         let query = SearchQuery.build(input(cursor: cursor))
         guard let text = query.queryString else { return false }
         let seq = beginRequest("loadMore")
+        snapshot.pagingAttempt += 1
         snapshot.loadingMore = true
         snapshot.loadMoreError = nil
         publish()

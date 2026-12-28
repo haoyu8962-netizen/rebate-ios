@@ -68,6 +68,7 @@ enum SearchDraftTexts {
         "search.filter.coupon": "只看有券",
         "search.filter.price": "价格",
         "search.filter.price_range": "券后 {min}–{max}",
+        "search.filter.price_summary": "券后 {range}",
         "search.price.at_least": "{min} 以上",
         "search.price.at_most": "{max} 以下",
         "search.price.min_label": "价格下限",
@@ -84,16 +85,19 @@ enum SearchDraftTexts {
         "search.filter.sheet.close": "关闭",
         "search.price.keyboard_done": "完成",
         // SearchEmpty
-        "search.empty.title": "没有找到符合条件的商品",
-        "search.empty.message": "换个关键词，或放宽价格区间再试试",
-        "search.fallback.title": "看看{platform_name}的其他商品",
-        "search.fallback.note": "{platform_name}推荐商品，不受当前关键词和价格区间限制",
+        "search.empty.title": "没有找到相关商品",
+        "search.empty.desc": "换个关键词，或换个平台试试",
+        "search.empty_filtered.title": "没有找到符合条件的商品",
+        "filter.current": "当前筛选：{conditions}",
+        "filter.clear": "清除筛选条件",
+        "search.recommend.title": "看看{platform_name}的其他商品",
+        "search.recommend.note": "{platform_name}推荐商品，不受当前关键词和筛选条件限制",
         // 没有可搜索的平台（BR-PROD-10；设计稿无此画板）
         "search.unavailable.title": "暂时没有可以搜索的平台",
         // 分页（设计稿无文字，按 GUIDE §3 列表底部写法）
         "search.load_more": "加载更多",
         "search.loading": "加载中",
-        "search.end": "没有更多了",
+        "list.no_more": "没有更多了",
         // 缓存降级（BR-PROD-07 降级表「结果顶部显示」）
         "search.stale_notice": "价格可能已变化，下单前以平台为准",
         // Product / A11yFocusProduct

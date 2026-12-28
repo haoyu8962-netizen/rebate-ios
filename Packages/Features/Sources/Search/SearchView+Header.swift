@@ -40,13 +40,13 @@ extension SearchView {
                 .padding(.horizontal, CouliSpacing.s4)
                 .padding(.bottom, CouliSpacing.s2)
             }
-            if snapshot.phase != .idle, snapshot.phase != .unavailable {
+            if snapshot.phase != .idle, snapshot.phase != .unavailable, !scrollsFilters {
                 filterRow
             }
         }
         .background(CouliColor.backgroundSurface.ignoresSafeArea(edges: .top))
         // 头部（Tab、排序、筛选）字号封顶在辅助字号第 2 档（≈200%，与 DS NavBar 同一做法，03 §10.4），
-        // 最大辅助字号下结果区仍占屏幕大半；结果卡片不封顶。
+        // 极大字号下将筛选移到滚动区，结果卡片不封顶。
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 
@@ -126,7 +126,12 @@ extension SearchView {
         )
     }
 
-    private var filterRow: some View {
+    /// 小屏辅助字号下，常驻筛选和底部说明会挤掉清除按钮。按字号决定位置，避免根据结果区高度反复换位。
+    var scrollsFilters: Bool {
+        typeSize >= .accessibility3 && [.loading, .empty, .content].contains(snapshot.phase)
+    }
+
+    var filterRow: some View {
         CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: CouliSpacing.s1) {
             sortMenu
             FilterChip(title: texts.text(SearchKeys.filterCoupon), isOn: couponFilter)
@@ -145,12 +150,12 @@ extension SearchView {
                 layoutToggle
             }
         }
-        .padding(.horizontal, CouliSpacing.s4)
+        .padding(.horizontal, scrollsFilters ? 0 : CouliSpacing.s4)
         .padding(.bottom, CouliSpacing.s1)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var priceChipTitle: String {
+    var priceChipTitle: String {
         let min = snapshot.priceMinFen.map { CouliFormat.money(fen: $0) }
         let max = snapshot.priceMaxFen.map { CouliFormat.money(fen: $0) }
         switch (min, max) {

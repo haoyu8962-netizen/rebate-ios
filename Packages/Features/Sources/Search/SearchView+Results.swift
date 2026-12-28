@@ -16,29 +16,34 @@ extension SearchView {
         switch snapshot.phase {
         case .idle:
             historyView
-        case .loading:
-            ScrollView {
-                VStack(spacing: CouliSpacing.s3) {
-                    noticeBanner
-                    ForEach(0..<3, id: \.self) { _ in
-                        ProductCardSkeleton(accessibilityLabel: texts.text(SearchKeys.loading))
+        case .loading, .content, .empty:
+            // 大字时筛选跟随结果滚动。保留同一滚动容器，加载和回包均不重建价格及排序控件。
+            if snapshot.phase == .loading, !scrollsFilters {
+                ScrollView {
+                    VStack(spacing: CouliSpacing.s3) {
+                        noticeBanner
+                        loadingCards
                     }
+                    .padding(CouliSpacing.s4)
                 }
-                .padding(CouliSpacing.s4)
+                .accessibilityIdentifier("search.loading")
+            } else {
+                results
             }
-            .accessibilityIdentifier("search.loading")
-        case .content, .empty:
-            results
         case .error:
             VStack(spacing: 0) {
                 noticeBanner.padding(CouliSpacing.s4)
                 // DS ErrorState：立即播报并把焦点移到【重试】（共性 16）；限流期间【重试】保持禁用。
                 ErrorState(
                     title: SearchErrorText.text(snapshot.error, texts: texts, currentPlatform: snapshot.platform),
-                    retryTitle: texts.text(SearchKeys.retry)
+                    retryTitle: texts.text(SearchKeys.retry),
+                    canAnnounce: canReadFailure,
+                    completions: announcements,
+                    retryFocusID: "search.error.retry"
                 ) {
                     controller.retry()
                 }
+                .id(snapshot.shownSeq)
                 .disabled(snapshot.blocked)
                 .accessibilityIdentifier("search.error")
             }
@@ -92,20 +97,15 @@ extension SearchView {
                 VStack(alignment: .leading, spacing: CouliSpacing.s3) {
                     VStack(spacing: 0) {
                         Color.clear.frame(height: 0).id(SearchView.topAnchor)
-                        page.topContent
+                        if scrollsFilters {
+                            filterRow.dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                        }
+                        if snapshot.phase != .loading {
+                            page.topContent
+                        }
                     }
                     noticeBanner
-                    if snapshot.stale {
-                        NoticeBar(text: texts.text(SearchKeys.staleNotice), icon: .info)
-                            .accessibilityIdentifier("search.staleNotice")
-                    }
-                    if snapshot.phase == .empty {
-                        emptyBlock
-                    }
-                    resultCards
-                    if snapshot.phase == .content || !snapshot.endReached {
-                        footer
-                    }
+                    resultRows
                 }
                 .padding(CouliSpacing.s4)
                 .frame(maxWidth: SearchLayout.maxContentWidth)
@@ -113,7 +113,7 @@ extension SearchView {
                 .background(SearchScrollViewLocator(tracker: scrollTracker))
             }
             .coordinateSpace(name: SearchScrollSpace.name)
-            .accessibilityIdentifier("search.results")
+            .accessibilityIdentifier(snapshot.phase == .loading ? "search.loading" : "search.results")
             .onPreferenceChange(SearchCardFramesKey.self, perform: cardFramesChanged)
             .onAppear { restoreDetailAnchor(proxy) }
             .onChange(of: page.prefersGrid) { _ in
@@ -130,6 +130,30 @@ extension SearchView {
                 if hasDisclaimerFooter {
                     disclaimerArea(height: footerHeight)
                 }
+            }
+        }
+    }
+
+    private var loadingCards: some View {
+        ForEach(0..<3, id: \.self) { _ in
+            ProductCardSkeleton(accessibilityLabel: texts.text(SearchKeys.loading))
+        }
+    }
+
+    @ViewBuilder private var resultRows: some View {
+        if snapshot.phase == .loading {
+            loadingCards
+        } else {
+            if snapshot.stale {
+                NoticeBar(text: texts.text(SearchKeys.staleNotice), icon: .info)
+                    .accessibilityIdentifier("search.staleNotice")
+            }
+            if snapshot.phase == .empty {
+                emptyBlock
+            }
+            resultCards
+            if snapshot.phase == .content || !snapshot.endReached {
+                footer
             }
         }
     }
@@ -177,9 +201,56 @@ extension SearchView {
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    // 搜索头和底部说明会占用视口。小屏或辅助字号先让出插图区，保留完整条件和清除按钮。
+    private var filteredDensity: EmptyStateDensity {
+        let inset = hasDisclaimerFooter ? footerHeight(width: resultsWidth) : 0
+        // 完整空态至少容纳插图、标题与两行条件、清除按钮，以及组件内外边距。
+        let content = CouliPendingTokenMetric.emptyIllustration + CouliComponentMetric.buttonMinHeight
+            + 3 * footerLineHeight
+        let padding = 2 * (CouliSpacing.s8 + CouliSpacing.s4)
+            + 3 * CouliSpacing.s3 + CouliSpacing.s2 + CouliSpacing.s1
+        let short = resultsHeight > 0 && resultsHeight - inset < content + padding
+        return typeSize.isAccessibilitySize || short ? .compact : .regular
+    }
+
+    private var activeFilters: [String] {
+        var parts: [String] = []
+        if snapshot.hasCoupon {
+            parts.append(texts.text(SearchKeys.filterCoupon))
+        }
+        if snapshot.priceMinFen != nil, snapshot.priceMaxFen != nil {
+            parts.append(priceChipTitle)
+        } else if snapshot.priceMinFen != nil || snapshot.priceMaxFen != nil {
+            parts.append(texts.format(SearchKeys.priceSummary, ["range": priceChipTitle]))
+        }
+        return parts
+    }
+
     @ViewBuilder private var emptyBlock: some View {
-        EmptyState(title: texts.text(SearchKeys.emptyTitle), message: texts.text(SearchKeys.emptyMessage))
+        let filters = activeFilters
+        if filters.isEmpty {
+            EmptyState(
+                title: texts.text(SearchKeys.emptyTitle),
+                message: texts.text(SearchKeys.emptyMessage),
+                density: scrollsFilters ? .compact : .regular
+            )
             .accessibilityIdentifier("search.empty")
+        } else {
+            let round = snapshot.queryRound
+            EmptyState(
+                title: texts.text(SearchKeys.emptyFiltered),
+                message: texts.format(
+                    SearchKeys.currentConditions,
+                    ["conditions": CouliFormat.filterConditions(filters)]
+                ),
+                actionTitle: texts.text(SearchKeys.clearFilters),
+                density: filteredDensity
+            ) {
+                controller.clearFilters(for: round)
+            }
+            .disabled(snapshot.blocked)
+            .accessibilityIdentifier("search.empty")
+        }
         if !snapshot.fallbackItems.isEmpty {
             let name = texts.text(SearchErrorText.platformKey(snapshot.platform ?? ""))
             VStack(alignment: .leading, spacing: CouliSpacing.s1) {
@@ -215,19 +286,13 @@ extension SearchView {
 
     @ViewBuilder private var footer: some View {
         if snapshot.loadingMore {
-            HStack(spacing: CouliSpacing.s2) {
-                ProgressView()
-                Text(verbatim: texts.text(SearchKeys.loading))
-            }
-            .couliFont(.footnote)
-            .foregroundColor(CouliColor.textSecondary)
-            .frame(maxWidth: .infinity, minHeight: CouliHitTarget.minimum)
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("search.loadingMore")
-        } else if let error = snapshot.loadMoreError {
+            ProductCardSkeleton(accessibilityLabel: texts.text(SearchKeys.loading))
+                .accessibilityIdentifier("search.loadingMore")
+        } else if let issue = pagingFailure {
+            let error = issue.error
             // 共性 9：先显示错误文案（带 trace6），再给【重试】。
             VStack(spacing: CouliSpacing.s2) {
-                Text(verbatim: SearchErrorText.text(error, texts: texts, currentPlatform: snapshot.platform))
+                Text(verbatim: pagingMessage(error))
                     .couliFont(.footnote)
                     .foregroundColor(CouliColor.textSecondary)
                     .multilineTextAlignment(.center)
@@ -236,6 +301,8 @@ extension SearchView {
                 CouliButton(
                     texts.text(SearchKeys.retry), kind: .secondary, size: .compact, isEnabled: !snapshot.blocked
                 ) {
+                    guard canReadPaging, issue == pagingFailure else { return }
+                    pendingAnnouncement = nil
                     controller.retry()
                 }
                 .accessibilityFocused($loadMoreRetryFocused)
@@ -291,6 +358,7 @@ extension SearchView {
             },
             onDisclaimer: {
                 disclaimerIndex = index
+                pendingAnnouncement = nil
                 disclaimer = DisclaimerNote(lines: mapping.disclaimerLines)
             },
             disclaimerFocus: disclaimerIndex == index ? $infoFocused : nil,

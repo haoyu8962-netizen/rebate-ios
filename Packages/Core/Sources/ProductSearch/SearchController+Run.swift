@@ -1,8 +1,17 @@
 import CouliNetwork
 import Foundation
+import Generated
 
 /// SearchController 的请求与结算（拆出来的内部实现）。
 extension SearchController {
+    /// 空态里的清除只对生成该按钮的查询有效。重查一次，沿用平台、排序和关键词。
+    @discardableResult
+    public func clearFilters(for round: Int) -> Bool {
+        guard !left, snapshot.queryRound == round, snapshot.phase == .empty, !snapshot.blocked,
+              snapshot.hasCoupon || snapshot.priceMinFen != nil || snapshot.priceMaxFen != nil else { return false }
+        return setFilters(hasCoupon: false, minFen: nil, maxFen: nil)
+    }
+
     /// 换 Tab；限流中、Tab 不可用、已选中时返回 false。
     @discardableResult
     public func selectTab(_ platform: String) -> Bool {
@@ -274,5 +283,19 @@ extension SearchController {
             return false
         }
         return loadMore()
+    }
+}
+
+extension SearchSnapshot {
+    /// 提交不同的关键词才重置排序、优惠和价格。平台沿用当前选择；草稿、恢复和失败重试不经过这里。
+    func submitting(_ normalized: String) -> SearchSnapshot {
+        guard normalized != keyword else { return self }
+        var next = self
+        next.keyword = normalized
+        next.sort = Sort.relevance.rawValue
+        next.hasCoupon = false
+        next.priceMinFen = nil
+        next.priceMaxFen = nil
+        return next
     }
 }

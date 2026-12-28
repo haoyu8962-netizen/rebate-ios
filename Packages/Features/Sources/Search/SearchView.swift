@@ -36,8 +36,12 @@ public struct SearchView: View {
     @State var fieldFocused = false
     @State var composition = SearchComposition()
     @Environment(\.dynamicTypeSize) var typeSize
-    /// 等播报结束再移焦的那条翻页失败文案。
-    @State var pendingAnnouncement: String?
+    @State var priceFocusRequests = 0
+    @State var retryFocusRequests = 0
+    @State var pendingAnnouncement: PagingAnnouncement?
+    @State var announcements = AnnouncementCompletions()
+    @State private var priceReturn: PriceReturn?
+    @State private var priceCover = false
 
     struct DisclaimerNote: Identifiable {
         let id = UUID()
@@ -65,17 +69,40 @@ public struct SearchView: View {
             .modifier(searchInput)
             .onAppear(perform: openOnce)
             .task(id: shouldLoadWords) { await refreshWords() }
-            .onDisappear { hotWords = nil }
-            .onChange(of: snapshot.loadMoreError) { error in
-                if let error {
-                    announceLoadMoreFailure(error)
+            .onDisappear {
+                hotWords = nil
+                pendingAnnouncement = nil
+                priceReturn = nil
+            }
+            .onChange(of: snapshot.loadingMore) { active in
+                if active, canReadPaging {
+                    CouliStatusAnnouncer.polite(texts.text(SearchKeys.loading))
                 }
             }
-            .onReceive(NotificationCenter.default.publisher(for: UIAccessibility.announcementDidFinishNotification)) {
-                focusRetryIfPending($0.userInfo?[UIAccessibility.announcementStringValueUserInfoKey] as? String ?? "")
+            .onChange(of: canReadPaging) { available in
+                if !available {
+                    pendingAnnouncement = nil
+                }
             }
+            .onChange(of: fieldFocused || disclaimer != nil) { covered in
+                if covered {
+                    priceReturn = nil
+                }
+            }
+            .onChange(of: snapshot.phase) { _ in finishPriceRead() }
+            .onChange(of: snapshot.queryRound) { round in
+                if let priceReturn, priceReturn.round != round {
+                    self.priceReturn = nil
+                }
+            }
+            .onChange(of: pagingFailure, perform: pagingErrorChanged)
+            .onReceive(NotificationCenter.default.publisher(for: UIAccessibility.announcementDidFinishNotification),
+                       perform: finishAnnouncement)
+            .task(id: pendingAnnouncement?.id) { await waitForPagingAnnouncement() }
+            .couliFocusProbe("search.filter.price", focused: priceChipFocused, requests: priceFocusRequests)
+            .couliFocusProbe("search.loadMoreRetry", focused: loadMoreRetryFocused, requests: retryFocusRequests)
             .sheet(item: $disclaimer, onDismiss: { infoFocused = true }, content: disclaimerSheet)
-            .sheet(isPresented: pricePresented, onDismiss: { priceChipFocused = true }, content: { priceSheet })
+            .sheet(isPresented: pricePresented, onDismiss: returnToPrice, content: { priceSheet })
     }
 
     /// 结果页改词时把输入页盖在结果上，不把列表移出视图树，也不改变筛选和翻页状态。
@@ -195,14 +222,25 @@ public struct SearchView: View {
             onApply: { min, max in
                 let applied = controller.setFilters(hasCoupon: snapshot.hasCoupon, minFen: min, maxFen: max)
                 if applied {
+                    priceReturn = PriceReturn(round: snapshot.queryRound, action: .confirmed)
                     page.closePriceSheet()
                 }
                 return applied
             }
         )
     }
+}
+
+extension SearchView {
+    /// 收起价格半屏时先更新绑定，随后才完成动画。错误消息要等到 onDismiss，避免打断前台操作。
+    var canReadFailure: Bool {
+        !fieldFocused && !page.showsPriceSheet && !priceCover && disclaimer == nil
+    }
 
     func openPriceSheet() {
+        priceCover = true
+        pendingAnnouncement = nil
+        priceReturn = PriceReturn(round: snapshot.queryRound, action: snapshot.phase == .error ? .priorError : .draft)
         // 从当前生效的价格开始；面板打开期间的页面重建保留草稿。
         if page.priceDraftMin == nil, page.priceDraftMax == nil {
             page.priceDraftMin = snapshot.priceMinFen.map(SearchPriceInput.yuanText) ?? ""
@@ -214,9 +252,16 @@ public struct SearchView: View {
     /// 第一次出现：有保存的页面状态就恢复（共性 20），否则按路由参数打开；没有关键词的新页面把焦点放到输入框。
     private func openOnce() {
         history.onOpen?()
+        let firstStart = !page.started
         if page.start(), !snapshot.tabs.isEmpty {
             presentingSearch = true
             fieldFocused = true
+        }
+        // 进程回收后，页面直接重建未提交的价格草稿，没有经过按钮。只登记这次首启的按钮。
+        if firstStart, page.showsPriceSheet, !snapshot.tabs.isEmpty,
+           snapshot.phase != .idle, snapshot.phase != .unavailable {
+            priceCover = true
+            priceReturn = PriceReturn(round: snapshot.queryRound, action: .draft)
         }
     }
 
@@ -253,27 +298,43 @@ public struct SearchView: View {
         // 不能把系统搜索会话留在详情页下面，否则从详情返回 Tab 根时仍会停在商品页。
         searchCompletion += 1
     }
+}
 
-    /// 翻页失败（共性 16，与 DS ErrorState 同一顺序）：立即播报错误文案（默认播报，打断当前朗读），播报结束后焦点移到
-    /// 【重试】；结束通知没来时兜底 8 秒移焦；读屏没开时直接移焦。
-    private func announceLoadMoreFailure(_ error: SearchResultView) {
-        let text = SearchErrorText.text(error, texts: texts, currentPlatform: snapshot.platform)
-        guard UIAccessibility.isVoiceOverRunning else {
-            loadMoreRetryFocused = true
-            return
-        }
-        pendingAnnouncement = text
-        UIAccessibility.post(notification: .announcement, argument: text)
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 8_000_000_000)
-            focusRetryIfPending(text)
-        }
+extension SearchView {
+    /// 取消只归还这次打开的按钮。确认会启动新读取，待这轮结果与收起动画都完成才归还焦点。
+    private enum PriceAction { case draft, priorError, confirmed, waiting }
+
+    private struct PriceReturn {
+        let round: Int
+        let action: PriceAction
     }
 
-    func focusRetryIfPending(_ text: String?) {
-        guard let pending = pendingAnnouncement, text == nil || text == pending else { return }
-        pendingAnnouncement = nil
-        loadMoreRetryFocused = true
+    private func returnToPrice() {
+        guard !page.showsPriceSheet else { return }
+        priceCover = false
+        guard let target = priceReturn else { return }
+        priceReturn = nil
+        guard target.round == snapshot.queryRound, !fieldFocused, disclaimer == nil else { return }
+        if target.action == .confirmed, snapshot.phase == .loading {
+            priceReturn = PriceReturn(round: target.round, action: .waiting)
+            return
+        }
+        let cancelledOnError = snapshot.phase == .error && target.action == .priorError
+        guard cancelledOnError || [.content, .empty, .loading].contains(snapshot.phase) else { return }
+        focusPrice()
+    }
+
+    private func finishPriceRead() {
+        guard let target = priceReturn, target.action == .waiting, snapshot.phase != .loading else { return }
+        priceReturn = nil
+        guard target.round == snapshot.queryRound, !fieldFocused, !page.showsPriceSheet, disclaimer == nil,
+              snapshot.phase == .empty || snapshot.phase == .content else { return }
+        focusPrice()
+    }
+
+    private func focusPrice() {
+        priceChipFocused = true
+        priceFocusRequests += 1
     }
 }
 
