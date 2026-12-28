@@ -138,18 +138,43 @@ final class SettingsVisualGuardTests: XCTestCase {
         }
     }
 
-    /// BR-ID-13：设置一族不走权限申请；G-S04：不拼脱敏号码；剪贴板用途说明不回来（D10-423）。
+    /// BR-ID-13：设置一族不走权限申请；剪贴板用途说明不回来（D10-423）；页面不直接碰系统剪贴板。
+    /// 脱敏号码另见 `testMaskedPhoneOnlyInSettingsPhoneRow`。
     func testForbiddenWordsAbsent() throws {
         let source = try featureSource()
         for word in [
             "requestAuthorization",
             "PermissionRequester",
-            "maskedPhone",
             "stepUpPhone",
             "\"clipboard.consent.",
+            "UIPasteboard",
         ] {
             XCTAssertFalse(source.contains(word), "功能目录出现 \(word)")
         }
+    }
+
+    /// test-change（R4 my-settings.js「手机号」行、规划 app-settings.md §1）：G-S04 由「不出现脱敏号码」收窄为只放行一处——
+    /// 设置页手机号行读 `me?.maskedPhone`（`MeJson.maskedPhone` 过滤过的值，MeJSON.swift 由 `MeVisualFundsGuardTests` 钉）。
+    /// 不分大小写数整个功能目录（含注释）：别的文件、第二次读取、原始字段 masked_phone、panelMaskedPhone 一类都算违规。
+    func testMaskedPhoneOnlyInSettingsPhoneRow() throws {
+        let hits = try matches(#"(?i)masked_?phone"#, in: featureSource())
+        XCTAssertEqual(hits, ["maskedPhone"], "功能目录只许读一次脱敏号码")
+
+        let path = "Packages/Features/Sources/Me/SettingsScreen.swift"
+        let screen = try folded(XCTUnwrap(String(bytes: read(path), encoding: .utf8)))
+        XCTAssertEqual(try matches(#"\blet me = [^\n]*?(?= switch row\.id \{)"#, in: screen),
+                       ["let me = repo.me(of: controller.identity)"], "只取当前身份的资料")
+        let start = try XCTUnwrap(screen.range(of: "case SettingsItems.idPhone: "), "找不到手机号行").upperBound
+        let end = try XCTUnwrap(screen.range(of: " case SettingsItems.", range: start..<screen.endIndex)).lowerBound
+        let row = String(screen[start..<end])
+        XCTAssertEqual(row.components(separatedBy: "let value = me?.maskedPhone ?? ").count, 2,
+                       "只在手机号行读，没有合规值时退回「已绑定 / 未绑定」")
+    }
+
+    private func matches(_ pattern: String, in text: String) throws -> [String] {
+        let regex = try NSRegularExpression(pattern: pattern)
+        return regex.matches(in: text, range: NSRange(text.startIndex..., in: text))
+            .compactMap { Range($0.range, in: text).map { String(text[$0]) } }
     }
 
     /// G-S12：开关行读屏「名称，开关，状态」+ 说明（iOS 现状 `.ignore` 把副标题丢了）。状态在 value、说明在 hint，XCUI 读不到 hint，这里看字面，真机批次再核。
