@@ -20,6 +20,7 @@ extension OrdersScreen {
                 .foregroundColor(CouliColor.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
+                .accessibilitySortPriority(1)
                 // 帮助移到卡片或置顶行时，保持标题换行宽度。否则窄屏辅助字号会让整个筛选区上下跳动。
                 .padding(.trailing, inTitle ? 0 : max(CouliHitTarget.minimum, helpIconSize) + CouliSpacing.s1)
             Spacer(minLength: CouliSpacing.s2)
@@ -44,6 +45,7 @@ extension OrdersScreen {
         .frame(minHeight: CouliHitTarget.minimum)
         .padding(.horizontal, CouliSpacing.s4)
         .couliProbe("orders.titleRow", role: "row")
+        .accessibilityElement(children: .contain)
         .frame(maxWidth: OrderLayout.maxContentWidth)
         .frame(maxWidth: .infinity)
     }
@@ -77,7 +79,12 @@ extension OrdersScreen {
     }
 
     var controls: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let pinned = snapshot.claimPinned && !showsHelpInCard
+        return OrderControlsLayout(pinned: pinned) {
+            // 读屏接在标题栏之后，视觉上仍在筛选项下方。
+            if pinned {
+                pinnedFindRow.padding(.top, CouliSpacing.s3)
+            }
             if snapshot.phase == .stale, let at = snapshot.staleAt {
                 staleBanner(at).padding(.bottom, CouliSpacing.s3)
             }
@@ -86,12 +93,9 @@ extension OrdersScreen {
                 searchField.padding(.bottom, CouliSpacing.s3)
             }
             filterRow
-            // 帮助置顶只在列表首行出现，分段、搜索框和各筛选项留在原位。
-            if snapshot.claimPinned, !showsHelpInCard {
-                pinnedFindRow.padding(.top, CouliSpacing.s3)
-            }
         }
         .padding(.top, CouliSpacing.s1)
+        .accessibilityElement(children: .contain)
     }
 
     /// 置顶帮助行（OrdersClaimPinned）：`brand.subtle` 浅底圆角整行，提示图标 20 + 「订单帮助」17/600 + ›；整行打开 Help。
@@ -118,6 +122,7 @@ extension OrdersScreen {
         .buttonStyle(CouliPlainButtonStyle(cornerRadius: CouliRadius.card))
         .couliProbe("orders.findPinned", role: "hit")
         .accessibilityIdentifier("orders.findPinned")
+        .accessibilitySortPriority(1)
     }
 
     /// 断网提示条（OrdersStale-v2）：警告浅底圆角 12、断网图标 20 +「网络不可用，显示的是 {time} 的数据」14；礼貌播报。
