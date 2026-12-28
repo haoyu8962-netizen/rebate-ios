@@ -37,6 +37,7 @@ public struct OrderDetailScreen: View {
     @ObservedObject var controller: OrderDetailController
     @ObservedObject var mask: AmountMaskStore
     @State var toast: CouliToastMessage?
+    @StateObject var amountWindow = OrderAmountWindow()
     /// 订单进度节点的圆点槽高：footnote 令牌行高，随系统字号缩放（与节点名的 `couliLineBox(.footnote)` 同一算法）。
     @ScaledMetric(relativeTo: CouliTextStyle.footnote.relativeTo)
     var timelineDotArea: CGFloat = CouliTextStyle.footnote.baseSize * CouliTextStyle.footnote.lineHeightMultiple
@@ -57,6 +58,8 @@ public struct OrderDetailScreen: View {
             .background(CouliColor.backgroundCanvas.ignoresSafeArea())
             .couliInlineTitle(texts.text(OrderKeys.detailTitle))
             .task { controller.start() }
+            .onAppear { amountWindow.show() }
+            .onDisappear { amountWindow.hide() }
             .couliToast($toast)
             .onChange(of: controller.snapshot.copyToast) { value in
                 guard let value else { return }

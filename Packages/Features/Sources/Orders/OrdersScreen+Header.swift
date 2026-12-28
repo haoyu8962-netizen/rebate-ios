@@ -3,24 +3,31 @@ import Generated
 import OrderCore
 import SwiftUI
 
-/// 列表头部（第 4 批新稿「我的订单」）：标题行（大标题 + 右上 搜索、眼睛、订单帮助）→ 置顶帮助行（G-O04）→ 断网提示条 → 子 Tab（系统分段）
-/// → 搜索框（新稿没有常驻搜索框：点右上搜索图标才展开，有搜索词时一直展开）→ 三个下拉（状态、平台、月份；放不下时整项换行）。
+/// 列表头部（第 4 批新稿「我的订单」）：标题行（大标题 + 右上 搜索、眼睛、订单帮助）→ 断网提示条 → 子 Tab（系统分段）
+/// → 搜索框（新稿没有常驻搜索框：点右上搜索图标才展开，有搜索词时一直展开）→ 三个下拉（状态、平台、月份；放不下时整项换行）→ 置顶帮助行（G-O04）。
 extension OrdersScreen {
     // MARK: - 标题行
 
+    private var showsHelpInCard: Bool {
+        config.visibleTracks.contains(where: \.claimEntry)
+    }
+
     var titleBar: some View {
-        HStack(alignment: .center, spacing: CouliSpacing.s1) {
+        let inTitle = !snapshot.claimPinned && !showsHelpInCard
+        return HStack(alignment: .center, spacing: CouliSpacing.s1) {
             OrderProbedText(texts.pick(OrderKeys.pageTitle, or: OrderKeys.title), style: .title, weight: .couliBold,
                             probeID: "orders.title")
                 .foregroundColor(CouliColor.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
+                // 帮助移到卡片或置顶行时，保持标题换行宽度。否则窄屏辅助字号会让整个筛选区上下跳动。
+                .padding(.trailing, inTitle ? 0 : max(CouliHitTarget.minimum, helpIconSize) + CouliSpacing.s1)
             Spacer(minLength: CouliSpacing.s2)
             searchToggle
             AmountMaskButton(mask: mask, texts: texts)
                 .couliProbe("orders.mask.hit", role: "hit")
                 .fixedSize()
-            if !snapshot.claimPinned {
+            if inTitle {
                 // 右上「订单帮助」（信息图标；置顶时不显示，G-O04）。标识 orders.findEntry 也是登录 / OAuth 冒烟「进了订单页」的标志，不改
                 Button(action: config.onOrderHelp) {
                     CouliIconView(.info, size: CouliComponentMetric.iconMedium)
@@ -71,9 +78,6 @@ extension OrdersScreen {
 
     var controls: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if snapshot.claimPinned {
-                pinnedFindRow.padding(.bottom, CouliSpacing.s3)
-            }
             if snapshot.phase == .stale, let at = snapshot.staleAt {
                 staleBanner(at).padding(.bottom, CouliSpacing.s3)
             }
@@ -82,6 +86,10 @@ extension OrdersScreen {
                 searchField.padding(.bottom, CouliSpacing.s3)
             }
             filterRow
+            // 帮助置顶只在列表首行出现，分段、搜索框和各筛选项留在原位。
+            if snapshot.claimPinned, !showsHelpInCard {
+                pinnedFindRow.padding(.top, CouliSpacing.s3)
+            }
         }
         .padding(.top, CouliSpacing.s1)
     }
@@ -117,22 +125,37 @@ extension OrdersScreen {
         let text = texts.format(
             OrderKeys.staleData, ["time": CouliFormat.timeListPast(epochMillis: at, nowEpochMillis: config.now())]
         )
+        let round = snapshot.query.round
         return HStack(alignment: .center, spacing: CouliSpacing.s2) {
             CouliIconView(.wifiOff, size: CouliComponentMetric.iconMedium, relativeTo: .footnote)
                 .couliProbe("orders.stale.icon", role: "icon")
+                .accessibilityHidden(true)
             OrderProbedText(text, style: .footnote, probeID: "orders.stale.text")
                 .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityAddTraits(.updatesFrequently)
+            Button {
+                retryStale(round)
+            } label: {
+                Text(verbatim: texts.text(OrderKeys.stateRetry))
+                    .couliFont(.footnote, weight: .couliSemibold)
+                    .fixedSize()
+                    .couliHitTarget()
+            }
+            .buttonStyle(CouliPlainButtonStyle(cornerRadius: CouliRadius.button))
+            .disabled(snapshot.blocked || snapshot.refreshing)
+            .accessibilityIdentifier("orders.stale.retry")
         }
         .foregroundColor(CouliColor.statusWarningText)
-        .padding(CouliSpacing.s3)
+        .padding(.horizontal, CouliSpacing.s3)
+        .padding(.vertical, CouliSpacing.s1)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: CouliRadius.button, style: .continuous)
                 .fill(CouliColor.statusWarningBackground)
         )
         .couliProbe("orders.stale", role: "banner")
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.updatesFrequently)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("orders.stale")
     }
 
@@ -172,7 +195,7 @@ extension OrdersScreen {
                 guard scope != controller.snapshot.query.scope else { return }
                 searchFocused = false
                 searchOpen = false
-                controller.setScope(scope)
+                trackFirst(controller.setScope(scope))
             }
         )
     }
@@ -193,12 +216,12 @@ extension OrdersScreen {
             .submitLabel(.search)
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
-            .onSubmit { controller.submitSearch() }
+            .onSubmit { trackFirst(controller.submitSearch()) }
             .accessibilityLabel(Text(verbatim: texts.text(OrderKeys.searchLabel)))
             .accessibilityIdentifier("orders.search")
             if !snapshot.searchText.isEmpty {
                 Button {
-                    controller.clearSearch()
+                    trackFirst(controller.clearSearch())
                 } label: {
                     CouliIconView(.close)
                         .foregroundColor(CouliColor.textSecondary)

@@ -335,6 +335,7 @@ final class AppOrders: ObservableObject, OrderListEnv, PendingTrackEnv {
         }
         controller.copy = { [weak self] text in self?.writeClipboard(text) ?? false }
         // 返回列表时只替换那一行（G17）：只替换同一固定身份的列表（详情构造时身份未确认、之后换上身份的按换上的比较）
+        controller.amountList = { [weak self] in self?.listConfig?.controller }
         controller.onLoaded = { [weak self, weak controller] detail in
             guard let list = self?.listConfig?.controller, let controller, list.owner == controller.owner else {
                 return

@@ -8,6 +8,7 @@ struct OrderFilterContent: View {
     @ObservedObject var config: OrderListPageConfig
     @ObservedObject var controller: OrderListController
     let request: OrderFilterRequest
+    var didLoad: () -> Void = {}
 
     private var texts: OrderTexts {
         config.texts
@@ -58,7 +59,11 @@ struct OrderFilterContent: View {
                 }
                 sheetRow(label(option), selected: selected == option, id: option ?? "all",
                          platform: request.kind == .platform ? option : nil) {
+                    let before = controller.readSequence
                     config.selectFilter(option, in: request)
+                    if controller.readSequence != before {
+                        didLoad()
+                    }
                 }
             }
         }

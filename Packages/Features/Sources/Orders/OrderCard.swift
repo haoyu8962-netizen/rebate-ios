@@ -13,6 +13,7 @@ struct OrderCard: View {
     let now: Int64
     let onOpen: () -> Void
     let onCopy: (String) -> Void
+    let retryAmount: (() -> Void)?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var probe: String {
@@ -21,25 +22,32 @@ struct OrderCard: View {
 
     var body: some View {
         let number = OrderNumberDisplay.view(item)
+        let amounts = OrderAmountProjection(item, surface: .list)
         VStack(spacing: 0) {
             Button(action: onOpen) {
                 VStack(alignment: .leading, spacing: CouliSpacing.s3) {
                     header(number)
                     product
-                    footer
+                    if !amounts.failed {
+                        footer
+                    }
                 }
                 .padding(CouliSpacing.s4)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(CouliPlainButtonStyle(cornerRadius: CouliRadius.card))
-            .couliCard(padding: 0)
             // 只读整卡摘要。长按与旁白自定义动作共用复制回调，分享单不提供该动作。
             .accessibilityLabel(Text(verbatim: OrderCardSpeech.label(item, texts: texts, hidden: hidden)))
             .modifier(OrderCopyAction(number: number, texts: texts, onCopy: onCopy))
             .accessibilityIdentifier(number.copyable ? "order.number" : "order.maskedNumber")
             .modifier(OrderCopyMenu(number: number, texts: texts, onCopy: onCopy))
+            if amounts.failed {
+                OrderAmountFailure(texts: texts, retry: retryAmount)
+                    .padding([.horizontal, .bottom], CouliSpacing.s4)
+            }
         }
+        .couliCard(padding: 0)
         .couliProbe(probe, role: "card")
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(probe)
@@ -111,14 +119,18 @@ struct OrderCard: View {
     private var footer: some View {
         HStack(alignment: .center, spacing: CouliSpacing.s2) {
             if let primary = OrderPrimaryAmount.cell(item) {
+                let slots = OrderAmountProjection(item, surface: .list)
                 OrderAmountLine(
                     label: texts.text(primary.cell.labelKey),
-                    amount: OrderListAmountText.display(primary.cell, hidden: hidden && primary.rebate),
+                    amount: OrderListAmountText.display(
+                        primary.cell, hidden: hidden, expected: primary.rebate ? slots.rebate : slots.paid
+                    ),
                     style: .body, weight: .couliSemibold,
                     probe: probe + ".amount." + (primary.rebate ? "right" : "left")
                 )
                 .foregroundColor(OrderPrimaryAmount.color(primary.cell, rebate: primary.rebate, hidden: hidden,
-                                                          status: item.displayStatus))
+                                                          status: item.displayStatus,
+                                                          expected: primary.rebate ? slots.rebate : slots.paid))
             }
             if dynamicTypeSize.isAccessibilitySize {
                 // 辅助字号档不画行尾 ›（它随字号放大后占掉约 45pt，320 宽下金额会被挤进横滑并渐隐尾数）；整卡本来就是一个点击目标

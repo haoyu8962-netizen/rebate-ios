@@ -12,6 +12,7 @@ public extension OrderListController {
         query.nextPage(cursor)
         guard query.sendsRequest() else { return false }
         let round = query.round
+        readSequence += 1
         snapshot.loadingMore = true
         let call = ApiCall(operationId: Self.operation, query: query.queryString())
         requests.send(api, call, gate: gate, owner: owner) { [weak self] result in
@@ -34,6 +35,7 @@ public extension OrderListController {
     @discardableResult
     func retryPage() -> Bool {
         if snapshot.phase == .stale {
+            guard !snapshot.refreshing else { return false }
             return refresh()
         }
         guard !gate.active, !left, snapshot.pageError != nil else { return false }
@@ -52,12 +54,13 @@ public extension OrderListController {
                 )
                 return
             }
-            let known = Set(snapshot.items.map(\.orderId))
-            snapshot.items += page.items.filter { !known.contains($0.orderId) }
+            var known = Set(snapshot.items.map(\.orderId))
+            snapshot.items += page.items.filter { known.insert($0.orderId).inserted }
             snapshot.nextCursor = page.nextCursor
             if let date = page.earliestVisibleDate {
                 snapshot.earliestVisibleDate = date
             }
+            snapshot.successfulRead = readSequence
         case let .localReject(reason) where reason == LocalRejectReason.callCancelled:
             break
         case let .localReject(reason) where reason == LocalRejectReason.sendBlocked:

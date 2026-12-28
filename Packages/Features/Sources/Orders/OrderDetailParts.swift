@@ -16,13 +16,15 @@ struct OrderDetailAmounts: View {
 
     var body: some View {
         let primary = OrderPrimaryAmount.cell(summary)
+        let slots = OrderAmountProjection(summary, surface: .detail)
         let left = OrderAmountCells.view(summary).left
         VStack(alignment: .leading, spacing: CouliSpacing.s1) {
             if let primary {
                 cell(primary.cell, rebate: primary.rebate, style: .heading, weight: .couliBold,
                      probe: primary.rebate ? "orderDetail.amount.rebate" : "orderDetail.amount.paid")
                     .foregroundColor(OrderPrimaryAmount.color(primary.cell, rebate: primary.rebate, hidden: hidden,
-                                                              status: summary.displayStatus))
+                                                              status: summary.displayStatus,
+                                                              expected: primary.rebate ? slots.rebate : slots.paid))
             }
             if primary?.rebate != false {
                 cell(left, rebate: false, style: .footnote, weight: .regular, probe: "orderDetail.amount.paid")
@@ -33,10 +35,11 @@ struct OrderDetailAmounts: View {
 
     private func cell(_ cell: AmountCellView, rebate: Bool, style: CouliTextStyle, weight: Font.Weight,
                       probe: String) -> some View {
-        let text = OrderListAmountText.display(cell, hidden: hidden && rebate)
+        let fields = OrderAmountProjection(summary, surface: .detail)
+        let expected = rebate ? fields.rebate : fields.paid
+        let text = OrderListAmountText.display(cell, hidden: hidden, expected: expected)
         let label = texts.text(cell.labelKey)
-        let spoken = rebate && hidden && cell.maskable && cell.fen != nil ? texts.text(OrderKeys.hiddenSpoken)
-            : (text ?? "")
+        let spoken = OrderListAmountText.spoken(cell, hidden: hidden, expected: expected, texts: texts) ?? ""
         return OrderAmountLine(label: label, amount: text, style: style, weight: weight, probe: probe)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: spoken.isEmpty ? label : label + PriceTerms.spokenPause + spoken))

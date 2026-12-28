@@ -17,11 +17,13 @@ extension OrdersScreen {
             .accessibilityLabel(Text(verbatim: texts.text(OrderKeys.loading)))
             .accessibilityIdentifier("orders.loading")
         case .error:
+            let round = snapshot.query.round
             ErrorState(
                 title: texts.text(OrderKeys.loadFailed), message: OrderErrorText.text(snapshot.error, texts: texts),
-                retryTitle: texts.text(OrderKeys.retry)
+                retryTitle: texts.text(OrderKeys.stateRetry)
             ) {
-                controller.retry()
+                guard controller.snapshot.phase == .error, controller.snapshot.query.round == round else { return }
+                trackFirst(controller.retry())
             }
             .disabled(snapshot.blocked)
             .accessibilityIdentifier("orders.error")
@@ -37,13 +39,21 @@ extension OrdersScreen {
                     .background(alignment: .top) { emptyMeasurer }
             }
         case .content, .stale:
-            // 断网提示条在头部（标题下、子 Tab 上，见 controls）
+            // L-ORD-3 按已提交的查询判断，输入草稿不会让提示闪动。
+            if !snapshot.items.isEmpty, snapshot.query.isDefaultView, config.visibleTracks.isEmpty {
+                Text(verbatim: texts.text("order_list.sync_note"))
+                    .couliFont(.footnote)
+                    .foregroundColor(CouliColor.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.bottom, CouliSpacing.s3)
+                    .accessibilityIdentifier("orders.syncNote")
+            }
             ForEach(snapshot.items) { item in
                 // 渲染这一刻固定【复制】票据（页面、会话、查询轮次、单号）；回调执行时只核对、不重新绑定（共性第 41 条）
                 let ticket = config.copyTicket(item)
                 OrderCard(item: item, texts: texts, hidden: mask.hidden, now: config.now(), onOpen: {
                     config.onOpenDetail(item.orderId)
-                }, onCopy: { config.copyOrderNo(ticket, rendered: $0) })
+                }, onCopy: { config.copyOrderNo(ticket, rendered: $0) }, retryAmount: retryAmount(item))
                     .background(GeometryReader { geometry in
                         Color.clear.preference(
                             key: OrderCardFramesKey.self,
@@ -54,7 +64,7 @@ extension OrdersScreen {
                     .id(item.orderId)
                     .onAppear {
                         if item.orderId == snapshot.items.last?.orderId {
-                            controller.loadMore()
+                            loadNext()
                         }
                     }
             }
@@ -69,13 +79,30 @@ extension OrdersScreen {
     }
 
     @ViewBuilder var filteredEmpty: some View {
-        let share = snapshot.query.scope == OrderQuery.shareScope
+        let query = snapshot.query
+        let shareSearch = query.scope == OrderQuery.shareScope && query.keyword != nil
         EmptyState(
-            icon: .search, title: texts.text(OrderKeys.searchNone),
-            message: share && snapshot.query.keyword != nil ? texts.text(OrderKeys.shareNote) : nil
+            icon: .search, title: texts.text(query.hasFilters ? OrderKeys.emptyFiltered : OrderKeys.searchNone),
+            message: shareSearch ? texts.text(OrderKeys.shareNote) : nil, density: .compact
         )
         .couliProbe("orders.empty", role: "empty")
         .accessibilityIdentifier("orders.searchEmpty")
+        if query.hasFilters {
+            Text(verbatim: currentFilters)
+                .couliFont(.footnote)
+                .foregroundColor(CouliColor.textSecondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("orders.empty.conditions")
+        }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: CouliSpacing.s2) { emptyActions(query) }
+                .fixedSize(horizontal: true, vertical: false)
+            VStack(spacing: CouliSpacing.s2) { emptyActions(query) }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, CouliSpacing.s3)
+        .disabled(snapshot.blocked)
         historyHint.padding(.top, CouliSpacing.s3)
     }
 
@@ -130,20 +157,17 @@ extension OrdersScreen {
         } ?? .compact
     }
 
-    /// 惰性列表里的页脚：只有负责自动翻页的「上拉加载更多」（出现即翻页，必须随惰性列表在末行附近才出现；G26 不变）。
+    /// 翻页触发点必须留在惰性列表内。限流或刷新结束时末卡可能早已出现，触发点随可翻页状态恢复。
     @ViewBuilder var footer: some View {
-        if snapshot.phase == .content, snapshot.pageError == nil, !snapshot.loadingMore, snapshot.nextCursor != nil {
-            Text(verbatim: texts.text(OrderKeys.loadMore))
-                .couliFont(.footnote)
-                .foregroundColor(CouliColor.textSecondary)
-                .onAppear { controller.loadMore() }
-                .accessibilityIdentifier("orders.loadMoreHint")
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, CouliSpacing.s2)
+        if snapshot.canLoadMore {
+            Color.clear
+                .frame(height: CouliSpacing.s1)
+                .accessibilityHidden(true)
+                .onAppear { loadNext() }
         }
     }
 
-    /// 列表尾的展示内容（惰性列表之外）：断网缓存态的网络错误 +【重试】、翻页失败 + trace6 +【重试】、翻页加载中、搜索条数，
+    /// 列表尾的展示内容（惰性列表之外）：断网缓存态的网络错误 +【重试】、翻页失败 + trace6 +【重试】、翻页加载中、普通末行或搜索条数，
     /// 以及查询范围提示。各分支的条件与顺序同原页脚；空态里的查询范围提示由空态自己排。
     @ViewBuilder var listTail: some View {
         if [.content, .stale].contains(snapshot.phase), tailStatus != nil || snapshot.earliestVisibleDate != nil {
@@ -162,6 +186,7 @@ extension OrdersScreen {
         case pageError(OrderErrorView)
         case loadingMore
         case searchFound
+        case end
     }
 
     var tailStatus: TailStatus? {
@@ -174,10 +199,8 @@ extension OrdersScreen {
         if snapshot.loadingMore {
             return .loadingMore
         }
-        if snapshot.nextCursor == nil, snapshot.query.keyword != nil {
-            return .searchFound
-        }
-        return nil
+        guard snapshot.endReached, !snapshot.items.isEmpty, !snapshot.refreshing else { return nil }
+        return snapshot.query.keyword == nil ? .end : .searchFound
     }
 
     @ViewBuilder var tailStatusView: some View {
@@ -189,19 +212,18 @@ extension OrdersScreen {
                 texts: texts
             ))
         case let .pageError(error):
-            pageErrorRow(OrderErrorText.text(error, texts: texts))
+            pageErrorRow(OrderErrorAction.nextPageMessage(texts, error))
         case .loadingMore:
-            HStack(spacing: CouliSpacing.s2) {
-                // 保持系统默认的灰色转圈：外壳给 Tab 页内容设了 .tint(.blue)，不写的话转圈会变蓝（FU-IOS-NATIVE-TABBAR r5 实测；
-                // .secondary 与不设 tint 时的默认色逐像素一致，浅色 / 深色都核过）
-                ProgressView()
-                    .tint(.secondary)
-                Text(verbatim: texts.text(OrderKeys.loading))
-                    .couliFont(.footnote)
-                    .foregroundColor(CouliColor.textSecondary)
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("orders.loadingMore")
+            OrderListSkeletonCard(probe: "orders.skeleton.more")
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: texts.text(OrderKeys.loading)))
+                .accessibilityIdentifier("orders.loadingMore")
+        case .end:
+            Text(verbatim: texts.text(OrderKeys.end))
+                .couliFont(.footnote)
+                .foregroundColor(CouliColor.textSecondary)
+                .couliProbe("orders.end", role: "text")
+                .accessibilityIdentifier("orders.end")
         case .searchFound:
             // 搜索结果条数：接口没有总数，只在没有下一页时按已加载条数显示（H14 同口径）
             Text(verbatim: texts.format(OrderKeys.searchFound, ["n": String(snapshot.items.count)]))
@@ -245,7 +267,9 @@ extension OrdersScreen {
     }
 
     func pageErrorRow(_ message: String) -> some View {
-        VStack(spacing: CouliSpacing.s2) {
+        let staleRound = snapshot.phase == .stale ? snapshot.query.round : nil
+        let sequence = controller.readSequence
+        return VStack(spacing: CouliSpacing.s2) {
             Text(verbatim: message)
                 .couliFont(.footnote)
                 .foregroundColor(CouliColor.textSecondary)
@@ -253,11 +277,16 @@ extension OrdersScreen {
                 .fixedSize(horizontal: false, vertical: true)
                 .couliProbe("orders.pageError", role: "text")
                 .accessibilityIdentifier("orders.pageError")
-            CouliButton(texts.text(OrderKeys.retry), kind: .secondary, size: .compact, isEnabled: !snapshot.blocked) {
-                controller.retryPage()
+            CouliButton(texts.text(OrderKeys.stateRetry), kind: .secondary, size: .compact,
+                        isEnabled: !snapshot.blocked && !snapshot.refreshing) {
+                if let staleRound {
+                    retryStale(staleRound)
+                } else {
+                    retryNext(sequence)
+                }
             }
-            // 失败行出现时立即播报错误，播完读屏焦点移到【重试】（FU-IOS-A11Y-08，同搜索页翻页失败）
-            .couliAnnounceThenFocus(message, focusProbeID: "orders.pageRetry")
+            // 真正的翻页失败引导到【重试】。缓存页已由黄条说明读取时间，页尾不再打断和移焦。
+            .couliAnnounceThenFocus(staleRound == nil ? message : "", focusProbeID: "orders.pageRetry")
             .accessibilityIdentifier("orders.pageRetry")
         }
     }

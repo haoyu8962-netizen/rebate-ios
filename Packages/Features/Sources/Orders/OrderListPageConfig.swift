@@ -1,3 +1,4 @@
+import Combine
 import CouliNetwork
 import OrderCore
 import SwiftUI
@@ -10,6 +11,14 @@ public final class OrderListPageConfig: ObservableObject {
     public let mask: AmountMaskStore
     /// 自购子 Tab 顶部的待跟单卡（G07 ①，显示全部未关闭的卡）；nil = 不显示。
     public let pendingTrack: PendingTrackService?
+    private var trackObservation: AnyCancellable?
+
+    // 采用已扣除关闭记录的卡，而不是原始下发或惰性列表中某一帧量到的卡高。
+    var visibleTracks: [PendingTrackCardView] {
+        guard controller.snapshot.query.scope == OrderQuery.selfScope else { return [] }
+        return pendingTrack?.state.cards ?? []
+    }
+
     /// 滚动锚点（进程回收恢复的一次性顶对齐与视口顶部记录）。
     public let anchor: OrderAnchorKeeper
     /// 打开详情（经 Router：OrderDetail {order_id}）。
@@ -87,6 +96,8 @@ public final class OrderListPageConfig: ObservableObject {
         self.mask = mask
         self.pendingTrack = pendingTrack
         self.anchor = anchor
+        trackObservation = pendingTrack?.$state.map(\.cards).removeDuplicates().dropFirst()
+            .sink { [weak self] _ in self?.objectWillChange.send() }
     }
 
     /// 进程恢复的一次性顶对齐（共性第 10、17、21、24、35 条）：目标未加载时翻页等待；对齐放到下一轮主循环，执行前复核页面有效、
@@ -184,6 +195,7 @@ public final class OrderListPageConfig: ObservableObject {
     /// 页面失效的同步出口（会话换代、撤回同意、切换环境；App 在换掉这一份时调用）：取消恢复任务、冻结记录（共性第 35 条）。
     public func invalidate() {
         invalidated = true
+        trackObservation = nil
         filterPresentation = nil
         anchor.cancel()
     }
