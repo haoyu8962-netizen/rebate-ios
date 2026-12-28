@@ -128,12 +128,18 @@ extension AppWallet {
         let restored = cache.readDraft(account: owner.account, loginEpoch: owner.loginEpoch) ?? ""
         let controller = WithdrawController(deps: deps, owner: owner, restored: restored)
         controller.page = destination.id
+        let help = config.store.observe { [weak controller] _ in
+            MainActor.assumeIsolated { controller?.refreshHelpTarget() }
+        }
         let gates = gates
         let entry = WalletPageEntry(
             route: WalletRoutes.withdraw, context: context, controller: controller,
             setVisible: { [weak controller] in controller?.setVisible($0) },
             sessionChanged: { [weak controller] in controller?.sessionChanged($0) },
-            leave: { [weak controller] in controller?.leave() },
+            leave: { [weak controller] in
+                help.cancel()
+                controller?.leave()
+            },
             screen: { AnyView(WithdrawScreen(controller: controller, gates: gates, context: context)) }
         )
         entry.resumable = controller

@@ -109,12 +109,19 @@ public final class WithdrawController: ObservableObject, IdentityResumable {
         flow.owner
     }
 
+    /// 配置切换只更新「提现规则」的帮助文章，保留当前输入、估算和未决请求。
+    public func refreshHelpTarget() {
+        guard !left, flow.owner.account != nil || !flow.owner.identityKnown else { return }
+        let target = HelpLink.target(deps.env.helpLinks(), key: HelpLink.withdrawRules)
+        if state.helpTarget != target { state.helpTarget = target }
+    }
+
     /// 进入页面：取 rules（带上恢复的合法金额）、收款账号、未决记录。
     public func start() {
         // 已确认没有会话的表单不读；身份暂时未知时构造的表单照常核对（结算为可重试，身份确认后由 App 换上身份）
         guard !left, flow.owner.account != nil || !flow.owner.identityKnown else { return }
         state.slaText = deps.env.configText("withdraw.sla_text")
-        state.helpTarget = HelpLink.target(deps.env.helpLinks(), key: HelpLink.withdrawRules)
+        refreshHelpTarget()
         let api = deps.api
         Task { @MainActor [weak self] in
             await api.restorePending()
