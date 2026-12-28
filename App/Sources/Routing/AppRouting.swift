@@ -42,9 +42,9 @@ final class AppRouting {
     var beforeLaunchCoordination: (@MainActor () -> Void)?
     /// Tab 外壳（或基本模式页）已经显示。
     private(set) var shellReady = false
-    /// 等启动协调的自动动作（APP-06a R2-03：进程回收后的页面恢复）。它们和启动意图、pending_action 一样属于「自动执行的
-    /// 动作」（03 §4.4 统一入口守卫）：等环境与隐私闸门、本轮强更检查有结果或等满 5 秒、外壳就绪之后才执行一次。
+    /// 原生启动动作和网页内存待办共用版本检查截止时间，记录彼此隔离。
     var launchAutoActions: [LaunchAutoAction] = []
+    let webPurchases = NSHashTable<WebPurchasePending>.weakObjects()
     private var consentObservation: AnyCancellable?
     private var pathObservation: AnyCancellable?
     private(set) lazy var router: Router = .init(
@@ -130,17 +130,13 @@ final class AppRouting {
         )
     }
 
+    let pendingUpdateChanges = PassthroughSubject<UpdateState, Never>()
+    let failedConsent = PassthroughSubject<Void, Never>()
+
     var guardState: GuardState {
-        // 还在等强更检查（没等满 5 秒）：checking——外部来源与 pending 恢复得到 defer（update_checking），
-        // App 内操作不等（F-ALL-03）；等满按 unknown。
-        let effective = LaunchQueue.effectiveUpdate(
-            update.routerStatus,
-            now: PendingActionStore.wallClockMillis(),
-            waitFrom: router.launchGatesOpenedAt
-        )
-        return GuardState(
+        GuardState(
             privacyState: privacy.routerPrivacy,
-            updateState: effective ?? .checking,
+            updateState: pendingUpdate,
             sessionState: currentSession,
             environmentSettled: environment.gate == .settled,
             appVersion: Self.appVersion,
@@ -285,6 +281,7 @@ final class AppRouting {
         switch action {
         case .agree:
             guard privacy.state.decision == .consented else {
+                failedConsent.send()
                 if router.awaitingConsentResult || router.consentRequested {
                     router.consentResolved(granted: false)
                 }
@@ -326,6 +323,7 @@ final class AppRouting {
         let readiness = readiness
         let now = PendingActionStore.wallClockMillis()
         router.launchConditionsChanged(readiness: readiness, shellReady: shellReady, now: now)
+        pendingUpdateChanges.send(pendingUpdate)
         runLaunchAutoActions(readiness: readiness, now: now)
         scheduleLaunchRetry(readiness: readiness, now: now)
     }
@@ -390,6 +388,9 @@ extension AppRouting {
     /// `resumePending = true`（有效的登录流程）时协调启动（满足条件的 pending_action 随之恢复）；false 时只同步，
     /// 不恢复待办（APP-05a 共性 10：已作废的登录尝试、登出、会话被清）。
     func sessionStateChanged(resumePending: Bool) {
+        if resumePending {
+            router.markLoginCompletion()
+        }
         syncForceUpdate()
         onSessionStateChanged?()
         if resumePending {

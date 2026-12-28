@@ -18,6 +18,7 @@ extension OpenPurchaseController {
 
     func enterShop(_ shop: ProductShop.Entry, userAuthRetry: Bool, source: JumpSource?) {
         guard validShop(shop), !busy, !gate.active, conversion == nil else { return }
+        abandonLoginPurchase()
         spm = nil
         startClick(shop.card, key: keys.start(), noRebate: false, noRebateReason: nil,
                    userAuthRetry: userAuthRetry, source: source, shop: shop)

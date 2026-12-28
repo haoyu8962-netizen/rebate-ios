@@ -170,6 +170,9 @@ public final class PurchaseAttempt {
     /// 之后超时重试、授权查询 / 绑定 / 恢复、授权后的自动 open、它产生的弹窗都只用这一份——请求带着它交网络层比较，任何地方都不再读
     /// 当前会话来赋值。登录后重放是新尝试（`replay`），不继承。
     var source: JumpSource?
+    /// 购买触发登录时，原游客请求和首次完成登录的请求归属分开保存。只在本次尝试内有效。
+    var awaitingLogin = false
+    var signedLoginSource: JumpSource?
 
     init(
         click: Int, card: TradeObject, linkId: String?, body: String, key: String, noRebate: Bool,

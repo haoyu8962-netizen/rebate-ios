@@ -79,6 +79,8 @@ public final class Router: ObservableObject {
     /// 会话归属标签来源（APP-05a 共性 25；App 接 ApiClient.sessionGeneration）：登记 pending_action、发起推送回查时记下，
     /// 登出收尾按它只清原会话归属的部分。nil = 未接（按旧口径整体清理）。
     public var sessionTag: (@MainActor () -> UInt64)?
+    /// 只有登录处理器批准继续的特定页面和会话，关闭时才是正常完成。凭据先于回调保存，不能据此判断。
+    var completedLogin: (page: UUID, session: UInt64?)?
     /// 当前这条 pending_action 登记时的会话标签（只在内存；记录内容对不上的，例如进程重启前登记的，按归属未知处理）。
     var pendingTag: (record: PendingAction, tag: UInt64)?
     /// 已结束的会话标签上界：发起时标签不大于它的推送回查结果丢弃（`sessionEnded(throughSession:)`）。

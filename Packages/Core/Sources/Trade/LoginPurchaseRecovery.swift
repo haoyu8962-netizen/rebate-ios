@@ -28,6 +28,11 @@ public enum LoginPurchasePage: Equatable, Sendable {
     }
 }
 
+/// 主动点击可以在检查期间发生。自动恢复必须等待本轮版本检查的结论。
+public enum LoginPurchasePermission: Sendable {
+    case allowed, waiting, discard
+}
+
 /// 场景只保留旧执行器和那次点击的标记。原始动作仍只在 Router 存一份，读取时受有效期、替换、退出和换号约束。
 public struct LoginPurchaseMark: Codable, Equatable, Sendable {
     let owner: UUID
@@ -35,7 +40,8 @@ public struct LoginPurchaseMark: Codable, Equatable, Sendable {
 
     @MainActor
     public func discardIfCurrent(in pending: PurchasePending) {
-        guard !pending.held, let record = pending.peek(), matches(record) else { return }
+        // 来源已彻底作废。即使暂缓也只清除这个标记对应的旧购买，不改变暂缓状态。
+        guard let record = pending.peek(), matches(record) else { return }
         pending.clear()
     }
 

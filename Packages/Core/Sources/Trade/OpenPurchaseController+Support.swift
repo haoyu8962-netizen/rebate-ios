@@ -6,7 +6,7 @@ extension OpenPurchaseController {
     /// 03 §4.5：超时重试仍属这一次点击。已撤销的加载请求不再占住入口。
     public var transactionBusy: Bool {
         !left && (busy || state.phase == .timeout || executingJump != nil || (ready != nil && permit != nil)
-            || awaitingAuthReturn || authResume != nil || calls.count(group: Self.authGroup) > 0)
+            || awaitingPurchaseAuthorization || authResume != nil)
     }
 
     var busy: Bool {
@@ -33,12 +33,9 @@ extension OpenPurchaseController {
         return allowed(permit)
     }
 
-    func whenForeground(_ kind: DeferredResume, _ action: @escaping () -> Void) {
-        if foreground {
-            action()
-        } else {
-            deferred[kind] = action
-        }
+    private var awaitingPurchaseAuthorization: Bool {
+        guard let context = authContext, !context.purchaseAbandoned else { return false }
+        return awaitingAuthReturn || calls.count(group: context.group) > 0
     }
 
     /// 购买待办的参数。待办按发起页面与购买尝试归属（共性第 44 条）：`owner` 是本页执行器的标识，`attempt` 是登记它的那次点击编号
@@ -76,10 +73,14 @@ extension OpenPurchaseController {
         return record
     }
 
-    /// 删除这次授权登记的待办（本页、那次尝试、授权类、同一 link_id）；别的页面或之后登记的不动（共性第 44 条）。
+    /// 授权待办必须同时属于本页、这次尝试和同一 link_id，且未过期（共性第 44 条）。
+    func ownsAuthPending(_ context: AuthContext) -> Bool {
+        guard let record = ownPending(context.attempt, kind: PurchasePendingKeys.kindAuth) else { return false }
+        return TJSON.string(record["link_id"]) == context.linkId
+    }
+
     func dropAuthPending(_ context: AuthContext) {
-        if let record = ownPending(context.attempt, kind: PurchasePendingKeys.kindAuth),
-           TJSON.string(record["link_id"]) == context.linkId {
+        if ownsAuthPending(context) {
             pending.clear()
         }
     }

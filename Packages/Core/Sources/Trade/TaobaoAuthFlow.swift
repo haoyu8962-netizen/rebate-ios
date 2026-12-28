@@ -50,6 +50,8 @@ public final class TaobaoAuthFlow {
     private let expected: RequestOwnership?
     /// 在途的淘宝授权步骤（只包授权器那一步，不含 bindings / auth-url；D10-3931 ③）。
     private var sessionTask: Task<Launch, Never>?
+    private(set) var bindingInFlight = false
+    private let mayRefresh: @MainActor () -> Bool
 
     public init(
         calls: TradeCalls,
@@ -61,8 +63,10 @@ public final class TaobaoAuthFlow {
         alive: @escaping @MainActor () -> Bool,
         installed: @escaping @MainActor (String) -> String,
         launchAllowed: @escaping @MainActor () -> Bool,
-        relaunchAllowed: @escaping @MainActor () -> Bool = { true }
+        relaunchAllowed: @escaping @MainActor () -> Bool = { true },
+        mayRefresh: @escaping @MainActor () -> Bool = { true }
     ) {
+        self.mayRefresh = mayRefresh
         self.launchAllowed = launchAllowed
         self.relaunchAllowed = relaunchAllowed
         self.expected = expected
@@ -127,6 +131,8 @@ public final class TaobaoAuthFlow {
                 if credentialInvalid {
                     invalid.insert(method)
                 }
+                // 已送达的凭证仍可完成本次绑定。旧购买失效后不再申请下一次授权。
+                guard mayRefresh() else { return .abandoned }
                 let refreshed = await authUrl(platform: platform)
                 guard alive() else { return .abandoned }
                 guard case let .success(next, _, _) = refreshed, let object = TJSON.parse(next) else {
@@ -240,6 +246,8 @@ public final class TaobaoAuthFlow {
 
     /// bindings：每次绑定尝试一个新的幂等键（BR-ID-17 细则「幂等键」）。
     private func bind(platform: String, state: String, credential: AuthCredential) async -> ApiResult {
+        bindingInFlight = true
+        defer { bindingInFlight = false }
         let call = ApiCall(
             operationId: TradeOperations.bindUnion, pathParams: ["platform": platform],
             body: bindBody(state: state, credential: credential), idempotencyKey: keyGenerator()

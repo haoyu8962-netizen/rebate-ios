@@ -3,6 +3,19 @@ import Foundation
 
 /// SearchController 的请求与结算（拆出来的内部实现）。
 extension SearchController {
+    /// 换 Tab；限流中、Tab 不可用、已选中时返回 false。
+    @discardableResult
+    public func selectTab(_ platform: String) -> Bool {
+        guard !left, !block.active, snapshot.tabs.contains(platform),
+              platform != snapshot.platform else { return false }
+        onResultSourceChanged?()
+        userAction()
+        snapshot.platform = platform
+        snapshot.notice = nil
+        rerun()
+        return true
+    }
+
     /// 用户主动操作（搜索、换 Tab / 排序 / 筛选、重试）：开始新的一轮，清掉自动回落的排除与推迟（共性 18）。
     func userAction() {
         roundDisabled = []

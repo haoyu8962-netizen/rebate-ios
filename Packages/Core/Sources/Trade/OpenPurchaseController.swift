@@ -28,7 +28,6 @@ public final class OpenPurchaseController: ObservableObject {
     static let spmMax = 128
     static let titleMax = 100
     static let openGroup = "open"
-    static let authGroup = "auth"
     static let pageGroup = "page"
 
     @Published public internal(set) var state = PurchaseState()
@@ -47,6 +46,7 @@ public final class OpenPurchaseController: ObservableObject {
     public var requestCurrent: (@MainActor (RequestOwnership) -> Bool)?
     /// 03 §4.5。只判断新点击，确认、原键重试和授权完成继续属于正在进行的操作。
     public var canStartPurchase: (@MainActor () -> Bool)?
+    public var loginPurchasePermission: (@MainActor () -> LoginPurchasePermission)?
     /// 原生各入口共享的本次使用结论。只传原商品与确认的业务错误，不传转链方案。
     public var productCurrent: (@MainActor (TradeObject) -> Bool)?
     public var onProductStop: (@MainActor (TradeObject, Int) -> Void)?
@@ -121,6 +121,7 @@ public final class OpenPurchaseController: ObservableObject {
     var browserDecision: OneShot?
     /// 基本模式下点购买、等补同意的那张卡与 spm（原点击的报价基准，共性第 24 条）。
     var consentCard: (card: TradeObject, spm: String?)?
+    var consentGranted = false
     /// 最近一次 open 响应对应尝试的原卡（确认框「之前」一行的价格口径词用）。
     public internal(set) var cardBeforeResponse: TradeObject = [:]
 
@@ -162,6 +163,9 @@ public final class OpenPurchaseController: ObservableObject {
     }
 
     final class AuthContext {
+        /// 旧授权已经交给服务端时可继续收尾，不与下一张商品卡共用取消组。
+        let group = UUID().uuidString
+        var purchaseAbandoned = false
         let code: Int
         let linkId: String?
         let data: TradeObject

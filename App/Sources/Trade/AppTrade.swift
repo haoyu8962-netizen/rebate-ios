@@ -30,6 +30,7 @@ final class AppTrade {
     private let config: AppConfig
     private let privacy: PrivacyController
     private let router: Router
+    private let routing: AppRouting
     /// 撤回清理已完成（`WithdrawalCleanupRunner.credentialsReadable`；测试可换）。
     private let readable: @MainActor () -> Bool
     private var sceneActive = true
@@ -63,6 +64,7 @@ final class AppTrade {
         self.config = config
         self.privacy = privacy
         router = routing.router
+        self.routing = routing
         counter = AuthSheetCounter(clock: routing.environment.actionClock)
         overrides = PlatformStatusOverrides(
             issuedMark: { config.issuedFetchId }, appliedMark: { config.appliedFetchId }
@@ -169,12 +171,12 @@ final class AppTrade {
         refetchCard: @escaping AppPurchaseEnv.Refetch
     ) -> OpenPurchaseController {
         let env = AppPurchaseEnv(trade: self, updateCard: updateCard, refetchCard: refetchCard)
-        let record: PurchasePending = fromWeb ? MemoryPurchasePending() : pending
+        let record: PurchasePending = fromWeb ? WebPurchasePending(routing: routing) : pending
         let controller = OpenPurchaseController(
             api: client, executor: executor, ports: ports, env: env, pending: record, counter: counter, tips: tips,
             webCode: webCode, baichuan: AppTradeStartup.shared.baichuan
         )
-        env.retain = controller
+        env.attach(controller, routing: routing, sourceID: destination.id)
         if !fromWeb {
             bindProducts(controller, stopped: stopped)
         }
@@ -273,12 +275,9 @@ extension AppTrade {
     }
 
     private func refreshVisibility(path: [RouteDestination], root: RouteDestination? = nil) {
-        // @Published 在赋值前通知。区分关闭登录页与普通回前台，避免游客取消后在别处登录触发旧购买。
-        if router.path.contains(where: { $0.route == PurchaseRoutes.login }),
-           !path.contains(where: { $0.route == PurchaseRoutes.login }) {
-            for page in pages.values {
-                page.purchase?.restoredLoginDismissed()
-            }
+        // 用户返回时凭据可能已经保存。只认原登录页的成功信号，先撤销旧购买再通知前台。
+        if router.cancelledLogin(movingTo: path) {
+            pages.values.forEach { $0.purchase?.abandonLoginPurchase() }
         }
         let tab = root ?? router.tabRoot
         let agentID = tab.route == AppSearchRoutes.agentChat ? tab.id : nil

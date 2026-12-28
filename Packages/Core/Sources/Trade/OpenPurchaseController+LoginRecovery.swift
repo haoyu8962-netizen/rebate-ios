@@ -1,10 +1,14 @@
 import CouliNetwork
 import Foundation
 
-extension OpenPurchaseController {
+public extension OpenPurchaseController {
     /// 场景保存时再核对页面与尝试，不能让另一个页面碰巧买了同一件商品就接走这次操作。
-    public func loginPurchaseMark(for page: LoginPurchasePage) -> LoginPurchaseMark? {
-        guard !left, current != nil || loginRecovery != nil, !pending.held, let record = pending.peek() else {
+    func loginPurchaseMark(for page: LoginPurchasePage) -> LoginPurchaseMark? {
+        guard !left else { return nil }
+        bindLoginRecoverySession()
+        // 登录已完成但资料查询暂缓时，只保存标记。实际消费仍须等待解除暂缓或同次登录的安全恢复。
+        guard current != nil || loginRecovery != nil, !pending.held || env.loggedIn(),
+              let record = pending.peek() else {
             return nil
         }
         if let recovery = loginRecovery, current == nil {
@@ -23,7 +27,7 @@ extension OpenPurchaseController {
     }
 
     /// 只在栈恢复创建的全新执行器上安装，不沿用旧请求的归属或授权。仍需等会话与页面条件都满足。
-    public func restoreLoginPurchase(
+    func restoreLoginPurchase(
         _ mark: LoginPurchaseMark, for page: LoginPurchasePage, allowed: @escaping @MainActor () -> Bool
     ) {
         guard !left, click == 0, current == nil, loginRecovery == nil, consentCard == nil else { return }
@@ -32,7 +36,10 @@ extension OpenPurchaseController {
     }
 
     /// 冷启动已经登录，或重启后首次完成登录时固定这一份请求归属。待版本、配置、登录引导期间换号也不能接走旧点击。
-    func bindLoginRecoverySession() {
+    internal func bindLoginRecoverySession() {
+        if let attempt = current, attempt.awaitingLogin {
+            bindLoginOwner(attempt)
+        }
         guard let recovery = loginRecovery else { return }
         if let source = recovery.signedSource {
             guard let fixed = source.request, requestCurrent?(fixed) == true, originCurrent(source.origin) else {
@@ -44,15 +51,56 @@ extension OpenPurchaseController {
         }
     }
 
+    /// 普通登录也有等待资料、等页面返回的窗口。先固定登录归属，保存场景或重放时只作比较，不能重绑。
+    private func bindLoginOwner(_ attempt: PurchaseAttempt) {
+        if let source = attempt.signedLoginSource {
+            guard !env.basicMode(), env.loggedIn(), let request = source.request,
+                  requestCurrent?(request) == true, originCurrent(source.origin) else {
+                abandonLoginPurchase()
+                return
+            }
+        } else if !env.basicMode(), env.loggedIn(), requestCurrent != nil {
+            let source = captureSource()
+            guard source.origin != nil, let request = source.request, request.account?.isEmpty == false,
+                  requestCurrent?(request) == true else {
+                abandonLoginPurchase()
+                return
+            }
+            attempt.signedLoginSource = source
+        }
+    }
+
+    /// 版本变化可能没有带来画面更新，例如已经成功过一次后回到前台再次检查。
+    func loginPurchaseUpdateChanged() {
+        guard !left else { return }
+        if authContext != nil || authResume != nil, loginPurchasePermission?() == .discard {
+            abandonAuthorizationPurchase()
+        }
+        if consentGranted, loginPurchasePermission?() == .discard {
+            abandonConsentPurchase()
+        }
+        resumeAfterLogin()
+    }
+
+    internal func mayResumeLoginPurchase() -> Bool {
+        switch loginPurchasePermission?() ?? .allowed {
+        case .allowed: return true
+        case .waiting: return false
+        case .discard:
+            abandonLoginPurchase()
+            return false
+        }
+    }
+
     /// 只有从持久化恢复的这次点击才接收配置就绪通知。避免让旧的监听器重放用户后来的其他操作。
-    public func resumeRestoredClickIfNeeded() -> Bool {
+    func resumeRestoredClickIfNeeded() -> Bool {
         guard loginRecovery != nil else { return false }
         resumeAfterLogin()
         return loginRecovery != nil
     }
 
     /// 主线程同步复核和消费。之后沿用原有发送、改价确认、授权、超时重试和外跳逻辑。
-    func resumeRestoredLogin() {
+    internal func resumeRestoredLogin() {
         bindLoginRecoverySession()
         guard let recovery = loginRecovery, current == nil, click == 0, canTap, !transactionBusy,
               conversion == nil, !enteringShop, consentCard == nil, !env.basicMode(),
@@ -78,7 +126,7 @@ extension OpenPurchaseController {
         replayLogin(original, source: source)
     }
 
-    func replayLogin(_ attempt: PurchaseAttempt, source: JumpSource? = nil) {
+    internal func replayLogin(_ attempt: PurchaseAttempt, source: JumpSource? = nil) {
         click += 1
         let replay = attempt.replay(click: click)
         replay.source = source
@@ -89,16 +137,27 @@ extension OpenPurchaseController {
     }
 
     /// 登录成功时先保存会话再关页面。未登录就返回代表放弃，不得等下次登录再外跳。
-    public func restoredLoginDismissed() {
+    func restoredLoginDismissed() {
         guard loginRecovery != nil, !env.loggedIn() else { return }
         cancelLoginRecovery()
     }
 
-    /// 页面离开或主动重新点击只结束本页恢复资格，不清除别的页面刚登记的操作。
-    func cancelLoginRecovery() {
+    /// 用户改点商品或进店时，暂缓中的旧购买也必须作废；不释放登录引导，也不动其他页面或其后的尝试。
+    func abandonLoginPurchase() {
+        abandonAuthorizationPurchase()
+        abandonConsentPurchase()
+        cancelLoginRecovery()
+        if let current, current.awaitingLogin {
+            current.awaitingLogin = false
+            current.signedLoginSource = nil
+            clearOwnPending(current, kind: PurchasePendingKeys.kindLogin)
+        }
+    }
+
+    internal func cancelLoginRecovery() {
         guard let recovery = loginRecovery else { return }
         loginRecovery = nil
-        if !pending.held, let record = pending.peek(), recovery.attempt(record: record) != nil {
+        if let record = pending.peek(), recovery.attempt(record: record) != nil {
             pending.clear()
         }
     }

@@ -189,7 +189,7 @@ extension OpenPurchaseController {
         if recoverGuest, !env.loggedIn(), !env.basicMode(), let quote = LoginPurchaseQuote(attempt: attempt, spm: spm) {
             params[LoginPurchaseQuote.field] = quote.params
         }
-        pending.register(params)
+        attempt.awaitingLogin = pending.register(params)
         env.open(route: PurchaseRoutes.login, params: [:])
     }
 

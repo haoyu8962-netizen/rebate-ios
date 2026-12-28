@@ -11,7 +11,7 @@ extension OpenPurchaseController {
 
     /// 授权归属仍有效且来源仍是拿到授权码时固定的那一份（iOS RC-06）：来源变了就作废这次授权（`dropStaleAuth`）。
     func authCurrent(_ context: AuthContext, _ gen: Int) -> Bool {
-        guard authLive(context, gen) else { return false }
+        guard authLive(context, gen), !context.purchaseAbandoned else { return false }
         guard originCurrent(context.origin) else {
             dropStaleAuth(context)
             return false
@@ -32,25 +32,28 @@ extension OpenPurchaseController {
             authResume = nil
         }
         awaitingAuthReturn = false
-        calls.cancel(group: Self.authGroup)
+        calls.cancel(group: context.group)
         clearOwnPending(context.attempt)
         hideDialog()
         ready = nil
         revokePermit()
-        toast(PurchaseTextKeys.jumpExpired)
+        if !context.purchaseAbandoned {
+            toast(PurchaseTextKeys.jumpExpired)
+        }
     }
 
     /// 授权流程的绑定与 30104 恢复取授权地址都带授权上下文固定的请求归属（第五次修复 RC-06 残余）：alive 检查之后才换号的，网络层零发送。
     func taobaoFlow(_ context: AuthContext, _ gen: Int) -> TaobaoAuthFlow {
         TaobaoAuthFlow(
-            calls: calls, group: Self.authGroup, webCode: webCode, baichuan: baichuan, keyGenerator: keyGenerator,
+            calls: calls, group: context.group, webCode: webCode, baichuan: baichuan, keyGenerator: keyGenerator,
             expected: context.request,
             alive: { [weak self] in
                 self.map { $0.authLive(context, gen) && $0.originCurrent(context.origin) } ?? false
             },
             installed: { [weak self] in self?.ports.installed($0) ?? TradeConstants.installedUnknown },
             launchAllowed: { [weak self] in self.map { $0.authPermit && $0.foreground } ?? false },
-            relaunchAllowed: { [weak self] in self.map { $0.authPermit && $0.foreground } ?? false }
+            relaunchAllowed: { [weak self] in self.map { $0.authPermit && $0.foreground } ?? false },
+            mayRefresh: { !context.purchaseAbandoned }
         )
     }
 
@@ -89,8 +92,11 @@ extension OpenPurchaseController {
         let old = authContext
         authContext = nil
         awaitingAuthReturn = false
-        calls.cancel(group: Self.authGroup)
+        deferred[.auth] = nil
         if let old {
+            if !old.purchaseAbandoned || authFlow?.bindingInFlight != true {
+                calls.cancel(group: old.group)
+            }
             dropAuthPending(old)
         }
         if let resume = authResume {

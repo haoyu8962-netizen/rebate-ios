@@ -91,6 +91,9 @@ public struct SearchConditions: Codable, Equatable, Sendable {
 public final class SearchController: ObservableObject {
     @Published public internal(set) var snapshot = SearchSnapshot()
 
+    /// 用户成功换了关键词或平台，原商品列表的操作不应随新结果恢复。首屏还原、配置回落、翻页不触发。
+    public var onResultSourceChanged: (@MainActor () -> Void)?
+
     let api: SearchApi
     let config: SearchConfigSource?
     let staticLayers: (() -> [String: Any])?
@@ -215,19 +218,11 @@ public final class SearchController: ObservableObject {
             publish()
             return false
         }
+        if previous != normalized {
+            onResultSourceChanged?()
+        }
         snapshot.notice = nil
         publish()
-        return true
-    }
-
-    /// 换 Tab；限流中、Tab 不可用、已选中时返回 false。
-    @discardableResult
-    public func selectTab(_ platform: String) -> Bool {
-        guard !block.active, snapshot.tabs.contains(platform), platform != snapshot.platform else { return false }
-        userAction()
-        snapshot.platform = platform
-        snapshot.notice = nil
-        rerun()
         return true
     }
 
@@ -304,6 +299,7 @@ public final class SearchController: ObservableObject {
     /// 页面真正出栈（Router 的导航栈里已没有这一页）：作废当前请求并取消传输；之后迟到的响应一律丢弃。
     public func leave() {
         left = true
+        onResultSourceChanged = nil
         restoreTarget = nil
         session.leave()
         requests.cancelAll()

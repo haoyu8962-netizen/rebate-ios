@@ -17,7 +17,7 @@ extension OpenPurchaseController {
         guard purchasable(card, notify: true) else { return }
         guard !gate.active else { return }
         self.card = card
-        cancelLoginRecovery()
+        abandonLoginPurchase()
         self.spm = spm
         state.platform = TJSON.string(card["platform"]) ?? ""
         state.card = card
@@ -58,6 +58,7 @@ extension OpenPurchaseController {
             toast(PurchaseTextKeys.refExpired)
             return
         }
+        consentGranted = false
         consentCard = (card, spm)
         pending.register(pendingParams(
             card, linkId: linkId, key: nil, kind: PurchasePendingKeys.kindConsent, attempt: nil

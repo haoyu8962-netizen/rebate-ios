@@ -163,25 +163,37 @@ final class SearchRouteRestoration: ObservableObject, LaunchAutoAction {
     /// （此时外壳已进强更页）；其余按保存的内容恢复，每一页仍过守卫。
     func launchSettled(update: UpdateState) {
         guard !replayed else { return }
-        if update == .belowMin {
-            replay(Data())
-            return
-        }
-        replay(previousEndedInBackground ? defaults.data(forKey: Self.dataKey) ?? Data() : Data())
+        let data = previousEndedInBackground ? defaults.data(forKey: Self.dataKey) ?? Data() : Data()
+        replay(data, update: update)
     }
 
     /// 导航栈为空时按保存的条目依次重开：每一页以自动来源先过守卫，放行才经 Router 打开，守卫不放行就停。只做一次。
-    func replay(_ data: Data) {
+    func replay(_ data: Data, update: UpdateState? = nil) {
         guard !replayed else { return }
         replayed = true
         defer {
             // 不论恢复与否都发布一次当前内容：没恢复（栈不空、解不出、守卫不放行）时用它覆盖旧的场景状态。
             recompute(force: true)
         }
-        guard router.path.isEmpty, !data.isEmpty, let saved = try? JSONDecoder().decode(Saved.self, from: data) else {
+        guard !data.isEmpty, let saved = try? JSONDecoder().decode(Saved.self, from: data) else { return }
+        // 强更或版本未知时丢弃这一次写操作。未知时仍由守卫逐页决定能否只读打开。
+        let blocked = update == .belowMin || update == .unknown || !router.path.isEmpty
+        if blocked, let mark = saved.loginPurchase {
+            purchases.discard(mark)
+        }
+        guard update != .belowMin, router.path.isEmpty else { return }
+        reopen(saved.entries)
+        guard !blocked, let mark = saved.loginPurchase else { return }
+        guard router.path.count == saved.entries.count, let last = router.path.last, !last.readonly,
+              !last.fromForceUpdatePage else {
+            purchases.discard(mark)
             return
         }
-        for entry in saved.entries where Self.restorableRoutes.contains(entry.route) {
+        purchases.restore(mark, on: last)
+    }
+
+    private func reopen(_ entries: [Entry]) {
+        for entry in entries where Self.restorableRoutes.contains(entry.route) {
             // 自动恢复不是用户在 App 内的操作：按 pending_action 来源过守卫（检查中等待、unknown 只开只读清单、
             // below_min 进强更页），不按 in_app 跳过检查等待（R2-03）。先只判定，不放行就停，不让守卫把它排进启动队列。
             let request = RouteRequest(
@@ -200,9 +212,6 @@ final class SearchRouteRestoration: ObservableObject, LaunchAutoAction {
             if let page = Self.validPage(entry.page) {
                 pageStates[destination.id] = page
             }
-        }
-        if router.path.count == saved.entries.count, let last = router.path.last, let mark = saved.loginPurchase {
-            purchases.restore(mark, on: last)
         }
     }
 
