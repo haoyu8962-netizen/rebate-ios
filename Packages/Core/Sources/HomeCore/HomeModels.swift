@@ -100,8 +100,16 @@ public struct HomeFailureUi: Equatable, Sendable {
     }
 }
 
-public struct HomeToast: Sendable { public let id = UUID()
+public struct HomeToast: Sendable {
+    public let id = UUID()
+    /// 原因对应的文案。下拉失败时界面有独立提示，不能把没有拿到整页数据当成服务端业务码。
     public let message: String
+    public let displayMessage: String
+
+    init(message: String, displayMessage: String? = nil) {
+        self.message = message
+        self.displayMessage = displayMessage ?? message
+    }
 }
 
 public struct HomeDrop: Sendable {

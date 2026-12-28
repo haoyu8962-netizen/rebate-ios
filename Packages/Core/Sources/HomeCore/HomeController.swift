@@ -202,9 +202,21 @@ import Generated
                 display(decoded, source: .network, cold: !pull)
             }
         } else if pull, latest {
-            state
-                .toast = HomeToast(message: probe.gated(result) ? deps.text("error.42901", [:]) : failure(result)
-                    .message)
+            state.toast = pullFailure(result, probe: probe)
+        }
+    }
+
+    private func pullFailure(_ result: ApiResult, probe: SendProbe) -> HomeToast {
+        if probe.gated(result) {
+            return HomeToast(message: deps.text("error.42901", [:]))
+        }
+        let message = failure(result).message
+        switch result {
+        // X-26：没有收到有效整页时，保留现有内容。登录、限流、强制更新和具体业务失败保留原分流。
+        case .transportFailure, .success:
+            return HomeToast(message: message, displayMessage: text("state.timeout"))
+        default:
+            return HomeToast(message: message)
         }
     }
 

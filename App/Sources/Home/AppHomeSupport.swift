@@ -164,6 +164,9 @@ enum HomeDraftTexts {
     static func text(_ key: String, _ vars: [String: String]) -> String {
         var body = DefaultTexts.text(key) ?? HomeTextDrafts.values[key] ?? deck[key] ?? SearchDraftTexts.drafts[key]
             ?? key
+        if body.contains("{trace6}"), vars["trace6"]?.isEmpty != false {
+            return DefaultTexts.fallback(key) ?? DefaultTexts.fallback("error.50001") ?? ""
+        }
         for (name, value) in vars {
             body = body.replacingOccurrences(of: "{\(name)}", with: value)
         }

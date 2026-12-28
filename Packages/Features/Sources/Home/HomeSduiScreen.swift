@@ -308,7 +308,7 @@ private struct HomeListChrome: ViewModifier {
     private func show(_ source: HomeToast?) {
         guard let source, source.id != toastSource else { return }
         toastSource = source.id
-        toast = CouliToastMessage(source.message, icon: .info)
+        toast = CouliToastMessage(source.displayMessage, icon: .info)
     }
 
     private var viewportReader: some View {
@@ -354,7 +354,11 @@ private struct HomeListChrome: ViewModifier {
                 show(model.toast)
             }
             .onChange(of: render) { owner.presented($0) }
-            .onChange(of: model.toast?.id) { _ in show(model.toast) }
+            .onChange(of: model.toast?.id) { id in
+                // 单参数 onChange 可能捕获上一帧的 model。只展示来源仍匹配的新提示。
+                guard let current = owner.state.toast, current.id == id else { return }
+                show(current)
+            }
             .onChange(of: toast) { value in
                 if value == nil, let source = toastSource {
                     toastSource = nil
