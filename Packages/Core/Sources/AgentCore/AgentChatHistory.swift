@@ -116,6 +116,7 @@ public extension AgentChatController {
                 next.purchaseNotices = retained[message.id] ?? []
                 return next
             }
+            discardMissingReadingAnchor()
             reportBlockedGuides(in: page)
             suggestions = []
         }

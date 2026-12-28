@@ -201,11 +201,24 @@ extension AgentChatController {
             toolStatus = nil
         case "card": return appendCard(value, index: index)
         case "tool.status":
-            guard let phase = value["phase"] as? String, ["start", "end", "failed"].contains(phase),
-                  let tool = value["tool"] as? String, !tool.isEmpty,
-                  let display = value["display_text"] as? String, !display.isEmpty else { return false }
-            toolStatus = phase == "start" ? AgentPlainText.clean(display) : nil
+            return updateToolProgress(value)
         default: return false
+        }
+        return true
+    }
+
+    private func updateToolProgress(_ value: [String: Any]) -> Bool {
+        guard let phase = value["phase"] as? String, ["start", "end", "failed"].contains(phase),
+              let tool = value["tool"] as? String, !tool.isEmpty,
+              let display = value["display_text"] as? String, !display.isEmpty else { return false }
+        if phase == "start" {
+            toolStatus = AgentPlainText.clean(display)
+        } else {
+            // BR-AI 单轮最多调用四次。下一个工具开始不应挤掉用户还在回看的已完成行。
+            if readingOffset != nil, toolStatus != nil, deferredToolStatuses.count < 4 {
+                deferredToolStatuses.append(AgentPlainText.clean(display))
+            }
+            toolStatus = nil
         }
         return true
     }
