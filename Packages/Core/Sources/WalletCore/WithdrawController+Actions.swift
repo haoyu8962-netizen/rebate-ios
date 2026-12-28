@@ -6,6 +6,7 @@ public extension WithdrawController {
     /// 【提交】：先收起键盘；用当前合法金额生成新键（结局要求沿用的除外）提交。回调带渲染时的版本与表单身份（共性第 52、63 条）。
     func submit(version: Int, owner: WalletOwner) {
         guard let snapshot = current(version), let display = snapshot.display(), let fen = snapshot.inputFen,
+              snapshot.payout?.bound == true,
               display.submitEnabled, !snapshot.serverBlocked, !snapshot.successPending
         else { return }
         state.hideKeyboardId += 1
