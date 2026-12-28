@@ -93,14 +93,19 @@ public enum ExternalWebNotice: Equatable, Sendable {
 public final class ExternalWebController: NSObject, ObservableObject {
     public static let page = "ExternalPage"
 
-    @Published public internal(set) var host: String?
+    @Published public internal(set) var host: String? {
+        didSet { keepInitialHost = false }
+    }
+
+    // 首屏失败后重试，保留错误页已经显示的主机名。新文档提交前不展示临时地址。
+    private var keepInitialHost = false
 
     /// 首屏没加载出来时只展示初始 HTTPS 主机。跳转失败沿用最后已提交页面的主机。
     var displayHost: String {
         if let host {
             return host
         }
-        guard loadFailed || unavailable, let url = initialURL, url.scheme?.lowercased() == "https",
+        guard loadFailed || unavailable || keepInitialHost, let url = initialURL, url.scheme?.lowercased() == "https",
               url.user == nil, url.password == nil else { return "" }
         return url.host ?? ""
     }
@@ -209,6 +214,9 @@ public final class ExternalWebController: NSObject, ObservableObject {
 
     public func retry() {
         guard !tornDown, productTask == nil else { return }
+        if loadFailed || unavailable {
+            keepInitialHost = host == nil
+        }
         loadFailed = false
         unavailable = false
         if webView.url == nil {
