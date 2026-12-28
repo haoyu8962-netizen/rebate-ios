@@ -184,6 +184,8 @@ struct MeTabBody: View {
             MeText(texts.text("me.title"), style: .title, weight: .couliSemibold, probe: "me.title")
                 .foregroundColor(CouliColor.textPrimary)
                 .accessibilityAddTraits(.isHeader)
+                // 系统会按控件的上边缘排序，先读标题再读消息和设置。
+                .accessibilitySortPriority(1)
             Spacer(minLength: CouliSpacing.s2)
             if view.bell {
                 Button(action: actions.bell) {

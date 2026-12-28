@@ -22,6 +22,11 @@ private struct PrivacyRenewalPresentation: UIViewRepresentable {
 
     func makeUIView(context _: Context) -> Anchor {
         let anchor = Anchor()
+        if #available(iOS 17.0, *) {
+            anchor.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: Anchor, _: UITraitCollection) in
+                view.syncAppearance()
+            }
+        }
         anchor.isUserInteractionEnabled = false
         anchor.isAccessibilityElement = false
         return anchor
@@ -46,6 +51,22 @@ private struct PrivacyRenewalPresentation: UIViewRepresentable {
             update(requested)
         }
 
+        @available(iOS, deprecated: 17.0, message: "iOS 17 起通过 registerForTraitChanges 观察外观")
+        override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+            super.traitCollectionDidChange(previousTraitCollection)
+            if #unavailable(iOS 17.0) {
+                syncAppearance()
+            }
+        }
+
+        // 补同意页有独立窗口。只同步它的来源窗口，不重建页面，也不改动阅读和选择状态。
+        func syncAppearance() {
+            guard let source, source === window, let presentation,
+                  presentation.windowScene === source.windowScene,
+                  presentation.overrideUserInterfaceStyle != source.overrideUserInterfaceStyle else { return }
+            presentation.overrideUserInterfaceStyle = source.overrideUserInterfaceStyle
+        }
+
         func update(_ renewal: PrivacyRenewal?) {
             requested = renewal
             guard let renewal, renewal.active, let window, let scene = window.windowScene else {
@@ -53,6 +74,7 @@ private struct PrivacyRenewalPresentation: UIViewRepresentable {
                 return
             }
             if current === renewal, source === window, presentation?.windowScene === scene {
+                syncAppearance()
                 return
             }
             close()

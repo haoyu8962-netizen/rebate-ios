@@ -54,6 +54,8 @@ extension MeTabBody {
                                  action: actions.copyInvite)
                         .foregroundColor(CouliColor.textLink)
                         .accessibilityIdentifier("me.copyInvite")
+                        // 复制按钮的命中框高于文字，仍应在这张身份卡的最后、邀请码之后读。
+                        .accessibilitySortPriority(-1)
                 }
             }
             .meProbe("me.invite.row", role: "row")
