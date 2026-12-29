@@ -38,10 +38,12 @@ public struct PersonalCopy: Identifiable, Equatable, Sendable {
     }
 
     /// 仅在用户明确点击后、交给系统下载前短暂持有。原链接不能解码后重新拼接。
-    func signedLocation(_ data: Data?, now: Int64) -> URL? {
+    func signedLocation(_ data: Data?, now: Int64, httpDate: Bool = false) -> URL? {
         guard let response = MeJson.object(data) as? [String: Any],
               let deadline = (response["url_expires_at"] as? String).flatMap(MeTime.instant),
-              deadline > now, deadline <= expiresAt, deadline - now <= 300_000,
+              deadline > now, deadline <= expiresAt,
+              // HTTP Date 只精确到秒。只在用该响应头时按整秒比较，避免误拒绝签发时间带毫秒的链接。
+              httpDate ? deadline / 1000 - now / 1000 <= 300 : deadline - now <= 300_000,
               let raw = response["url"] as? String, raw.utf8.count <= 2048,
               let url = URL(string: raw), url.absoluteString == raw,
               url.scheme?.lowercased() == "https", url.user == nil, url.password == nil,

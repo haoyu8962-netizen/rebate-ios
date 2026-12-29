@@ -255,16 +255,30 @@ public struct ApiResponseMeta: Sendable, Equatable {
 public extension ApiClient {
     /// 发一次调用，并带回最后一次 HTTP 响应的状态与头（ConfigStore 读 ETag、判 304 用）。管线与 `send` 完全相同。
     func sendWithResponseHeaders(_ call: ApiCall) async -> (ApiResult, ApiResponseMeta) {
-        let sink = ResponseHeaderSink()
-        let result = await Self.$responseSink.withValue(sink) {
-            await send(call)
+        await capturingResponse { await send(call) }
+    }
+
+    /// 只采用本次受归属及发送闸门保护的响应时间。不改设备校时或签名时钟。
+    func sendWithResponseDate(
+        _ call: ApiCall, isValid: @escaping @Sendable () -> Bool, sendAllowed: @escaping @Sendable () -> Bool,
+        expected: RequestOwnership?
+    ) async -> (ApiResult, Int64?) {
+        let (result, meta) = await capturingResponse {
+            await send(call, isValid: isValid, sendAllowed: sendAllowed, expected: expected)
         }
+        let date = meta.header(HeaderNames.date).flatMap(Self.parseHTTPDate)
+        return (result, date.map { Int64($0.timeIntervalSince1970 * 1000) })
+    }
+
+    private func capturingResponse(_ operation: () async -> ApiResult) async -> (ApiResult, ApiResponseMeta) {
+        let sink = ResponseHeaderSink()
+        let result = await Self.$responseSink.withValue(sink, operation: operation)
         let last = sink.last
         return (result, ApiResponseMeta(httpStatus: last.status, headers: last.headers))
     }
 }
 
 extension ApiClient {
-    /// 当前逻辑调用的响应头收集器（任务局部，只有 `sendWithResponseHeaders` 设置）。
+    /// 当前逻辑调用的响应头收集器（任务局部，仅在读取本次响应元数据时设置）。
     @TaskLocal static var responseSink: ResponseHeaderSink?
 }
