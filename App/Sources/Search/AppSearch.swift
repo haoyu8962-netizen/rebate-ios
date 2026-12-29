@@ -140,7 +140,7 @@ final class AppSearch: ObservableObject {
                 refetchCard: { [weak controller] in Self.refetch(controller, $0, $1, $2) }
             )
             page.purchaseController = purchase
-            controller.onResultSourceChanged = { [weak purchase] in purchase?.abandonLoginPurchase() }
+            controller.onResultSourceChanged = { [weak purchase] in purchase?.purchaseSourceChanged() }
             page.pendingTrack = orders?.pendingSlot(for: destination, purchase: purchase, trade: trade)
             bindLoginPurchase(purchase, destination: destination)
             page.onBuy = { [weak purchase] item in purchase?.buy(item, spm: AppSearchSpm.searchList) }
