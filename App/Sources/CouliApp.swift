@@ -122,7 +122,8 @@ struct CouliApp: App {
     private static func makePrivacy(_ network: AppNetwork) -> (PrivacyController, PushTokenSource) {
         let pushSource = makePushSource()
         let privacy = PrivacyController(
-            deviceRegistration: { done in network.registerDevice(done: done) }, pushStart: { pushSource.start() }
+            deviceRegistration: { done in network.registerDevice(done: done) },
+            deviceRetryHeld: { network.registry.rateLimited }, pushStart: { pushSource.start() }
         )
         return (privacy, pushSource)
     }

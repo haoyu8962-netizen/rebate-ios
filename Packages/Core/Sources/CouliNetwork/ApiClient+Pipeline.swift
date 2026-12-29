@@ -20,7 +20,7 @@ extension ApiClient {
         let outcome: TransportOutcome
         switch await attempt(call, operation, &options) {
         case let .finished(result):
-            return result
+            return notingMissingDevice(result, operation)
         case let .sent(sentReady, sentOutcome):
             ready = sentReady
             outcome = sentOutcome
