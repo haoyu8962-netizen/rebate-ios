@@ -329,3 +329,57 @@ extension AgentPurchaseRefreshTests {
         XCTAssertEqual(notices(chat).count, 1)
     }
 }
+
+extension AgentPurchaseRefreshTests {
+    /// 只取卡片当前持有的展示内容，不依赖 payload 的具体类型。
+    private func shownText(_ product: ChatProduct) -> String {
+        let payload: Any = product.payload
+        guard let data = payload as? Data else { return String(describing: payload) }
+        return String(bytes: data, encoding: .utf8) ?? ""
+    }
+
+    func testChangedContentRejectsOldWriteBackButStillShowsOldStop() async throws {
+        let chat = controller()
+        var renamed = item()
+        renamed["title"] = "降噪头戴新款"
+        let sibling = item("jd:2")
+        remote.turns = try [turn("1", [card([item(), sibling])])]
+        await chat.submit("找耳机")
+        let old = try XCTUnwrap(products(chat).first)
+        XCTAssertTrue(shownText(old).contains("耳机"))
+
+        for _ in 1...2 {
+            try await reload(chat, [asked("u1", "找耳机"), reply("1", [card([renamed, sibling])])])
+            let loaded = products(chat).map(\.payload)
+            chat.replaceProduct(old.instance) { value in
+                XCTFail("商品内容已更新，旧卡的写回不能再执行")
+                return value
+            }
+            XCTAssertEqual(products(chat).map(\.payload), loaded)
+        }
+
+        let before = products(chat)
+        XCTAssertEqual(before.map(\.id), ["card.jd:1", "card.jd:2"])
+        let fresh = try XCTUnwrap(before.first)
+        XCTAssertTrue(shownText(fresh).contains("降噪头戴新款"))
+        XCTAssertFalse(shownText(fresh).contains("耳机"))
+
+        let sent = remote.exchanges.count
+        let status = try session.record(stop(item()))
+        chat.appendPurchaseNotice(status, instance: old.instance)
+        let notice = try XCTUnwrap(
+            chat.messages.last?.purchaseNotices.first,
+            "同一件商品只换了展示内容，迟到的停止购买结果仍须有提示"
+        )
+        XCTAssertEqual(notices(chat).count, 1)
+        XCTAssertEqual(notice.messageKey, "error.30141")
+        XCTAssertEqual(notice.platform, "jd")
+        XCTAssertEqual(notice.searchKey, "btn.search_similar")
+        XCTAssertTrue(chat.noticeActive(notice))
+
+        XCTAssertEqual(chat.messages.map(\.id), ["u1", "1"])
+        XCTAssertEqual(products(chat).map(\.instance), before.map(\.instance))
+        XCTAssertEqual(products(chat).map(\.payload), before.map(\.payload))
+        XCTAssertEqual(remote.exchanges.count, sent)
+    }
+}
