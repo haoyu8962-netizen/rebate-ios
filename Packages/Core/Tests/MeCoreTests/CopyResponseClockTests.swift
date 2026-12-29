@@ -1,6 +1,7 @@
 import CouliNetwork
 import Foundation
 @testable import MeCore
+import Session
 import XCTest
 
 /// 本地接口替身：两个方法共用同一队列，只有带时间的方法会交出本次响应的 HTTP Date（毫秒，整秒）。
@@ -158,5 +159,105 @@ final class CopyResponseClockTests: XCTestCase {
             let urls = try await tap(slowBy: slow, dated: false, deadline: 300)
             XCTAssertEqual(urls, [], "缺 Date、本机慢 \(slow) 秒：不能用别的响应时间放宽五分钟边界")
         }
+    }
+}
+
+extension DatedCopiesAPI: CopyDateAPI {}
+
+/// 真实 ApiClient 的本地应答：由 URLProtocol 直接给出固定的 HTTP Date，不连任何地址。
+private final class CopyDateReplyProtocol: URLProtocol {
+    static let dateText = "Sun, 06 Nov 1994 08:49:37 GMT"
+    static let dateMillis: Int64 = 784_111_777_000
+
+    override static func canInit(with _: URLRequest) -> Bool {
+        true
+    }
+
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest {
+        request
+    }
+
+    override func startLoading() {
+        let url = request.url ?? URL(fileURLWithPath: "/")
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+                                       headerFields: ["Date": Self.dateText])
+        let body = #"{"code":0,"msg":"","data":{},"trace_id":"trace-copy-date"}"#
+        client?.urlProtocol(self, didReceive: response ?? URLResponse(), cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}
+
+/// 局部接线：真实网络实现能经 CopyDateAPI 交出 Date；下载只认签名响应自己的 Date。
+extension CopyResponseClockTests {
+    func testApiClientPassesResponseDateThroughCopyDateAPI() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [CopyDateReplyProtocol.self]
+        let client = ApiClient(
+            identity: ClientIdentity(platform: "ios", appVersion: "1.2.0", build: "120", channel: "app_store"),
+            context: {
+                NetworkContext(privacy: PrivacyRaw.basic, environmentSettled: true, credentialsReadable: true,
+                               update: UpdateRaw.supported, apiBaseURL: URL(string: "https://api.test.couli.invalid"))
+            },
+            tokens: MemorySessionTokens(),
+            pendingKeys: PendingKeyStore(backend: MemoryPendingKeyBackend(), clock: { 0 }),
+            configuration: configuration,
+            clock: { CopyDateReplyProtocol.dateMillis - 299_000 },
+            sleeper: { _ in }
+        )
+        // 与页面依赖相同：先只当作 MeApi 持有，再在运行时确认它具备带 Date 的局部能力。
+        let api: any MeApi = client
+        let dated = try XCTUnwrap(api as? any CopyDateAPI, "ApiClient 必须遵从 CopyDateAPI")
+
+        // 用匿名可读的配置接口，不需要会话与设备凭据。
+        let (result, date) = await dated.sendWithResponseDate(
+            ApiCall(operationId: "getConfig"), isValid: { true }, sendAllowed: { true }, expected: nil
+        )
+
+        guard case .success = result else {
+            XCTFail("本地应答应成功，实际为 \(result)")
+            return
+        }
+        XCTAssertEqual(date, CopyDateReplyProtocol.dateMillis, "应交出响应头的 Date，不是本机时钟或空值")
+    }
+
+    func testOnlySignedResponseDateDecidesWhenListDateDiffersAndDeviceIsSlow() async throws {
+        // 本机比列表响应慢 180 秒，签名响应又比列表响应晚 120 秒。
+        let signedAfter: Int64 = 120
+        let signedDate = serverNow + signedAfter * 1000
+        let api = DatedCopiesAPI()
+        env.routes = [PersonalCopy.route]
+        env.displayClock = serverNow - 180 * 1000
+        let controller = makeController(api)
+
+        let list = try success(["items": [[
+            "copy_id": "ready", "generated_at": time(-600), "expires_at": time(600), "status": "ready",
+        ]]])
+        await api.queue(list, date: serverNow)
+        controller.load()
+        await settle { controller.phase == .loaded }
+        let item = try XCTUnwrap(controller.rows.first)
+
+        // 按签名 Date 刚好剩 300 秒；按列表 Date 剩 420 秒、按本机剩 600 秒，都会误拒绝。
+        let valid = try success(["url": endpoint, "url_expires_at": time(signedAfter + 300)])
+        await api.queue(valid, date: signedDate)
+        controller.download(item)
+        await settle { controller.busy == nil }
+        XCTAssertEqual(received.map(\.absoluteString), [endpoint], "签名 Date 后刚好 300 秒过期的链接应有效")
+
+        // 按签名 Date 已到期；按列表 Date 还剩 120 秒、按本机刚好剩 300 秒，都会误放行。
+        received = []
+        let expired = try success(["url": endpoint, "url_expires_at": time(signedAfter)])
+        await api.queue(expired, date: signedDate)
+        controller.download(item)
+        XCTAssertEqual(controller.busy, item.id, "第二次点击也应发出签名请求")
+        await settle { controller.busy == nil }
+        XCTAssertEqual(received, [], "签名 Date 时已到期的链接应拒绝")
+
+        let operations = await api.operations
+        XCTAssertEqual(operations, [PersonalCopy.list, PersonalCopy.download, PersonalCopy.download])
+        XCTAssertNil(controller.document)
     }
 }
