@@ -70,8 +70,6 @@ public final class PrivacyGate {
     /// 撤回同意时的本地清理入口（令牌、device_id、install_secret）。
     /// 生产接 `PrivacyWithdrawalCleanup.registry`（APP-01 清理器注册表的形式，见 PrivacyWithdrawal.swift）。
     public var withdrawalCleanup: () -> Void
-    /// 拒绝新版后同步停用本轮服务，不做撤回同意时的账户清理。
-    public var onRenewalDeclined: (() -> Void)?
     /// 撤回禁读屏障（r3h NEW-05）：写待清理 / 未落盘标记之前同步调用（App 接 `WithdrawalCleanupRunner.raiseReadBarriers`）。
     public var raiseWithdrawalReadBarriers: () -> Void = {}
     /// 撤回记录未落盘的内存标记（与 `WithdrawalCleanupRunner.writeGuard` 共用同一个实例）。
@@ -317,7 +315,6 @@ public final class PrivacyGate {
         cycle &+= 1
         deviceWait = nil
         networkRecovery?.stop()
-        onRenewalDeclined?()
     }
 
     private func enterBasicMode() {

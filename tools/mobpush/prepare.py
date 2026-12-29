@@ -100,8 +100,10 @@ def copy_sources(output, linked):
 
 def wire(output, linked):
     """Changes are limited to the generated workspace. Refuse ambiguous or stale anchors."""
-    def replace(name, old, new):
-        path = output / "App/Sources" / (name + ".swift")
+    require(output.resolve() != ROOT.resolve(), "仅可在隔离工程接线")
+
+    def replace(name, old, new, folder="App/Sources"):
+        path = output / folder / (name + ".swift")
         text = path.read_text(encoding="utf-8")
         require(text.count(old) == 1, "检查接线 " + name)
         path.write_text(text.replace(old, new), encoding="utf-8")
@@ -110,6 +112,21 @@ def wire(output, linked):
             "        stagedPush: StagedPushSource? = nil,\n        pushStart: @escaping")
     replace("Privacy/PrivacyController", "        Self.registerInitSteps(on: gate,",
             "        stagedPush?.bind(to: gate)\n        Self.registerInitSteps(on: gate,")
+    # 只在本地联调副本中添加停用回调。正式工程没有此 SDK，也不新增服务入口。
+    privacy = "Packages/Core/Sources/Privacy"
+    cleanup = "    public var withdrawalCleanup: () -> Void\n"
+    replace("PrivacyGate", cleanup, cleanup + "    public var onRenewalDeclined: (() -> Void)?\n", privacy)
+    decline = """    public func declinedRenewal() {
+        guard effectiveDecision == .consented, stage == .none else { return }
+        enterBasicMode()
+        initStarted = false
+        cycle &+= 1
+        deviceWait = nil
+        networkRecovery?.stop()
+    }"""
+    replace("PrivacyGate", decline, decline.replace("        networkRecovery?.stop()",
+                                                   "        networkRecovery?.stop()\n        onRenewalDeclined?()"),
+            privacy)
     replace("CouliApp", "pushStart: { pushSource.start() }",
             "stagedPush: pushSource as? StagedPushSource,\n            pushStart: { pushSource.start() }")
     replace("CouliApp", "        let permissions = AppPermissions.make()",
