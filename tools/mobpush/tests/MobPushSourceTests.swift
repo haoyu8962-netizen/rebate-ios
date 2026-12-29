@@ -280,3 +280,106 @@ final class MobPushSourceTests: MeTestCase {
         XCTAssertEqual(fake.stopped, 1)
     }
 }
+
+extension MobPushSourceTests {
+    private func replay(_ old: PushDouble) {
+        old.preparation?(true)
+        old.changed?()
+        for callback in old.callbacks {
+            callback("late-registration")
+        }
+    }
+
+    private func declineRenewal(_ harness: PushHarness, _ old: PushDouble) async {
+        let checks = harness.checks
+        let starts = old.starts
+        let queries = old.callbacks.count
+        let devices = old.registrations
+        harness.gate.declinedRenewal()
+        XCTAssertEqual(harness.gate.state(now: 1).decision, .basicMode)
+        XCTAssertFalse(harness.store.withdrawalCleanupPending, "拒绝新版不是撤回同意")
+        XCTAssertEqual(old.stopped, 1, "进入基本模式必须立即断开")
+        XCTAssertNil(harness.source.current())
+        replay(old)
+        harness.source.registered(Data([9]))
+        harness.source.refresh()
+        harness.source.start()
+        harness.gate.onConsented(now: 1)
+        await settle()
+        XCTAssertNil(harness.source.current())
+        XCTAssertEqual(harness.checks, checks)
+        XCTAssertEqual(harness.drivers.count, 1)
+        XCTAssertEqual(old.starts, starts)
+        XCTAssertEqual(old.callbacks.count, queries)
+        XCTAssertEqual(old.registrations, devices)
+        XCTAssertEqual(old.stopped, 1)
+    }
+
+    private func assertOnlyNewCycleWorks(_ harness: PushHarness, _ old: PushDouble) async throws {
+        let oldStarts = old.starts
+        harness.agree()
+        XCTAssertNil(harness.source.current(), "再次同意不能恢复旧注册号")
+        let next = try await driver(harness, index: 1)
+        replay(old)
+        await settle()
+        XCTAssertEqual(next.starts, 0, "旧周期的准备结果不能启动新周期")
+        next.preparation?(true)
+        await waitUntil("新周期没有监听") { next.starts == 1 }
+        harness.source.registered(Data([2]))
+        replay(old)
+        XCTAssertNil(harness.source.current())
+        let callback = try XCTUnwrap(next.callbacks.last)
+        callback("registration-new")
+        replay(old)
+        XCTAssertEqual(harness.source.current(), "registration-new")
+        XCTAssertEqual(next.registrations, [Data([2])])
+        XCTAssertEqual(next.stopped, 0)
+        XCTAssertEqual(old.starts, oldStarts)
+        XCTAssertEqual(old.stopped, 1)
+        XCTAssertEqual(harness.drivers.count, 2)
+    }
+
+    func testDeclinedRenewalStopsPendingPreparation() async throws {
+        let harness = PushHarness()
+        harness.agree()
+        let old = try await driver(harness)
+        await declineRenewal(harness, old)
+        try await assertOnlyNewCycleWorks(harness, old)
+    }
+
+    func testDeclinedRenewalStopsAfterPreparationSucceeded() async throws {
+        let harness = PushHarness()
+        harness.agree()
+        let old = try await driver(harness)
+        var result: CheckedContinuation<Bool, Never>?
+        harness.check = { await withCheckedContinuation { result = $0 } }
+        old.preparation?(true)
+        await waitUntil("没有二次核对通知授权") { result != nil }
+        harness.check = nil
+        await declineRenewal(harness, old)
+        result?.resume(returning: true)
+        await settle()
+        XCTAssertEqual(old.starts, 0)
+        try await assertOnlyNewCycleWorks(harness, old)
+    }
+
+    func testDeclinedRenewalClearsObtainedRegistration() async throws {
+        let harness = PushHarness()
+        harness.agree()
+        let old = try await driver(harness)
+        var values: [String?] = []
+        let unsubscribe = harness.source
+            .subscribe { [weak source = harness.source] in values.append(source?.current()) }
+        defer { unsubscribe() }
+        old.preparation?(true)
+        await waitUntil("没有监听") { old.starts == 1 }
+        harness.source.registered(Data([1]))
+        old.callbacks.last?("registration-old")
+        XCTAssertEqual(harness.source.current(), "registration-old")
+        old.changed?()
+        await declineRenewal(harness, old)
+        XCTAssertEqual(values, ["registration-old", nil], "清空注册号要通知订阅者")
+        try await assertOnlyNewCycleWorks(harness, old)
+        XCTAssertEqual(values, ["registration-old", nil, "registration-new"])
+    }
+}
