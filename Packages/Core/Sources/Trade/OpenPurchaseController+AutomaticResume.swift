@@ -87,6 +87,13 @@ extension OpenPurchaseController {
         if byConsentAgreement, consentCard != nil {
             return
         }
+        purchaseSourceChanged()
+    }
+
+    /// 离开发起页或更换结果来源后，原超时条和它的重试票据必须一起失效。
+    public func purchaseSourceChanged() {
+        cancelLoading(state.loadingTicket)
+        dismissTimeout()
         abandonLoginPurchase()
     }
 }
