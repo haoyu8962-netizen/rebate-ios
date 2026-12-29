@@ -7,22 +7,31 @@ public struct CouliFormSheet<Content: View, Actions: View>: View {
     private let closeID: String?
     private let expand: Bool
     @State private var height: PresentationDetent
+    private let animatesEscape: Bool
     private let onClose: () -> Void
     private let content: Content
     private let actions: Actions
     @Environment(\.dynamicTypeSize) private var typeSize
 
     public init(title: String, closeLabel: String, closeID: String? = nil, expand: Bool = false,
-                onClose: @escaping () -> Void,
+                animatesEscape: Bool = true, onClose: @escaping () -> Void,
                 @ViewBuilder content: () -> Content, @ViewBuilder actions: () -> Actions) {
         self.title = title
         self.closeLabel = closeLabel
         self.closeID = closeID
         self.expand = expand
         _height = State(initialValue: expand ? .large : .medium)
+        self.animatesEscape = animatesEscape
         self.onClose = onClose
         self.content = content()
         self.actions = actions()
+    }
+
+    private func escape() {
+        guard !animatesEscape else { return onClose() }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction, onClose)
     }
 
     public var body: some View {
@@ -34,7 +43,7 @@ public struct CouliFormSheet<Content: View, Actions: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(CouliSpacing.s4)
                 .accessibilityElement(children: .contain)
-                .accessibilityAction(.escape, onClose)
+                .accessibilityAction(.escape, escape)
             }
             .scrollDismissesKeyboard(.interactively)
             .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -55,7 +64,7 @@ public struct CouliFormSheet<Content: View, Actions: View>: View {
                     .modifier(SheetOptionalIdentifier(id: closeID))
                 }
             }
-            .accessibilityAction(.escape, onClose)
+            .accessibilityAction(.escape, escape)
         }
         .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large],
                              selection: typeSize.isAccessibilitySize ? .constant(.large) : $height)

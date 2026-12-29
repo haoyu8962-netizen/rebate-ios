@@ -314,6 +314,8 @@ struct WalletHelpSheet: View {
             title: title,
             closeLabel: texts.text("wallet.help.close"),
             closeID: "wallet.help.close",
+            // 读屏在系统进场时就能识别正文。返回时不再等一轮退场动画，焦点仍由 onDismiss 归还。
+            animatesEscape: false,
             onClose: close
         ) {
             Text(verbatim: text)
