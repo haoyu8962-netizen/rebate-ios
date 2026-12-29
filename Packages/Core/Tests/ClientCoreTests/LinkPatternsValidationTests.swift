@@ -1,7 +1,7 @@
 @testable import ClientCore
 import XCTest
 
-/// APP-04 三端共性第 18 条：规则表要完整校验，含坏正则或坏条目就整表算坏表，回落到 LKG → 包内。
+/// APP-04 三端共性第 18 条：规则表要完整校验，含坏模式或坏条目就整表算坏表，回落到 LKG → 包内。
 final class LinkPatternsValidationTests: XCTestCase {
     private func table(version: String, host: String, paths: String, category: String = "union_host") -> String {
         #"{"link_patterns":{"version":""# + version + #"","rules":[{"platform":"taobao","category":""# + category
@@ -25,7 +25,7 @@ final class LinkPatternsValidationTests: XCTestCase {
         }
         let emptyHost = table(version: "c", host: "", paths: "[]")
         XCTAssertNil(ConfigResolver.linkPatterns(current: emptyHost, lkg: nil, bundled: nil))
-        let good = table(version: "c", host: "taobao.example.test", paths: #"["^/item$"]"#)
+        let good = table(version: "c", host: "taobao.example.test", paths: #"["/item"]"#)
         XCTAssertNotNil(ConfigResolver.linkPatterns(current: good, lkg: nil, bundled: nil))
     }
 
