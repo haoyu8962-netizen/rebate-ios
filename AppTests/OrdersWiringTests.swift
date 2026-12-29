@@ -41,12 +41,17 @@ final class OrdersWiringTests: XCTestCase {
         return try XCTUnwrap(OrderJSON.detail(object))
     }
 
-    private static func detailJSON(status: String, actions: String = "[]", reason: String = "null") -> String {
+    private static func detailJSON(
+        status: String,
+        actions: String = "[]",
+        reason: String = "null",
+        actual: String = "null"
+    ) -> String {
         "{\"order_id\":\"o1\",\"platform\":\"taobao\",\"title\":\"t\",\"image_url\":null,\"pay_amount_fen\":100,"
             + "\"quantity\":1,\"order_no\":\"3712\",\"display_status\":\"\(status)\",\"reason\":\(reason),"
             + "\"est_rebate_fen\":1,\"paid_at\":null,\"is_other_product\":false,\"product_key\":\"tb:9007\","
             + "\"reason_action\":\(actions),\"timeline\":[],\"expected_credit_period\":null,\"credit_overdue\":false,"
-            + "\"actual_fen\":null,\"clawback_fen\":null,\"appeal_pending\":true,\"is_price_compare\":null}"
+            + "\"actual_fen\":\(actual),\"clawback_fen\":null,\"appeal_pending\":true,\"is_price_compare\":null}"
     }
 
     // MARK: - 路由
@@ -178,6 +183,53 @@ final class OrdersWiringTests: XCTestCase {
     }
 
     // MARK: - 会话换代与出栈
+
+    func testLoadedDetailUpdatesOnlyItsOwnersList() async throws {
+        let fixture = make()
+        let waiting = #"{"items":[{"order_id":"o1","platform":"taobao","title":"t","image_url":null,"#
+            + #""pay_amount_fen":100,"quantity":1,"order_no":"3712","display_status":"WAITING","reason":null,"#
+            + #""est_rebate_fen":1,"paid_at":null,"is_other_product":false}],"#
+            + #""next_cursor":null,"earliest_visible_date":null}"#
+        let credited = Self.detailJSON(status: "CREDITED", actual: "75")
+        AppStubProtocol.install { request in
+            let data = request.path == "/v1/orders" ? waiting : credited
+            return .json(status: 200, body: #"{"code":0,"msg":"","data":\#(data),"trace_id":"t"}"#)
+        }
+
+        func loadList() async throws -> OrderListPageConfig {
+            let page = fixture.orders.listPage(RouteDestination(route: "OrderList"))
+            page.controller.start()
+            for _ in 0..<400 where page.controller.snapshot.phase != .content {
+                try await Task.sleep(nanoseconds: 5_000_000)
+            }
+            let row = try XCTUnwrap(page.controller.snapshot.items.first)
+            XCTAssertEqual(row.displayStatusRaw, "WAITING")
+            XCTAssertNil(row.actualFen)
+            return page
+        }
+
+        let list = try await loadList()
+        list.onOpenDetail("o1")
+        let page = fixture.orders.detailPage(try XCTUnwrap(fixture.routing.router.path.last))
+        let loaded = try XCTUnwrap(page.controller.onLoaded)
+        page.controller.start()
+        for _ in 0..<400 where page.controller.snapshot.detail == nil {
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        let result = try XCTUnwrap(page.controller.snapshot.detail)
+        XCTAssertEqual(list.controller.snapshot.items.first?.displayStatusRaw, "CREDITED")
+        XCTAssertEqual(list.controller.snapshot.items.first?.actualFen, 75)
+
+        // B 的列表也有 o1，重放 A 的详情回调不能改写 B 的行。
+        fixture.network.client.signOut()
+        try fixture.tokens.save(access: "at-b", refresh: "rt-b", scope: "full", account: "user-b")
+        fixture.orders.checkSession()
+        let fresh = try await loadList()
+        XCTAssertNotEqual(page.controller.owner, fresh.controller.owner)
+        let before = fresh.controller.snapshot.items
+        withExtendedLifetime(page) { loaded(result) }
+        XCTAssertEqual(fresh.controller.snapshot.items, before)
+    }
 
     func testSessionChangeClearsDetailRemovesItAndResetsList() throws {
         let fixture = make()
