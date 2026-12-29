@@ -148,6 +148,17 @@ class HostedVerify(unittest.TestCase):
         with self.assertRaises(ValueError):
             program({"part": "app1", "select": ["A/Bad;exit"]})
 
+    def test_ci_invokes_each_preflight_as_a_separate_command(self):
+        workflow = Path(".github/workflows/ci.yml").read_text()
+        commands = [line.strip() for line in workflow.splitlines()]
+        for script in ("tools/contracts/test_client_vectors.py", "tools/ci/test-hosted-verify.py"):
+            self.assertEqual(commands.count(f"python3 -I -B {script}"), 1, script)
+
+    def test_staging_and_debug_check_all_new_release_markers(self):
+        build = program()
+        for name in ("CLIENT_CLOCK_OFFSET_SEC", "CouliFakeRestoreClick"):
+            self.assertEqual(build.count(f"--expect {name} "), 2, name)
+
     def test_hosted_build_runs_lock_checks_before_splitting_test_jobs(self):
         build = program()
         check = build[build.index("check_lock() {"):].split("\n}", 1)[0]

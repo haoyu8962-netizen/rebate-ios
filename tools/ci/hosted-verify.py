@@ -18,8 +18,8 @@ VERIFY = Path("tools/ci/verify.sh")
 HEARTBEAT = 60
 IDLE_LIMIT = 30 * 60  # 超过单例 600 秒和一次普通重试，防止 xcodebuild 卡住耗尽整组时间。
 # 分段依赖原脚本的行号。原入口调整后先核对每一步的归属，禁止静默漏掉新增检查。
-# DSX-140 同步共享样例与版本检查。已核对 check_lock 以外的脚本内容和分段位置与上次一致。
-VERIFY_SHA256 = "587c051b809c5a099b8b3259cb2edb85530c476c60f6275c77edd5d0d1ec7c63"
+# 仅 Staging 与 Debug 各增加两个必须检出的标记，已逐行核对分段位置。
+VERIFY_SHA256 = "9679df4ebe3f6480faa2a22563ab55d98b9c8af39182c3803740763c8c057c3e"
 APP = ("app1", "app2")
 UI = ("ui1", "ui2", "ui3", "ui4")
 DEBUG = ("packages", *APP, *UI)
