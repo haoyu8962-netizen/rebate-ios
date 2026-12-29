@@ -37,21 +37,6 @@ public protocol MeApi: AnyObject, Sendable {
         _ call: ApiCall, isValid: @escaping @Sendable () -> Bool, sendAllowed: @escaping @Sendable () -> Bool,
         expected: RequestOwnership?
     ) async -> ApiResult
-
-    func sendWithResponseDate(
-        _ call: ApiCall, isValid: @escaping @Sendable () -> Bool, sendAllowed: @escaping @Sendable () -> Bool,
-        expected: RequestOwnership?
-    ) async -> (ApiResult, Int64?)
-}
-
-public extension MeApi {
-    func sendWithResponseDate(
-        _ call: ApiCall, isValid: @escaping @Sendable () -> Bool, sendAllowed: @escaping @Sendable () -> Bool,
-        expected: RequestOwnership?
-    ) async -> (ApiResult, Int64?) {
-        let result = await send(call, isValid: isValid, sendAllowed: sendAllowed, expected: expected)
-        return (result, nil)
-    }
 }
 
 extension ApiClient: MeApi {}

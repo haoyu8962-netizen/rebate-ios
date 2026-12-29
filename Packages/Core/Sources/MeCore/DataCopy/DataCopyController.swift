@@ -117,10 +117,12 @@ public final class DataCopyController: ObservableObject {
         ticket = attempt
         busy = row.id
         message = nil
-        requests.sendDated(deps.api, row.downloadCall(), probe: gate.probe(),
-                           expected: identity.request) { [weak self] result, date in
+        let request = CopyDownloadRequest(api: deps.api)
+        requests.send(request, row.downloadCall(), probe: gate.probe(),
+                      expected: identity.request) { [weak self] result in
             guard let self, ticket == attempt else { return }
             guard active else { pause(); return }
+            let date = request.responseDate
             let now = date ?? deps.env.displayNowMillis()
             guard row.expiresAt > now else { unavailable(row); return }
             if case .failure(30701, _, _, _, _, _) = result {
