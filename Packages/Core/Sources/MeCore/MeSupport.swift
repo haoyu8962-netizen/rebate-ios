@@ -19,6 +19,17 @@ public final class MeRequests {
         joined: Task<ApiResult, Never>? = nil,
         settle: @escaping @MainActor (ApiResult) -> Void
     ) -> Int {
+        sendDated(api, call, probe: probe, expected: expected, joined: joined, captureDate: false) { result, _ in
+            settle(result)
+        }
+    }
+
+    @discardableResult
+    func sendDated(
+        _ api: MeApi, _ call: ApiCall, probe: SendProbe, expected: RequestOwnership?,
+        joined: Task<ApiResult, Never>? = nil, captureDate: Bool = true,
+        settle: @escaping @MainActor (ApiResult, Int64?) -> Void
+    ) -> Int {
         next += 1
         let id = next
         let flag = RequestFlag()
@@ -27,15 +38,22 @@ public final class MeRequests {
         settling.begin()
         let task = Task { @MainActor [weak self] in
             defer { settling.end() }
-            let result: ApiResult = if let joined {
+            let response: (ApiResult, Int64?) = if let joined {
                 // 仅复用已发出的读取。离开页面时作废本次结算，不能取消登录模块自己的读取。
-                await joined.value
+                await (joined.value, nil)
+            } else if captureDate {
+                await api.sendWithResponseDate(
+                    call,
+                    isValid: { flag.isValid },
+                    sendAllowed: allowed,
+                    expected: expected
+                )
             } else {
-                await api.send(call, isValid: { flag.isValid }, sendAllowed: allowed, expected: expected)
+                await (api.send(call, isValid: { flag.isValid }, sendAllowed: allowed, expected: expected), nil)
             }
             self?.entries[id] = nil
             guard flag.isValid else { return }
-            settle(result)
+            settle(response.0, response.1)
         }
         entries[id] = (flag, task)
         return id
