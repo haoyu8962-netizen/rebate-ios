@@ -46,6 +46,12 @@ final class StagedPushSource: PushTokenSource {
         guard self.gate !== gate else { return }
         stop()
         self.gate = gate
+        gate.onRenewalDeclined = { [weak self, weak gate] in
+            MainActor.assumeIsolated {
+                guard let self, let gate, self.gate === gate else { return }
+                self.stop()
+            }
+        }
     }
 
     private var allowed: Bool {
