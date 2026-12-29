@@ -59,7 +59,7 @@ private struct AgentRouteContent: View {
             PurchasingAgent(purchase: purchase) { state in
                 screen(state: state)
             }
-            .purchaseOverlay(purchase, texts: search.texts, host: .search)
+            .purchaseOverlay(purchase, texts: search.texts, host: .search, showsTimeoutBanner: true)
         } else {
             screen(state: nil)
         }

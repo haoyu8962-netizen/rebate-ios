@@ -19,13 +19,16 @@ public struct PurchaseOverlay: ViewModifier {
     @ObservedObject var controller: OpenPurchaseController
     let text: PurchaseText
     let host: PurchaseOverlayHost
+    private let showsTimeoutBanner: Bool
     @State private var toast: CouliToastMessage?
     @State private var sheetVisible = false
     @Environment(\.dynamicTypeSize) var dynamicTypeSize
 
     /// `host` 缺省 `.search`（不画常驻说明行的一侧，显示完整的安装说明合并句，宁可多说不可少说）；App 组装处都显式传。
-    public init(controller: OpenPurchaseController, texts: SearchTexts, host: PurchaseOverlayHost = .search) {
+    public init(controller: OpenPurchaseController, texts: SearchTexts, host: PurchaseOverlayHost = .search,
+                showsTimeoutBanner: Bool = false) {
         self.controller = controller
+        self.showsTimeoutBanner = showsTimeoutBanner
         text = PurchaseText(texts: texts)
         self.host = host
     }
@@ -38,6 +41,26 @@ public struct PurchaseOverlay: ViewModifier {
         state.platform
     }
 
+    /// 仅没有自己超时条的原生页面使用。网页仍使用原有的重试与取消弹窗。
+    @ViewBuilder private func page(_ content: Content) -> some View {
+        if showsTimeoutBanner {
+            content.safeAreaInset(edge: .bottom, spacing: 0) {
+                if state.phase == .timeout, !controller.isPageConversion {
+                    let ticket = state.loadingTicket
+                    RetryBanner(message: text.text(PurchaseKeys.timeout), retryTitle: text.text(PurchaseKeys.retry),
+                                isEnabled: !state.rateLimited) {
+                        controller.retryAfterTimeout(ticket)
+                    }
+                    .padding(.horizontal, CouliSpacing.s4)
+                    .padding(.vertical, CouliSpacing.s2)
+                    .accessibilityIdentifier("purchase.buyTimeout")
+                }
+            }
+        } else {
+            content
+        }
+    }
+
     public func body(content: Content) -> some View {
         // 渲染时一次取出全部按钮回调（r3g NEW-02）：每个回调只带这次渲染的票据，执行时不读当前状态。
         let actions = overlayActions()
@@ -45,7 +68,7 @@ public struct PurchaseOverlay: ViewModifier {
         let systemModal = state.dialog?.isSheet == true || alert != nil
         let inlineDialog = state.dialog != nil && !systemModal
         let progress = state.phase == .loading || state.browserNotice
-        return content
+        return page(content)
             // 居中弹窗：遮罩不关闭（要用户明确选择）；读屏双指擦除等同【取消】
             .couliPanel(isPresented: inlineDialog) {
                 dialog.frame(maxWidth: PurchaseLayout.maxContentWidth)
@@ -173,8 +196,9 @@ enum PurchaseToastIcon {
 public extension View {
     /// 盖上购买浮层（详情、搜索各一份执行器）。
     func purchaseOverlay(_ controller: OpenPurchaseController, texts: SearchTexts,
-                         host: PurchaseOverlayHost) -> some View {
-        modifier(PurchaseOverlay(controller: controller, texts: texts, host: host))
+                         host: PurchaseOverlayHost, showsTimeoutBanner: Bool = false) -> some View {
+        modifier(PurchaseOverlay(controller: controller, texts: texts, host: host,
+                                 showsTimeoutBanner: showsTimeoutBanner))
     }
 }
 

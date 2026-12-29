@@ -117,7 +117,7 @@ struct DiscoveryShoppingPage: View {
                         pending
                     }
                 }
-                .purchaseOverlay(purchase, texts: AppSearchTexts(), host: .search)
+                .purchaseOverlay(purchase, texts: AppSearchTexts(), host: .search, showsTimeoutBanner: true)
         } else {
             content
         }
