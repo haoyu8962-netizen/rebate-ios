@@ -54,7 +54,7 @@ enum JSONPick {
 
 /// 订单列表的一行（openapi OrderSummary；详情在它之上加 `OrderDetail` 的字段）。金额一律可空的整数分（null 为未知：不显示、不补 0、
 /// 不由别的字段推算）。`orderNo` 与 `maskedOrderNo` 恰好一个（自购单完整、分享单脱敏，BR-TEXT-02 细则「订单号的显示」）。
-/// `actualFen` / `clawbackFen` 只在详情响应里有（锁定契约的 OrderSummary 没有，rule-gaps A01）。
+/// `actualFen` / `clawbackFen`：详情总有这两个键（可为 null）；列表行可选，已结算的单才带实返、有扣回才带扣回，数值与详情相同。
 public struct OrderSummary: Equatable, Sendable, Identifiable {
     public var orderId: String
     public var platform: String
