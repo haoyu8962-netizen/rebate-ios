@@ -57,9 +57,11 @@ public extension AgentChatController {
         guard !invalid, !messages.isEmpty else { return }
         for message in messages {
             for card in message.cards {
-                guard let product = card.products.first(where: { $0.instance == instance }),
-                      product.platform == status.platform,
-                      product.fields["product_key"] as? String == status.productKey else { continue }
+                guard let product = card.products.first(where: {
+                    $0.instance == instance || $0.noticeInstance == instance
+                }),
+                    product.platform == status.platform,
+                    product.fields["product_key"] as? String == status.productKey else { continue }
                 let notice = AgentProductNotice(stop: status, quote: card.isQuote, sourceID: message.id)
                 let last = messages.count - 1
                 if let previous = messages[last].purchaseNotices.last,

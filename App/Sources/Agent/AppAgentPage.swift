@@ -15,6 +15,7 @@ final class AppAgentPage: ObservableObject {
     private let entryID: UUID
     // 本机写回定位。相同商品在多轮对话中可出现多次，不能按 product_key 一起替换。
     static let instanceKey = "_agent_instance"
+    private static let noticeKey = "_agent_notice_instance"
 
     init(
         session: AppAgentSession, client: ApiClient, owner: RequestOwnership,
@@ -29,7 +30,7 @@ final class AppAgentPage: ObservableObject {
         purchase = availability.available ? trade?.makePurchase(
             for: entry,
             stopped: { [weak chat] stop, target in
-                guard let id = Self.instance(target) else { return }
+                guard let raw = target[Self.noticeKey] as? String, let id = UUID(uuidString: raw) else { return }
                 chat?.appendPurchaseNotice(stop, instance: id)
             },
             updateCard: { [weak chat] target, transform in
@@ -77,6 +78,7 @@ final class AppAgentPage: ObservableObject {
             return
         }
         item[Self.instanceKey] = product.instance.uuidString
+        item[Self.noticeKey] = product.noticeInstance.uuidString
         purchase?.buy(item, spm: "AgentChat.card.buy")
     }
 }

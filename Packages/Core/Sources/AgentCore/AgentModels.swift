@@ -65,6 +65,8 @@ public struct ChatProduct: Identifiable, Sendable {
     public let payload: Data
     public let platform: String
     public internal(set) var instance = UUID()
+    /// 停购提示跟随同一回复里的同一商品，价格等内容的写回只认当次展示实例。
+    public internal(set) var noticeInstance: UUID
 
     public var fields: [String: Any] {
         (try? JSONSerialization.jsonObject(with: payload) as? [String: Any]) ?? [:]
@@ -77,6 +79,7 @@ public struct ChatProduct: Identifiable, Sendable {
               let payload = try? JSONSerialization.data(withJSONObject: object) else { return nil }
         self.id = id
         self.payload = payload
+        noticeInstance = instance
         self.platform = platform
     }
 }

@@ -18,6 +18,7 @@ public extension AgentChatController {
                 value["card_id"] = items[index].id
                 guard var updated = ChatProduct(value) else { return }
                 updated.instance = instance
+                updated.noticeInstance = items[index].noticeInstance
                 messages[message].cards[card].products[index] = updated
                 return
             }
