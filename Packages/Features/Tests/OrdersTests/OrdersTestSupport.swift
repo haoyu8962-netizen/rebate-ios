@@ -151,15 +151,17 @@ enum OrderFixtures {
         .json(status: 400, headers: headers, body: envelope(code, data: "{}"))
     }
 
-    /// 一行订单（JSON 文本）。
+    /// 一行订单（JSON 文本）。`actual` / `clawback` 为 nil 时不带这个键（列表行的两个可选金额）。
     static func row(
         _ id: String, status: String = "PAID", number: String? = nil, masked: String? = nil, pay: String = "4560",
-        est: String = "234", title: String = "\"t\"", other: Bool = false
+        est: String = "234", title: String = "\"t\"", other: Bool = false,
+        actual: String? = nil, clawback: String? = nil
     ) -> String {
         let no = masked.map { "\"masked_order_no\":\"\($0)\"" } ?? "\"order_no\":\"\(number ?? "37" + id)\""
         return "{\"order_id\":\"\(id)\",\"platform\":\"taobao\",\"title\":\(title),\"image_url\":null,"
             + "\"pay_amount_fen\":\(pay),\"quantity\":1,\(no),\"display_status\":\"\(status)\",\"reason\":null,"
-            + "\"est_rebate_fen\":\(est),\"paid_at\":\"2026-10-02T09:31:00+08:00\",\"is_other_product\":\(other)}"
+            + "\"est_rebate_fen\":\(est),\"paid_at\":\"2026-10-02T09:31:00+08:00\",\"is_other_product\":\(other)"
+            + (actual.map { ",\"actual_fen\":\($0)" } ?? "") + (clawback.map { ",\"clawback_fen\":\($0)" } ?? "") + "}"
     }
 
     static func page(_ rows: [String], next: String? = nil, earliest: String? = nil) -> String {
@@ -170,13 +172,14 @@ enum OrderFixtures {
     static func detail(
         _ id: String, status: String = "PAID", number: String? = nil, masked: String? = nil,
         productKey: String? = "tb:9007", actions: String = "[]", reason: String = "null", actual: String = "null",
-        priceCompare: String = "false"
+        clawback: String = "null", priceCompare: String = "false"
     ) -> String {
         let base = row(id, status: status, number: number, masked: masked)
         return String(base.dropLast()).replacingOccurrences(of: "\"reason\":null", with: "\"reason\":\(reason)")
             + ",\"product_key\":\(productKey.map { "\"\($0)\"" } ?? "null"),\"reason_action\":\(actions),"
             + "\"timeline\":[{\"node\":\"paid\",\"at\":\"2026-10-02T09:31:00+08:00\",\"period\":null}],"
-            + "\"expected_credit_period\":null,\"credit_overdue\":false,\"actual_fen\":\(actual),\"clawback_fen\":null,"
+            + "\"expected_credit_period\":null,\"credit_overdue\":false,\"actual_fen\":\(actual),"
+            + "\"clawback_fen\":\(clawback),"
             + "\"appeal_pending\":false,\"is_price_compare\":\(priceCompare)}"
     }
 
