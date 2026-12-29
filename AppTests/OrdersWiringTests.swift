@@ -32,28 +32,6 @@ final class OrdersWiringTests: XCTestCase {
         AppStubProtocol.reset()
     }
 
-    private func make() -> OrdersAppFixture {
-        OrdersAppFixture.make(suiteName: suiteName, defaults: defaults)
-    }
-
-    private func detail(_ json: String) throws -> OrderDetail {
-        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
-        return try XCTUnwrap(OrderJSON.detail(object))
-    }
-
-    private static func detailJSON(
-        status: String,
-        actions: String = "[]",
-        reason: String = "null",
-        actual: String = "null"
-    ) -> String {
-        "{\"order_id\":\"o1\",\"platform\":\"taobao\",\"title\":\"t\",\"image_url\":null,\"pay_amount_fen\":100,"
-            + "\"quantity\":1,\"order_no\":\"3712\",\"display_status\":\"\(status)\",\"reason\":\(reason),"
-            + "\"est_rebate_fen\":1,\"paid_at\":null,\"is_other_product\":false,\"product_key\":\"tb:9007\","
-            + "\"reason_action\":\(actions),\"timeline\":[],\"expected_credit_period\":null,\"credit_overdue\":false,"
-            + "\"actual_fen\":\(actual),\"clawback_fen\":null,\"appeal_pending\":true,\"is_price_compare\":null}"
-    }
-
     // MARK: - 路由
 
     func testRoutesRegisteredAndInRoutesJson() {
@@ -304,5 +282,29 @@ final class OrdersWiringTests: XCTestCase {
         XCTAssertEqual(AppOrders.notificationRaw(.denied), PendingTrackRaw.denied)
         XCTAssertEqual(AppOrders.notificationRaw(.authorized), PendingTrackRaw.granted)
         XCTAssertEqual(AppOrders.notificationRaw(.provisional), PendingTrackRaw.granted)
+    }
+}
+
+private extension OrdersWiringTests {
+    func make() -> OrdersAppFixture {
+        OrdersAppFixture.make(suiteName: suiteName, defaults: defaults)
+    }
+
+    func detail(_ json: String) throws -> OrderDetail {
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        return try XCTUnwrap(OrderJSON.detail(object))
+    }
+
+    static func detailJSON(
+        status: String,
+        actions: String = "[]",
+        reason: String = "null",
+        actual: String = "null"
+    ) -> String {
+        "{\"order_id\":\"o1\",\"platform\":\"taobao\",\"title\":\"t\",\"image_url\":null,\"pay_amount_fen\":100,"
+            + "\"quantity\":1,\"order_no\":\"3712\",\"display_status\":\"\(status)\",\"reason\":\(reason),"
+            + "\"est_rebate_fen\":1,\"paid_at\":null,\"is_other_product\":false,\"product_key\":\"tb:9007\","
+            + "\"reason_action\":\(actions),\"timeline\":[],\"expected_credit_period\":null,\"credit_overdue\":false,"
+            + "\"actual_fen\":\(actual),\"clawback_fen\":null,\"appeal_pending\":true,\"is_price_compare\":null}"
     }
 }
