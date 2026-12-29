@@ -542,7 +542,7 @@ visual_groups_needed() {
     [ "${VERIFY_ALL_VISUAL:-0}" = 1 ] && return 0
     changed="$(changed_paths)" || return 0
     [ -n "$changed" ] || return 0
-    printf '%s\n' "$changed" | grep -qE "$pattern"
+    grep -qE "$pattern" <<< "$changed"  # 大改动时 grep 提前命中，避免管道写端中断使 pipefail 误判。
 }
 
 # 列出 test Debug 里失败过的用例（重试后过的也列，合并时看；D10-512）。
