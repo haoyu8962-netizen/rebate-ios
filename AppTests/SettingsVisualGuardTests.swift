@@ -56,7 +56,7 @@ final class SettingsVisualGuardTests: XCTestCase {
                 "5ac5f71f68c7450b7e3c0aca9d129186334a0ff47e0b6f7de9d6ab6b266773d1",
             "Packages/Core/Sources/MeCore/MePageHost.swift":
                 "6fde193124dc276c23ebb436a26eae5fc2e90e7f0b8b5639361b51632351f843",
-            "App/Sources/Me/AppMe.swift": "ca09020eb95950844e51775ff2ee1fc9cc9c9dc34dc69d2ebb83a7851dbd7787",
+            "App/Sources/Me/AppMe.swift": "885d3f2abf7bfb17f930876313e54b5faab00f07c8ac3bd1c5e25d5f8aa10a56",
             "App/Sources/Me/AppMe+Pages.swift": "258a377fc15a7c401034b51d31d58439af45b2a018d3b092d6b22905dbc6abe9",
         ]
         for (path, expected) in pinned.sorted(by: { $0.key < $1.key }) {

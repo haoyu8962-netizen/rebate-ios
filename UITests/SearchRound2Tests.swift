@@ -94,7 +94,8 @@ final class SearchRound2Tests: XCTestCase {
         SegmentedTab.searchPlatform(app, "jd").tap()
         waitForResults(app, selected: "search.tab.jd")
         XCTAssertTrue(element(app, "search.card.0").exists)
-        element(app, "search.sort.final_price_asc").tap()
+        element(app, "search.sort.relevance").tap()
+        element(app, "search.sort.option.final_price_asc").tap()
         waitForResults(app, selected: "search.sort.final_price_asc")
         XCTAssertTrue(element(app, "search.card.0").exists)
         for _ in 0..<3 {

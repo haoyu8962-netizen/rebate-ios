@@ -66,7 +66,7 @@ extension MeShotTests {
 
     func testShotsCustomerService() throws {
         try requireShots()
-        for (state, name, extra) in [("", "CsHandoff", [String]()), ("wechat=no", "CsWechatMissing", []),
+        for (state, name, extra) in [("wechat=no", "CsWechatMissing", [String]()),
                                      ("cs_open=fail", "CsOpenFailed", []),
                                      ("wechat=no", "CsWechatMissing-200",
                                       [
@@ -77,7 +77,6 @@ extension MeShotTests {
             tap(app, "me.grid.cs")
             XCTAssertTrue(element(app, "cs.title").waitForExistence(timeout: 10))
             if name == "CsOpenFailed" {
-                tap(app, "cs.openWechat")
                 XCTAssertTrue(element(app, "cs.retry").waitForExistence(timeout: 10))
             }
             if name == "CsWechatMissing" {

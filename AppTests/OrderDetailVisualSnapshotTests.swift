@@ -82,13 +82,13 @@ final class OrderDetailVisualSnapshotTests: OrderVisualTestCase {
                  width: 320, size: ax),
             Shot(name: "OrderDetailEstimated-v2-font200-w390-dark", detail: "detail_estimated", height: 1400,
                  dark: true, size: ax),
-            Shot(name: "OrderDetailPriceCompareRisk-v2-font200-w390-light", detail: "detail_stress", height: 1400,
+            Shot(name: "OrderDetailPriceCompareRisk-v2-font200-w390-light", detail: "detail_stress", height: 1620,
                  size: ax),
-            Shot(name: "OrderDetailPriceCompareRisk-v2-font200-w320-light", detail: "detail_stress", height: 1600,
+            Shot(name: "OrderDetailPriceCompareRisk-v2-font200-w320-light", detail: "detail_stress", height: 2000,
                  width: 320, size: ax),
             Shot(name: "OrderDetailClawedBack-v2-font200-w390-light", detail: "detail_clawed_two", height: 1600,
                  size: ax),
-            Shot(name: "OrderDetailClawedBack-v2-font200-w320-light", detail: "detail_clawed_two", height: 1800,
+            Shot(name: "OrderDetailClawedBack-v2-font200-w320-light", detail: "detail_clawed_two", height: 1920,
                  width: 320, size: ax),
             Shot(name: "OrderDetailSettled-v2-w840-light", detail: "detail_settled", height: 900, width: 840),
             Shot(name: "OrderDetailPartClawed-hidden-light", detail: "detail_part_clawed", height: 920, hidden: true),
@@ -96,6 +96,28 @@ final class OrderDetailVisualSnapshotTests: OrderVisualTestCase {
     }
 
     /// 无稿页面状态：加载骨架（三块）、通用错误、30701、断网缓存。
+    func testCompareTagWithoutPriceReason() async throws {
+        let detail = try OrderVisualData.change(OrderVisualData.detail("detail_price_compare_risk"),
+                                                ["is_price_compare": true])
+        for (name, width, dark, size) in [
+            ("light", CGFloat(390), false, DynamicTypeSize.large),
+            ("dark", 390, true, .large),
+            ("narrow-200", 320, false, .accessibility3),
+        ] {
+            let canvas = OrderVisualHost.Canvas(width: width, height: 1600, dark: dark, size: size)
+            let (page, image) = try await openDetail(detail, canvas: canvas)
+            let card = try XCTUnwrap(page.probes["orderDetail.statusCard"]?.rect)
+            let tag = try XCTUnwrap(page.probes["orderDetail.compareTag"]?.rect)
+            let link = try XCTUnwrap(page.probes["orderDetail.viewHelp"]?.rect)
+            XCTAssertTrue(card.contains(tag), name)
+            XCTAssertTrue(card.contains(link), name)
+            XCTAssertFalse(tag.intersects(link), name)
+            XCTAssertGreaterThanOrEqual(link.height, 43.5)
+            let shot = crop(image, to: card.insetBy(dx: -16, dy: -16))
+            try assertShot(shot, name: "OrderDetailCompareTag-" + name, size: nil)
+        }
+    }
+
     func testPageStates() async throws {
         for (name, reply, dark) in [
             ("state-detail-loading-light", OrderVisualStub.Reply.hold, false),
@@ -116,8 +138,7 @@ final class OrderDetailVisualSnapshotTests: OrderVisualTestCase {
         }
         let detail = try OrderVisualData.detail("detail_estimated")
         let page = try fresh(OrderVisualStub.Script(details: ["C": .data(detail)]))
-        try await page.showDetail("C")
-        try await page.prepareStale()
+        try await page.prepareStale(detailID: "C")
         let image = await page.stable { host, image in
             host.probes["orderDetail.stale"] != nil && host.thumbnailDrawn(image, id: "C")
         }
@@ -134,6 +155,10 @@ final class OrderDetailVisualSnapshotTests: OrderVisualTestCase {
             let (page, image) = try await openDetail(shot.detail, canvas: canvas, hidden: shot.hidden, file: file,
                                                      line: line)
             var output = image
+            if shot.size.isAccessibilitySize, !shot.cardOnly {
+                let bottom = try XCTUnwrap(page.probes["orderDetail.help"]?.rect.maxY, "缺少底部的订单帮助")
+                XCTAssertLessThanOrEqual(bottom, shot.height - canvas.bottom, "\(shot.name) 大字画板必须覆盖整个订单进度和帮助入口")
+            }
             if shot.cardOnly {
                 let card = try XCTUnwrap(page.probes["orderDetail.statusCard"]?.rect, "缺测量 orderDetail.statusCard")
                 output = crop(image, to: card.insetBy(dx: -16, dy: -16))

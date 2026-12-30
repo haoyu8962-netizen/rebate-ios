@@ -1,16 +1,46 @@
 import DesignSystem
 import SwiftUI
 
-/// 绑手机页的表单区：手机号、验证码与【获取验证码】（从 BindPhoneView.swift 拆出）。
+/// 先输入手机号，发码成功才创建一次性验证码输入框。
 extension BindPhoneView {
-    // MARK: - 表单
-
-    var formCard: some View {
+    var phoneStep: some View {
         VStack(alignment: .leading, spacing: CouliSpacing.s4) {
+            Text(verbatim: text("invite.bind_phone_guide.benefit"))
+                .couliFont(.body)
+                .foregroundColor(CouliColor.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("bindPhone.benefit")
             phoneField
-            codeField
+            if controller.pendingBusy {
+                checking
+            }
+            if controller.resendRemaining > 0 {
+                countdown
+            }
+            infoBar
+            if !pinPrimary {
+                primaryButton
+            }
         }
-        .couliCard()
+    }
+
+    private var infoBar: some View {
+        HStack(alignment: .top, spacing: CouliSpacing.s2) {
+            CouliIconView(.info, size: CouliComponentMetric.iconMedium)
+                .foregroundColor(CouliColor.textSecondary)
+                .accessibilityHidden(true)
+            Text(verbatim: text("invite.bind_phone_guide.merge_hint"))
+                .couliFont(.footnote)
+                .foregroundColor(CouliColor.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(CouliSpacing.s3)
+        .background(
+            RoundedRectangle(cornerRadius: CouliRadius.button, style: .continuous).fill(CouliColor.backgroundMuted)
+        )
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("bindPhone.info")
     }
 
     var locked: Bool {
@@ -22,16 +52,6 @@ extension BindPhoneView {
         value.filter { !$0.isNewline }
     }
 
-    func fieldBox(error: Bool) -> some View {
-        RoundedRectangle(cornerRadius: CouliRadius.button, style: .continuous)
-            .strokeBorder(error ? CouliColor.statusErrorText : (locked ? CouliColor.borderSubtle : CouliColor
-                    .borderControl))
-            .background(
-                RoundedRectangle(cornerRadius: CouliRadius.button, style: .continuous)
-                    .fill(locked ? CouliColor.backgroundMuted : CouliColor.backgroundSurface)
-            )
-    }
-
     var phoneField: some View {
         VStack(alignment: .leading, spacing: CouliSpacing.s2) {
             Text(verbatim: text(LoginKeys.phoneLabel))
@@ -41,7 +61,6 @@ extension BindPhoneView {
             // 共用手机号组件（D10-1223）：单行、号码不在中间断；清除按钮只在聚焦且非空时出现（适配稿，未聚焦时不占号码的宽度）
             PhoneNumberField(
                 text: Binding(get: { controller.phone }, set: { controller.setPhone(Self.singleLine($0)) }),
-                prefix: text(LoginKeys.phonePrefix),
                 placeholder: text(LoginKeys.phonePlaceholder),
                 label: text(LoginKeys.phoneLabel),
                 clearLabel: text(LoginKeys.phoneClear),
@@ -54,6 +73,8 @@ extension BindPhoneView {
                 showsClear: focus == .phone && !controller.phone.isEmpty && !locked,
                 onClear: controller.clearPhone
             )
+            .keyboardPrimaryAnchor(Self.inputAnchor, extends: KeyboardPrimary.margin + inputClearance)
+            .accessibilityFocused($a11y, equals: .phone)
             if let error = controller.phoneError {
                 Text(verbatim: error)
                     .couliFont(.footnote)
@@ -65,104 +86,50 @@ extension BindPhoneView {
         }
     }
 
-    var codeField: some View {
-        VStack(alignment: .leading, spacing: CouliSpacing.s2) {
-            Text(verbatim: text(LoginKeys.codeLabel))
-                .couliFont(.body)
-                .foregroundColor(CouliColor.textSecondary)
-                .accessibilityHidden(true)
-            // 窄屏、200% 字号放不下时「获取验证码 / N 秒后重新获取」换到输入下方（ViewThatFits），换成有描边的次按钮（D10-1223）；
-            // 框内的按钮字按最长的倒计时文案占宽，发码前后不换排法
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: CouliSpacing.s2) {
-                    codeInput
-                    Rectangle().fill(CouliColor.borderSubtle).frame(width: 1, height: CouliSpacing.s6)
-                        .accessibilityHidden(true)
-                    sendButton(boxed: true).fixedSize()
-                }
-                .background(fieldBox(error: controller.codeError != nil))
-                VStack(alignment: .leading, spacing: CouliSpacing.s2) {
-                    codeInput.background(fieldBox(error: controller.codeError != nil))
-                    sendButton(boxed: false)
-                }
-            }
-            // 两种排法下这一块的下沿都是【获取验证码】的下沿；锚点挂在这里，不随 ViewThatFits 的候选重复出现
-            .background(GeometryReader { geometry in
-                Color.clear.preference(key: BindPhoneFieldRowWidthKey.self, value: geometry.size.width)
-            })
-            .onPreferenceChange(BindPhoneFieldRowWidthKey.self) { fieldRowWidth = $0 }
-            .keyboardPrimaryAnchor(Self.getCodeAnchor, extends: getCodeExtendsForTier)
-            if let error = controller.codeError {
-                Text(verbatim: error)
-                    .couliFont(.footnote)
-                    .foregroundColor(CouliColor.statusErrorText)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityFocused($a11y, equals: .codeError)
-                    .accessibilityIdentifier("bindPhone.codeError")
-            }
-        }
-    }
-
-    var codeInput: some View {
-        TextField(
-            text: Binding(get: { controller.code }, set: controller.setCode),
-            prompt: Text(verbatim: text(BindPhoneKeys.codePlaceholder))
+    /// 冷却中只有当前号码确实发过码，才能直接继续输入。限流本身不代表短信已发送。
+    var primaryButton: some View {
+        let resume = controller.canContinueCode
+        let form = controller.formGenValue
+        return CouliButton(
+            text(resume ? "bind_phone.code.continue" : LoginKeys.getCode),
+            isLoading: controller.sending,
+            isEnabled: (resume || controller.canSendCode) && !controller.submitting && !controller.pendingBusy,
+            fillsWidth: true,
+            horizontalPadding: CouliSpacing.s2
         ) {
-            Text(verbatim: text(LoginKeys.codeLabel))
-        }
-        .couliFont(.title, monospacedDigits: true)
-        .foregroundColor(CouliColor.textPrimary)
-        .keyboardType(.numberPad)
-        .textContentType(.oneTimeCode)
-        .disabled(locked)
-        .padding(.leading, CouliSpacing.s3)
-        .frame(minHeight: CouliComponentMetric.controlMinHeight + CouliSpacing.s1)
-        .focused($focus, equals: .code)
-        .accessibilityLabel(Text(verbatim: text(LoginKeys.codeLabel)))
-        .accessibilityHint(Text(verbatim: controller.codeError ?? ""))
-        .accessibilityIdentifier("bindPhone.code")
-    }
-
-    var sendTitle: String {
-        let remaining = controller.resendRemaining
-        return remaining > 0
-            ? texts.format(BindPhoneKeys.countdown, ["n": String(remaining)]) : text(LoginKeys.getCode)
-    }
-
-    /// 【获取验证码】：`boxed` 留在验证码框内右侧（与正常字号同样的强调色字，按最长文案占宽）；否则在框下方，
-    /// 用有描边的次按钮（明确的按钮外观，高 ≥ 44pt，整行宽）。
-    @ViewBuilder func sendButton(boxed: Bool) -> some View {
-        if boxed {
-            Button(action: controller.sendCode) {
-                ZStack {
-                    Text(verbatim: texts.format(BindPhoneKeys.countdown, ["n": "88"]))
-                        .couliFont(.body, monospacedDigits: true)
-                        .hidden()
-                    Text(verbatim: sendTitle)
-                        .couliFont(.body, monospacedDigits: true)
-                        .foregroundColor(controller.canSendCode ? CouliColor.brandEmphasis : CouliColor.textSecondary)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, CouliSpacing.s3)
-                .frame(minHeight: CouliHitTarget.minimum)
-                .contentShape(Rectangle())
+            guard controller.visibleNow, controller.formGenValue == form, !locked, !codeStep,
+                  !controller.sending, !controller.submitting, !controller.pendingBusy, controller.dialog == nil else {
+                return
             }
-            .buttonStyle(CouliPlainButtonStyle())
-            .disabled(!controller.canSendCode)
-            .accessibilityLabel(Text(verbatim: sendTitle))
-            .accessibilityIdentifier("bindPhone.getCode")
-        } else {
-            CouliButton(sendTitle, kind: .secondary, size: .compact, isEnabled: controller.canSendCode,
-                        fillsWidth: true, action: controller.sendCode)
-                .accessibilityIdentifier("bindPhone.getCode")
+            if resume {
+                guard controller.canContinueCode else { return }
+                dismissKeyboard()
+                controller.continueCode()
+            } else if controller.canSendCode {
+                dismissKeyboard()
+                controller.sendCode()
+            }
         }
+        .accessibilityIdentifier(resume ? "bindPhone.continueCode" : "bindPhone.getCode")
     }
-}
 
-/// 发码行宽度（D10-2492：区分「320 宽」档）。
-struct BindPhoneFieldRowWidthKey: PreferenceKey {
-    static let defaultValue: CGFloat? = nil
-    static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) {
-        value = nextValue() ?? value
+    var countdown: some View {
+        Text(verbatim: waitText)
+            .couliFont(.body, monospacedDigits: true)
+            .foregroundColor(CouliColor.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("bindPhone.countdown")
+    }
+
+    private var waitText: String {
+        let remaining = controller.resendRemaining
+        let key = LoginKeys.codeCountdown
+        if remaining >= 3600 {
+            return texts.format(key + "_hour", ["h": String(1 + (remaining - 1) / 3600)])
+        }
+        if remaining > LoginViewModel.waitSecondsShown {
+            return texts.format(key + "_min", ["m": String(1 + (remaining - 1) / 60)])
+        }
+        return texts.format(key, ["n": String(remaining)])
     }
 }

@@ -52,45 +52,57 @@ final class OAuthBindPhoneSmokeTests: XCTestCase {
         if shots {
             save(app, "Login-wechat-agree-confirm")
         }
-        app.buttons["同意并继续"].tap()
+        app.buttons["同意并登录"].tap()
         XCTAssertTrue(app.buttons["去绑定"].waitForExistence(timeout: 10), "第三方新号没有弹绑手机引导")
         XCTAssertTrue(element(app, "login.page").waitForNonExistence(timeout: 10), "登录页已关闭")
     }
 
-    private func type(_ app: XCUIApplication, _ id: String, _ text: String) {
-        let field = input(app, id)
-        field.tap()
-        // 多行输入框点在文字中间时光标不在末尾：有清除按钮（聚焦且非空时出现）就用它清空，再点回输入框
-        let clear = element(app, id + "Clear")
-        if clear.waitForExistence(timeout: 1) {
-            clear.tap()
-            field.tap()
-        }
-        if let value = field.value as? String, !value.isEmpty, value != field.placeholderValue {
-            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: value.count))
-        }
-        field.typeText(text)
-    }
-
-    /// 输入框（手机号是纵向轴的 TextField，放不下时换行完整显示，R1-07；按系统版本可能是 textField 或 textView）。
-    private func input(_ app: XCUIApplication, _ id: String) -> XCUIElement {
-        app.textFields[id].exists ? app.textFields[id] : app.textViews[id]
-    }
-
     private func toBindPhone(_ app: XCUIApplication) {
-        app.buttons["去绑定"].tap()
+        let bind = app.buttons["去绑定"]
+        XCTAssertTrue(bind.waitForExistence(timeout: 10))
+        if !bind.isHittable {
+            app.swipeUp()
+        }
+        XCTAssertTrue(bind.isHittable)
+        bind.tap()
         XCTAssertTrue(element(app, "bindPhone.page").waitForExistence(timeout: 10), "没有进绑手机页")
     }
 
-    /// 发码并填码（假服务：验证码 123456 成功）。
+    /// 通过真实按钮发码，键盘未自动弹起不得用补点验证码框绕过。
+    @discardableResult
+    private func send(_ app: XCUIApplication, phone: String, raw: String? = nil) -> Bool {
+        let flow = BindPhoneTestUI(app: app)
+        guard flow.reveal(flow.phone) else { return false }
+        flow.assertPhoneStep()
+        XCTAssertFalse(flow.send.isEnabled)
+        guard flow.enterPhone(phone, typing: raw), flow.requireVisible(flow.send, "获取验证码") else { return false }
+        flow.send.tap()
+        return flow.checkCodeStep(for: phone)
+    }
+
+    /// 表单只接收一个原生输入框的六位码。五位不提交，最后一位触发，绝不补按【绑定】。
+    private func enterCode(_ app: XCUIApplication, _ digits: String) {
+        let flow = BindPhoneTestUI(app: app)
+        let field = flow.code
+        XCTAssertTrue(flow.keyboard.waitForExistence(timeout: 5))
+        XCTAssertTrue(field.isEnabled)
+        XCTAssertTrue(isEmpty(field), "输入新码前不得复用旧验证码")
+        let prefix = String(digits.prefix(5))
+        field.typeText(prefix)
+        XCTAssertEqual(field.value as? String, prefix)
+        XCTAssertFalse(element(app, "bindPhone.checking").exists)
+        XCTAssertFalse(app.buttons["bindPhone.submit"].exists)
+        XCTAssertFalse(app.buttons["并入"].exists)
+        field.typeText(String(digits.suffix(1)))
+    }
+
+    private func isEmpty(_ field: XCUIElement) -> Bool {
+        field.exists && (field.value == nil || field.value as? String == "")
+    }
+
     private func fill(_ app: XCUIApplication, phone: String, code: String = "123456") {
-        type(app, "bindPhone.phone", phone)
-        app.buttons["bindPhone.getCode"].tap()
-        XCTAssertTrue(
-            app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "秒后重新获取")).firstMatch
-                .waitForExistence(timeout: 10), "发码后没有倒计时"
-        )
-        type(app, "bindPhone.code", code)
+        guard send(app, phone: phone) else { return }
+        enterCode(app, code)
     }
 
     // MARK: - 冒烟（verify.sh 每次都跑）
@@ -99,29 +111,95 @@ final class OAuthBindPhoneSmokeTests: XCTestCase {
         let app = launch()
         wechatToGuide(app)
         toBindPhone(app)
+        // 第六位自动绑定，不能靠再次点击主按钮补交。
         fill(app, phone: "13800138000")
-        app.buttons["bindPhone.submit"].tap()
         XCTAssertTrue(element(app, "orders.findEntry").waitForExistence(timeout: 10), "绑定后没有恢复「订单」")
         XCTAssertTrue(element(app, "bindPhone.page").waitForNonExistence(timeout: 10), "绑手机页已出栈")
     }
 
-    /// 第 1 轮 R1-07：320 宽 + 200% 字号，手机号未聚焦时清除按钮不占宽度、号码完整（输入框换行而不是省略）；聚焦且非空时才出现清除按钮。
+    /// 320 宽 + 200%，收起键盘后完整显示本机号码。再次聚焦可以从清除按钮边缘实际清空。
     func testNarrowLargeTextPhoneClearOnlyWhenFocused() {
         let app = launch(["-CouliDebugLayoutWidth", "320",
                           "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
         wechatToGuide(app)
         toBindPhone(app)
-        type(app, "bindPhone.phone", "13800005678")
-        XCTAssertTrue(element(app, "bindPhone.phoneClear").waitForExistence(timeout: 5), "聚焦且非空：显示清除按钮")
-        app.textFields["bindPhone.code"].tap()
-        XCTAssertTrue(element(app, "bindPhone.phoneClear").waitForNonExistence(timeout: 5), "未聚焦：不显示清除按钮")
-        let phone = input(app, "bindPhone.phone")
-        XCTAssertEqual(phone.value as? String, "13800005678")
-        XCTAssertGreaterThan(phone.frame.height, 0)
+        let flow = BindPhoneTestUI(app: app)
+        guard flow.reveal(flow.phone), flow.enterPhone("13800005678", typing: "+86 138-0000-5678") else { return }
+        let clear = app.buttons["bindPhone.phoneClear"]
+        XCTAssertTrue(clear.waitForExistence(timeout: 5), "聚焦且非空：显示清除按钮")
+        XCTAssertFalse(app.staticTexts["+86"].exists)
+        flow.done.tap()
+        XCTAssertTrue(flow.keyboard.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(clear.waitForNonExistence(timeout: 5), "未聚焦：不显示清除按钮")
+        XCTAssertEqual(flow.phone.value as? String, "13800005678")
+        XCTAssertGreaterThan(flow.phone.frame.height, 0)
+        guard flow.reveal(flow.phone) else { return }
+        flow.phone.tap()
+        XCTAssertTrue(clear.waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(clear.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(clear.frame.height, 44)
+        clear.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        XCTAssertTrue(clear.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(flow.send.isEnabled)
+        XCTAssertTrue(flow.keyboard.exists)
+        XCTAssertFalse(flow.code.exists)
     }
 
-    // MARK: - 设计稿比对截图（只在给了截图目录时运行）
+    func testCodeBackRetainsNumberAndResumesCooldown() {
+        let app = launch()
+        wechatToGuide(app)
+        toBindPhone(app)
+        let flow = BindPhoneTestUI(app: app)
+        guard send(app, phone: "13800138000") else { return }
+        flow.code.typeText("123")
+        XCTAssertEqual(flow.code.value as? String, "123")
+        flow.back.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).tap()
+        XCTAssertTrue(flow.phone.waitForExistence(timeout: 5))
+        XCTAssertEqual(flow.phone.value as? String, "13800138000")
+        XCTAssertFalse(flow.code.exists)
+        XCTAssertFalse(flow.send.exists)
+        XCTAssertTrue(flow.countdown.exists)
+        let resume = app.buttons["bindPhone.continueCode"]
+        guard flow.reveal(resume) else { return }
+        resume.tap()
+        guard flow.checkCodeStep(for: "13800138000") else { return }
+        XCTAssertTrue(isEmpty(flow.code), "返回修改号码时不能留有旧验证码")
+        app.buttons["bindPhone.editPhone"].tap()
+        XCTAssertTrue(flow.phone.waitForExistence(timeout: 5))
+        XCTAssertEqual(flow.phone.value as? String, "13800138000")
+        flow.back.tap()
+        XCTAssertTrue(element(app, "bindPhone.page").waitForNonExistence(timeout: 5))
+        XCTAssertTrue(element(app, "orders.findEntry").waitForExistence(timeout: 10), "订单只要求已登录")
+    }
 
+    func testExpiredCodeCannotBeResubmitted() {
+        let app = launch()
+        wechatToGuide(app)
+        toBindPhone(app)
+        fill(app, phone: "13800138000", code: "200030")
+        let flow = BindPhoneTestUI(app: app)
+        XCTAssertTrue(element(app, "bindPhone.codeError").waitForExistence(timeout: 10))
+        XCTAssertTrue(isEmpty(flow.code))
+        XCTAssertFalse(flow.code.isEnabled)
+        XCTAssertFalse(app.buttons["bindPhone.submit"].exists)
+        flow.back.tap()
+        XCTAssertTrue(flow.phone.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["bindPhone.continueCode"].exists, "过期后不允许继续输入已核销的码")
+        XCTAssertFalse(flow.send.isEnabled)
+    }
+
+    func testMergeCancelClearsUsedCodeAndKeepsNumber() {
+        checkMerge(confirm: false, shots: false)
+    }
+
+    func testMergeConfirmReturnsHomeWithoutSourceOrders() {
+        checkMerge(confirm: true, shots: false)
+    }
+}
+
+// MARK: - 设计稿比对截图（只在给了截图目录时运行）
+
+extension OAuthBindPhoneSmokeTests {
     private func requireShots() throws {
         guard let dir = ProcessInfo.processInfo.environment["COULI_SHOT_DIR"], !dir.isEmpty else {
             throw XCTSkip("只在设置 TEST_RUNNER_COULI_SHOT_DIR 时截图")
@@ -130,37 +208,98 @@ final class OAuthBindPhoneSmokeTests: XCTestCase {
 
     func testShotsMainFlow() throws {
         try requireShots()
+        // 两次独立会话获取新验证码和并号凭据，不用已取消、已核销的验证码重提。
+        checkMerge(confirm: false, shots: true)
+        checkMerge(confirm: true, shots: true)
+    }
+
+    private func checkMerge(confirm: Bool, shots: Bool) {
         let app = launch()
-        wechatToGuide(app, shots: true)
-        save(app, "LoginBindPhoneGuide")
+        defer { app.terminate() }
+        let flow = BindPhoneTestUI(app: app)
+        wechatToGuide(app, shots: shots && !confirm)
+        if shots, !confirm {
+            save(app, "LoginBindPhoneGuide")
+        }
         toBindPhone(app)
-        save(app, "BindPhone-empty")
-        input(app, "bindPhone.phone").tap()
-        save(app, "BindPhone-keyboard")
-        fill(app, phone: "13800005678")
-        save(app, "BindPhone")
-        app.buttons["bindPhone.submit"].tap()
-        XCTAssertTrue(app.buttons["并入"].waitForExistence(timeout: 10), "没有弹并号确认")
-        save(app, "BindPhoneMerge")
+        if shots, !confirm {
+            save(app, "BindPhone-empty")
+        }
+        guard flow.reveal(flow.phone), flow.enterPhone("13800005678") else { return }
+        if shots, !confirm {
+            save(app, "BindPhone-keyboard")
+        }
+        flow.send.tap()
+        guard flow.checkCodeStep(for: "13800005678") else { return }
+        enterCode(app, "123456")
+        let merge = app.buttons["并入"]
+        XCTAssertTrue(merge.waitForExistence(timeout: 10), "没有弹并号确认")
+        XCTAssertTrue(app.buttons["取消"].isHittable)
+        XCTAssertFalse(app.staticTexts["13800005678"].exists)
+        if confirm {
+            merge.tap()
+            XCTAssertTrue(element(app, "bindPhone.page").waitForNonExistence(timeout: 10))
+            XCTAssertTrue(ShellTabBar.bar(app).waitForExistence(timeout: 10))
+            XCTAssertTrue(ShellTabBar.button(app, "首页").isSelected)
+            XCTAssertFalse(ShellTabBar.button(app, "订单").isSelected)
+            XCTAssertFalse(element(app, "orders.findEntry").exists, "切换身份后不能自动恢复原账号的订单待办")
+            if shots {
+                save(app, "BindPhoneMerge-confirmed-home")
+            }
+        } else {
+            cancelMerge(flow, shots: shots)
+        }
+    }
+
+    private func cancelMerge(_ flow: BindPhoneTestUI, shots: Bool) {
+        let app = flow.app
+        let merge = app.buttons["并入"]
+        if shots {
+            save(app, "BindPhoneMerge")
+        }
         app.buttons["取消"].tap()
-        save(app, "BindPhoneMerge-cancelled")
-        app.buttons["bindPhone.submit"].tap()
-        XCTAssertTrue(app.buttons["并入"].waitForExistence(timeout: 10))
-        app.buttons["并入"].tap()
-        save(app, "BindPhoneMerge-confirm-unavailable")
-        sleep(2)
+        XCTAssertTrue(merge.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(flow.code.waitForExistence(timeout: 5))
+        XCTAssertTrue(isEmpty(flow.code), "取消并号必须清空已核销的验证码")
+        XCTAssertFalse(app.buttons["bindPhone.submit"].exists)
+        XCTAssertTrue(flow.delivery.label.contains("138****5678"))
+        XCTAssertFalse(element(app, "orders.findEntry").exists)
+        if shots {
+            save(app, "BindPhoneMerge-cancelled")
+        }
+        flow.back.tap()
+        XCTAssertTrue(flow.phone.waitForExistence(timeout: 5))
+        XCTAssertEqual(flow.phone.value as? String, "13800005678")
+        if shots {
+            save(app, "BindPhone")
+        }
+    }
+
+    func testShotsBindingRisk() throws {
+        try requireShots()
+        let app = launch()
+        wechatToGuide(app)
+        toBindPhone(app)
         fill(app, phone: "13800004444")
-        app.buttons["bindPhone.submit"].tap()
         XCTAssertTrue(app.buttons["联系客服申诉"].waitForExistence(timeout: 10), "44001 没有申诉入口")
         save(app, "BindPhone-risk-44001")
         app.buttons["知道了"].tap()
+        XCTAssertTrue(app.buttons["联系客服申诉"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(element(app, "bindPhone.page").exists)
+    }
+
+    func testShotsWrongCodeAndRecovery() throws {
+        try requireShots()
+        let app = launch()
+        wechatToGuide(app)
+        toBindPhone(app)
         fill(app, phone: "13800138000", code: "111111")
-        app.buttons["bindPhone.submit"].tap()
         XCTAssertTrue(element(app, "bindPhone.codeError").waitForExistence(timeout: 10))
+        XCTAssertTrue(isEmpty(app.textFields["bindPhone.code"]))
         save(app, "BindPhone-wrong-code-20002")
-        type(app, "bindPhone.code", "123456")
-        app.buttons["bindPhone.submit"].tap()
+        enterCode(app, "123456")
         XCTAssertTrue(element(app, "orders.findEntry").waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, "bindPhone.page").waitForNonExistence(timeout: 10))
         save(app, "BindPhone-done-resumed-pending")
     }
 
@@ -171,7 +310,6 @@ final class OAuthBindPhoneSmokeTests: XCTestCase {
         wechatToGuide(app)
         toBindPhone(app)
         fill(app, phone: "13800009999")
-        app.buttons["bindPhone.submit"].tap()
         XCTAssertTrue(element(app, "bindPhone.pending").waitForExistence(timeout: 15), "结果未知没有进待确认")
         save(app, "BindPhone-pending-confirm")
         app.buttons["bindPhone.pending.confirm"].tap()
@@ -223,15 +361,15 @@ final class OAuthBindPhoneSmokeTests: XCTestCase {
             _ = reveal(app, "login.wechat")
             save(app, "\(prefix)Login-wechat")
             element(app, "login.wechat").tap()
-            XCTAssertTrue(app.buttons["同意并继续"].waitForExistence(timeout: 5))
-            app.buttons["同意并继续"].tap()
+            XCTAssertTrue(app.buttons["同意并登录"].waitForExistence(timeout: 5))
+            app.buttons["同意并登录"].tap()
             XCTAssertTrue(app.buttons["去绑定"].waitForExistence(timeout: 10))
             save(app, "\(prefix)LoginBindPhoneGuide")
             toBindPhone(app)
             save(app, "\(prefix)BindPhone")
-            fill(app, phone: "13800005678")
+            guard send(app, phone: "13800005678") else { return }
             save(app, "\(prefix)BindPhone-keyboard")
-            app.buttons["bindPhone.submit"].tap()
+            enterCode(app, "123456")
             XCTAssertTrue(app.buttons["并入"].waitForExistence(timeout: 10))
             save(app, "\(prefix)BindPhoneMerge")
             app.terminate()

@@ -65,10 +65,12 @@ final class MeTabTests: MeTestCase {
             fixture.router.path = []
             await settle()
         }
-        // 【提现】→ Wallet（G06）
+        // test-change（R4）：【提现】→ Withdraw（app-me.md「去哪」、app-withdraw.md「从哪来」），「钱包 ›」才去 Wallet（上面宫格一项）。
+        // 本组合没有 AppWallet，这里只给守卫一个「已实名」结论；带钱包的真实接线在 MeWithdrawEntryTests
+        fixture.routing.realnameSource = { true }
         let again = await fixture.enterMeTab()
         MeTabActions.make(again, fixture.me.deps.repo.state).withdraw()
-        XCTAssertEqual(fixture.router.path.last?.route, "Wallet")
+        XCTAssertEqual(fixture.router.path.map(\.route), ["Withdraw"])
     }
 
     /// AC-S1-62 无上级「未绑定」；invite_code=null 不显示邀请码块（G05）。

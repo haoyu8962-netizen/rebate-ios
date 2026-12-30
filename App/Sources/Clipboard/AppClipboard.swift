@@ -147,7 +147,10 @@ final class AppClipboard: ObservableObject {
     var lastOrigin = ""
     var lastHomeRoot = true
     var suppressedWeb: Set<UUID> = []
-    var fills: [UUID: (String) -> Void] = [:]
+    var fills: [UUID: (String, String?, String?) -> Void] = [:]
+    /// 搜相似由发起方交接给新路由。仅在内存里存到该搜索页首次接线为止。
+    var searchExclusions: [UUID: String] = [:]
+    var productUpdates: () -> ProductSessionUpdates? = { nil }
     var counter: Int64 = 0
     var tasks: [Int64: Task<Void, Never>] = [:]
     var subscriptions: Set<AnyCancellable> = []
@@ -218,6 +221,7 @@ final class AppClipboard: ObservableObject {
         let alive = Set(next.map(\.id))
         suppressedWeb.formIntersection(alive)
         fills = fills.filter { alive.contains($0.key) }
+        searchExclusions = searchExclusions.filter { alive.contains($0.key) }
         seeds.retain(alive)
         // 待绑定码有效期为本次进程：登录页出栈不丢（APP-17c Q1，替代原 G16「出栈即丢」）
         path = next
@@ -289,6 +293,16 @@ final class AppClipboard: ObservableObject {
 
     /// SearchTyping（路由目的地 id）登记本页搜索框的填入：30132 的【用商品名搜索】直接填进本页（A15）。
     func bindSearchFill(_ id: UUID, fill: @escaping (String) -> Void) {
+        fills[id] = { query, _, _ in fill(query) }
+    }
+
+    func rememberSearchExclusion(_ productKey: String?, for id: UUID) {
+        guard let productKey, !productKey.isEmpty, path.last?.id == id,
+              path.last?.route == Self.searchRoute else { return }
+        searchExclusions[id] = productKey
+    }
+
+    func bindSearchCorrection(_ id: UUID, fill: @escaping (String, String?, String?) -> Void) {
         fills[id] = fill
     }
 

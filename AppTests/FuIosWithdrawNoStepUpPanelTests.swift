@@ -46,7 +46,7 @@ final class FuIosWithdrawNoStepUpPanelTests: WalletFlowTestCase {
         XCTAssertEqual(controller.flow.state.phase, .editing, "回编辑态")
         XCTAssertEqual(controller.flow.state.error?.key, "error.10003", "提示 error.10003")
         XCTAssertNil(controller.flow.state.pending, "不进待确认")
-        await assertNextSubmitUsesNewKey(controller)
+        try await assertNextSubmitUsesNewKey(controller)
     }
 
     /// 确认阶段（先断连进待确认）收到 10003：不开面板、不发码；确认只发 1 次（断连 1 + 确认 1，原键）；保持待确认、原键在卡上、
@@ -95,9 +95,10 @@ final class FuIosWithdrawNoStepUpPanelTests: WalletFlowTestCase {
         XCTAssertEqual(controller.flow.state.error?.key, "error.10003", "提示 error.10003")
         XCTAssertNil(controller.flow.state.pending, "不进待确认")
         controller.setVisible(true)
+        XCTAssertNil(controller.state.payout, "回到页面先让旧收款账号失效，之后等到的才是本轮刷新的结果")
         await idle(controller.flow)
         await typeAmount(controller, "10")
-        await assertNextSubmitUsesNewKey(controller)
+        try await assertNextSubmitUsesNewKey(controller)
     }
 
     /// 预置提现 action 的缓存令牌：首次提交（断连进待确认）与【确认上一笔】交给钱包入口的 stepUpToken 都是 nil（flow 不取缓存令牌）；
@@ -127,7 +128,7 @@ final class FuIosWithdrawNoStepUpPanelTests: WalletFlowTestCase {
 
     /// D10-3645 ①：提现流程任何时刻都不持有 step-up 令牌。每一步发出前都重新预置提现 action 的缓存令牌（10003 的共享结算会按 action
     /// 清掉它），依次走：首次提交得 10003 → 再提交断连进待确认 → 确认得 10003 → 再确认断连；交给钱包入口的令牌每一次都是 nil。
-    func testWithdrawFlowNeverHoldsStepUpTokenEvenAfter10003() async {
+    func testWithdrawFlowNeverHoldsStepUpTokenEvenAfter10003() async throws {
         let fixture = make()
         await verifyRealname(fixture)
         let spied = await spiedWithdraw(fixture)
@@ -137,6 +138,10 @@ final class FuIosWithdrawNoStepUpPanelTests: WalletFlowTestCase {
             (Self.need, false), (.disconnect, false), (Self.need, true), (.disconnect, true),
         ]
         for (index, step) in steps.enumerated() {
+            if !step.confirm {
+                // 【确认上一笔】不看收款账号，只有新提交要等
+                try await waitPayoutReady(controller, "第 \(index) 步")
+            }
             spied.deps.tokens.put(
                 action: WithdrawController.action, account: Self.account, token: "t-cached-\(index)", expireAtMs: .max
             )
@@ -237,11 +242,13 @@ final class FuIosWithdrawNoStepUpPanelTests: WalletFlowTestCase {
         XCTAssertEqual(fixture.api.calls(StepUpController.verifyOperation), 0, "不调验证入口", file: file, line: line)
     }
 
-    /// 再点一次【提交】（脚本改回成功）：发出新的一次，键与之前每一次都不同，请求体仍是这次的金额。
+    /// 等收款账号就绪后再点一次【提交】（脚本改回成功）：发出新的一次（等待期间不自动补发），键与之前每一次都不同，请求体仍是这次的金额。
     private func assertNextSubmitUsesNewKey(_ controller: WithdrawController,
-                                            file: StaticString = #filePath, line: UInt = #line) async {
+                                            file: StaticString = #filePath, line: UInt = #line) async throws {
         let before = posts.count
         script.ok("POST /v1/withdrawals", WalletSamples.withdrawal("W-next"))
+        try await waitPayoutReady(controller, "再次提交前", file: file, line: line)
+        XCTAssertEqual(posts.count, before, "收款账号恢复不自动提交", file: file, line: line)
         actions(controller).submit()
         await idle(controller.flow)
         await settle()
@@ -294,6 +301,20 @@ final class FuIosWithdrawNoStepUpPanelTests: WalletFlowTestCase {
             host.controller.view.kind == .initial && host.controller.view.applyEnabledWhenChecked
         }
         return host
+    }
+}
+
+private extension FuIosWithdrawNoStepUpPanelTests {
+    /// 等本轮收款账号读取成功（app-withdraw：取不到收款账号时【提交】不可用）。读取失败或超时都报错并
+    /// 中止用例，不带着没就绪的账号往下提交。
+    func waitPayoutReady(_ controller: WithdrawController, _ step: String,
+                         file: StaticString = #filePath, line: UInt = #line) async throws {
+        await waitUntil("\(step)：收款账号刷新没有结束", file: file, line: line) {
+            controller.state.payout != nil || controller.state.payoutError != nil
+        }
+        XCTAssertNil(controller.state.payoutError?.key, "\(step)：收款账号刷新失败", file: file, line: line)
+        let payout = try XCTUnwrap(controller.state.payout, "\(step)：没有取到收款账号", file: file, line: line)
+        XCTAssertTrue(payout.bound, "\(step)：收款账号未绑定", file: file, line: line)
     }
 }
 

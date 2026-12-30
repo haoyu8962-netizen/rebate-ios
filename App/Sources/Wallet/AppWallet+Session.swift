@@ -19,6 +19,8 @@ struct WalletOpenIntent {
     let nav: Int
     let visible: Int
     let covered: Int
+    /// 从 Tab 根点的（`origin` 为 nil）：许可与失败提示由它给。
+    var root: WalletTabOrigin?
 }
 
 /// 会话换代、撤回 / 切环境、实名状态与带实名前置的打开。
@@ -287,14 +289,19 @@ extension AppWallet {
             silentExit("query cancelled: session ended")
             return
         }
-        guard let entry = originEntry(intent, "query failed") else { return }
+        let entry = intent.root == nil ? originEntry(intent, "query failed") : nil
+        guard entry != nil || intent.root?.valid() == true else { return }
         errorSerial += 1
         let notice = switch error.kind {
         case .gated: Notice("error.42901", id: errorSerial)
         case .cancelled: Notice(Self.openVoidedKey, id: errorSerial)
         default: error.notice(id: errorSerial)
         }
-        showOpenError(notice, intent, entry)
+        if let entry {
+            showOpenError(notice, intent, entry)
+        } else {
+            intent.root?.failed(notice)
+        }
     }
 
     /// 发起页一直在栈顶且页面还在时的那一页；否则（被盖过、已离开、没有发起页）记一条静默出口、返回 nil。
@@ -333,7 +340,7 @@ extension AppWallet {
     /// 点击之后发起页一直在栈顶：此刻在栈顶、覆盖世代未变（栈每次发值时它都在栈顶；读取失败与许可作废的提示据此显示在发起页）。
     /// 有发起页时不看导航世代：栈的任何一次发值（含同值赋值）都会推进它，而发起页其实一直在栈顶、用户什么也没看到。没有发起页时仍按导航世代。
     func stillOnOrigin(_ intent: WalletOpenIntent) -> Bool {
-        guard let origin = intent.origin else { return navGeneration == intent.nav }
+        guard let origin = intent.origin else { return intent.root?.valid() ?? (navGeneration == intent.nav) }
         return router.path.last?.id == origin && (coveredGen[origin] ?? 0) == intent.covered
     }
 

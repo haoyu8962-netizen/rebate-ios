@@ -187,6 +187,12 @@ struct ShareHubRouteView: View {
     private let texts = AppShareTexts()
 
     var body: some View {
+        ScrollViewReader { proxy in
+            hubContent(proxy)
+        }
+    }
+
+    private func hubContent(_ proxy: ScrollViewProxy) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: CouliSpacing.s3) {
                 hero
@@ -194,7 +200,9 @@ struct ShareHubRouteView: View {
                     Text(verbatim: texts.text("hub.disabled")).couliFont(.body)
                 } else if let draft = clipboard.lookup, draft.selectingShare,
                           draft.origin == destination.id.uuidString {
-                    RebateLookupView(clipboard: clipboard, draft: draft, share: search.share)
+                    RebateLookupView(clipboard: clipboard, draft: draft, share: search.share) {
+                        proxy.scrollTo(RebateLookupView.editorID, anchor: .top)
+                    }
                 } else {
                     CouliButton(texts.text("hub.source"), isEnabled: clipboard.pasteEnabled, fillsWidth: true) {
                         clipboard.beginShareSelection(destination.id.uuidString)

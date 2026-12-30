@@ -115,16 +115,14 @@ final class PrivacyVisualUITests: XCTestCase, MeVisualUITest {
         XCTAssertEqual(count(log, entry), 2, "回到关于后另一行照常打开：\(log)")
     }
 
-    /// 真 `.sheet`：打不开半屏读屏顺序、默认 detent 下三个动作都点得到；重试一次；链接真点开帮助一次。
+    /// 真 `.sheet`：点入口直接尝试，拉不起才出打不开半屏（没有确认半屏）；读屏顺序、默认 detent 下三个动作都点得到；链接真点开帮助一次。
     func testCsOpenFailedInRealSheet() throws {
         let app = try launchMe(fake: "cs_open=fail")
         try requireMeLog(app)
         reveal(app, "me.grid.cs").tap()
-        let open = node(app, "cs.openWechat")
-        XCTAssertTrue(open.waitForExistence(timeout: 8), "没有出 HANDOFF 半屏")
-        open.tap()
         let retry = node(app, "cs.retry")
-        XCTAssertTrue(retry.waitForExistence(timeout: 8), "没有换成打不开")
+        XCTAssertTrue(retry.waitForExistence(timeout: 8), "没有直接出打不开半屏")
+        XCTAssertFalse(node(app, "cs.openWechat").exists, "没有【打开微信】确认按钮")
         Thread.sleep(forTimeInterval: 0.6)
         keepScreen("CsOpenFailed-real-sheet")
         let items = try spoken(app)

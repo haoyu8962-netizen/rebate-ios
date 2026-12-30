@@ -20,6 +20,9 @@ public struct OrderDetailSnapshot: Equatable {
     public var detail: OrderDetail?
     public var error: OrderErrorView?
     public var staleAt: Int64?
+    /// 原单继续展示时的最近一次读取失败。提示在下次成功前保留，与短暂的播报事件分开。
+    public fileprivate(set) var refreshError: OrderErrorView?
+    public fileprivate(set) var fetchedAt: Int64?
     /// 缓存态刷新 / 下拉刷新在途（保留已显示的内容）。
     public var refreshing = false
     public var blocked = false
@@ -28,6 +31,12 @@ public struct OrderDetailSnapshot: Equatable {
     public var copyToast: OrderToast?
 
     public init() {}
+
+    fileprivate mutating func clearRefreshStatus() {
+        staleAt = nil
+        refreshError = nil
+        fetchedAt = nil
+    }
 }
 
 /// 订单详情执行器（OrderDetail 路由；APP-08）。一个路由目的地一份。
@@ -53,11 +62,13 @@ public final class OrderDetailController: ObservableObject {
     public let gate: OrderRateGate
     private let api: OrderApi
     weak var env: OrderListEnv?
-    private let cache: OrderCacheStore?
+    let cache: OrderCacheStore?
     let requests = OrderInFlight()
     var left = false
     var cleared = false
     var started = false
+    /// 首次核身未通过的 30701 不具备删缓存权限。留在原页等补取，退出时交回固定身份的内存队列。
+    var unconfirmedUnavailable: OrderUnconfirmedRemoval?
     var seq = 0
     private var toastSeq = 0
     private var subscriptions: Set<AnyCancellable> = []
@@ -80,6 +91,7 @@ public final class OrderDetailController: ObservableObject {
         self.cache = cache
         owner = env.currentOwner()
         snapshot.blocked = gate.blocked
+        observeUnavailable(cache)
         gate.$blocked.dropFirst().sink { [weak self] blocked in
             MainActor.assumeIsolated {
                 guard let self, !self.left else { return }
@@ -143,11 +155,6 @@ public final class OrderDetailController: ObservableObject {
         }
     }
 
-    /// 本轮刷新是否还值得等（测试也用来核对退出条件）。
-    func waitingRefresh(_ round: Int) -> Bool {
-        !Task.isCancelled && !left && !cleared && seq == round && snapshot.refreshing
-    }
-
     func load(keep: Bool) {
         requests.cancelAll()
         deferral.drop(Self.loadSlot)
@@ -166,14 +173,17 @@ public final class OrderDetailController: ObservableObject {
         }
         let call = ApiCall(operationId: Self.operation, pathParams: ["order_id": orderId])
         let owner = owner
+        let read = cache?.removals.beginRead(owner: owner, orderId: orderId)
         requests.send(api, call, gate: gate, owner: owner) { [weak self] result in
-            guard let self, !left, !cleared, current == seq, self.owner == owner, admitLoad(ownerCheck) else { return }
+            guard let self, !left, !cleared, current == seq, self.owner == owner,
+                  admitResponse(result, read: read) else { return }
             settle(result, keep: keep)
         }
     }
 
     private func settle(_ result: ApiResult, keep: Bool) {
         snapshot.refreshing = false
+        guard !settleHeldRemoval(after: result) else { return }
         switch result {
         case let .success(data, traceId, _):
             loaded(data, traceId: traceId, keep: keep)
@@ -198,23 +208,23 @@ public final class OrderDetailController: ObservableObject {
     }
 
     private func loaded(_ data: Data?, traceId: String?, keep: Bool) {
-        guard let object = JSONPick.parse(data) as? [String: Any], let detail = OrderJSON.detail(object),
-              detail.summary.orderId == orderId
-        else {
+        guard let detail = matchingDetail(data) else {
             fail(OrderErrorView(actionRaw: OrderErrorKind.errorTrace6, textKey: "error.50001", showTrace6: true,
                                 traceId: traceId), keep: keep)
             return
         }
         snapshot.detail = detail
-        snapshot.staleAt = nil
+        snapshot.clearRefreshStatus()
         snapshot.error = nil
         snapshot.phase = .content
         if let env, ownerCurrent {
+            let fetchedAt = env.now()
+            snapshot.fetchedAt = fetchedAt
             cache?.writeDetail(
                 account: owner.account,
                 loginEpoch: owner.loginEpoch,
                 detail: detail,
-                fetchedAt: env.now()
+                fetchedAt: fetchedAt
             )
         }
         onLoaded?(detail)
@@ -222,8 +232,7 @@ public final class OrderDetailController: ObservableObject {
 
     /// 服务端错误或传输失败：30701 空态；42901 进共享禁用期；传输失败有缓存时显示缓存（stale）；其余错误态（带 trace6）。
     private func failed(_ result: ApiResult, keep: Bool) {
-        let cached = ownerCurrent ? cache?
-            .readDetail(account: owner.account, loginEpoch: owner.loginEpoch, orderId: orderId) : nil
+        let cached = fallbackDetail(for: result)
         let view = OrderErrorAction.view(
             target: OrderErrorAction.detail, result: result, hasCache: cached != nil, filtered: false
         )
@@ -231,10 +240,7 @@ public final class OrderDetailController: ObservableObject {
             gate.start(view.disableMs ?? ErrorActionMapper.defaultRetryAfterMillis)
         }
         if view.actionRaw == OrderErrorKind.empty30701 {
-            snapshot.detail = nil
-            snapshot.staleAt = nil
-            snapshot.error = view
-            snapshot.phase = .empty
+            showUnavailable(view, notify: true)
             return
         }
         guard view.actionRaw == OrderErrorKind.showStale, let cached else {
@@ -246,6 +252,7 @@ public final class OrderDetailController: ObservableObject {
             return
         }
         snapshot.detail = cached.detail
+        snapshot.clearRefreshStatus()
         snapshot.staleAt = cached.fetchedAt
         snapshot.phase = .stale
         if keep {
@@ -260,6 +267,7 @@ public final class OrderDetailController: ObservableObject {
         }
         snapshot.detail = nil
         snapshot.error = view
+        snapshot.clearRefreshStatus()
         snapshot.phase = .error
     }
 
@@ -301,6 +309,8 @@ public final class OrderDetailController: ObservableObject {
     }
 
     private func toast(_ view: OrderErrorView) {
+        // 只记录刷新失败，不改变原单、详情版本、复制凭据或禁用期。强更仍由全局流程接管。
+        snapshot.refreshError = view.actionRaw == OrderErrorKind.forceUpdate ? nil : view
         toastSeq += 1
         snapshot.toast = OrderToast(key: view.textKey ?? OrderErrorAction.networkKey, error: view, id: toastSeq)
     }
@@ -309,6 +319,7 @@ public final class OrderDetailController: ObservableObject {
     public func sessionChanged() {
         guard !left else { return }
         cleared = true
+        unconfirmedUnavailable = nil
         requests.cancelAll()
         seq += 1
         deferral.reset()
@@ -320,6 +331,7 @@ public final class OrderDetailController: ObservableObject {
     public func leave() {
         guard !left else { return }
         left = true
+        transferUnconfirmedOnExit()
         requests.cancelAll()
         seq += 1
         // 同步结束刷新状态：等待方不再依赖已被取消的响应（共性第 30 条）
@@ -336,4 +348,31 @@ public struct OrderDetailCopyTicket: Equatable, Sendable {
     let revision: Int
     public let orderId: String
     public let orderNo: String
+}
+
+private extension OrderDetailController {
+    /// 30701 等业务错误不读取旧金额。
+    func fallbackDetail(for result: ApiResult) -> CachedOrderDetail? {
+        if case .failure = result {
+            return nil
+        }
+        guard ownerCurrent else { return nil }
+        return cache?.readDetail(account: owner.account, loginEpoch: owner.loginEpoch, orderId: orderId)
+    }
+
+    func observeUnavailable(_ cache: OrderCacheStore?) {
+        cache?.unavailable.sink { [weak self] removed in
+            MainActor.assumeIsolated {
+                self?.receiveUnavailable(removed)
+            }
+        }.store(in: &subscriptions)
+    }
+
+    func receiveUnavailable(_ removed: OrderUnavailable) {
+        guard !left, !cleared, owner == removed.owner, orderId == removed.orderId, snapshot.phase != .empty,
+              deferral.admit(ownerCheck, slot: "detail.removed", resume: { [weak self] in
+                  self?.receiveUnavailable(removed)
+              }) else { return }
+        showUnavailable(removed.error, notify: false)
+    }
 }

@@ -16,6 +16,9 @@ final class WebRouteLifetimes {
 
     private var entries: [UUID: Entry] = [:]
     private var observation: AnyCancellable?
+    /// 覆盖后立刻返回同一路由也算换过前台，不能补做上次点击的外跳。
+    private var front: UUID?
+    private(set) var frontGeneration: UInt64 = 0
 
     init(router: Router) {
         // @Published 在 willSet 时发出新值：栈一变就 teardown，比视图销毁早。
@@ -36,6 +39,10 @@ final class WebRouteLifetimes {
     }
 
     private func pathChanged(_ path: [RouteDestination]) {
+        if front != path.last?.id {
+            front = path.last?.id
+            frontGeneration &+= 1
+        }
         let alive = Set(path.map(\.id))
         let removed = entries.keys.filter { !alive.contains($0) }
         for id in removed {

@@ -15,18 +15,14 @@ public struct RouteTarget: Equatable, Sendable {
     }
 }
 
-/// 比价说明入口「查看说明」（BR-TEXT-03「比价说明入口」）：help_links.price_compare 已配置，且 ① reason=PRICE_COMPARE 或 ③ NO_REBATE 且
-/// is_price_compare=true 时显示（② 比价风险 hint 依赖契约没有的 rebate_basis，G02）。目标必须是 HelpLinkTarget（Help + 非空 article_id），
-/// 路由在 routes.json 里、参数按该路由的 schema 校验通过；否则不显示。不占按钮位。
+/// 比价说明入口（BR-TEXT-03）：比价差额行、比价标识、比价无返利句共用一个入口。没有有效文章时只保留订单信息。
 public enum PriceCompareEntry {
     public static let helpLinkKey = "price_compare"
 
     public static func view(
         _ detail: OrderDetail, helpLinks: [String: Any]?, routes: [String: RouteSpec]
     ) -> RouteTarget? {
-        let status = detail.summary.displayStatus
-        let applies = detail.summary.reason == "PRICE_COMPARE" || (status == .noRebate && detail.isPriceCompare == true)
-        guard applies else { return nil }
+        guard detail.summary.reason == "PRICE_COMPARE" || detail.isPriceCompare == true else { return nil }
         return target(helpLinks, routes: routes)
     }
 

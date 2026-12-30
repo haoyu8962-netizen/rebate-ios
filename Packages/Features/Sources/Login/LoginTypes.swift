@@ -80,9 +80,11 @@ public struct SendCodeOutcome: Equatable, Sendable {
     public let trace6: String
     /// 这个号码在有效期内收到过验证码（发码被限流时页面仍可进验证码步继续输入，APP-05a 共性 12）。
     public let hasReceivedCode: Bool
+    /// 短信供应商未及时应答。服务端已经生成新码，送达情况仍未知。
+    let providerTimedOut: Bool
 
     init(_ stateRaw: String, countdownSec: Int = 0, textKey: String? = nil, field: String? = nil,
-         phone: String? = nil, trace6: String = "", hasReceivedCode: Bool = false) {
+         phone: String? = nil, trace6: String = "", hasReceivedCode: Bool = false, providerTimedOut: Bool = false) {
         self.stateRaw = stateRaw
         self.countdownSec = countdownSec
         self.textKey = textKey
@@ -90,6 +92,7 @@ public struct SendCodeOutcome: Equatable, Sendable {
         self.phone = phone
         self.trace6 = trace6
         self.hasReceivedCode = hasReceivedCode
+        self.providerTimedOut = providerTimedOut
     }
 }
 
@@ -138,13 +141,25 @@ public struct SmsSendDeadlines {
 
     private var byPhone: [String: Deadline] = [:]
     private var sentAt: [String: Int64] = [:]
+    private(set) var unconfirmed = Set<String>()
 
     mutating func record(_ phone: String, until: Int64, kind: String) {
         byPhone[phone] = Deadline(untilMillis: until, kind: kind)
     }
 
-    mutating func recordSent(_ phone: String, at now: Int64) {
+    mutating func recordSent(_ phone: String, at now: Int64, confirmed: Bool = true) {
         sentAt[phone] = now
+        if confirmed {
+            unconfirmed.remove(phone)
+        } else {
+            unconfirmed.insert(phone)
+        }
+    }
+
+    /// 验证码失效不等于可以再次发码。保留原有的重发截止时间。
+    mutating func invalidateCode(for phone: String) {
+        sentAt[phone] = nil
+        unconfirmed.remove(phone)
     }
 
     /// 这个号码记下的截止时刻（不论是否已过）。

@@ -55,6 +55,12 @@ extension XCTestCase {
             XCTFail("\(name)：标题栏没法比对（基准读不出或尺寸不同）", file: file, line: line)
             return
         }
+        // 整图的容差可能让标题偏移漏过。单独保留失败帧，便于逐项检查偏移，不覆盖参考图。
+        if difference > SnapshotHeader.allowed, let data = image.pngData() {
+            let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.png")
+            attachment.name = "Header-\(test).\(name)"
+            add(attachment)
+        }
         XCTAssertLessThanOrEqual(difference, SnapshotHeader.allowed, "\(name)：标题栏和基准不一样，基准可能过时",
                                  file: file, line: line)
     }

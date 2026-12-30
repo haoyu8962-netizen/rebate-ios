@@ -6,12 +6,13 @@ import SwiftUI
 import UIKit
 import XCTest
 
-/// FU-IOS-AGREEMENT-CHECK-COMPONENT 回归钉（登录协议行）：换组件库勾选圆后，读屏文案、标识、命中区、行为逐字不变。
-/// 现状 524f89e 上本就绿；钉的是「换组件后不许变」。夹具照 A11yLoginTests（MeAppFixture + 本地假服务出生产短信登录页，打开 SwiftUI
-/// 无障碍树，按读屏方式双击）。
+/// FU-IOS-AGREEMENT-CHECK-COMPONENT 回归钉（登录协议行）：换组件库勾选圆后，标识、命中区、行为不变。
+/// 读屏文案按 R4 原稿更新：勾选框的名称就是整句声明（含自动注册说明），不放在用户可关闭的提示里。
+/// 夹具照 A11yLoginTests（MeAppFixture + 本地假服务出生产短信登录页，打开 SwiftUI 无障碍树，按读屏方式双击）。
 @MainActor
 final class AgreementCheckComponentLoginPinTests: MeTestCase {
     private static let phone = "13800005678"
+    private static let statement = "我已阅读并同意《用户协议》和《隐私政策》，未注册的手机号验证后将自动注册凑狸账号"
     private var canvas: A11yCanvas?
     /// 整条用例强持有夹具（AppLogin、页面配置的闭包对它是 unowned / weak 引用），tearDown 再放（同 A11yLoginTests 在用例里持 fixture）。
     private var fixture: MeAppFixture?
@@ -90,14 +91,14 @@ final class AgreementCheckComponentLoginPinTests: MeTestCase {
 
     // MARK: - 用例
 
-    /// 协议行：一个读屏项「我已阅读并同意」+ 提示「未注册的手机号验证后自动创建账号」、按钮、默认未选中、命中区 ≥ 44；
+    /// 协议行：一个读屏项，名称为整句声明、没有提示、按钮、默认未选中、命中区 ≥ 44；
     /// 《用户协议》《隐私政策》仍是两个独立读屏项（标识不变），与协议行命中区不重叠。
-    func testAgreementRowSpokenTextIdentifierAndHitAreaUnchanged() async throws {
+    func testAgreementRowSpeaksFullStatementAndKeepsIdentifierAndHitArea() async throws {
         let canvas = await mount()
         let row = try checkbox(canvas)
         XCTAssertTrue(row.isElement, "协议行是一个读屏项")
-        XCTAssertEqual(row.label, "我已阅读并同意")
-        XCTAssertEqual(row.object.accessibilityHint, "未注册的手机号验证后自动创建账号")
+        XCTAssertEqual(row.label, Self.statement, "关掉读屏提示也要读到整句声明")
+        XCTAssertEqual(row.object.accessibilityHint ?? "", "", "名称已读全，不再用提示重复")
         XCTAssertTrue(row.isButton, "读屏为按钮")
         XCTAssertFalse(row.traits.contains(.selected), "默认未选中")
         // 量法与 UITests/LoginSmokeTests.swift checkHitTargetsAndOrder（:108-119）一致：焦点环在框外时读屏框每边比命中区大 4pt
@@ -154,6 +155,7 @@ final class AgreementCheckComponentLoginPinTests: MeTestCase {
         try await activate("login.agreeCheckbox", in: canvas)
         let checked = await selected(true, in: canvas)
         XCTAssertTrue(checked, "第一次双击勾上")
+        XCTAssertEqual(try checkbox(canvas).label, Self.statement, "勾上后名称不变，状态只由已选中表达")
         try await activate("login.agreeCheckbox", in: canvas)
         let unchecked = await selected(false, in: canvas)
         XCTAssertTrue(unchecked, "再双击取消")

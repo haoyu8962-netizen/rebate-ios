@@ -2,6 +2,11 @@ import Foundation
 import Generated
 import Session
 
+public extension LocalRejectReason {
+    /// 并号在建立连接前被拒，或服务端已拒绝原请求、刷新暂时失败且未重放。
+    static let mergeNotSubmitted = "merge_not_submitted"
+}
+
 /// 登录响应的令牌保存与清会话（10404）。
 extension ApiClient {
     // MARK: - 登录响应
@@ -26,25 +31,23 @@ extension ApiClient {
         epoch started: UInt64,
         generation session: UInt64,
         valid callValid: (@Sendable () -> Bool)? = nil,
-        saved onSaved: (@Sendable (UInt64) -> Void)? = nil
+        saved onSaved: (@Sendable (UInt64) -> Void)? = nil,
+        expected: RequestOwnership? = nil
     ) async -> LoginCapture {
         guard Self.loginOperations.contains(operation.operationId) else {
             return .notLogin
         }
-        guard let object = data as? [String: Any],
-              let pair = object["tokens"] as? [String: Any],
-              let access = JSONFields.string(pair, "access_token"), !access.isEmpty,
-              let refresh = JSONFields.string(pair, "refresh_token"), !refresh.isEmpty,
-              let scope = JSONFields.string(pair, "session_scope"), !scope.isEmpty
-        else {
+        let merging = operation.operationId == "mergeAccount"
+        guard let payload = LoginPayload(data),
+              !merging || payload.canMerge(from: expected?.account) else {
             return .notSaved(LocalRejectReason.invalidSessionTokens)
         }
         let state = await readContext()
         guard state.privacy == PrivacyRaw.full, state.credentialsReadable else {
             return .notSaved(LocalRejectReason.callCancelled)
         }
-        let account = JSONFields.string(object, "user_id")
-        let saved: LoginCapture = lock.withLock {
+        // 并号保存前会复核当前会话，若此时发现条目损坏，出锁后要通知观察者。
+        let saved: LoginCapture = withSessionLock {
             guard epoch == started else {
                 return .notSaved(LocalRejectReason.callCancelled)
             }
@@ -57,32 +60,74 @@ extension ApiClient {
             guard generation == session else {
                 return .notSaved(LocalRejectReason.sessionChanged)
             }
-            do {
-                // 四项写入 = 一次新登录：生成新的持久化登录世代，与令牌同一个条目、同一次写入（FU-IOS-0712）
-                try tokens.save(access: access, refresh: refresh, scope: scope, account: account)
-            } catch {
-                return .notSaved(LocalRejectReason.sessionSaveFailed)
-            }
-            generation &+= 1
-            revokedSession = nil
-            // 新会话已覆盖存储里的条目：「已按损坏处理」随之失效，之后再损坏重新按清会话处理（D10-1716 ②）
-            sessionChanges.corruptEntryHandled = false
-            onSaved?(generation)
-            return .saved
+            return saveLoginLocked(payload, mergingFrom: merging ? expected : nil, onSaved: onSaved)
         }
         guard saved == .saved else {
             return saved
         }
         postSessionChange(.saved)
-        if let account, !account.isEmpty {
+        if let account = payload.account, !account.isEmpty {
             pendingKeys.coldStart(account: account)
         } else {
             pendingKeys.signOut()
         }
-        if scope == SessionScope.deletionOnly, state.update == UpdateRaw.unknown {
+        if payload.scope == SessionScope.deletionOnly, state.update == UpdateRaw.unknown {
             await hooks.onForceUpdate(nil)
         }
         return .saved
+    }
+
+    private func saveLoginLocked(
+        _ payload: LoginPayload,
+        mergingFrom source: RequestOwnership?,
+        onSaved: (@Sendable (UInt64) -> Void)?
+    ) -> LoginCapture {
+        if let source {
+            guard let live = readSessionLocked().live, live.account == source.account,
+                  live.scope == SessionScope.full else { return .notSaved(LocalRejectReason.sessionChanged) }
+        }
+        do {
+            // 四项写入 = 一次新登录：生成新的持久化登录世代，与令牌同一个条目、同一次写入（FU-IOS-0712）
+            try tokens.save(access: payload.access, refresh: payload.refresh,
+                            scope: payload.scope, account: payload.account)
+        } catch {
+            return .notSaved(LocalRejectReason.sessionSaveFailed)
+        }
+        generation &+= 1
+        revokedSession = nil
+        // 新会话已覆盖存储里的条目：「已按损坏处理」随之失效，之后再损坏重新按清会话处理（D10-1716 ②）
+        sessionChanges.corruptEntryHandled = false
+        onSaved?(generation)
+        return .saved
+    }
+
+    private struct LoginPayload {
+        let account: String?
+        let isNew: Bool?
+        let access: String
+        let refresh: String
+        let scope: String
+
+        init?(_ data: Any?) {
+            guard let object = data as? [String: Any],
+                  let pair = object["tokens"] as? [String: Any],
+                  let access = JSONFields.string(pair, "access_token"), !access.isEmpty,
+                  let refresh = JSONFields.string(pair, "refresh_token"), !refresh.isEmpty,
+                  let scope = JSONFields.string(pair, "session_scope"), !scope.isEmpty else { return nil }
+            self.access = access
+            self.refresh = refresh
+            self.scope = scope
+            account = JSONFields.string(object, "user_id")
+            isNew = JSONFields.bool(object, "is_new_user")
+        }
+
+        /// 并号只能切到另一个已有账号。来源与目标都必须能确认归属。
+        func canMerge(from source: String?) -> Bool {
+            guard let source, let account, !source.isEmpty, !account.isEmpty,
+                  account == account.trimmingCharacters(in: .whitespacesAndNewlines),
+                  account != source, isNew == false else { return false }
+            return scope == SessionScope.full || scope == SessionScope.deletionOnly
+        }
     }
 
     // MARK: - 清会话（10404）

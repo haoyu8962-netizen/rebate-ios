@@ -171,10 +171,20 @@ extension SearchController {
     }
 
     func applyPager(_ seq: Int64) {
-        snapshot.items = pager.items
-        snapshot.fallbackItems = pager.fallbackItems
+        // 两个列表、后续页和刷新走同一过滤。分页游标保持服务端原值，不吞掉只含原商品的页之后的结果。
+        let excluded = snapshot.exclusionGeneration == productUpdates?.generation ? snapshot.excludedProductKeys : []
+        func visible(_ cards: [[String: Any]]) -> [[String: Any]] {
+            guard !excluded.isEmpty || productUpdates != nil else { return cards }
+            return cards.compactMap { card in
+                let key = JSON.string(card["product_key"]) ?? ""
+                guard !excluded.contains(key), productUpdates?.problem(for: key) == nil else { return nil }
+                return productUpdates?.applyingQuote(to: card) ?? card
+            }
+        }
+        snapshot.items = visible(pager.items)
+        snapshot.fallbackItems = visible(pager.fallbackItems)
         snapshot.endReached = pager.endReached
-        snapshot.phase = pager.stateRaw == SearchStateRaw.content ? .content : .empty
+        snapshot.phase = snapshot.items.isEmpty ? .empty : .content
         snapshot.stale = (snapshot.items + snapshot.fallbackItems).contains(where: ProductDetailState.stale)
         snapshot.error = nil
         snapshot.loadMoreError = nil
@@ -232,5 +242,57 @@ extension SearchController {
         // 整体赋值触发 @Published（结构体内部修改已经触发过，这里保证每次结算后页面一定刷新）。
         let current = snapshot
         snapshot = current
+    }
+}
+
+public extension SearchController {
+    /// 输入框【搜索】：关键词不合法（空、超长）、限流中返回 false，不发请求。
+    @discardableResult
+    func submit(
+        _ keyword: String,
+        platform: String? = nil,
+        resettingFilters: Bool = false,
+        excludingProductKey: String? = nil
+    ) -> Bool {
+        guard !block.active, !left else { return false }
+        let normalized = SearchQuery.normalizeKeyword(keyword)
+        guard !normalized.isEmpty, normalized.unicodeScalars.count <= SearchQuery.keywordMax else { return false }
+        restoreReopened()
+        let tabs = SearchTabs.resolve(currentLayers).filter { disabled[$0] == nil }
+        // 搜相似优先原平台；关搜时与从路由进入一致，选第一个仍开放的平台。
+        let previous = snapshot
+        let wanted = platform ?? previous.platform
+        let selected = wanted.flatMap { tabs.contains($0) ? $0 : nil } ?? tabs.first
+        // 本页已经明确无返利或下架的原商品，换词后仍然不回流。
+        let generation = productUpdates?.generation
+        var exclusions = previous.exclusionGeneration == generation ? previous.excludedProductKeys : []
+        if let excludingProductKey, !excludingProductKey.isEmpty {
+            exclusions.insert(excludingProductKey)
+        }
+        let changed = normalized != previous.keyword || selected != previous.platform
+            || exclusions != previous.excludedProductKeys || previous.exclusionGeneration != generation
+        if !changed, [.loading, .content, .empty].contains(previous.phase) {
+            // 相同条件只结束编辑，保留分页、在途请求与恢复锚点。失败重试和主动刷新各走原来的入口。
+            return true
+        }
+        userAction()
+        var next = previous
+        next.tabs = tabs
+        next.platform = selected
+        next.keyword = normalized
+        next.excludedProductKeys = exclusions
+        next.exclusionGeneration = generation
+        if resettingFilters, changed {
+            Self.resetFilters(&next)
+        }
+        snapshot = next
+        guard run(auto: false) else {
+            snapshot = previous
+            publish()
+            return false
+        }
+        snapshot.notice = nil
+        publish()
+        return true
     }
 }

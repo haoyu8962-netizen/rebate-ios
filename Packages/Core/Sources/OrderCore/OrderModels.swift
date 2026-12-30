@@ -71,6 +71,8 @@ public struct OrderSummary: Equatable, Sendable, Identifiable {
     public var isOtherProduct: Bool
     public var actualFen: Int64?
     public var clawbackFen: Int64?
+    /// 仅展示平台明确返回的比价标识；不由订单原因、金额或状态推断。
+    public var isPriceCompare: Bool?
 
     public var id: String {
         orderId
@@ -107,8 +109,11 @@ public struct OrderDetail: Equatable, Sendable {
     public var expectedCreditPeriod: String?
     public var creditOverdue: Bool
     public var appealPending: Bool
-    /// null（平台的判定字段还没验证通过）按「不是比价订单」处理（BR-TEXT-03）。
-    public var isPriceCompare: Bool?
+    /// 列表缓存、详情与返回列表时替换的那一行共用同一个字段（BR-TEXT-03）。
+    public var isPriceCompare: Bool? {
+        get { summary.isPriceCompare }
+        set { summary.isPriceCompare = newValue }
+    }
 }
 
 /// 待跟单卡的一项（openapi PendingTrack）：按尝试（attempt_id）显示与关闭（BR-ATTR-21 细则「完成与关闭按尝试」）。
@@ -201,7 +206,8 @@ public enum OrderJSON {
             paidAt: JSONPick.string(object["paid_at"]),
             isOtherProduct: JSONPick.bool(object["is_other_product"]) == true,
             actualFen: JSONPick.int64(object["actual_fen"]),
-            clawbackFen: JSONPick.int64(object["clawback_fen"])
+            clawbackFen: JSONPick.int64(object["clawback_fen"]),
+            isPriceCompare: JSONPick.bool(object["is_price_compare"])
         )
     }
 
@@ -221,8 +227,7 @@ public enum OrderJSON {
             timeline: (object["timeline"] as? [Any] ?? []).compactMap { ($0 as? [String: Any]).flatMap(timelineItem) },
             expectedCreditPeriod: JSONPick.string(object["expected_credit_period"]),
             creditOverdue: JSONPick.bool(object["credit_overdue"]) == true,
-            appealPending: JSONPick.bool(object["appeal_pending"]) == true,
-            isPriceCompare: JSONPick.bool(object["is_price_compare"])
+            appealPending: JSONPick.bool(object["appeal_pending"]) == true
         )
     }
 
@@ -269,6 +274,7 @@ public enum OrderJSON {
             "est_rebate_fen": JSONPick.value(item.estRebateFen),
             "paid_at": JSONPick.value(item.paidAt),
             "is_other_product": item.isOtherProduct,
+            "is_price_compare": item.isPriceCompare.map { $0 as Any } ?? NSNull(),
         ]
         if let orderNo = item.orderNo {
             out["order_no"] = orderNo
@@ -299,7 +305,6 @@ public enum OrderJSON {
         out["actual_fen"] = JSONPick.value(detail.summary.actualFen)
         out["clawback_fen"] = JSONPick.value(detail.summary.clawbackFen)
         out["appeal_pending"] = detail.appealPending
-        out["is_price_compare"] = detail.isPriceCompare.map { $0 as Any } ?? NSNull()
         return out
     }
 

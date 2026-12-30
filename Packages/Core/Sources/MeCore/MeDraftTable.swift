@@ -198,6 +198,7 @@ enum MeDraftTable {
         "cs.open_failed.desc": "微信没有成功打开。可以再试一次，或复制客服链接后在微信里打开",
         "cs.retry": "重试",
         "cs.copy_link.done": "已复制客服链接",
+        "cs.copy_link.manual": "也可以长按链接手动复制",
         "cs.help_only.desc": "客服暂时打不开，可以先看看帮助中心",
         "me.unfinished": "操作未完成，请稍后再试",
         "me.loading": "加载中",

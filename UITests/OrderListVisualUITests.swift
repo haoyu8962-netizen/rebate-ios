@@ -108,27 +108,29 @@ final class OrderListVisualUITests: XCTestCase, OrderVisualUITest {
         XCTAssertEqual(routes(app), ["route:OrderDetail?order_id=A"], "整卡 → OrderDetail {order_id}")
     }
 
-    /// 状态改为系统下拉：真点状态下拉下缘打开菜单、选「预估中」→ 按 status_group=estimating 请求，不错投到平台半屏；
-    /// 平台下拉上缘真点打开平台半屏（§9 风险 1：相邻目标各自生效）。
+    /// 真点状态下缘与平台上缘，各自打开正确菜单。保留状态后叠加平台，第一屏查询不能发重。
     func testStatusPickerAndFilterEdgesHitTheirOwnTarget() throws {
         let app = try launchOrders(list: list(), expect: "A")
         try requireLog(app)
         restoreDefaultsAtTeardown(app)
         let status = node(app, "orders.filter.status")
-        let filter = node(app, "orders.filter.platform")
+        let filter = OrderFilterMenu.platform.trigger(app)
         XCTAssertGreaterThanOrEqual(status.frame.height, 43.5, "状态下拉命中区 ≥ 44")
         XCTAssertGreaterThanOrEqual(filter.frame.height, 43.5, "平台筛选命中区 ≥ 44")
         XCTAssertTrue(status.frame.intersection(filter.frame).width < 1, "状态与平台命中区不重叠")
-        let before = log(app).count
+        let before = log(app)
         tapEdge(status, .bottom)
         let option = statusOption(app, "estimating")
         XCTAssertTrue(option.waitForExistence(timeout: 5), "状态下拉下缘 → 打开系统菜单")
-        XCTAssertFalse(node(app, "orders.option.taobao").exists, "没有错投到平台筛选")
+        XCTAssertEqual(option.label, "预估中", "状态选项读屏名称")
+        XCTAssertFalse(node(app, "orders.option.all").exists, "没有错投到平台或月份筛选")
+        XCTAssertFalse(OrderFilterMenu.platform.option(app, id: "taobao", title: "淘宝").exists, "未展开平台选项")
         option.tap()
-        waitLog(app, beyond: before)
-        XCTAssertTrue(requests(app).last?.contains("status_group=estimating") == true, "选预估中 → \(requests(app))")
+        assertOnePage(app, since: before, parameters: ["status_group=estimating"])
+        let afterStatus = log(app)
         tapEdge(filter, .top)
-        XCTAssertTrue(node(app, "orders.option.taobao").waitForExistence(timeout: 5), "平台筛选上缘 → 打开平台半屏")
+        try OrderFilterMenu.platform.select(app, id: "taobao", title: "淘宝")
+        assertOnePage(app, since: afterStatus, parameters: ["status_group=estimating", "platform=taobao"])
     }
 
     /// 右上搜索（新稿没有常驻搜索框）：默认没有框；点开才出现并弹键盘；没有搜索词时再点收起、键盘收回；
@@ -155,9 +157,11 @@ final class OrderListVisualUITests: XCTestCase, OrderVisualUITest {
         XCTAssertFalse(keyboardShown(app), "收起后滚动不弹键盘")
         XCTAssertFalse(field.exists, "收起后滚动不自己展开")
         openDetail(app, "A")
-        // 详情页隐藏了系统导航栏，返回是自绘页头 NavBar 左上的按钮（读屏名取字典 order_detail.back「返回」，没有标识）；
-        // 按读屏名点，不再按「第 0 个按钮」点（层级里排在前面的按钮随版式变）。
-        let back = app.buttons["返回"].firstMatch
+        // 系统返回按钮沿用来源页标题。在详情导航栏内定位，避免误点卡片上的按钮。
+        let bar = app.navigationBars["订单详情"].firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 5))
+        XCTAssertEqual(bar.buttons.count, 1)
+        let back = bar.buttons.firstMatch
         XCTAssertTrue(back.waitForExistence(timeout: 5), "详情页头有返回")
         back.tap()
         XCTAssertTrue(node(app, "order.card.A").waitForExistence(timeout: 10), "返回列表")
@@ -182,59 +186,59 @@ final class OrderListVisualUITests: XCTestCase, OrderVisualUITest {
         XCTAssertTrue(card.exists)
     }
 
-    /// v3（评审 r1 S2-3）：系统字号 AX3（UICTContentSizeCategoryAccessibilityExtraLarge）、14 个月（独立 fixture month_options_long）——
-    /// 月份半屏放不下：最后一项起初不在屏内，在半屏里真拖动到完整在屏内、命中 ≥ 44，真点选中 → 第一页请求只发一次且按 paid_month=2025-09、半屏关。
+    /// AX3 长月份菜单：末项在菜单视口外，须真实滚动后点中。原测试名保留以兼容现有测试计划。
     func testMonthSheetAtAX3ScrollsToLastMonthAndSelects() throws {
         let app = try launchOrders(
             list: ["self": listPage("month_options_long"), "share": listPage("list_share"),
                    "cursor:visual-next-2": listPage("list_self_empty")], expect: "A",
-            extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityExtraLarge"]
+            extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"]
         )
-        try selectLastOption(app, filter: "month", last: "2025-09", query: "paid_month=2025-09", mustScroll: true)
+        try selectLastOption(app, filter: .month, last: "2025-09", title: "2025 年 9 月",
+                             query: "paid_month=2025-09")
     }
 
-    /// v3（评审 r1 S2-3）：AX3 下平台半屏最后一项（拼多多）——平台选项固定 4 项，竖屏手机放得下（放不下的滚动由进程内
-    /// `testPlatformSheetOnShortWindowScrollsToLast` 用矮窗口证明）；需要时拖到屏内，真点选中 → 第一页请求只发一次且按 platform=pdd、半屏关。
+    /// 平台四项在竖屏通常能放下。末项仍必须完整可点，且用读屏名和请求参数确认命中的是拼多多。
     func testPlatformSheetAtAX3LastOptionSelects() throws {
         let app = try launchOrders(
             list: list(), expect: "A",
-            extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityExtraLarge"]
+            extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"]
         )
-        try selectLastOption(app, filter: "platform", last: "pdd", query: "platform=pdd", mustScroll: false)
+        try selectLastOption(app, filter: .platform, last: "pdd", title: "拼多多",
+                             query: "platform=pdd")
     }
 
-    /// 打开半屏，必要时在半屏区域里真拖动（坐标拖动，不依赖会滚出屏的元素）直到最后一项完整在屏内，再真点。
-    /// 请求断言只看第一页（不带 cursor）：选中后生产执行器自动翻页属正常行为；上一用例留下的恢复条件（如分组）不影响判断。
-    private func selectLastOption(_ app: XCUIApplication, filter: String, last id: String, query: String,
-                                  mustScroll: Bool) throws {
+    private func selectLastOption(_ app: XCUIApplication, filter: OrderFilterMenu, last id: String, title: String,
+                                  query: String) throws {
         try requireLog(app)
         restoreDefaultsAtTeardown(app)
-        node(app, "orders.filter.\(filter)").tap()
-        XCTAssertTrue(node(app, "orders.option.all").waitForExistence(timeout: 5), "半屏打开")
-        let last = node(app, "orders.option.\(id)")
-        let screen = app.windows.firstMatch.frame
-        func onScreen() -> Bool {
-            last.exists && last.frame.minY >= screen.minY && last.frame.maxY <= screen.maxY
-        }
-        if mustScroll {
-            XCTAssertFalse(onScreen(), "前提：AX3 下放不下，最后一项起初不完整在屏内")
-        }
-        for _ in 0..<10 where !onScreen() {
-            let start = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
-            start.press(forDuration: 0.05, thenDragTo: app.windows.firstMatch
-                .coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)))
-            Thread.sleep(forTimeInterval: 0.4)
-        }
-        XCTAssertTrue(onScreen(), "最后一项完整在屏内：\(last.frame)")
-        XCTAssertGreaterThanOrEqual(last.frame.height, 43.5, "命中 ≥ 44")
-        let before = log(app).count
-        last.tap()
-        waitLog(app, beyond: before)
-        let firstPages = Array(log(app).dropFirst(before))
-            .filter { $0.hasPrefix("request:") && !$0.contains("cursor=") }
+        let button = filter.trigger(app)
+        XCTAssertTrue(button.exists && button.isHittable, "筛选按钮可直接命中")
+        XCTAssertEqual(button.label, filter.allTitle, "初始筛选读屏名")
+        XCTAssertGreaterThanOrEqual(button.frame.height, 43.5, "筛选入口高 ≥ 44 pt")
+        XCTAssertGreaterThanOrEqual(button.frame.width, 43.5, "筛选入口宽 ≥ 44 pt")
+        // 系统菜单可能暂时隐藏底层 debug.order.log。打开前留基线，统计整个操作期间的请求。
+        let before = log(app)
+        button.tap()
+        try filter.select(app, id: id, title: title, mustScroll: filter == .month)
+        assertOnePage(app, since: before, parameters: [query])
+    }
+
+    private func assertOnePage(_ app: XCUIApplication, since before: [String], parameters: [String]) {
+        XCTAssertFalse(before.isEmpty, "读取了首次列表请求")
+        waitLog(app, beyond: before.count)
+        // 菜单动画和假服务第一帧完成后继续观察，纳入重复提交。生产自动加载的 cursor 页不计作第一页。
+        Thread.sleep(forTimeInterval: 0.8)
+        let after = log(app)
+        XCTAssertTrue(after.starts(with: before), "请求记录连续")
+        let firstPages = after.dropFirst(before.count).filter { $0.hasPrefix("request:") && !$0.contains("cursor=") }
         XCTAssertEqual(firstPages.count, 1, "选中只发一次第一页请求：\(firstPages)")
-        XCTAssertTrue(firstPages.first?.contains(query) == true, "按所选值请求：\(firstPages)")
-        XCTAssertFalse(node(app, "orders.option.all").waitForExistence(timeout: 2), "选中后半屏关闭")
+        guard let request = firstPages.first else { return }
+        XCTAssertTrue(request.hasPrefix("request:GET /v1/orders?"), "准确命中订单列表：\(request)")
+        let query = request.split(separator: "?").last?.split(separator: "&").map(String.init) ?? []
+        for parameter in parameters {
+            let key = String(parameter.prefix { $0 != "=" }) + "="
+            XCTAssertEqual(query.filter { $0.hasPrefix(key) }, [parameter], "按所选值请求：\(request)")
+        }
     }
 
     // MARK: - v4：不把筛选留进恢复记录
@@ -245,7 +249,7 @@ final class OrderListVisualUITests: XCTestCase, OrderVisualUITest {
     private func restoreDefaultsAtTeardown(_ app: XCUIApplication, maskLabel: String? = nil) {
         addTeardownBlock { @MainActor in
             guard app.state == .runningForeground else { return }
-            // 半屏若还开着（用例中途失败），先选「全部」关掉它
+            // 菜单若还开着（用例中途失败），先选「全部」关掉它
             let open = app.descendants(matching: .any)["orders.option.all"].firstMatch
             if open.exists {
                 open.tap()

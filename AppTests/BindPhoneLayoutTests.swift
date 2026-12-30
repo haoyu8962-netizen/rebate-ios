@@ -70,7 +70,8 @@ final class BindPhoneLayoutTests: MeTestCase {
     }
 
     /// 短信登录页按档挂好：手机号经系统输入框打进去（页面自己持有 model），再收起键盘。
-    private func mountLogin(_ fixture: MeAppFixture, _ tier: BindPhoneLayoutCanvas.Tier) async throws
+    private func mountLogin(_ fixture: MeAppFixture, _ tier: BindPhoneLayoutCanvas.Tier,
+                            inputText: String = BindPhoneLayoutTests.phone) async throws
         -> BindPhoneLayoutCanvas {
         let page = LoginView(config: fixture.login.pageConfig(restricted: false))
         let canvas = BindPhoneLayoutCanvas(AnyView(page), tier: tier)
@@ -81,11 +82,20 @@ final class BindPhoneLayoutTests: MeTestCase {
             return canvas
         }
         _ = typing.becomeFirstResponder()
-        typing.insertText(Self.phone)
+        typing.insertText(inputText)
         await canvas.pump()
         canvas.window.endEditing(true)
         await canvas.pump()
         return canvas
+    }
+
+    func testAutofilledPhoneShowsOnlyLocalDigits() async throws {
+        let fixture = make(account: nil)
+        let canvas = try await mountLogin(fixture, BindPhoneLayoutCanvas.tiers[2], inputText: "+86 138-0000-5678")
+        defer { canvas.close() }
+        try assertSingleLine(canvas, page: "短信登录页")
+        let field = try XCTUnwrap(canvas.phoneInputs().first)
+        XCTAssertFalse(field.accessibilityLabel?.contains("+86") == true)
     }
 
     // MARK: - ① ② 手机号一行
@@ -163,14 +173,25 @@ final class BindPhoneLayoutTests: MeTestCase {
         }
     }
 
-    /// ③ 短信登录页同一判据（kick 第 6 条：两页都要确认顶栏下不透字）。
+    /// ③ 短信登录页（UI-r4 改为模态，只留独立关闭键，负责人截图去掉旧顶栏的设置与灰线）。目的不变：滚上去的字不从顶部透出，
+    /// Logo 与标题不被挡。原「页边要有分界」在这里反过来判无横线、无空横栏，透字改为滚到位后直接量像素。
     func testLoginTopBarIsDelimitedFromContent() async throws {
-        let fixture = make(account: nil)
-        for tier in [BindPhoneLayoutCanvas.tiers[0], BindPhoneLayoutCanvas.tiers[1]] {
-            let canvas = try await mountLogin(fixture, tier)
+        try A11yTree.enable(self)
+        var titleHeights: [CGFloat] = []
+        for tier in LoginTopAreaCanvas.tiers {
+            let fixture = make(account: nil)
+            XCTAssertEqual(fixture.router.open(RouteRequest(route: RoutePolicy.login, from: .inApp)).kind, .open)
+            let login = try XCTUnwrap(fixture.router.path.last)
+            let canvas = try LoginTopAreaCanvas(fixture, login: login, size: tier.size)
             defer { canvas.close() }
-            try await assertTopBarDelimited(canvas, page: "短信登录页")
+            await canvas.pump()
+            try titleHeights.append(canvas.frame("login.title").height)
+            let judge = LoginTopAreaJudge(canvas: canvas, tier: tier)
+            try judge.checkFirstScreen()
+            try await judge.checkScrolled(router: fixture.router)
         }
+        XCTAssertEqual(titleHeights, titleHeights.sorted(), "前提：字号档位真的生效 \(titleHeights)")
+        XCTAssertGreaterThan(try XCTUnwrap(titleHeights.last), try XCTUnwrap(titleHeights.first))
     }
 
     private func assertTopBarDelimited(_ canvas: BindPhoneLayoutCanvas, page: String,

@@ -2,6 +2,13 @@ import Foundation
 import Generated
 import Session
 
+extension PreparedRequest {
+    init(operation: ApiOperation, url: URL, headers: [String: String], body: Data?) {
+        self.init(method: operation.method, url: url, headers: headers, body: body,
+                  distinguishOffline: operation.operationId == "mergeAccount")
+    }
+}
+
 /// 公共头 → 签名（03 §4.2 中间件前两步）：每次实际发送前重新组装。
 extension ApiClient {
     /// 发往 stream 入口的契约路径前缀（D10-598 ①）。
@@ -71,7 +78,7 @@ extension ApiClient {
             headers.merge(signatureHeaders(secret, operation.method, url, body)) { _, new in new }
         }
         return .ready(Ready(
-            request: PreparedRequest(method: operation.method, url: url, headers: headers, body: body),
+            request: PreparedRequest(operation: operation, url: url, headers: headers, body: body),
             idempotencyKey: key,
             accessToken: accessToken,
             account: live?.account.flatMap { $0.isEmpty ? nil : $0 },

@@ -103,7 +103,8 @@ public enum ClipboardClassifier {
         if context.prompted.contains(where: { $0.hash == hash && withinWindow(nowMs - $0.atMs) }) {
             return none(reasonPromptedRecently, hash)
         }
-        let links = productLinks(text, shareDomains: context.shareDomains)
+        // 自动识别仍沿用既有的链接触发条件，手动查询可在本机单独提取口令。
+        let links = ClipboardText.links(text).filter { !inviteLanding($0, shareDomains: context.shareDomains) }
         let productReason = productRejection(text, links: links, rules: rules)
         if productReason == nil {
             return ClipboardClassification(
@@ -135,9 +136,9 @@ public enum ClipboardClassifier {
         elapsed >= 0 && elapsed < promptWindowMs
     }
 
-    /// 文本里的商品链接（去掉邀请落地页，A02、A-R3-01）。
+    /// 主动查询的商品链接与口令（去掉邀请落地页，A02、A-R3-01）。
     public static func productLinks(_ text: String, shareDomains: [String]) -> [String] {
-        ClipboardText.links(text).filter { !inviteLanding($0, shareDomains: shareDomains) }
+        ClipboardText.productCandidates(text).map(\.value).filter { !inviteLanding($0, shareDomains: shareDomains) }
     }
 
     /// 商品候选的拒绝原因；nil = 是商品候选（自动识别与手动粘贴同一套，共性第 13、22 条）。

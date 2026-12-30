@@ -82,6 +82,12 @@ public struct PlatformIcon: View {
         PlatformIconCatalog.image(for: platformCode) != nil
     }
 
+    /// 系统菜单从 Label 中提取原生图片。装饰图标的隐藏属性不能传给整条菜单项。
+    @MainActor
+    public static func menuImage(for platformCode: String) -> Image? {
+        PlatformIconCatalog.image(for: platformCode).map { Image(uiImage: $0).renderingMode(.original) }
+    }
+
     public var body: some View {
         if let image = PlatformIconCatalog.image(for: platformCode) {
             Image(uiImage: image)

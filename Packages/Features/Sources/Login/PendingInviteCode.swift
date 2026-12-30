@@ -31,8 +31,9 @@ public final class PendingInviteCode: ObservableObject {
         code
     }
 
-    /// 登录页小字行的【移除】：丢弃。
-    public func remove() {
+    /// 触摸开始后，请求可能已取走这一行的码。此时只取消放回，不能影响其后确认的其他码。
+    public func remove(matching expected: String? = nil) {
+        guard expected == nil || expected == (code ?? submitted) else { return }
         code = nil
         submitted = nil
     }

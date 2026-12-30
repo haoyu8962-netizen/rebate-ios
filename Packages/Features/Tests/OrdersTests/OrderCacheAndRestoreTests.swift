@@ -18,7 +18,7 @@ final class OrderCacheAndRestoreTests: XCTestCase {
 
     private func detail(_ id: String) -> OrderDetail {
         OrderDetail(summary: summary(id), productKey: nil, reasonAction: [], timeline: [], expectedCreditPeriod: nil,
-                    creditOverdue: false, appealPending: false, isPriceCompare: nil)
+                    creditOverdue: false, appealPending: false)
     }
 
     // MARK: - 缓存

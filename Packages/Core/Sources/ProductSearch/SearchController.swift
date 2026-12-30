@@ -18,6 +18,9 @@ public enum SearchPhase: String, Sendable {
 /// 搜索页的状态（执行器每次变化都整体发布）。
 public struct SearchSnapshot {
     public var keyword = ""
+    /// 搜相似只在本页过滤，查询接口和可恢复的关键词均不携带商品标识。
+    var excludedProductKeys: Set<String> = []
+    var exclusionGeneration: UInt64?
     public var platform: String?
     public var tabs: [String] = []
     public var sort = "relevance"
@@ -92,6 +95,8 @@ public final class SearchController: ObservableObject {
     @Published public internal(set) var snapshot = SearchSnapshot()
 
     let api: SearchApi
+    let productUpdates: ProductSessionUpdates?
+    private var updateSubscription: AnyCancellable?
     let config: SearchConfigSource?
     let staticLayers: (() -> [String: Any])?
     var session = SearchSession()
@@ -118,13 +123,18 @@ public final class SearchController: ObservableObject {
     public init(
         api: SearchApi,
         config: SearchConfigSource?,
+        productUpdates: ProductSessionUpdates? = nil,
         layers: (() -> [String: Any])? = nil,
         clock: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
     ) {
         self.api = api
+        self.productUpdates = productUpdates
         self.config = config
         staticLayers = layers
         block = RetryBlock(clock: clock)
+        updateSubscription = productUpdates?.changed.sink { [weak self] key in
+            self?.applySessionChange(key)
+        }
     }
 
     public var blocked: Bool {
@@ -138,8 +148,12 @@ public final class SearchController: ObservableObject {
 
     /// 页面打开：按路由参数 q、platform（routes.json Search）。有 q 时直接搜。只在第一次生效。
     /// 没有可搜索的平台时立即进入「无可搜索平台」（共性 26），不必等用户点搜索。
-    public func open(query: String?, platform: String?) {
+    public func open(query: String?, platform: String?, excludingProductKey: String? = nil) {
         guard observation == nil, !left else { return }
+        snapshot.exclusionGeneration = productUpdates?.generation
+        if let excludingProductKey, !excludingProductKey.isEmpty {
+            snapshot.excludedProductKeys.insert(excludingProductKey)
+        }
         refreshTabs(wanted: platform)
         observeConfig()
         if let query, !SearchQuery.normalizeKeyword(query).isEmpty {
@@ -193,34 +207,26 @@ public final class SearchController: ObservableObject {
         }
     }
 
-    /// 输入框【搜索】：关键词不合法（空、超长）、限流中返回 false，不发请求。
-    @discardableResult
-    public func submit(_ keyword: String) -> Bool {
-        guard !block.active, !left else { return false }
-        userAction()
-        let normalized = SearchQuery.normalizeKeyword(keyword)
-        refreshTabs(wanted: snapshot.platform)
-        let previous = snapshot.keyword
-        snapshot.keyword = normalized
-        guard run(auto: false) else {
-            snapshot.keyword = previous
-            publish()
-            return false
-        }
-        snapshot.notice = nil
-        publish()
-        return true
-    }
-
     /// 换 Tab；限流中、Tab 不可用、已选中时返回 false。
     @discardableResult
-    public func selectTab(_ platform: String) -> Bool {
+    public func selectTab(_ platform: String, resettingFilters: Bool = false) -> Bool {
         guard !block.active, snapshot.tabs.contains(platform), platform != snapshot.platform else { return false }
         userAction()
         snapshot.platform = platform
+        if resettingFilters {
+            Self.resetFilters(&snapshot)
+        }
         snapshot.notice = nil
         rerun()
         return true
+    }
+
+    /// 换词、换平台只发一次新请求。翻页、重试和服务端回落仍保留条件。
+    static func resetFilters(_ snapshot: inout SearchSnapshot) {
+        snapshot.sort = SearchConditions().sort
+        snapshot.hasCoupon = false
+        snapshot.priceMinFen = nil
+        snapshot.priceMaxFen = nil
     }
 
     @discardableResult
@@ -296,6 +302,7 @@ public final class SearchController: ObservableObject {
     /// 页面真正出栈（Router 的导航栈里已没有这一页）：作废当前请求并取消传输；之后迟到的响应一律丢弃。
     public func leave() {
         left = true
+        updateSubscription = nil
         restoreTarget = nil
         session.leave()
         requests.cancelAll()
@@ -310,14 +317,22 @@ public final class SearchController: ObservableObject {
     public func updateItem(productKey: String, _ transform: ([String: Any]) -> [String: Any]) {
         guard !left, !productKey.isEmpty else { return }
         var changed = false
+        var previous: [String: Any]?
+        var updated: [String: Any]?
         func patch(_ items: inout [[String: Any]]) {
             for index in items.indices where items[index]["product_key"] as? String == productKey {
-                items[index] = transform(items[index])
+                previous = items[index]
+                let incoming = transform(items[index])
+                items[index] = productUpdates?.resolvePurchase(incoming, current: items[index]) ?? incoming
+                updated = items[index]
                 changed = true
             }
         }
         patch(&snapshot.items)
         patch(&snapshot.fallbackItems)
+        if let previous, let updated {
+            productUpdates?.rememberPurchase(productKey, before: previous, after: updated)
+        }
         if changed {
             publish()
         }

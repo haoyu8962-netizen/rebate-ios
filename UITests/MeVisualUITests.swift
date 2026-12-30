@@ -54,20 +54,36 @@ final class MeVisualUITests: XCTestCase, MeVisualUITest {
         }
         let app = try launchMe()
         app.buttons["提现"].firstMatch.tap()
-        let log = waitMeLog(app, "route:Wallet")
-        XCTAssertEqual(log.filter { $0 == "route:Wallet" }.count, 1, "【提现】恰好一次 → Wallet：\(log)")
-        XCTAssertFalse(log.contains("route:Withdraw"), "不直接开 Withdraw（G-M05）")
+        // test-change（R4）：【提现】单独去 Withdraw；me_member 已实名，不得误入 RealName
+        let log = waitMeLog(app, "route:Withdraw")
+        XCTAssertEqual(log.filter { $0 == "route:Withdraw" }.count, 1, "【提现】恰好一次 → Withdraw：\(log)")
+        XCTAssertFalse(log.contains("route:Wallet") || log.contains("route:RealName"), "不绕钱包、不误入实名：\(log)")
         app.terminate()
         let guest = try launchMe(nil)
         node(guest, "me.login").tap()
         XCTAssertEqual(waitMeLog(guest, "route:Login").filter { $0 == "route:Login" }.count, 1, "【登录 / 注册】")
     }
 
-    /// 联系客服仍走统一客服出口（出半屏，G-M15 不在本任务）：真点一次，半屏一个。
+    /// R4：明确冻结时真点【提现】留在本页，轻提示恰一次；「钱包 ›」不受影响。
+    func testFrozenWithdrawStaysAndWalletStillOpens() throws {
+        let app = try launchMe("me_frozen")
+        try requireMeLog(app)
+        let toast = "toast:提现已暂停，如有疑问请联系客服"
+        app.buttons["提现"].firstMatch.tap()
+        let log = waitMeLog(app, toast)
+        XCTAssertEqual(log.filter { $0 == toast }.count, 1, "轻提示恰一次：\(log)")
+        XCTAssertFalse(log.contains { $0.hasPrefix("route:") && $0 != "route:Me" }, "留在「我的」：\(log)")
+        reveal(app, "me.wallet").tap()
+        XCTAssertEqual(waitMeLog(app, "route:Wallet").filter { $0 == "route:Wallet" }.count, 1, "「钱包 ›」照常")
+    }
+
+    /// 联系客服走统一客服出口：真点一次直接尝试打开；假服务让它拉不起，出打不开半屏（成功会离开 App，由 AppTests 覆盖）。
     func testCustomerServiceCellOpensSheet() throws {
-        let app = try launchMe()
+        let app = try launchMe(fake: "cs_open=fail")
         reveal(app, "me.grid.cs").tap()
         XCTAssertTrue(node(app, "cs.title").waitForExistence(timeout: 8), "没有出客服半屏")
+        XCTAssertTrue(node(app, "cs.retry").exists, "拉不起直接是打不开半屏")
+        XCTAssertFalse(node(app, "cs.openWechat").exists, "没有打开前的确认半屏")
     }
 
     /// 命中区：复制、眼睛四条边内 1pt 真点各生效一次，且 ≥ 44、邻近目标不被触发（brief §4.3「含实际点击落点」）。

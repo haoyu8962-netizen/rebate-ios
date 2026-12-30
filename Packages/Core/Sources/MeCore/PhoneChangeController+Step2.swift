@@ -9,21 +9,30 @@ extension PhoneChangeController {
     /// 新号输入（提交中不改）。号码一变就按共享截止时间显示这个号码的倒计时。
     public func newPhone(_ text: String, version: Int) {
         guard accepts(version), state.step == .step2, !state.submitting else { return }
+        guard text != state.newPhone else { return }
+        let previous = MePhone.normalize(state.newPhone)
         state.newPhone = text
-        state.phoneError = nil
-        syncNewCountdown()
+        if let previous, previous == MePhone.normalize(text) {
+            // 同一号码的另一种写法仍保留原输入，提交时只去首尾空白（G33）。
+            state.phoneError = nil
+            syncNewCountdown()
+        } else {
+            resetStep2()
+        }
     }
 
     /// 验证码输入（只留数字，最多 6 位）。
     public func newCode(_ text: String, version: Int) {
         guard accepts(version), state.step == .step2, !state.submitting else { return }
+        guard !state.newSending else { return }
         state.newCode = String(text.filter { $0.isASCII && $0.isNumber }.prefix(StepUpUiState.codeLength))
         state.codeError = nil
     }
 
     /// 第 2 步【获取验证码】（purpose = bind）。号码不合法本地给 20001 同一句、不发（同 BindPhone 页）。
     public func requestNewCode(version: Int) {
-        guard accepts(version), state.step == .step2, !state.newSending, !state.submitting else { return }
+        guard accepts(version), state.step == .step2, !state.newSending, !state.submitting,
+              state.dialog == nil, !panel.showing else { return }
         guard let phone = MePhone.normalize(state.newPhone) else {
             state.phoneError = notice("error.20001.phone_invalid")
             return
@@ -36,19 +45,31 @@ extension PhoneChangeController {
         state.notice = nil
         let gen = formGen
         bind.sendCode(owner, phone: phone) { [weak self] result in
-            self?.newSmsArrived(result, gen: gen)
+            self?.newSmsArrived(result, phone: phone, gen: gen)
         }
     }
 
     /// 共享倒计时已在服务里按固定身份结算；页面只在同一实例、同一表单世代时更新（共性第 28、35 条：迟到的发码只结算倒计时）。
-    private func newSmsArrived(_ result: PhoneBindSms, gen: Int) {
-        guard alive, gen == formGen, state.step == .step2 else { return }
+    private func newSmsArrived(_ result: PhoneBindSms, phone: String, gen: Int) {
+        guard alive, state.step == .step2, MePhone.normalize(state.newPhone) == phone else { return }
+        guard gen == formGen else {
+            // A → B → A 只恢复 A 已结算的冷却。当前表单的输入、发码状态和播报都归当前表单。
+            syncNewCountdown()
+            return
+        }
         state.newSending = false
-        syncNewCountdown()
+        applyNewSms(result)
+        if alive, state.step == .step2 {
+            syncNewCountdown()
+        }
+    }
+
+    private func applyNewSms(_ result: PhoneBindSms) {
         switch result {
         case .sent:
-            state.newCodeSent = true
-            state.announce = notice("phone_change.new_sent", assertive: false)
+            newCodeIssued(unknown: nil)
+        case let .deliveryUnknown(trace6):
+            newCodeIssued(unknown: deliveryUnknown(trace6.isEmpty ? nil : trace6))
         case .rateLimited:
             state.notice = notice(MeCodes.rateKey)
         case let .field(textKey):
@@ -68,6 +89,16 @@ extension PhoneChangeController {
         case .silent:
             break
         }
+    }
+
+    /// 新一轮验证码替代旧码。沿用原手机与二次验证凭据，旧输入框回调不能拼接到新码。
+    private func newCodeIssued(unknown: MeNotice?) {
+        formGen += 1
+        state.newCode = ""
+        state.codeError = nil
+        state.newCodeSent = unknown == nil
+        state.notice = unknown
+        state.announce = unknown ?? notice("phone_change.new_sent", assertive: false)
     }
 
     /// 按此刻的新号读共享截止时间、起页面倒计时。
@@ -96,6 +127,7 @@ extension PhoneChangeController {
     /// 第 2 步全部瞬时状态重置（返回第 1 步、进第 2 步；新号保留）。
     func resetStep2() {
         formGen += 1
+        submittedFromCodeField = false
         newTicker?.cancel()
         newTicker = nil
         state.newCode = ""
@@ -113,13 +145,24 @@ extension PhoneChangeController {
 
     /// 【提交】：每次点击新键；体 {phone: 去首尾空白的原文, code}；摘要 {phone: 本机脱敏}（号码规整不了时不放号码）。
     public func submit(version: Int) {
+        submit(version: version, fromCodeField: false)
+    }
+
+    /// 界面输满及用户主动重试都走原提交路径，仅标明输错后是否清空。
+    public func submitEnteredCode(version: Int) {
+        guard submitEnabled, !state.newSending, MePhone.normalize(state.newPhone) != nil else { return }
+        submit(version: version, fromCodeField: true)
+    }
+
+    private func submit(version: Int, fromCodeField: Bool) {
         guard accepts(version), state.step == .step2, state.pending == nil, !state.submitting, !panel.showing,
-              state.newCode.count == StepUpUiState.codeLength, !trimmedPhone.isEmpty
+              !state.newSending, state.newCode.count == StepUpUiState.codeLength, !trimmedPhone.isEmpty
         else { return }
         guard !bind.writeGated(owner) else {
             state.notice = notice(MeCodes.rateKey)
             return
         }
+        submittedFromCodeField = fromCodeField
         let phone = trimmedPhone
         let masked = MePhone.normalize(phone).map(MePhone.masked)
         let summary: [String: String] = masked.map { ["phone": $0] } ?? [:]

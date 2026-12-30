@@ -172,6 +172,7 @@ public struct PhoneBindSettled: Equatable, Sendable {
 /// 第 2 步 bind 发码的结果（同 Login BindSmsResult）。
 public enum PhoneBindSms: Equatable, Sendable {
     case sent, rateLimited, silent
+    case deliveryUnknown(trace6: String)
     case field(textKey: String)
     case risk(titleKey: String)
     case navigate(route: String)

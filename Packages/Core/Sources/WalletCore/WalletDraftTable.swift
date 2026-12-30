@@ -9,6 +9,7 @@ extension WalletDraftTexts {
         "wallet.withdrawable": "可提现余额",
         "wallet.records": "提现记录",
         "wallet.withdraw": "提现",
+        "wallet.pending.view": "查看申请",
         "wallet.frozen": "冻结中",
         "wallet.withdrawn": "已提现",
         "wallet.estimated": "预估收益",

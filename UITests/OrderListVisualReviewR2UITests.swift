@@ -2,9 +2,9 @@ import Vision
 import XCTest
 
 /// APP-08v-a 测试 v5（D10-362 ②）：真实 App + 本机假服务 DebugFakeOrders（通用样例：自购 15 单、每页 5 单）。
-/// 1. 参数化（查询范围 / 断网缓存 / 翻页失败三种列表尾）：系统字号 AX3、月份 14 个（history=2025-09-01，半屏放不下、走滚动分支），
+/// 1. 参数化（查询范围 / 断网缓存 / 翻页失败三种列表尾）：系统字号 AX3、月份 14 个（history=2025-09-01，长菜单在视口内按需滚动），
 ///    列表先滚到底让列表尾出现、再停到中部，然后真点【月份】——事件循环必须及时空闲（点击本身 < 15 秒；卡死时 XCTest 要等 60 秒空闲超时），
-///    半屏可操作：在半屏里拖到最后一个月、真点选中、半屏关闭、筛选显示所选月份。另核 D10-362 ① 的结构要求：列表停在中部时，
+///    系统菜单可操作：必要时拖到最后一个月、真点选中、菜单关闭、筛选显示所选月份。另核 D10-362 ① 的结构要求：列表停在中部时，
 ///    列表尾不在可视区却已在读屏树里——常驻在惰性列表之外（放回惰性列表时，远在视口下方的页脚不会被建出来）。
 /// 2. 新用户首单前空态（无订单 + 一张待跟单卡）：默认字号下页面一打开、不滚动，【去首页逛逛】整块在 Tab 栏之上、可点，真点回首页。
 ///    390 宽默认字号 / 320 宽 AX3 两种尺寸的首屏几何在 AppTests `OrderListVisualReviewR2Tests`（模拟器宽度固定，这里是 402 宽真点）。
@@ -22,7 +22,7 @@ final class OrderListVisualReviewR2UITests: XCTestCase, TradeUITest {
         case pageError
     }
 
-    private let ax3 = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityExtraLarge"]
+    private let ax3 = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"]
     private let firstCard = "order.card.ord-3741234567890123456"
 
     override func setUp() async throws {
@@ -89,15 +89,25 @@ final class OrderListVisualReviewR2UITests: XCTestCase, TradeUITest {
             app.swipeUp()
         }
         XCTAssertTrue(tailElement.exists && tailElement.isHittable, "前提：\(tail) 列表尾 \(tailID) 已出现")
-        // 停在中部：从底部小步往回拖，直到【月份】可点为止（控件区在惰性列表里，滚出视口就不存在），并且它上方的子 Tab 已滚出视口
-        // （不在顶；第 4 批新稿搜索框默认收起，原「搜索框已滚出」改用紧挨筛选行上方的子 Tab 判）、列表尾不可见（不在底）。小步拖动、慢速，不甩动。
+        // 停在中部：从底部往回拖，接近筛选时再缩短步长，直到【月份】可点为止（控件区在惰性列表里，滚出视口就不存在），并且它上方的子 Tab 已滚出视口
+        // （不在顶；第 4 批新稿搜索框默认收起，原「搜索框已滚出」改用紧挨筛选行上方的子 Tab 判）、列表尾不可见（不在底）。慢速拖动，不甩动。
         let month = element(app, "orders.filter.month")
         // 子 Tab 已换系统分段：先按段标识找，没有就按分段控件 orders.tabs + 段名找（此刻可能已滚出、不等待；元素查询是惰性的）
         let tabs = SegmentedTab.orderScope(app, "self", timeout: 0)
-        for _ in 0..<40 where !(month.exists && month.isHittable) {
-            drag(app, from: 0.45, to: 0.55)
+        let first = element(app, firstCard)
+        for _ in 0..<40 {
+            if month.exists, month.isHittable {
+                break
+            }
+            // AX3 下十五张卡远超四个屏高。首卡露出前每次慢拖约 1/3 屏，接近顶部改回小步，避免拉到刷新。
+            if first.exists, first.isHittable {
+                drag(app, from: 0.45, to: 0.55)
+            } else {
+                drag(app, from: 0.33, to: 0.68)
+            }
         }
-        for _ in 0..<10 where tabs.exists && tabs.isHittable {
+        for _ in 0..<10 {
+            guard tabs.exists, tabs.isHittable else { break }
             drag(app, from: 0.55, to: 0.5)
         }
         XCTAssertTrue(month.exists && month.isHittable, "前提：【月份】在视口内可点")
@@ -110,25 +120,7 @@ final class OrderListVisualReviewR2UITests: XCTestCase, TradeUITest {
         month.tap()
         let elapsed = Date().timeIntervalSince(began)
         XCTAssertLessThan(elapsed, 15, "\(tail)：点【月份】后事件循环没有及时空闲（\(Int(elapsed)) 秒；卡死时 XCTest 要等 60 秒）")
-        let all = element(app, "orders.option.all")
-        XCTAssertTrue(all.waitForExistence(timeout: 5), "\(tail)：月份半屏打开")
-
-        let last = element(app, "orders.option.2025-09")
-        let screen = app.windows.firstMatch.frame
-        func onScreen() -> Bool {
-            last.exists && last.frame.minY >= screen.minY && last.frame.maxY <= screen.maxY
-        }
-        for _ in 0..<10 where !onScreen() {
-            app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
-                .press(forDuration: 0.05, thenDragTo: app.windows.firstMatch
-                    .coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)))
-            Thread.sleep(forTimeInterval: 0.4)
-        }
-        XCTAssertTrue(onScreen(), "\(tail)：半屏可操作，能拖到最后一个月")
-        last.tap()
-        XCTAssertTrue(all.waitForNonExistence(timeout: 5), "\(tail)：选中后半屏关闭")
-        XCTAssertTrue(month.label.contains("2025") || (month.value as? String)?.contains("2025") == true,
-                      "\(tail)：筛选显示所选月份（\(month.label)）")
+        try OrderFilterMenu.month.select(app, id: "2025-09", title: "2025 年 9 月")
         XCTAssertTrue(tailBuilt, "\(tail)：列表停在中部时列表尾 \(tailID) 不在读屏树里——它仍在惰性列表里按需建（D10-362 ①）")
         app.terminate()
     }

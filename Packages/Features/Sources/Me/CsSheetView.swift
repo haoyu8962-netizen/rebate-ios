@@ -40,7 +40,7 @@ public struct CsSheetView: View {
     /// 关闭与「去帮助中心」的命中边长：系统半屏（iOS 26）把内容缩到约 0.96，46 在屏上约 44。多出的 2 用负外边距收回，视觉位置不变。
     private static let hitSize = CouliHitTarget.minimum + CouliSpacing.s1 / 2
 
-    /// 打不开、只有帮助是警告样式（G-P06），未装微信、HANDOFF 是中性样式。
+    /// 打不开、只有帮助是警告样式（G-P06），未装微信是中性样式。
     private var warns: Bool {
         sheet.decision.sheetRaw == CsEntryDecision.openFailed || sheet.decision.sheetRaw == CsEntryDecision.helpOnly
     }
@@ -51,7 +51,6 @@ public struct CsSheetView: View {
 
     private var bodyKey: String {
         switch sheet.decision.sheetRaw {
-        case CsEntryDecision.handoff: "cs.handoff.desc"
         case CsEntryDecision.openFailed: "cs.open_failed.desc"
         case CsEntryDecision.wechatMissing: "cs.wechat_unavailable"
         default: "cs.help_only.desc"
@@ -70,6 +69,15 @@ public struct CsSheetView: View {
                         .accessibilityIdentifier("cs.body")
                         .frame(maxWidth: .infinity)
                     safetyBar
+                    if entry.toast?.key == CustomerServiceEntry.copyFailed, let link = sheet.decision.copyText {
+                        MeText(texts.text("cs.copy_link.manual"), style: .footnote, probe: "cs.manual.text")
+                            .foregroundColor(CouliColor.textSecondary)
+                        MeText(link, style: .footnote, probe: "cs.link.text")
+                            .foregroundColor(CouliColor.textPrimary)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityIdentifier("cs.link")
+                    }
                 }
                 .padding(.top, CouliSpacing.s3)
                 .padding(.bottom, CouliSpacing.s4)
@@ -149,11 +157,6 @@ public struct CsSheetView: View {
     @ViewBuilder
     private func button(_ raw: String, _ actions: CsActions) -> some View {
         switch raw {
-        case CsEntryDecision.openWechat:
-            let title = texts.text("cs.open_wechat")
-            CouliButton(title, fillsWidth: true, action: actions.openWechat)
-                .couliProbe("cs.openWechat.button", role: "button", text: title)
-                .accessibilityIdentifier("cs.openWechat")
         case CsEntryDecision.retry:
             let title = texts.text("cs.retry")
             CouliButton(title, fillsWidth: true, action: actions.openWechat)
@@ -174,7 +177,7 @@ public struct CsSheetView: View {
     /// 【去帮助中心】：打不开时是居中文字链接（G-P06 ④，14、链接色、命中约 46、屏上约 44、下划线同令牌说明），其余半屏是按钮；回调与标识都不变。
     @ViewBuilder
     private func helpControl(_ actions: CsActions) -> some View {
-        let title = texts.text(sheet.decision.sheetRaw == CsEntryDecision.handoff ? "cs.handoff.go_help" : "cs.go_help")
+        let title = texts.text("cs.go_help")
         if sheet.decision.sheetRaw == CsEntryDecision.openFailed {
             Button(action: actions.goHelp) {
                 MeText(title, style: .footnote, probe: "cs.help.link")

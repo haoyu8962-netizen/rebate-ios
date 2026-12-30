@@ -2,7 +2,7 @@ import UIKit
 import XCTest
 
 /// 冒烟（APP-05a 验收 5.2）：Debug 包 + 本机假服务（`-CouliFakeLoginServer`，URLProtocol 桩，不连任何地址）。
-/// 游客点「订单」→ Login → 不勾协议点【获取验证码】→ 确认框 →【同意并继续】→ 发码 → 输入验证码 → 登录成功 → 回到
+/// 游客点「订单」→ Login → 不勾协议点【获取验证码】→ 确认框 →【同意并获取验证码】→ 发码 → 输入验证码 → 登录成功 → 回到
 /// OrderList（pending_action）→ 设置【退出登录】→ 游客，再点「订单」又要登录。顺带核对 A11yHitLogin 的命中区与
 /// A11yFocusLogin 的阅读顺序。设置环境变量 TEST_RUNNER_COULI_SHOT_DIR 时另把截图写到该目录，并跑设计稿比对的截图用例。
 @MainActor
@@ -51,8 +51,7 @@ final class LoginSmokeTests: XCTestCase {
     private func typeCode(_ app: XCUIApplication, _ code: String) {
         let field = app.textFields["login.code"]
         field.tap()
-        // 先清掉已输入的码（验证码错误时保留原输入）。
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6) + code)
+        field.typeText(code)
     }
 
     func testSmokeLoginResumesPendingAndLogout() {
@@ -68,13 +67,17 @@ final class LoginSmokeTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(confirmLink.frame.height - 8, 43.5)
         XCTAssertGreaterThanOrEqual(element(app, "login.confirm.privacy").frame.height - 8, 43.5)
         save(app, "LoginAgreeConfirm")
-        app.buttons["同意并继续"].tap()
+        app.buttons["同意并获取验证码"].tap()
         XCTAssertTrue(element(app, "login.codeTitle").waitForExistence(timeout: 10), "同意后没有发码进验证码步")
         XCTAssertTrue(element(app, "login.countdown").waitForExistence(timeout: 3), "发码后没有倒计时")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "进入验证码页应聚焦输入框")
         save(app, "LoginCode-empty")
-        typeCode(app, "482913")
-        save(app, "LoginCode-filled")
-        app.buttons["login.submit"].tap()
+        XCTAssertFalse(element(app, "login.agreeCheckbox").exists)
+        XCTAssertFalse(app.buttons["login.submit"].exists)
+        typeCode(app, "48291")
+        XCTAssertTrue(app.textFields["login.code"].exists)
+        save(app, "LoginCode-partial")
+        app.textFields["login.code"].typeText("3")
         // APP-08 起 OrderList 是真实的订单页（不再是占位页）：以订单页右上常驻的「未跟单？去找回」为准
         XCTAssertTrue(element(app, "orders.findEntry").waitForExistence(timeout: 10), "登录后没有回到原意图 OrderList")
         // 订单页在登录页下面早已存在：等登录页的关闭动画结束再断言（rule-gaps I23，负载高时关闭动画慢）
@@ -118,9 +121,9 @@ final class LoginSmokeTests: XCTestCase {
         }
         XCTAssertFalse(box.intersects(agreement.insetBy(dx: 0.5, dy: 0.5)), "\(box) \(agreement)")
         XCTAssertFalse(agreement.intersects(privacy.insetBy(dx: 0.5, dy: 0.5)), "\(agreement) \(privacy)")
-        // 读屏顺序：关闭 → 设置 → 标题 → 手机号 → 复选框 → 用户协议 → 隐私政策 → 获取验证码 → 邀请码入口 → 登录遇到问题。
-        let order = ["login.close", "login.settings", "login.title", "login.phone", "login.agreeCheckbox",
-                     "login.link.agreement", "login.link.privacy", "login.getCode", "login.inviteEntry", "login.help"]
+        XCTAssertFalse(element(app, "login.settings").exists, "登录页只保留关闭和登录相关操作")
+        let order = ["login.close", "login.title", "login.phone", "login.agreeCheckbox",
+                     "login.link.agreement", "login.link.privacy", "login.getCode", "login.help"]
         let frames = order.map { element(app, $0).frame }
         for index in 1..<frames.count {
             let previous = frames[index - 1]
@@ -130,9 +133,50 @@ final class LoginSmokeTests: XCTestCase {
                           "\(order[index - 1]) 应在 \(order[index]) 之前")
         }
     }
+}
 
-    // MARK: - 设计稿比对截图（只在给了截图目录时运行）
+extension LoginSmokeTests {
+    /// iOS 26 系统栏读屏框只包住图形，逐边实点验证系统提供的 44pt 关闭按钮。
+    func testCloseHitAreaExitsWithoutResumingGuestAction() {
+        let app = launch()
+        let distance: CGFloat = 21.5
+        for offset in [CGVector(dx: -distance, dy: 0), CGVector(dx: distance, dy: 0),
+                       CGVector(dx: 0, dy: -distance), CGVector(dx: 0, dy: distance)] {
+            openLoginFromOrders(app)
+            let close = app.buttons["login.close"]
+            XCTAssertTrue(close.waitForExistence(timeout: 5))
+            XCTAssertFalse(app.buttons["login.settings"].exists)
+            close.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(offset).tap()
+            XCTAssertTrue(element(app, "login.page").waitForNonExistence(timeout: 5))
+            XCTAssertTrue(ShellTabBar.bar(app).waitForExistence(timeout: 5))
+            XCTAssertFalse(element(app, "orders.findEntry").exists)
+        }
+    }
 
+    func testKeyboardShowsLocalPhoneAndSystemBackKeepsTheNumber() {
+        let app = launch()
+        openLoginFromOrders(app)
+        typePhone(app, "+86 138-0000-5678")
+        let field = app.textFields["login.phone"]
+        XCTAssertTrue(UIWait.until("在输入期间去掉区号及分隔符", ceiling: 4) {
+            field.value as? String == "13800005678"
+        })
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+        app.buttons["login.getCode"].tap()
+        app.buttons["同意并获取验证码"].tap()
+        XCTAssertTrue(app.textFields["login.code"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["login.close"].exists)
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "13800005678")
+        XCTAssertTrue(element(app, "login.continueCode").exists)
+    }
+}
+
+// MARK: - 设计稿比对截图（只在给了截图目录时运行）
+
+extension LoginSmokeTests {
     private func requireShots() throws {
         guard let dir = ProcessInfo.processInfo.environment["COULI_SHOT_DIR"], !dir.isEmpty else {
             throw XCTSkip("只在设置 TEST_RUNNER_COULI_SHOT_DIR 时截图")
@@ -143,20 +187,23 @@ final class LoginSmokeTests: XCTestCase {
         try requireShots()
         let app = launch()
         openLoginFromOrders(app)
-        element(app, "login.inviteEntry").tap()
-        save(app, "Login-invite-expanded")
+        XCTAssertFalse(element(app, "login.inviteEntry").exists)
+        save(app, "Login-phone")
         reachCodeStep(app)
         typeCode(app, "200020")
-        app.buttons["login.submit"].tap()
         XCTAssertTrue(element(app, "login.codeError").waitForExistence(timeout: 10))
         save(app, "LoginCode-wrong-code")
         typeCode(app, "444444")
-        app.buttons["login.submit"].tap()
         XCTAssertTrue(app.buttons["联系客服申诉"].waitForExistence(timeout: 10))
         save(app, "LoginCodeBlocked")
         app.buttons["知道了"].tap()
+        XCTAssertFalse(app.textFields["login.code"].isEnabled)
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["login.phoneClear"].tap()
+        typePhone(app, "13900001234")
+        app.buttons["login.getCode"].tap()
+        XCTAssertTrue(element(app, "login.codeTitle").waitForExistence(timeout: 10))
         typeCode(app, "100070")
-        app.buttons["login.submit"].tap()
         XCTAssertTrue(app.buttons["联系客服"].waitForExistence(timeout: 10))
         save(app, "LoginDeletionProcessing")
     }
@@ -172,8 +219,9 @@ final class LoginSmokeTests: XCTestCase {
         XCTAssertTrue(prompt.waitForNonExistence(timeout: 10))
         XCTAssertFalse(element(app, "login.page").waitForExistence(timeout: 2), "确认后不自动进登录页")
         openLoginFromOrders(app)
+        XCTAssertTrue(element(app, "login.pendingInvite").label.contains(invite))
+        XCTAssertFalse(app.textFields["login.invite"].exists)
         reachCodeStep(app)
-        typeCode(app, "482913")
         return app
     }
 
@@ -181,7 +229,7 @@ final class LoginSmokeTests: XCTestCase {
         try requireShots()
         var app = prepareInviteLogin("K7M2QX")
         save(app, "LoginCodeBeforeInviteBind")
-        app.buttons["login.submit"].tap()
+        typeCode(app, "482913")
         // 轻提示约 2 秒后消失，waitForExistence 约 1 秒后才查第一次，慢机器会错过；改为立即每 0.2 秒查一次。
         UIWait.until("登录必须实际带码并绑定成功", ceiling: 5) { app.staticTexts["登录成功，已绑定邀请人"].exists }
         save(app, "LoginInviteBound")
@@ -189,7 +237,7 @@ final class LoginSmokeTests: XCTestCase {
         app.terminate()
         // 格式合法、在本机假服务中无效的码才能走到服务端拒绝绑定的分支。
         app = prepareInviteLogin("K7M4QX")
-        app.buttons["login.submit"].tap()
+        typeCode(app, "482913")
         XCTAssertTrue(app.buttons["去补填"].waitForExistence(timeout: 10))
         save(app, "LoginInviteFailed")
     }
@@ -226,7 +274,6 @@ final class LoginSmokeTests: XCTestCase {
         reachCodeStep(app)
         save(app, "LoginCode-restricted")
         typeCode(app, "104050")
-        app.buttons["login.submit"].tap()
         XCTAssertTrue(app.buttons["update.force.deleteAccount"].waitForExistence(timeout: 10), "10405 回到强更页")
         XCTAssertFalse(element(app, "login.page").exists)
         save(app, "Login-restricted-no-account")
@@ -248,9 +295,9 @@ final class LoginSmokeTests: XCTestCase {
             app.buttons["login.getCode"].tap()
             XCTAssertTrue(element(app, "login.confirm.agreement").waitForExistence(timeout: 5))
             save(app, name + "AgreeConfirm")
-            app.buttons["同意并继续"].tap()
+            app.buttons["同意并获取验证码"].tap()
             XCTAssertTrue(element(app, "login.codeTitle").waitForExistence(timeout: 10))
-            typeCode(app, "482913")
+            typeCode(app, "48291")
             save(app, name.replacingOccurrences(of: "Login", with: "LoginCode"))
             app.terminate()
         }
@@ -263,9 +310,9 @@ final class LoginSmokeTests: XCTestCase {
             app.buttons["login.getCode"].tap()
             XCTAssertTrue(element(app, "login.confirm.agreement").waitForExistence(timeout: 5))
             save(app, "AdaptNarrow320\(suffix)-LoginAgreeConfirm")
-            app.buttons["同意并继续"].tap()
+            app.buttons["同意并获取验证码"].tap()
             XCTAssertTrue(element(app, "login.codeTitle").waitForExistence(timeout: 10))
-            typeCode(app, "482913")
+            typeCode(app, "48291")
             save(app, "AdaptNarrow320\(suffix)-LoginCode")
             app.terminate()
         }

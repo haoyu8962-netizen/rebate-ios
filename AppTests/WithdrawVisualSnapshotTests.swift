@@ -126,6 +126,8 @@ final class WithdrawVisualSnapshotTests: WithdrawVisualTestCase {
                  canvas: .init(height: 2000, size: ax), ready: "withdraw.estimate"),
             Shot(name: "Withdraw-font200-w320-light", scene: .page("normal", amount: "10", estimate: "estimated"),
                  canvas: .init(width: 320, height: 2400, size: ax), ready: "withdraw.estimate"),
+            Shot(name: "WithdrawPending-font200-w320-light", scene: .pending,
+                 canvas: .init(width: 320, height: 1700, size: ax), ready: "pending.alert"),
             Shot(
                 name: "Withdraw-stress-font200-w390-light",
                 scene: .page("stress", amount: "999999999.00", estimate: "stress"),

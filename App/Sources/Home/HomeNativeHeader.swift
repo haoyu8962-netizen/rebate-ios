@@ -64,12 +64,12 @@ extension EnvironmentValues {
     @Entry var homeNativeHeader: AnyView?
 }
 
-/// 首页吸顶栏。消息入口仅在会员且版本可用时展示，其余场景保持问 AI；AI 助手入口服从客户端开关。
+/// R4 首页吸顶栏。游客和会员均有消息铃，只有本次确认的会员本人可见未读红点。
 struct HomeSearchRow: View {
     let onSearch: () -> Void
     let messages: Bool
-    let onAccessory: () -> Void
-    var showAgent = true
+    let onMessages: () -> Void
+    @ObservedObject var inbox: HomeInboxUnread
     @EnvironmentObject private var me: AppMe
     var onLookup: (() -> Void)?
     var lookupEnabled = false
@@ -88,7 +88,7 @@ struct HomeSearchRow: View {
                 : AnyLayout(HStackLayout(spacing: 0))
             layout {
                 HomeSearchEntry(identifier: "home.search", onSearch: onSearch, focus: $searchFocused,
-                                focusRequests: searchFocusRequests)
+                                focusRequests: searchFocusRequests, compactWhenNeeded: true)
                     .frame(maxWidth: .infinity)
                 if let onLookup {
                     Button(action: onLookup) {
@@ -104,14 +104,31 @@ struct HomeSearchRow: View {
             }
             .padding(CouliSpacing.s1)
             .background(CouliColor.backgroundCanvas, in: RoundedRectangle(cornerRadius: CouliSpacing.s6))
-            if messages || showAgent {
-                Button(action: onAccessory) {
-                    CouliIconView(messages ? .bell : .chat).foregroundColor(CouliColor.textPrimary).couliHitTarget()
+            if messages {
+                let unread = me.currentIdentity.member && inbox.hasUnread
+                    && inbox.unreadOwner == me.currentIdentity.request
+                Button(action: onMessages) {
+                    CouliIconView(.bell)
+                        .foregroundColor(CouliColor.textPrimary)
+                        .overlay(alignment: .topTrailing) {
+                            if unread {
+                                Circle()
+                                    .fill(CouliColor.brandPrimary)
+                                    .frame(width: CouliSpacing.s2, height: CouliSpacing.s2)
+                                    .overlay(Circle().stroke(
+                                        CouliColor.backgroundSurface,
+                                        lineWidth: CouliSpacing.s1 / 2
+                                    ))
+                                    .accessibilityHidden(true)
+                                    .allowsHitTesting(false)
+                            }
+                        }
+                        .couliHitTarget()
                 }
                 .buttonStyle(CouliPlainButtonStyle())
-                .accessibilityLabel(Text(verbatim: messages ? me.deps.texts.text("me.bell") :
-                        HomeDraftTexts.text("home.search.ask_ai", [:])))
-                .accessibilityIdentifier(messages ? "home.messages" : "home.askAI")
+                .accessibilityLabel(Text(verbatim: me.deps.texts.text("me.bell")))
+                .accessibilityValue(Text(verbatim: unread ? HomeDraftTexts.text("messages.unread", [:]) : ""))
+                .accessibilityIdentifier("home.messages")
                 .accessibilityShowsLargeContentViewer()
             }
         }
@@ -122,7 +139,7 @@ struct HomeSearchRow: View {
         .frame(maxWidth: .infinity)
         // 吸顶栏按内容定高、不被下方列表压缩（否则文字溢出框外）。字号跟随到 AX3（正文约 235%、脚注约 254%，满足 03 §10.4「跟随到
         // 200%」），更大的辅助档按 03 §10.4「超过 200%：导航元素封顶在约 200%，长按用系统大内容查看器」处理：不再继续放大，
-        // 长按搜索入口 /【问 AI】显示大内容查看器
+        // 长按搜索入口或消息铃显示大内容查看器
         .dynamicTypeSize(...Self.maxTypeSize)
         .fixedSize(horizontal: false, vertical: true)
         .onReceive(popupShowing ?? Empty().eraseToAnyPublisher()) { showing in
@@ -143,13 +160,15 @@ struct HomeSearchRow: View {
     static let maxTypeSize = DynamicTypeSize.accessibility3
 }
 
-/// 首页与基本模式共用的搜索入口。长文案随字号折行。
+/// 首页与基本模式共用的搜索入口。首页大字或宽度不足时用短标题，读屏始终保留完整说明。
 struct HomeSearchEntry: View {
     let identifier: String
     let onSearch: () -> Void
     /// 读屏焦点（首页弹窗关闭后还到这里）；nil = 不接（基本模式）。
     var focus: AccessibilityFocusState<Bool>.Binding?
     var focusRequests = 0
+    var compactWhenNeeded = false
+    @Environment(\.dynamicTypeSize) private var size
     /// 占位文字实际字号（与 `couliFont(.body)` 同一缩放曲线；受所在搜索行的字号上限约束）。
     @ScaledMetric(relativeTo: .footnote) private var fontSize = CouliTextStyle.footnote.baseSize
     private var placeholder: String {
@@ -160,11 +179,18 @@ struct HomeSearchEntry: View {
         Button(action: onSearch) {
             HStack(spacing: CouliSpacing.s2) {
                 CouliIconView(.search, size: 18)
-                Text(verbatim: placeholder)
-                    .couliFont(.footnote)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .couliTextProbe(identifier + ".label", role: "search-label", text: placeholder,
-                                    fontSize: fontSize, baseFontSize: CouliTextStyle.footnote.baseSize)
+                if compactWhenNeeded {
+                    if size >= .xxLarge {
+                        label(HomeDraftTexts.text("search.submit", [:]))
+                    } else {
+                        ViewThatFits(in: .horizontal) {
+                            label(placeholder).fixedSize()
+                            label(HomeDraftTexts.text("search.submit", [:]))
+                        }
+                    }
+                } else {
+                    label(placeholder)
+                }
                 Spacer(minLength: 0)
             }
             .foregroundColor(CouliColor.textSecondary)
@@ -175,10 +201,19 @@ struct HomeSearchEntry: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(Text(verbatim: placeholder))
         .accessibilityIdentifier(identifier)
         .accessibilityShowsLargeContentViewer()
         .couliProbe(identifier, role: "independent-hit")
         .modifier(SearchEntryFocus(id: identifier, focus: focus, requests: focusRequests))
+    }
+
+    private func label(_ title: String) -> some View {
+        Text(verbatim: title)
+            .couliFont(.footnote)
+            .fixedSize(horizontal: false, vertical: true)
+            .couliTextProbe(identifier + ".label", role: "search-label", text: title,
+                            fontSize: fontSize, baseFontSize: CouliTextStyle.footnote.baseSize)
     }
 }
 

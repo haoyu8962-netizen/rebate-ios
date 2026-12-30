@@ -86,7 +86,7 @@ public struct WithdrawScreen: View {
         } bottom: {
             VStack(spacing: 0) {
                 OpenErrorCard(context: context)
-                if snapshot.phase == .content {
+                if snapshot.phase == .content, flowState.pending == nil {
                     submitBar(snapshot, flowState, actions)
                 }
             }
@@ -111,7 +111,11 @@ public struct WithdrawScreen: View {
         .onChange(of: snapshot.version) { _ in rulesHelp = false }
         .couliToast($toast)
         .onChange(of: flowState.toast) { value in
-            guard let value else { return }
+            guard let value, flow.state.toast?.id == value.id else { return }
+            // 只在本次申请已明确作废后重置表单。关闭确认框、超时、确认中均保留原金额。
+            if value.key == SensitiveOutcome.abandonedKey, flow.state.pending == nil, flow.state.phase == .editing {
+                actions.amount("")
+            }
             toast = value.toast(texts)
             flow.consumeToast(value.id)
         }
@@ -164,9 +168,10 @@ public struct WithdrawScreen: View {
                         pendingCard(pending, snapshot, flowState, actions, flowActions)
                     }
                     notices(snapshot, flowState, actions, flowActions)
-                    if let display = snapshot.display(slaDefault: texts) {
+                    if flowState.pending == nil, let display = snapshot.display(slaDefault: texts) {
                         balanceAndRules(display)
                         payoutRow(snapshot, actions)
+                            .disabled(flowState.phase != .editing)
                         amountCard(snapshot, display, flowState, actions)
                         infoCard(snapshot, display)
                     }

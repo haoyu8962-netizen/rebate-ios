@@ -1,11 +1,13 @@
 import CouliNetwork
 import Foundation
 @testable import Trade
+import TradeJump
 import XCTest
 
 /// FU-IOS-TB-AUTH-LAUNCH-PERMIT P2（D10-3930 / D10-3931 ③）：会话重置 / 离页时收掉本次授权会话，只收自己那一次。
 /// - 授权会话挂起时离页、作废 → 本次会话 cancel 恰 1 次，晚到结果忽略，bindings 0 次；
-/// - 不挂在 onBackground 上；不收别页的会话；在途 bindings / auth-url 不因本单多取消（仍按 alive / calls.cancel 处理）。
+/// - 不挂在 onBackground 上；不收别页的会话；在途 auth-url 随离页取消；
+///   授权管理页已提交的 bindings 离页后继续结算（BR-ID-17，同账号重进仍是确认中），换号作废仍取消；购买页照旧取消。
 /// 登出、换号、撤回同意、换环境的真实入口在 AppTests/AuthSessionResetRouteTests；系统会话的 cancel 次数在
 /// AppTests/AuthSessionCancelWiringTests。
 @MainActor
@@ -106,20 +108,7 @@ final class AuthSessionCancelTests: XCTestCase {
         await eventually { rig.binds.count == 1 }
     }
 
-    // MARK: - 在途 bindings / auth-url 不因本单多取消（钉现状）
-
-    /// 授权步骤已结束、bindings 在途时离页：没有会话可收；请求只按既有的 calls.cancel 作废，不补发、不提示。
-    func testManageLeaveDuringBindingsCancelsNoSession() async {
-        let rig = LaunchPermitManageRig()
-        await rig.tapUntilBindInFlight()
-        rig.controller.leave()
-        await launchPermitDrain()
-        XCTAssertEqual(rig.web.cancelled, [], "会话步骤已结束，没有会话可收")
-        XCTAssertEqual(rig.binds.count, 1, "bindings 不补发")
-        XCTAssertEqual(rig.api.pendingCount(), 0, "在途 bindings 由既有 calls.cancel 取消")
-        XCTAssertEqual(rig.authUrls, 1)
-        XCTAssertNil(rig.controller.state.toast)
-    }
+    // MARK: - 在途 bindings / auth-url
 
     /// 只进后台时在途 bindings 不取消、照常结算。
     func testManageBackgroundDuringBindingsStillSettles() async {
@@ -247,5 +236,115 @@ final class AuthSessionCancelTests: XCTestCase {
         XCTAssertEqual(web.cancelled, [0], "只收 A 自己那一次")
         XCTAssertEqual(pageA.binds.count, 0)
         web.release()
+    }
+}
+
+// MARK: - 授权管理页：已提交的 bindings 离页后继续确认（BR-ID-17）
+
+extension AuthSessionCancelTests {
+    private static let ownerA = RequestOwnership(account: "user-a", generation: 1, epoch: 0)
+    private static let ownerB = RequestOwnership(account: "user-b", generation: 2, epoch: 0)
+
+    /// 授权步骤已结束、bindings 在途时离页：没有会话可收，已提交的那一次不取消、不作废、不补发；
+    /// 不论结果如何，离开的页面不恢复授权、不重读、不提示。
+    func testManageLeaveDuringBindingsCancelsNoSession() async throws {
+        for result in [LaunchPermitFixtures.bound(), LaunchPermitFixtures.recoverable()] {
+            let rig = LaunchPermitManageRig()
+            await rig.tapUntilBindInFlight()
+            let index = try XCTUnwrap(rig.api.index(of: TradeOperations.bindUnion))
+            rig.controller.leave()
+            await launchPermitDrain()
+            XCTAssertEqual(rig.web.cancelled, [], "会话步骤已结束，没有会话可收")
+            XCTAssertEqual(rig.api.pendingCount(), 1, "已提交的 bindings 继续等结果")
+            XCTAssertTrue(rig.api.isValid(index), "已提交的 bindings 不被作废")
+            let sent = rig.api.calls.count
+            rig.replyBind(0, result)
+            await launchPermitDrain()
+            XCTAssertEqual(rig.api.pendingCount(), 0)
+            XCTAssertEqual(rig.api.calls.count, sent, "离开的页面不再发任何请求")
+            XCTAssertEqual(rig.binds.count, 1, "bindings 不补发")
+            XCTAssertEqual(rig.authUrls, 1)
+            XCTAssertEqual(rig.web.states, ["st1"], "不再拉起")
+            XCTAssertNil(rig.controller.state.toast)
+        }
+    }
+
+    /// 换号作废不是正常离页：在途 bindings 照旧取消并作废。
+    func testManageRevokeDuringBindingsStillCancelsRequest() async throws {
+        let rig = LaunchPermitManageRig()
+        await rig.tapUntilBindInFlight()
+        let index = try XCTUnwrap(rig.api.index(of: TradeOperations.bindUnion))
+        rig.owned.set(false)
+        rig.controller.sessionChanged()
+        await launchPermitDrain()
+        XCTAssertTrue(rig.controller.revoked, "前提：本页已作废")
+        XCTAssertEqual(rig.api.pendingCount(), 0, "作废取消在途 bindings")
+        XCTAssertFalse(rig.api.isValid(index))
+        XCTAssertEqual(rig.web.cancelled, [])
+        XCTAssertEqual(rig.binds.count, 1)
+        XCTAssertEqual(rig.authUrls, 1)
+        XCTAssertNil(rig.controller.state.toast)
+    }
+
+    /// 离页重进：同账号接着确认且点不出第二次，另一账号看不到这笔；结果只让同账号当前页重读一次。
+    func testManageReopenedDuringBindingsKeepsConfirmingForSameOwnerOnly() async throws {
+        let api = FakeTradeApi()
+        let web = LaunchPermitWebCode()
+        let shared = AuthManageConfirmations()
+        let status = Locked("unbound")
+        api.auto = { call in
+            call.operationId == TradeOperations.listUnionBindings
+                ? TradeFixtures.ok(["items": [["platform": "taobao", "status": status.get()]]]) : nil
+        }
+        let origin = managePage(api, web, shared, Self.ownerA)
+        await load(origin)
+        web.scripted = [LaunchPermitFixtures.credential]
+        origin.authorize("taobao")
+        await eventually("前提：auth-url 已发出") { api.calls(TradeOperations.getUnionAuthUrl).count == 1 }
+        let url = try XCTUnwrap(api.index(of: TradeOperations.getUnionAuthUrl))
+        api.reply(url, TradeFixtures.ok(LaunchPermitFixtures.authData("st1")))
+        await eventually("前提：bindings 已发出") { api.calls(TradeOperations.bindUnion).count == 1 }
+        origin.leave()
+
+        let reopened = managePage(api, web, shared, Self.ownerA)
+        let other = managePage(api, web, shared, Self.ownerB)
+        await load(reopened)
+        await load(other)
+        XCTAssertEqual(reopened.state.confirmingPlatform, "taobao", "同账号重进仍是确认中")
+        XCTAssertNil(other.state.busyPlatform, "另一账号不显示别人的确认")
+        reopened.authorize("taobao")
+        await launchPermitDrain()
+        XCTAssertEqual(api.calls(TradeOperations.getUnionAuthUrl).count, 1, "确认中点不出第二次授权")
+        XCTAssertEqual(api.calls(TradeOperations.bindUnion).count, 1, "不重复提交")
+
+        let reads = api.calls(TradeOperations.listUnionBindings).count
+        status.set("active")
+        let bind = try XCTUnwrap(api.index(of: TradeOperations.bindUnion))
+        api.reply(bind, LaunchPermitFixtures.bound())
+        await eventually("以重读的列表为准") { reopened.state.rows.first?.authorized == true }
+        await launchPermitDrain()
+        XCTAssertNil(reopened.state.busyPlatform)
+        XCTAssertEqual(api.calls(TradeOperations.listUnionBindings).count, reads + 1, "只有当前页重读一次")
+        XCTAssertEqual(other.state.rows.first?.authorized, false, "另一账号不受影响")
+        XCTAssertEqual(api.expected(TradeOperations.bindUnion), [Self.ownerA], "只按提交时的账号发出一次")
+        XCTAssertEqual(web.states, ["st1"])
+        for page in [origin, reopened, other] {
+            XCTAssertNil(page.state.toast)
+        }
+    }
+
+    private func managePage(
+        _ api: FakeTradeApi, _ web: LaunchPermitWebCode, _ shared: AuthManageConfirmations, _ owner: RequestOwnership
+    ) -> AuthManageController {
+        let ports = FakePorts()
+        return AuthManageController(
+            api: api, executor: TradeJumpExecutor(ports: ports, baichuan: UnavailableBaichuan(), sink: FakeSink()),
+            ports: ports, webCode: web, baichuan: UnavailableBaichuan(), ownership: owner, confirmations: shared
+        )
+    }
+
+    private func load(_ page: AuthManageController) async {
+        page.load()
+        await eventually("前提：列表已加载") { page.state.phase == .content }
     }
 }

@@ -65,6 +65,8 @@ final class AppOrders: ObservableObject, OrderListEnv, PendingTrackEnv {
     let reconciler: SessionReconciler
     /// 未知期间构造的列表页上用户已受理的条件与搜索框（RW-01）：换上身份重建页面时带到新页面，恢复记录不再覆盖；换代时丢弃。
     var takeover: (conditions: OrderConditions, searchText: String)?
+    /// 在未绑定的页面重选过订单标签。只接管滚动位置，不能用未知期间的默认条件覆盖原有查询。
+    var restoreAtTop = false
     var details: [UUID: WeakDetail] = [:]
     var slots: [UUID: PendingSlot] = [:]
     private var subscriptions: Set<AnyCancellable> = []
@@ -239,6 +241,8 @@ final class AppOrders: ObservableObject, OrderListEnv, PendingTrackEnv {
             restorer.clear()
         }
         takeover = nil
+        restoreAtTop = false
+        cache.discardDeferredRemovals()
         // 栈里的旧详情：先同步清空快照（不再显示旧账号 / 旧环境的订单号与金额），再移出导航栈
         for entry in details.values {
             entry.controller?.sessionChanged()
@@ -287,7 +291,9 @@ final class AppOrders: ObservableObject, OrderListEnv, PendingTrackEnv {
             controller.updateSearchText(taken.searchText)
         } else if let record {
             controller.restore(record.conditions)
-            page.anchor.begin(target: record.anchor)
+            if !restoreAtTop {
+                page.anchor.begin(target: record.anchor)
+            }
         }
         let router = router
         page.onOpenDetail = { orderId in
@@ -310,6 +316,10 @@ final class AppOrders: ObservableObject, OrderListEnv, PendingTrackEnv {
             persist()
         }
         listConfig = page
+        if !undecidable, restoreAtTop {
+            restoreAtTop = false
+            persist()
+        }
         return page
     }
 
@@ -324,9 +334,11 @@ final class AppOrders: ObservableObject, OrderListEnv, PendingTrackEnv {
             account: page.controller.owner.account, loginEpoch: page.controller.owner.loginEpoch
         )
     }
+}
 
-    // MARK: - 订单详情
+// MARK: - 订单详情
 
+extension AppOrders {
     func detailPage(_ destination: RouteDestination) -> OrderDetailPageConfig {
         checkSession()
         let orderId = destination.params["order_id"]?.stringValue ?? ""
@@ -341,20 +353,30 @@ final class AppOrders: ObservableObject, OrderListEnv, PendingTrackEnv {
             }
             list.replaceRow(with: detail)
         }
+        let page = OrderDetailPageConfig(controller: controller, texts: texts, mask: mask)
+        let agent = config.$agentAccess.map { $0.available && !destination.readonly }
+            .removeDuplicates().sink { [weak page] available in
+                MainActor.assumeIsolated { page?.showAgent = available }
+            }
         details[destination.id] = WeakDetail(controller: controller)
         let id = destination.id
+        let front = observeFront(id, page: page)
+        let help = config.store.observe { [weak page] _ in
+            MainActor.assumeIsolated { page?.objectWillChange.send() }
+        }
         lifetimes.register(destination) { [weak self, weak controller] in
+            agent.cancel()
+            front.cancel()
+            help.cancel()
             controller?.leave()
             self?.details[id] = nil
         }
-        let page = OrderDetailPageConfig(controller: controller, texts: texts, mask: mask)
         page.now = { [weak self] in self?.clock() ?? 0 }
         let router = router
-        page.onBack = { router.close(destination) }
         page.onOpen = { target in
             Self.exit(router, target.route, target.params.mapValues { .string($0) })
         }
-        page.helpLinks = { [weak self] in self?.helpLinks() }
+        page.helpLinks = { [weak self] in self?.config.store.helpLinks }
         // APP-12：详情【联系客服】（CONTACT_CS）改走统一客服出口；没接时仍打开帮助中心（onOpen 的 Help，接入前一致）
         page.onContactService = { [weak self] in
             guard let customerService = self?.customerService else { return false }
@@ -363,15 +385,12 @@ final class AppOrders: ObservableObject, OrderListEnv, PendingTrackEnv {
             return true
         }
         // G-I02：【问问 AI】打开 AgentChat 并带本单 context（不自动发送；与商品详情【问问 AI】同一路由）
-        page.showAgent = config.agentAccess.available
-        page.onAskAI = { Self.exit(router, "AgentChat", ["context": .object(["order_id": .string(orderId)])]) }
+        page.onAskAI = { [weak self, weak page] in
+            guard let self, let page, page.showAgent, config.agentAccess.available,
+                  router.path.last?.id == id, !page.controller.isLeft, page.controller.ownerCurrent else { return }
+            Self.exit(router, "AgentChat", ["context": .object(["order_id": .string(orderId)])])
+        }
         return page
-    }
-
-    /// /v1/config.help_links（生效配置）。
-    func helpLinks() -> [String: Any]? {
-        guard let text = config.store.value(key: "help_links"), let data = text.data(using: .utf8) else { return nil }
-        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
     }
 }
 

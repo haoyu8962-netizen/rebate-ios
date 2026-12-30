@@ -7,12 +7,13 @@ import SwiftUI
 extension PhoneChangeView {
     func sendButton(left: Int, sending: Bool, enabled: Bool, action: @escaping () -> Void) -> some View {
         let title = left > 0 ? texts.format("bind_phone.countdown", ["n": String(left)]) : texts.text("login.get_code")
-        return CouliButton(title, kind: .secondary, isLoading: sending, isEnabled: enabled, action: action)
-            .fixedSize()
+        return CouliButton(title, kind: .secondary, isLoading: sending, isEnabled: enabled,
+                           mutedWhenDisabled: true, action: action)
+            .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("phoneChange.getCode")
     }
 
-    /// 步骤条（UI-r3 更换手机号、规格 §2「验证当前手机号 → 验证新手机号」）：当前步品牌强调色加粗、是本步标题；另一步只是视觉提示，读屏不读。
+    /// 步骤条（更换手机号、规格 §2「验证当前手机号 → 验证新手机号」）：当前步品牌强调色加粗、是本步标题；另一步只是视觉提示，读屏不读。
     /// 一行放不下（窄屏、大字号）时两步上下排、去掉箭头。
     func stepBar(current: Int) -> some View {
         ViewThatFits(in: .horizontal) {
@@ -93,10 +94,12 @@ extension PhoneChangeView {
         switch state.step {
         case .step1:
             PhoneChangePrimary(title: texts.text("phone_change.next"), loading: state.verifying,
-                               enabled: controller.nextEnabled, action: actions.next)
+                               enabled: controller.nextEnabled && !state.oldSending, action: actions.next)
         case .step2:
             PhoneChangePrimary(title: texts.text("phone_change.submit"), loading: state.submitting,
-                               enabled: controller.submitEnabled, action: actions.submit)
+                               enabled: controller.submitEnabled && !state.newSending && MePhone
+                                   .normalize(state.newPhone) != nil,
+                               action: { controller.submitEnteredCode(version: state.version) })
         case .done:
             PhoneChangePrimary(title: texts.text("phone_change.finish"), loading: false, enabled: true,
                                action: actions.finish)

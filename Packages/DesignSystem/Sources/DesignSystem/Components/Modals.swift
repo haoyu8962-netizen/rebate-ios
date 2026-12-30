@@ -18,9 +18,11 @@ public struct CouliDialogAction {
 /// 按钮行：次按钮在前、主按钮在后，放不下时整块换行、主按钮在上（wrap-reverse）。点遮罩不关闭（由调用方的按钮关闭）。
 public struct CouliDialog: View {
     private let title: String
+    private var titleTrailing: String?
     private let message: String?
     private let content: AnyView?
     private let centeredTitle: Bool
+    private var fitSecondaryTitle = false
     private let primary: CouliDialogAction
     private let secondary: CouliDialogAction?
     private let probeID: String?
@@ -47,7 +49,9 @@ public struct CouliDialog: View {
     ///   - onEscape: 读屏「返回」手势（缺省 nil 不处理）；传安全选项的回调，与对应按钮同一个。
     public init(
         title: String,
+        titleTrailing: String? = nil,
         centeredTitle: Bool = false,
+        fitSecondaryTitle: Bool = false,
         probeID: String? = nil,
         onEscape: (() -> Void)? = nil,
         primary: CouliDialogAction,
@@ -55,9 +59,11 @@ public struct CouliDialog: View {
         @ViewBuilder content: () -> some View
     ) {
         self.title = title
+        self.titleTrailing = titleTrailing
         message = nil
         self.content = AnyView(content())
         self.centeredTitle = centeredTitle
+        self.fitSecondaryTitle = fitSecondaryTitle
         self.probeID = probeID
         self.onEscape = onEscape
         self.primary = primary
@@ -66,7 +72,7 @@ public struct CouliDialog: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: CouliSpacing.s4) {
-            Text(verbatim: title)
+            CouliPhraseText(title, breakingBefore: titleTrailing)
                 .couliFont(.body, weight: .couliSemibold)
                 .foregroundColor(CouliColor.textPrimary)
                 .multilineTextAlignment(centeredTitle ? .center : .leading)
@@ -120,8 +126,10 @@ public struct CouliDialog: View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: CouliSpacing.s3) {
                 if let secondary {
+                    // 短次操作按自然宽度排版，长主操作占剩余空间；两者整行仍放不下时交给下面的竖排。
                     button(secondary, kind: .secondary, part: "secondary")
-                        .frame(maxWidth: .infinity)
+                        .fixedSize(horizontal: fitSecondaryTitle, vertical: false)
+                        .frame(maxWidth: fitSecondaryTitle ? nil : .infinity)
                 }
                 button(primary, kind: .primary, part: "primary")
                     .frame(maxWidth: .infinity)
@@ -257,28 +265,6 @@ public struct CouliSheet<Content: View, Actions: View>: View {
             } else {
                 closeFocused = true
             }
-        }
-    }
-}
-
-/// 弹层的读屏焦点规则（adaptation-a11y-spec §4、§8）：打开时焦点进面板标题；关闭后回到打开它的触发控件。纯逻辑单独拿出来，便于单测；真正移焦点由 `ModalOverlayModifier` 做。
-enum ModalFocus: Equatable {
-    /// 刚打开：面板自己把焦点放到标题。
-    case focusPanelTitle
-    /// 刚关闭（按钮、遮罩、关闭键都走同一处）：把焦点还给触发控件。
-    case restoreTrigger
-    case none
-
-    /// 打开后等面板挂上无障碍树再移焦点。
-    static let titleFocusDelayNanos: UInt64 = 150_000_000
-    /// 关闭动画（0.2 s）结束、底层解除 accessibilityHidden 后再还焦点。
-    static let restoreDelayNanos: UInt64 = 300_000_000
-
-    static func transition(wasPresented: Bool, isPresented: Bool) -> ModalFocus {
-        switch (wasPresented, isPresented) {
-        case (false, true): .focusPanelTitle
-        case (true, false): .restoreTrigger
-        default: .none
         }
     }
 }

@@ -82,6 +82,8 @@ public final class OrderListController: ObservableObject {
     let requests = OrderInFlight()
     var left = false
     var toastSeq = 0
+    /// 本轮开始后详情明确返回不可见的订单。补页不能把它带回，用户新一轮查询以服务端为准。
+    var unavailableInRound: Set<String> = []
     private var subscriptions: Set<AnyCancellable> = []
     /// 固定身份（构造时一次性取得，APP-09 共性第 65 条）：结果、【复制】票据、缓存读写、恢复记录保存都只用它；之后只与当前会话比较。
     public let owner: OrderOwner
@@ -106,6 +108,9 @@ public final class OrderListController: ObservableObject {
         owner = env.currentOwner()
         snapshot = OrderListSnapshot(query: .initial(scope))
         snapshot.blocked = gate.blocked
+        cache?.unavailable.sink { [weak self] removed in
+            MainActor.assumeIsolated { self?.removeUnavailable(removed) }
+        }.store(in: &subscriptions)
         gate.$blocked.dropFirst().sink { [weak self] blocked in
             MainActor.assumeIsolated {
                 guard let self, !self.left else { return }
@@ -194,6 +199,7 @@ public final class OrderListController: ObservableObject {
 
     func load(keepItems: Bool) {
         requests.cancelAll()
+        unavailableInRound.removeAll()
         let query = snapshot.query
         let round = query.round
         // 新轮次：清掉旧轮次的翻页状态（共性第 7 条）
@@ -209,7 +215,7 @@ public final class OrderListController: ObservableObject {
             snapshot.refreshing = false
             snapshot.items = []
             snapshot.nextCursor = nil
-            snapshot.earliestVisibleDate = nil
+            // 筛选重查期间沿用最近一次可见范围；新首页成功后才用返回值（包括 nil）更新。
             snapshot.error = nil
             snapshot.staleAt = nil
             snapshot.claimPinned = false
@@ -231,13 +237,14 @@ public final class OrderListController: ObservableObject {
     private func settleFirst(_ result: ApiResult, query: OrderQuery, keepItems: Bool) {
         snapshot.refreshing = false
         if case let .success(data, traceId, _) = result {
-            guard let page = OrderJSON.listData(JSONPick.parse(data)) else {
+            guard var page = OrderJSON.listData(JSONPick.parse(data)) else {
                 // 成功外壳但解析不出：保留旧列表与原游标（原行为），置顶退回不置顶（Android a 评审 r1 S2-1）
                 snapshot.claimPinned = false
                 failFirst(OrderErrorView(actionRaw: OrderErrorKind.errorTrace6, textKey: "error.50001",
                                          showTrace6: true, traceId: traceId), keepItems: keepItems)
                 return
             }
+            page.items.removeAll { unavailableInRound.contains($0.orderId) }
             snapshot.items = page.items
             snapshot.nextCursor = page.nextCursor
             snapshot.earliestVisibleDate = page.earliestVisibleDate
@@ -294,6 +301,9 @@ public final class OrderListController: ObservableObject {
         snapshot.claimPinned = false
         snapshot.error = nil
         snapshot.phase = .stale
+        if keepItems {
+            toast(OrderErrorView(actionRaw: OrderErrorKind.networkError, textKey: OrderErrorAction.networkKey))
+        }
     }
 
     private func failFirst(_ view: OrderErrorView, keepItems: Bool) {

@@ -1,5 +1,6 @@
 import DesignSystem
 import SwiftUI
+import UIKit
 
 /// 一个 BindPhone 导航实例（App 按 RouteDestination.id 建一份）：持有当前的页面执行器；会话换代时在同步出口作废旧执行器、按新身份重建
 /// （APP-13a 共性第 6、36 条），出栈时作废。
@@ -31,8 +32,8 @@ public final class BindPhoneEntry: ObservableObject {
     }
 }
 
-/// 绑手机页（BindPhone / BindPhoneMerge 画板，含待确认卡 G07）。读屏顺序：返回 → 标题 → 说明 → 手机号 → 清除 → 验证码 → 获取验证码 →
-/// 绑定；进入时焦点在标题。键盘弹起时底部【绑定】随键盘上移（safeAreaInset，共性第 7 条），内容区可滚动。
+/// 一个绑定路由内依次填写手机号和验证码，只有发码成功才切换到验证步骤。
+/// 待确认卡与弹窗始终由原页面执行器管理，换步骤不改变路由或页面许可。
 public struct BindPhoneScreen: View {
     @ObservedObject var entry: BindPhoneEntry
     let texts: LoginTexts
@@ -60,107 +61,175 @@ struct BindPhoneView: View {
     @ObservedObject var controller: BindPhoneController
     let texts: LoginTexts
     @FocusState var focus: Field?
+    @State var codeFocused = false
     @AccessibilityFocusState var a11y: Field?
-    /// 钉底提交栏实测上沿（全局坐标；FU-LOGIN-KEYBOARD-AVOID-ios r4）。
     @State var barTop: CGFloat?
-    /// 发码行宽度（D10-2492 判「320 宽」档用）。
-    @State var fieldRowWidth: CGFloat?
-    @Environment(\.dynamicTypeSize) var dynamicTypeSize
+    @State var keyboardShown = false
+    @Environment(\.accessibilityVoiceOverEnabled) var voiceOverRunning
 
     func text(_ key: String) -> String {
         texts.text(key)
     }
 
-    /// 【获取验证码】所在行的键盘避让锚点（FU-LOGIN-KEYBOARD-AVOID-ios）。
-    static let getCodeAnchor = "bindPhone.getCode.keyboardAnchor"
+    static let inputAnchor = "bindPhone.input.keyboardAnchor"
+    static let codeAnchor = "bindPhone.code.keyboardAnchor"
     static let topAnchor = "bindPhone.content.keyboardTop"
-    /// 锚点下伸量（D10-2472 甲）：可视区底边比提交栏上沿低约 8pt（r4 实测），按钮离栏上沿 = 下伸量 − 8，要 ≥ 12；
-    /// 320 + 最大无障碍字号下下伸量越大输入框越往上，r4 下伸 44 时输入框上沿进顶栏 33.7pt，口径只许 ≤ 16pt，
-    /// 故下伸量须 ≤ 26。取 22：余量约 14pt，输入框上沿余地约 4pt。
-    static let getCodeExtends: CGFloat = 22
-    /// D10-2492 / D10-2495：仅「320 宽 + 最大无障碍字号」一档——【获取验证码】离栏上沿下限 8，输入框外框上沿可进顶栏 ≤ 18。
-    /// r7 实测下伸 17 时余量 9.1、外框上沿 163.0（下限 163.7）；下伸量与外框位置 1:1，取 16：预计余量 8.1、外框上沿 164.0。
-    static let getCodeExtendsTight: CGFloat = 16
-    /// 发码行宽不超过此值视为「320 宽」档：320 − 两侧留白 = 288（实测），375 宽机型约 343；取 300，给 288 留 12pt
-    /// 余量，又不把 SE / mini 划进极端档（review-r2 S2-1）。
-    static let narrowContentWidth: CGFloat = 300
 
-    /// 当前档的锚点下伸量（D10-2492）。
-    var getCodeExtendsForTier: CGFloat {
-        dynamicTypeSize >= .accessibility5 && (fieldRowWidth ?? .infinity) <= Self.narrowContentWidth
-            ? Self.getCodeExtendsTight : Self.getCodeExtends
+    /// 手机号页有固定操作栏，验证码页只需为键盘上方的悬浮工具保留净空。
+    var inputClearance: CGFloat {
+        codeStep ? KeyboardPrimary.toolbarClearance : CouliSpacing.s1
+    }
+
+    var codeStep: Bool {
+        controller.showingCode && !locked
+    }
+
+    var pinPrimary: Bool {
+        !locked && !codeStep && keyboardShown && !voiceOverRunning && focus == .phone
     }
 
     var body: some View {
         VStack(spacing: 0) {
             topBar
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(spacing: CouliSpacing.s3) {
-                        infoBar
-                        if let card = controller.pending {
-                            BindPendingCardView(card: card, controller: controller, texts: texts)
-                        }
-                        formCard
-                        if let notice = controller.notice {
-                            Text(verbatim: notice.text)
-                                .couliFont(.footnote)
-                                .foregroundColor(CouliColor.statusErrorText)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .accessibilityIdentifier("bindPhone.notice")
-                        }
-                    }
-                    .padding(.horizontal, CouliSpacing.s4)
-                    .padding(.top, CouliSpacing.s2)
-                    .padding(.bottom, CouliSpacing.s4)
-                    .frame(maxWidth: LoginView.maxContentWidth)
-                    .frame(maxWidth: .infinity)
-                    .keyboardContentTop(Self.topAnchor)
-                }
-                // 拖动内容即可收起键盘（照钱包各页先例，r4）
-                .scrollDismissesKeyboard(.interactively)
-                // FU-LOGIN-KEYBOARD-AVOID-ios（D10-2458 r4）：聚焦手机号框、键盘弹起后【获取验证码】不在钉底栏实测上沿以上
-                // 16pt 时才滚；键盘收起滚回顶部
-                .keyboardPrimaryScroll(proxy, target: Self.getCodeAnchor, top: Self.topAnchor, active: focus == .phone,
-                                       barTop: barTop)
-            }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            bottomBar
+            content
         }
         .background(CouliColor.backgroundCanvas.ignoresSafeArea())
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                if !codeStep, focus == .phone {
+                    Spacer()
+                    Button(text(LoginKeys.keyboardDone)) { focus = nil }
+                        .accessibilityIdentifier("bindPhone.keyboardDone")
+                }
+            }
+        }
         .couliDialog(isPresented: controller.dialog != nil) {
             dialog
         }
         .couliToast($controller.toast)
-        .onAppear {
-            controller.appeared()
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 400_000_000)
-                a11y = .title
+        .onAppear { controller.appeared() }
+        .onDisappear { controller.disappeared() }
+        .task {
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard !Task.isCancelled, controller.visibleNow, controller.dialog == nil, !codeStep,
+                  focus == nil, controller.fieldEvent == nil else { return }
+            a11y = .title
+        }
+        .onChange(of: controller.focusCodeRequest) { _ in focusCode() }
+        .onChange(of: controller.dialog) {
+            if $0 != nil {
+                dismissKeyboard()
             }
         }
-        .onDisappear {
-            controller.disappeared()
-        }
-        .onChange(of: controller.fieldEvent) { event in
-            // 用回调给的新值（APP-12 共性第 38 条）：焦点移到对应字段的错误提示
-            guard let event else { return }
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 150_000_000)
-                a11y = event.field == "code" ? .codeError : .phoneError
+        .onChange(of: controller.submitting) {
+            if $0 {
+                dismissKeyboard()
             }
         }
+        .onChange(of: locked) {
+            if $0 {
+                dismissKeyboard()
+            }
+        }
+        .onChange(of: controller.fieldEvent) { showError($0) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("bindPhone.page")
+    }
+
+    private var content: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(spacing: CouliSpacing.s4) {
+                    if let card = controller.pending {
+                        BindPendingCardView(card: card, controller: controller, texts: texts)
+                    } else if codeStep {
+                        codeField
+                    } else {
+                        phoneStep
+                    }
+                    if let notice = controller.notice {
+                        Text(verbatim: notice.text)
+                            .couliFont(.footnote)
+                            .foregroundColor(CouliColor.statusErrorText)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("bindPhone.notice")
+                    }
+                }
+                .padding(.horizontal, CouliSpacing.s4)
+                .padding(.top, CouliSpacing.s4)
+                .padding(
+                    .bottom,
+                    CouliSpacing.s6 + (keyboardShown && !pinPrimary ? KeyboardPrimary.toolbarClearance : 0)
+                )
+                .frame(maxWidth: LoginView.maxContentWidth)
+                .frame(maxWidth: .infinity)
+                .keyboardContentTop(Self.topAnchor)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if pinPrimary {
+                    primaryButton
+                        .keyboardPinnedBar(toolbarClearance: KeyboardPrimary.toolbarClearance)
+                        .onPreferenceChange(KeyboardBarTopKey.self) { barTop = $0 }
+                }
+            }
+            .keyboardPrimaryScroll(proxy, target: codeStep ? Self.codeAnchor : Self.inputAnchor, top: Self.topAnchor,
+                                   active: pinPrimary || codeFocused, barTop: pinPrimary ? barTop : nil,
+                                   clearance: inputClearance)
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+                keyboardShown = true
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                keyboardShown = false
+                barTop = nil
+            }
+            .onChange(of: codeStep) { enteringCode in
+                proxy.scrollTo(Self.topAnchor, anchor: .top)
+                if enteringCode {
+                    focusCode()
+                } else {
+                    codeFocused = false
+                }
+            }
+        }
+    }
+
+    func dismissKeyboard() {
+        focus = nil
+        codeFocused = false
+    }
+
+    private func focusCode() {
+        guard controller.visibleNow, codeStep, controller.dialog == nil, !controller.submitting,
+              !controller.codeExpired else { return }
+        focus = nil
+        codeFocused = true
+    }
+
+    private func showError(_ event: BindFieldEvent?) {
+        guard let event, controller.visibleNow, controller.dialog == nil, !locked else { return }
+        if event.field == "code", codeStep, controller.code.isEmpty {
+            focus = nil
+            codeFocused = !controller.codeExpired
+        }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            guard controller.fieldEvent == event, controller.visibleNow, controller.dialog == nil,
+                  !locked else { return }
+            if event.field == "code", codeStep, controller.codeError != nil {
+                a11y = codeFocused ? .code : .codeError
+            } else if event.field == "phone", !codeStep, controller.phoneError != nil {
+                a11y = .phoneError
+            }
+        }
     }
 
     // MARK: - 顶栏
 
     private var topBar: some View {
         ZStack {
-            Text(verbatim: text(BindPhoneKeys.title))
+            Text(verbatim: text(codeStep ? LoginKeys.codeTitle : "invite.bind_phone_guide.title"))
                 .couliFont(.body, weight: .couliSemibold)
                 .foregroundColor(CouliColor.textPrimary)
                 .lineLimit(2)
@@ -170,12 +239,21 @@ struct BindPhoneView: View {
                 .accessibilityFocused($a11y, equals: .title)
                 .accessibilityIdentifier("bindPhone.title")
             HStack {
-                Button(action: controller.back) {
+                Button {
+                    guard controller.visibleNow, controller.dialog == nil else { return }
+                    dismissKeyboard()
+                    if codeStep {
+                        controller.editPhone()
+                    } else {
+                        controller.back()
+                    }
+                } label: {
                     CouliIconView(.back)
                         .foregroundColor(CouliColor.textPrimary)
                         .couliHitTarget()
                 }
                 .buttonStyle(CouliPlainButtonStyle())
+                .disabled(codeStep && controller.submitting)
                 .accessibilityLabel(Text(verbatim: text(LoginKeys.back)))
                 .accessibilityIdentifier("bindPhone.back")
                 Spacer()
@@ -184,46 +262,6 @@ struct BindPhoneView: View {
         .padding(.horizontal, CouliSpacing.s1)
         .frame(minHeight: CouliHitTarget.minimum)
         .loginTopBarChrome()
-    }
-
-    private var infoBar: some View {
-        HStack(alignment: .top, spacing: CouliSpacing.s2) {
-            CouliIconView(.info, size: CouliComponentMetric.iconMedium)
-                .foregroundColor(CouliColor.textSecondary)
-            Text(verbatim: text(BindPhoneKeys.info))
-                .couliFont(.body)
-                .foregroundColor(CouliColor.textPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(CouliSpacing.s3)
-        .background(
-            RoundedRectangle(cornerRadius: CouliRadius.button, style: .continuous).fill(CouliColor.backgroundMuted)
-        )
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("bindPhone.info")
-    }
-
-    private var bottomBar: some View {
-        CouliButton(
-            text(BindPhoneKeys.submit),
-            isLoading: controller.submitting || controller.pendingBusy,
-            isEnabled: controller.canSubmit,
-            fillsWidth: true,
-            action: {
-                focus = nil
-                controller.submit()
-            }
-        )
-        .accessibilityIdentifier("bindPhone.submit")
-        .padding(.horizontal, CouliSpacing.s4)
-        .padding(.top, CouliSpacing.s3)
-        .padding(.bottom, CouliSpacing.s3)
-        .frame(maxWidth: LoginView.maxContentWidth)
-        .frame(maxWidth: .infinity)
-        .keyboardBarTop()
-        .onPreferenceChange(KeyboardBarTopKey.self) { barTop = $0 }
-        .background(CouliColor.backgroundCanvas.ignoresSafeArea())
     }
 
     // MARK: - 弹窗

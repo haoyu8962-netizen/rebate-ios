@@ -75,7 +75,9 @@ enum BridgeBootstrapScript {
             version: \(version),
             get methods() { return methods; },
             postMessage: function (request) {
+              // A reply to the previous document must not settle a request in the new page.
               return post(JSON.stringify(request)).then(function (reply) {
+                if (window.__REBATE_BRIDGE__ !== bridge) { throw new Error('document changed'); }
                 return typeof reply === 'string' ? JSON.parse(reply) : reply;
               });
             },

@@ -8,44 +8,32 @@ import XCTest
 /// APP-06v-a 底栏、加载骨架与适配（§2.6、§2.7、§4.4、§4.5，G-D13）。
 @MainActor
 final class ProductVisualAdaptTests: ProductVisualTestCase {
-    // MARK: - 底栏（§2.6，GUIDE §7.2）
+    // MARK: - 【问问 AI】与底栏（R4：入口横排在商品信息卡内，底栏只放购买；底栏外壳 §2.6 不变）
 
-    func testBottomBarEntryIconAboveTextAndPaddingFollowsSafeArea() async throws {
-        for bottom: CGFloat in [34, 0] {
-            let page = try await open("tb_coupon_range", canvas: .init(bottom: bottom)).0
-            let bar = try page.probes.rect("product.bottomBar")
-            let content = try page.probes.rect("product.bottomBar.content")
-            assertNear(bar.minX, 0, 0.5, "底栏白底铺满整宽（左）")
-            assertNear(bar.width, 390, 0.5, "底栏白底铺满整宽")
-            assertNear(bar.maxY, 956, 0.5, "底栏白底到窗口底（含安全区）")
-            assertNear(content.minX - bar.minX, 16, 1, "底栏左内边距 16")
-            assertNear(bar.maxX - content.maxX, 16, 1, "底栏右内边距 16")
-            assertNear(content.minY - bar.minY, 12, 1.5, "底栏上内边距 12（含 1 分隔线）")
-            assertNear(bar.maxY - content.maxY, max(bottom, 16), 1, "底栏下内边距 = max(安全区, 16)")
+    func testAskAIIsInlineInCardAndBuyAloneFillsBottomBarAboveSafeArea() async throws {
+        try A11yTree.enable(self)
+        for canvas in [ProductVisualHost.Canvas(bottom: 34), .init(bottom: 0), .init(width: 320), Self.landscape()] {
+            let name = "\(Int(canvas.width))×\(Int(canvas.height))，安全区 \(Int(canvas.bottom))"
+            let page = try await open("tb_coupon_range", canvas: canvas).0
+            try assertBuyFillsBar(page, canvas: canvas, name: name)
+            try await scrollAskAIIntoView(page, name: name)
+            try assertAskAIInCard(page, name: name)
 
-            let ask = try page.probes.rect("product.askAI")
             let icon = try page.probes.rect("product.askAI.icon")
             let label = try XCTUnwrap(page.probes["product.askAI.label"], "缺 product.askAI.label")
-            XCTAssertGreaterThanOrEqual(ask.width, 44 - 0.01, "【问问 AI】命中宽 ≥ 44")
-            XCTAssertGreaterThanOrEqual(ask.height, 44 - 0.01, "【问问 AI】命中高 ≥ 44")
-            assertNear(icon.width, 24, 1, "【问问 AI】图标 24（不是文字按钮）")
-            assertNear(label.fontSize, 12, 0.5, "【问问 AI】文字 12（caption）")
-            XCTAssertLessThanOrEqual(icon.maxY, label.rect.minY + 0.5, "图标在上、文字在下（竖排入口）")
-            assertInside(icon, ask, "图标在入口命中区内")
-            assertInside(label.rect, ask, "文字在入口命中区内")
-
-            let buy = try page.probes.rect("product.buy")
-            XCTAssertGreaterThanOrEqual(buy.height, 48 - 0.5, "主按钮最小高 48")
-            XCTAssertGreaterThanOrEqual(buy.minX, ask.maxX - 0.5, "主按钮在入口右侧")
-            assertNear(buy.maxX, content.maxX, 0.5, "主按钮占余宽到右内边距")
-            assertDisjoint(ask, buy, "入口与主按钮命中区不重叠")
+            assertNear(icon.width, 16, 1, "\(name)：【问问 AI】行内图标 16")
+            assertNear(label.fontSize, 14, 0.5, "\(name)：【问问 AI】文字 14（footnote）")
+            try assertAskAIOpensAgent(page, name: name)
         }
     }
 
-    func testOutOfScopeControlsAreNotDrawn() async throws {
+    func testPriceTrendIsCollapsedAndUnimplementedControlsAreNotDrawn() async throws {
         let page = try await open("tb_coupon_range").0
         XCTAssertNotNil(page.probes["product.askAI"], "前提：底栏测量已上报")
-        for id in ["product.favorite", "product.priceTrend", "product.share", "product.searchSimilar"] {
+        let toggle = try page.probes.rect("product.priceTrend.toggle")
+        XCTAssertGreaterThanOrEqual(toggle.height, 44)
+        XCTAssertNil(page.probes["product.priceTrend"], "价格走势必须等用户展开才画图")
+        for id in ["product.favorite", "product.share", "product.searchSimilar"] {
             XCTAssertNil(page.probes[id], "\(id) 不在本任务（G-D01 / G-D02 / G-D06），不放点了没反应的假控件")
         }
         XCTAssertEqual(AppStubProtocol.requests.filter { $0.path.hasPrefix("/v1/products/") }.count, 1,
@@ -114,23 +102,13 @@ final class ProductVisualAdaptTests: ProductVisualTestCase {
             let page = try await open(id, canvas: .init(width: width, size: .accessibility3)).0
             let card = try page.probes.rect("product.card")
             let parts = page.probes.records.values.filter { $0.role == "amount-part" }
-            let expected = id == "long_amount"
-                ? [
-                    "product.amount.price",
-                    "product.amount.rebate.min",
-                    "product.amount.rebate.max",
-                    "product.amount.estNet",
-                ]
-                : [
-                    "product.amount.price",
-                    "product.amount.before",
-                    "product.amount.coupon",
-                    "product.amount.rebate.min",
-                    "product.amount.rebate.max",
-                    "product.amount.estNet",
-                ]
+            // 券前价与券额的同一组判据在 ProductDetailFirstScreenTests（优惠说明，200% × 320）
+            let expected = ["product.amount.price", "product.amount.rebate.min", "product.amount.rebate.max"]
             XCTAssertEqual(Set(parts.map(\.id)).intersection(expected).count, expected.count,
                            "\(id)@\(width)：金额段都要上报（\(expected)），实际 \(parts.map(\.id).sorted())")
+            for id in ["product.amount.before", "product.amount.estNet"] {
+                XCTAssertNil(page.probes[id], "首屏不显示 \(id)")
+            }
             for part in parts {
                 XCTAssertGreaterThan(part.naturalWidth, 0, "\(part.id)：须上报无约束自然宽度")
                 XCTAssertGreaterThanOrEqual(part.rect.width, part.naturalWidth - 0.5,
@@ -144,39 +122,30 @@ final class ProductVisualAdaptTests: ProductVisualTestCase {
         }
     }
 
-    func testLargeTextBottomBarStaysOneRowOnlyWhenButtonTextFitsOneLine() async throws {
-        let cases = [
-            BarCase(id: "tb_coupon_range", width: 390, twoRows: false), BarCase(id: "tb_coupon_range", width: 320),
-            BarCase(id: "jd_no_coupon_single", width: 390), BarCase(
-                id: "jd_no_coupon_single",
-                width: 320,
-                twoRows: true
-            ),
+    func testLargeTextKeepsAskAIInCardAndBuyTextWholeInBottomBar() async throws {
+        try A11yTree.enable(self)
+        let cases: [(String, ProductVisualHost.Canvas)] = [
+            ("tb_coupon_range", .init(width: 390, size: .accessibility3)),
+            ("tb_coupon_range", .init(width: 320, size: .accessibility3)),
+            ("jd_no_coupon_single", .init(width: 390, size: .accessibility3)),
+            ("jd_no_coupon_single", .init(width: 320, size: .accessibility3)),
+            ("jd_no_coupon_single", Self.landscape(size: .accessibility3)),
         ]
-        for item in cases {
-            let (id, width, twoRows) = (item.id, item.width, item.twoRows)
-            let page = try await open(id, canvas: .init(width: width, size: .accessibility3)).0
-            let content = try page.probes.rect("product.bottomBar.content")
-            let ask = try page.probes.rect("product.askAI")
-            let buy = try page.probes.rect("product.buy")
-            let label = try XCTUnwrap(page.probes["product.buy.label"], "缺 product.buy.label")
-            let lineHeight = label.fontSize * 1.1
-            let lines = max(1, Int(ceil(label.naturalWidth / max(label.rect.width, 1) - 0.01)))
-            XCTAssertGreaterThanOrEqual(label.rect.height, CGFloat(lines) * lineHeight - 1,
-                                        "\(id)@\(width) 按钮字「\(label.text)」被截断：需 \(lines) 行，实际高 \(label.rect.height)")
-            assertInside(label.rect, buy, "\(id)@\(width) 按钮字在按钮内")
-            XCTAssertGreaterThan(label.fontSize, label.baseFontSize, "按钮字随系统放大")
-            if sameRow(ask, buy) {
-                XCTAssertLessThan(label.rect.height, lineHeight * 1.5,
-                                  "\(id)@\(width)：一行放不下时须改两行（G-D13），不能在同一行里把按钮字折行")
-                XCTAssertNotEqual(twoRows, true, "\(id)@\(width)：「\(label.text)」在 200% 下应改两行")
-            } else {
-                XCTAssertGreaterThanOrEqual(buy.minY, ask.maxY - 0.5, "两行时：上行入口、下行主按钮")
-                assertNear(ask.minX, content.minX, 1, "两行时入口左对齐")
-                XCTAssertGreaterThanOrEqual(buy.width, content.width - 1, "两行时主按钮通栏")
-                XCTAssertNotEqual(twoRows, false, "\(id)@\(width)：「\(label.text)」放得下时不改两行")
-            }
-            XCTAssertLessThanOrEqual(buy.maxY, 956 - 34 + 0.5, "主按钮在安全区之上、可点")
+        for (id, canvas) in cases {
+            let name = "\(id)@\(Int(canvas.width))×\(Int(canvas.height))/200%"
+            let page = try await open(id, canvas: canvas).0
+            try assertBuyFillsBar(page, canvas: canvas, name: name)
+            let buyLabel = try XCTUnwrap(page.probes["product.buy.label"], "缺 product.buy.label")
+            assertTextWhole(buyLabel, name: name)
+            XCTAssertGreaterThan(buyLabel.fontSize, buyLabel.baseFontSize, "\(name)：按钮字随系统放大")
+            assertInside(buyLabel.rect, try page.probes.rect("product.buy"), "\(name)：按钮字在按钮内")
+
+            // 大字号下入口会排到首屏以下：先滚到可视区，再量几何、再点
+            try await scrollAskAIIntoView(page, name: name)
+            try assertAskAIInCard(page, name: name)
+            let askLabel = try XCTUnwrap(page.probes["product.askAI.label"], "缺 product.askAI.label")
+            XCTAssertGreaterThan(askLabel.fontSize, askLabel.baseFontSize, "\(name)：【问问 AI】随系统放大")
+            try assertAskAIOpensAgent(page, name: name)
         }
     }
 
@@ -201,13 +170,6 @@ final class ProductVisualAdaptTests: ProductVisualTestCase {
         XCTAssertTrue(page.probes.records.values.filter { $0.role == "amount-part" }.isEmpty, "加载中不画金额占位字")
     }
 
-    /// 200% 底栏用例：`twoRows` 为 nil 时只按「同一行则按钮字不折行」的规则判定。
-    private struct BarCase {
-        let id: String
-        let width: CGFloat
-        var twoRows: Bool?
-    }
-
     private func pairs(_ items: [CouliLayoutProbeRecord]) -> [(CouliLayoutProbeRecord, CouliLayoutProbeRecord)] {
         let sorted = items.sorted { $0.id < $1.id }
         var result: [(CouliLayoutProbeRecord, CouliLayoutProbeRecord)] = []
@@ -217,5 +179,120 @@ final class ProductVisualAdaptTests: ProductVisualTestCase {
             }
         }
         return result
+    }
+}
+
+// MARK: - R4【问问 AI】与底栏判据
+
+private extension ProductVisualAdaptTests {
+    /// 横屏形状的矮窗口：高度不足以同屏放下头图、卡片和底栏。
+    static func landscape(size: DynamicTypeSize = .large) -> ProductVisualHost.Canvas {
+        .init(width: 844, height: 390, size: size, top: 0, bottom: 21)
+    }
+
+    /// 底栏外壳与主按钮：白底铺满到窗口底，内容限宽 600、四边留白，只有一行且由购买按钮占满，按钮在安全区之上。
+    func assertBuyFillsBar(_ page: ProductVisualHost, canvas: ProductVisualHost.Canvas, name: String) throws {
+        let bar = try page.probes.rect("product.bottomBar")
+        let content = try page.probes.rect("product.bottomBar.content")
+        let buy = try page.probes.rect("product.buy")
+        let side = max(16, (canvas.width - 600) / 2)
+        let bottom = max(canvas.bottom, 16)
+        assertNear(bar.minX, 0, 0.5, "\(name)：底栏白底铺满整宽（左）")
+        assertNear(bar.width, canvas.width, 0.5, "\(name)：底栏白底铺满整宽")
+        assertNear(bar.maxY, canvas.height, 0.5, "\(name)：底栏白底到窗口底（含安全区）")
+        assertNear(content.minX - bar.minX, side, 1, "\(name)：底栏左留白")
+        assertNear(bar.maxX - content.maxX, side, 1, "\(name)：底栏右留白")
+        assertNear(content.minY - bar.minY, 12, 1.5, "\(name)：底栏上内边距 12（含 1 分隔线）")
+        assertNear(bar.maxY - content.maxY, bottom, 1, "\(name)：底栏下内边距 = max(安全区, 16)")
+
+        XCTAssertGreaterThanOrEqual(buy.height, 48 - 0.5, "\(name)：主按钮最小高 48")
+        assertNear(buy.minX, content.minX, 0.5, "\(name)：主按钮从左内边距起，左侧没有别的入口")
+        assertNear(buy.maxX, content.maxX, 0.5, "\(name)：主按钮到右内边距")
+        assertNear(buy.height, content.height, 1, "\(name)：底栏只有购买这一行")
+        XCTAssertLessThanOrEqual(buy.maxY, canvas.height - bottom + 0.5, "\(name)：主按钮在安全区之上")
+    }
+
+    /// 入口在商品信息卡内、标题之后，图标与文字横排，命中区 ≥ 44，文字不截断；不进底栏。
+    func assertAskAIInCard(_ page: ProductVisualHost, name: String) throws {
+        let ask = try page.probes.rect("product.askAI")
+        let icon = try page.probes.rect("product.askAI.icon")
+        let label = try XCTUnwrap(page.probes["product.askAI.label"], "缺 product.askAI.label")
+        let title = try page.probes.rect("product.title")
+        assertInside(ask, try page.probes.rect("product.card"), "\(name)：【问问 AI】在商品信息卡内")
+        XCTAssertGreaterThanOrEqual(ask.minY, title.maxY - 0.5, "\(name)：【问问 AI】在商品标题之后")
+        assertDisjoint(ask, try page.probes.rect("product.bottomBar"), "\(name)：【问问 AI】不在底栏、不被底栏压住")
+        XCTAssertGreaterThanOrEqual(ask.width, 44 - 0.01, "\(name)：【问问 AI】命中宽 ≥ 44")
+        XCTAssertGreaterThanOrEqual(ask.height, 44 - 0.01, "\(name)：【问问 AI】命中高 ≥ 44")
+        XCTAssertLessThanOrEqual(icon.maxX, label.rect.minX + 0.5, "\(name)：图标在左、文字在右（横排）")
+        assertNear(icon.midY, label.rect.midY, 1.5, "\(name)：图标与文字同一行居中")
+        assertInside(icon, ask, "\(name)：图标在命中区内")
+        assertInside(label.rect, ask, "\(name)：文字在命中区内")
+        assertTextWhole(label, name: name)
+    }
+
+    /// 可折行的字没有被截断：按自然宽度算出需要几行，实际高要放得下；一行放得下时不折行。
+    func assertTextWhole(_ label: CouliLayoutProbeRecord, name: String) {
+        // 自然宽度为 0 时下面的行数恒为 1，判据会空过
+        XCTAssertGreaterThan(label.naturalWidth, 0, "\(name) \(label.id)：须上报自然宽度")
+        let lineHeight = label.fontSize * 1.1
+        let lines = max(1, Int(ceil(label.naturalWidth / max(label.rect.width, 1) - 0.01)))
+        XCTAssertGreaterThanOrEqual(label.rect.height, CGFloat(lines) * lineHeight - 1,
+                                    "\(name)「\(label.text)」被截断：需 \(lines) 行，实际高 \(label.rect.height)")
+        if lines == 1 {
+            XCTAssertLessThan(label.rect.height, lineHeight * 1.5, "\(name)「\(label.text)」放得下一行时不折行")
+        }
+    }
+
+    /// 把入口滚进导航栏与底栏之间。入口随内容滚动、购买固定不动；两处的点按分别落在滚动内容里和滚动内容外。
+    func scrollAskAIIntoView(_ page: ProductVisualHost, name: String) async throws {
+        let window = try XCTUnwrap(page.window)
+        let scroll = try XCTUnwrap(contentScroll(in: window), "\(name)：没有内容滚动容器")
+        let bar = try page.probes.rect("product.bottomBar")
+        let buy = try page.probes.rect("product.buy")
+        var visible = scroll.convert(scroll.bounds.inset(by: scroll.adjustedContentInset), to: window)
+        visible.size.height = min(visible.maxY, bar.minY) - visible.minY
+
+        let before = try page.probes.rect("product.askAI")
+        if !visible.contains(before) {
+            let start = scroll.contentOffset.y
+            let top = -scroll.adjustedContentInset.top
+            let end = scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height
+            let target = min(max(start + before.midY - visible.midY, top), max(top, end))
+            scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: target), animated: false)
+            _ = await page.stableImage(expectImage: false)
+            XCTAssertTrue(page.window === window, "\(name)：取样期间没有重挂页面")
+            assertNear(before.minY - (try page.probes.rect("product.askAI").minY), target - start, 1.5,
+                       "\(name)：【问问 AI】随内容滚动")
+        }
+
+        let ask = try page.probes.rect("product.askAI")
+        assertInside(ask, visible, "\(name)：【问问 AI】能完整滚到导航栏与底栏之间")
+        XCTAssertEqual(try page.probes.rect("product.buy"), buy, "\(name)：购买固定在底栏，不随内容滚动")
+        let askHit = try XCTUnwrap(window.hitTest(CGPoint(x: ask.midX, y: ask.midY), with: nil), name)
+        XCTAssertTrue(askHit.isDescendant(of: scroll), "\(name)：【问问 AI】中心的点按落在内容里：\(askHit)")
+        let buyHit = try XCTUnwrap(window.hitTest(CGPoint(x: buy.midX, y: buy.midY), with: nil), name)
+        XCTAssertFalse(buyHit.isDescendant(of: scroll), "\(name)：购买中心的点按落在底栏，不落在内容里：\(buyHit)")
+    }
+
+    /// 两个入口都可用；真正触发【问问 AI】后进入 AgentChat。放在每页最后：触发后已离开详情。
+    func assertAskAIOpensAgent(_ page: ProductVisualHost, name: String) throws {
+        try entry("product.buy", on: page)
+        let ask = try entry("product.askAI", on: page)
+        XCTAssertTrue(ask.label.contains("问问 AI"), "\(name)：读屏名 \(ask.label)")
+        let router = page.fixture.routing.router
+        XCTAssertNotEqual(router.lastDecision?.route, "AgentChat", "\(name)：前提，点之前没有去过 AgentChat")
+        XCTAssertTrue(A11yTree.activate(ask), "\(name)：【问问 AI】能触发")
+        XCTAssertEqual(router.lastDecision?.route, "AgentChat", name)
+        XCTAssertEqual(router.tabRoot.route, "AgentChat", name)
+    }
+
+    /// 页面的纵向内容滚动容器：窗口里面积最大的一个（金额的框内横滑容器远小于它）。
+    func contentScroll(in window: UIWindow) -> UIScrollView? {
+        func scrolls(_ view: UIView) -> [UIScrollView] {
+            ((view as? UIScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrolls)
+        }
+        return scrolls(window).max {
+            $0.bounds.width * $0.bounds.height < $1.bounds.width * $1.bounds.height
+        }
     }
 }

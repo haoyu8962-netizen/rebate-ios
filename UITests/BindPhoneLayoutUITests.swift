@@ -1,9 +1,7 @@
 import XCTest
 
-/// FU-IOS-BINDPHONE-LAYOUT（D10-1223）UI 判据：负责人截图的场景（320 宽 + 200%）与 AXXXL，真实 App（Debug + 假服务）走到绑手机页。
-/// ① 手机号输入框是单行框、高度不到验证码框（同为 title 字号的单行框）的 1.5 倍（kick 第 6 条「钉住手机号输入框只有一行高」）；
-/// ④「获取验证码」「N 秒后重新获取」放不下、换到输入框下方时，要有按钮外观（左或右缘有连续的描边 / 底色），点击区 ≥ 44×44pt。
-/// 进程内的四档、顶栏、组件一致判据在 AppTests/BindPhoneLayoutTests.swift。
+/// 真实 Debug 页面。绑手机分两步，只有发码或冷却期间继续输入才会显示六格验证码。
+/// 输入框高度在切换步骤前后分别采样，按钮可点区域与描边检查覆盖获取和继续两个状态。
 @MainActor
 final class BindPhoneLayoutUITests: XCTestCase {
     override func setUp() async throws {
@@ -25,40 +23,70 @@ final class BindPhoneLayoutUITests: XCTestCase {
     // MARK: - 判据
 
     private func checkPage(_ app: XCUIApplication, tier: String) throws {
-        let button = app.buttons["bindPhone.getCode"]
-        XCTAssertTrue(button.waitForExistence(timeout: 5), "[\(tier)] 没有获取验证码按钮")
-        checkCodeButton(app, button, tier: tier, state: "获取验证码")
-
-        XCTAssertTrue(app.textFields["bindPhone.phone"].exists,
-                      "[\(tier)] ① 手机号要是单行输入框（textField），不是多行 textView")
-        let phone = input(app, "bindPhone.phone")
-        phone.tap()
-        phone.typeText("13800005678")
-        let code = app.textFields["bindPhone.code"]
-        code.tap()
-        XCTAssertEqual(phone.value as? String, "13800005678", "[\(tier)] 号码完整")
-        XCTAssertGreaterThan(code.frame.height, 0)
-        XCTAssertLessThan(phone.frame.height, code.frame.height * 1.5,
-                          "[\(tier)] ① 手机号框只有一行高：手机号 \(phone.frame) / 验证码 \(code.frame)")
-
-        if !button.isHittable {
-            app.swipeUp()
-        }
-        button.tap()
-        let countdown = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "秒后重新获取")).firstMatch
-        XCTAssertTrue(countdown.waitForExistence(timeout: 10), "[\(tier)] 发码后没有倒计时")
-        checkCodeButton(app, button, tier: tier, state: "N 秒后重新获取")
+        let flow = BindPhoneTestUI(app: app)
+        let phone = flow.phone
+        guard flow.reveal(phone) else { return }
+        flow.assertPhoneStep()
+        XCTAssertFalse(flow.send.isEnabled, "[\(tier)] 空手机号不得发码")
+        guard flow.enterPhone("13800005678") else { return }
+        let phoneHeight = phone.frame.height
+        XCTAssertGreaterThan(phoneHeight, 0)
+        checkCodeButton(app, flow.send, tier: tier, state: "获取验证码")
+        // 主按钮靠近左边缘处能实际发送，不能只在标题文字上可点。
+        flow.send.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.5)).tap()
+        guard flow.checkCodeStep(for: "13800005678") else { return }
+        XCTAssertGreaterThanOrEqual(flow.code.frame.height, 56)
+        XCTAssertLessThan(phoneHeight, flow.code.frame.height * 1.5,
+                          "[\(tier)] 手机号应保持单行，手机框高 \(phoneHeight)，六格框 \(flow.code.frame)")
+        flow.checkCountdownTicks()
+        assertSixCells(app, field: flow.code, tier: tier)
+        flow.done.tap()
+        XCTAssertTrue(flow.keyboard.waitForNonExistence(timeout: 5))
+        flow.back.tap()
+        guard flow.reveal(phone) else { return }
+        XCTAssertEqual(phone.value as? String, "13800005678", "[\(tier)] 返回修改号码时号码应保留")
+        let resume = app.buttons["bindPhone.continueCode"]
+        guard flow.reveal(resume) else { return }
+        XCTAssertFalse(flow.send.exists)
+        XCTAssertTrue(flow.countdown.exists)
+        checkCodeButton(app, resume, tier: tier, state: "继续输入验证码")
+        resume.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.5)).tap()
+        XCTAssertTrue(flow.checkCodeStep(for: "13800005678"))
     }
 
-    /// ④ 命中区 ≥ 44×44；换到输入框下方（按钮上沿不高于验证码框下沿）时，按钮框左缘或右缘 0.5～4.5pt 内有一列在竖直中段
+    /// 六格对读屏合并为一个原生输入框。用空格子的两侧描边判定实际是一排六格，而非普通长输入框。
+    private func assertSixCells(_ app: XCUIApplication, field: XCUIElement, tier: String) {
+        let frame = field.frame
+        guard let pixels = ScreenPixels(app.screenshot().image) else {
+            return XCTFail("[\(tier)] 验证码截图读不出像素")
+        }
+        let gap = min(12, max(4, (frame.width - 52 * 6) / 5))
+        let width = (frame.width - 5 * gap) / 6
+        XCTAssertGreaterThan(width, 0)
+        for index in 0..<6 {
+            let left = frame.minX + CGFloat(index) * (width + gap)
+            let reference = pixels.rgb(left + width / 2, frame.midY)
+            for edge in [left, left + width] {
+                let marked = stride(from: edge - 1.5, through: edge + 1.5, by: 0.25).contains { column in
+                    ScreenPixels.distance(pixels.rgb(column, frame.midY), reference) > 24
+                }
+                XCTAssertTrue(marked, "[\(tier)] 验证码第 \(index + 1) 格在 \(edge) 缺少边线，整排 \(frame)")
+            }
+        }
+    }
+
+    /// 命中区 ≥ 44×44。通栏按钮左缘或右缘 0.5～4.5pt 内有一列在竖直中段
     /// （上下各去 25%）≥ 90% 的点与按钮外侧 3pt 处（卡片底）颜色差 > 24：描边或底色都算，光秃秃的文字（两侧是 12pt 留白）不算。
     private func checkCodeButton(_ app: XCUIApplication, _ button: XCUIElement, tier: String, state: String) {
-        guard bringClearOfBars(app, button, tier: tier, state: state) else { return }
+        let flow = BindPhoneTestUI(app: app)
+        guard flow.requireVisible(button, "\(tier) \(state)") else { return }
+        XCTAssertTrue(button.isEnabled)
+        XCTAssertTrue(button.isHittable)
         let frame = button.frame
         XCTAssertGreaterThanOrEqual(frame.height, 44, "[\(tier) \(state)] ④ 点击区高 ≥ 44：\(frame)")
         XCTAssertGreaterThanOrEqual(frame.width, 44, "[\(tier) \(state)] ④ 点击区宽 ≥ 44：\(frame)")
-        let code = app.textFields["bindPhone.code"]
-        guard code.exists, frame.minY >= code.frame.maxY - 1 else { return }
+        XCTAssertGreaterThanOrEqual(frame.width, flow.phone.frame.width, "[\(tier)] 主按钮应占满表单的可用宽度")
+        XCTAssertGreaterThanOrEqual(frame.minY, flow.phone.frame.maxY, "[\(tier)] 通栏按钮在手机号框下方")
         let shot = app.screenshot()
         let attachment = XCTAttachment(screenshot: shot)
         attachment.name = "BindPhoneLayout-\(tier)-\(state)"
@@ -85,46 +113,6 @@ final class BindPhoneLayoutUITests: XCTestCase {
             + "外侧底色 \(reference)")
     }
 
-    /// 取样前把按钮整块挪到顶栏下沿与底部【绑定】栏上沿之间（v2）：XCUI 的 isHittable 只看中心点，按钮下半截压在底栏的
-    /// 12pt 上留白里时也算可点，取样点会落在底栏底色上（impl-ios-handback §4-2）。用慢速拖动小步滚（swipeUp 会甩过头把按钮
-    /// 推到顶栏下）；挪不出来直接判失败，不跳过判据。底栏上沿 = 【绑定】按钮上沿 − CouliSpacing.s3（12pt 上内边距）。
-    private func bringClearOfBars(_ app: XCUIApplication, _ button: XCUIElement, tier: String, state: String) -> Bool {
-        let submit = app.buttons["bindPhone.submit"]
-        let title = element(app, "bindPhone.title")
-        let back = app.buttons["bindPhone.back"]
-        guard submit.exists, title.exists, back.exists else {
-            XCTFail("[\(tier) \(state)] 找不到底栏【绑定】或顶栏，无法定位取样区")
-            return false
-        }
-        let origin = app.coordinate(withNormalizedOffset: .zero)
-        func limits() -> (top: CGFloat, bottom: CGFloat) {
-            (max(title.frame.maxY, back.frame.maxY) + 2, submit.frame.minY - 12 - 2)
-        }
-        for _ in 0..<8 {
-            let (top, bottom) = limits()
-            let frame = button.frame
-            let shift: CGFloat
-            if frame.maxY > bottom {
-                shift = -(frame.maxY - bottom + 16)
-            } else if frame.minY < top {
-                shift = top - frame.minY + 16
-            } else {
-                return true
-            }
-            // 起点在按钮左侧 6pt（卡片内边距，不压输入框和按钮），终点限制在可见内容区内
-            let startY = min(max(frame.midY, top + 8), bottom - 8)
-            let endY = min(max(startY + shift, top + 4), bottom - 4)
-            let start = origin.withOffset(CGVector(dx: frame.minX - 6, dy: startY))
-            let end = origin.withOffset(CGVector(dx: frame.minX - 6, dy: endY))
-            start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
-        }
-        let (top, bottom) = limits()
-        let frame = button.frame
-        XCTAssertTrue(frame.minY >= top && frame.maxY <= bottom,
-                      "[\(tier) \(state)] ④ 按钮 \(frame) 挪不到顶栏（下沿 \(top)）与底栏（上沿 \(bottom)）之间：可见内容区放不下整个按钮")
-        return frame.minY >= top && frame.maxY <= bottom
-    }
-
     // MARK: - 走到绑手机页（同 OAuthBindPhoneSmokeTests 的链路）
 
     private func launchToBindPhone(_ extra: [String]) -> XCUIApplication {
@@ -137,8 +125,8 @@ final class BindPhoneLayoutUITests: XCTestCase {
         ShellTabBar.tap(app, "订单")
         XCTAssertTrue(element(app, "login.page").waitForExistence(timeout: 10), "游客点订单没有进登录页")
         reveal(app, "login.wechat").tap()
-        XCTAssertTrue(app.buttons["同意并继续"].waitForExistence(timeout: 5), "未勾选时没有弹确认框")
-        app.buttons["同意并继续"].tap()
+        XCTAssertTrue(app.buttons["同意并登录"].waitForExistence(timeout: 5), "未勾选时没有弹确认框")
+        app.buttons["同意并登录"].tap()
         let bind = app.buttons["去绑定"]
         XCTAssertTrue(bind.waitForExistence(timeout: 10), "第三方新号没有弹绑手机引导")
         if !bind.isHittable {
@@ -151,10 +139,6 @@ final class BindPhoneLayoutUITests: XCTestCase {
 
     private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {
         app.descendants(matching: .any)[id].firstMatch
-    }
-
-    private func input(_ app: XCUIApplication, _ id: String) -> XCUIElement {
-        app.textFields[id].exists ? app.textFields[id] : app.textViews[id]
     }
 
     private func reveal(_ app: XCUIApplication, _ id: String) -> XCUIElement {
@@ -209,5 +193,161 @@ private struct ScreenPixels {
 
     static func distance(_ lhs: [Int], _ rhs: [Int]) -> Int {
         zip(lhs, rhs).map { abs($0 - $1) }.max() ?? 0
+    }
+}
+
+/// 同一条真实发码路径供布局、键盘、冒烟、截图测试复用。只有准备聚焦或已收起键盘后允许滚动。
+@MainActor
+struct BindPhoneTestUI {
+    let app: XCUIApplication
+
+    var phone: XCUIElement {
+        app.textFields["bindPhone.phone"]
+    }
+
+    var code: XCUIElement {
+        app.textFields["bindPhone.code"]
+    }
+
+    var send: XCUIElement {
+        app.buttons["bindPhone.getCode"]
+    }
+
+    var back: XCUIElement {
+        app.buttons["bindPhone.back"]
+    }
+
+    var done: XCUIElement {
+        app.buttons["bindPhone.keyboardDone"]
+    }
+
+    var keyboard: XCUIElement {
+        app.keyboards.firstMatch
+    }
+
+    var countdown: XCUIElement {
+        app.staticTexts["bindPhone.countdown"]
+    }
+
+    var delivery: XCUIElement {
+        app.staticTexts["bindPhone.delivery"]
+    }
+
+    private var title: XCUIElement {
+        app.descendants(matching: .any)["bindPhone.title"].firstMatch
+    }
+
+    private var top: CGFloat {
+        max(back.frame.maxY, title.frame.maxY)
+    }
+
+    private func fullyVisible(_ target: XCUIElement) -> Bool {
+        guard target.exists, target.isHittable else { return false }
+        let frame = target.frame
+        let window = app.windows.firstMatch.frame
+        let lower = min(keyboard.exists ? keyboard.frame.minY : window.maxY,
+                        done.exists ? done.frame.minY : window.maxY)
+        return !frame.isEmpty && window.contains(frame) && frame.minY >= top && frame.maxY <= lower
+    }
+
+    @discardableResult
+    func requireVisible(_ target: XCUIElement, _ context: String) -> Bool {
+        UIWait.until("\(context)：控件未完整露出或不可点", ceiling: 5) { fullyVisible(target) }
+    }
+
+    /// AX5 时输入框可能存在但在窗口外。按目标位置小步拖动，不把「存在」当作已经能聚焦。
+    @discardableResult
+    func reveal(_ target: XCUIElement, allowScroll: Bool = true) -> Bool {
+        guard back.waitForExistence(timeout: 5), title.waitForExistence(timeout: 5)
+        else {
+            XCTFail("绑定页缺少返回或标题")
+            return false
+        }
+        if allowScroll, !keyboard.exists {
+            _ = target.waitForExistence(timeout: 2)
+            for _ in 0..<8 {
+                if fullyVisible(target) {
+                    return true
+                }
+                scrollToward(target)
+            }
+        }
+        return requireVisible(target, "绑定页")
+    }
+
+    private func scrollToward(_ target: XCUIElement) {
+        let window = app.windows.firstMatch.frame
+        let frame = target.exists ? target.frame : .zero
+        let upper = top + 12
+        let lower = window.maxY - 48
+        let distance = !frame.isEmpty && frame.minY < upper
+            ? max(64, upper - frame.minY) : -max(80, frame.isEmpty ? 200 : frame.maxY - lower)
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let startY = distance < 0 ? lower : upper
+        let endY = min(lower, max(upper, startY + distance))
+        let start = origin.withOffset(CGVector(dx: window.midX, dy: startY))
+        let end = origin.withOffset(CGVector(dx: window.midX, dy: endY))
+        start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.25)
+    }
+
+    func assertPhoneStep() {
+        XCTAssertEqual(app.textFields.matching(identifier: "bindPhone.phone").count, 1)
+        XCTAssertFalse(app.textViews["bindPhone.phone"].exists)
+        XCTAssertFalse(app.staticTexts["+86"].exists)
+        XCTAssertFalse(app.buttons["+86"].exists)
+        XCTAssertFalse(app.buttons["暂不绑定"].exists)
+        XCTAssertFalse(app.buttons["bindPhone.submit"].exists)
+        XCTAssertFalse(code.exists)
+        XCTAssertGreaterThanOrEqual(back.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(back.frame.height, 44)
+    }
+
+    /// 先确认键盘已出现，再输入。不得用再次点击或输入后的滚动掩盖失焦及避让缺陷。
+    @discardableResult
+    func enterPhone(_ number: String, typing raw: String? = nil) -> Bool {
+        phone.tap()
+        guard keyboard.waitForExistence(timeout: 5), done.waitForExistence(timeout: 5) else {
+            XCTFail("点击手机号后没有聚焦或缺少【完成】")
+            return false
+        }
+        phone.typeText(raw ?? number)
+        return UIWait.until("本机号码应为 11 位，发码入口可用", ceiling: 5) {
+            phone.value as? String == number && send.exists && send.isEnabled && send.isHittable
+        }
+    }
+
+    /// 只有服务端受理发码后才切换；六格共用一个系统输入框，倒计时没有按钮行为。
+    @discardableResult
+    func checkCodeStep(for number: String) -> Bool {
+        guard code.waitForExistence(timeout: 10), countdown.waitForExistence(timeout: 5),
+              keyboard.waitForExistence(timeout: 5), done.waitForExistence(timeout: 5) else {
+            XCTFail("发码后缺验证码框、倒计时或带【完成】的键盘")
+            return false
+        }
+        XCTAssertEqual(app.textFields.matching(identifier: "bindPhone.code").count, 1)
+        XCTAssertTrue(delivery.label.contains("\(number.prefix(3))****\(number.suffix(4))"))
+        XCTAssertFalse(delivery.label.contains(number))
+        XCTAssertFalse(phone.exists)
+        XCTAssertFalse(send.exists)
+        XCTAssertFalse(app.buttons["bindPhone.resend"].exists)
+        XCTAssertFalse(app.buttons["bindPhone.submit"].exists)
+        XCTAssertTrue(app.buttons["bindPhone.help"].exists)
+        XCTAssertTrue(app.buttons["bindPhone.editPhone"].exists)
+        XCTAssertTrue(done.isHittable)
+        XCTAssertGreaterThanOrEqual(done.frame.width, 44)
+        return requireVisible(code, "发码后六格与键盘")
+    }
+
+    func checkCountdownTicks() {
+        guard let start = remaining(), (1...60).contains(start) else { return XCTFail("倒计时秒数无效") }
+        UIWait.until("倒计时应实际减少", ceiling: 5) {
+            guard let value = remaining() else { return false }
+            return value > 0 && value < start
+        }
+    }
+
+    private func remaining() -> Int? {
+        guard countdown.exists, countdown.label.contains("秒后可重新获取") else { return nil }
+        return Int(countdown.label.prefix(while: \.isNumber))
     }
 }

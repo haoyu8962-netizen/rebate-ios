@@ -197,7 +197,7 @@ enum BridgeConformanceExpectations {
     static let notImplemented: Set<String> = [
         "trade.openProduct", "trade.convertAndOpen", "trade.authorize", "trade.openUnionActivity",
         "ext.openApp", "ext.openBrowser", "ext.openMiniProgram", "share.open",
-        "media.saveImage", "media.previewImage", "media.scan", "media.uploadImage", "cs.open",
+        "media.saveImage", "media.previewImage", "media.scan", "media.uploadImage",
     ]
 
     static let notSupported = 90001
@@ -210,6 +210,8 @@ enum BridgeConformanceExpectations {
         "net.signedRequest/normal": (
             timeout, "POST /v1/orders/claims 已登记为签名接口 createOrderClaim，Debug 无后端时按传输超时结束"
         ),
+        // cs.open 已实现，但只服务有路由落点的自有 H5 页；真实页面的打开由 AppTests/CustomerServiceBridgeTests 验收。
+        "cs.open/normal": (notSupported, "调试一致性页没有路由落点，客服发起页取不到，按不支持结束"),
         // 一致性页 9cd1e6f 不含这一条；若以后出现，只能是 90001（App 固定浅色界面，做不到 light 状态栏，capability-ios.md）。
         "ui.setNavBar/status_bar_light": (notSupported, "status_bar_style=light 本端做不到，整次调用 90001"),
     ]

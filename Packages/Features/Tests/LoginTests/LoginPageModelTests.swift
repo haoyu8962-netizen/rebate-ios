@@ -95,6 +95,15 @@ final class LoginPageModelTests: XCTestCase {
     }
 
     /// 共性 15：手机号输入不先删字符或截断，统一走 normalize：含字母时保留原样并报 phone_invalid，不发码。
+    func testSingleRegionPhoneInputOnlyConvertsCompleteValidNumbers() {
+        for input in ["13800005678", "+86 138-0000-5678", "008613800005678", "8613800005678", "＋８６１３８００００５６７８"] {
+            XCTAssertEqual(PhoneNumber.inputText(input), "13800005678")
+        }
+        for input in ["", "138", "138000056789", "+44 13800005678", "+86+8613800005678", "138O0005678"] {
+            XCTAssertEqual(PhoneNumber.inputText(input), input)
+        }
+    }
+
     func testPhoneInputKeepsRawTextAndReportsInvalid() {
         LoginStubProtocol.install { _ in okReply() }
         let env = LoginHarness()

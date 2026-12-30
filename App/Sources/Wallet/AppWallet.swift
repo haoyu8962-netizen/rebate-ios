@@ -196,7 +196,7 @@ final class AppWallet: ObservableObject, WalletEnv {
     }
 
     func helpLinks() -> [String: Any]? {
-        configObject("help_links")
+        config.store.helpLinks
     }
 
     func earningsFlag() -> Bool? {
@@ -304,5 +304,26 @@ final class AppWallet: ObservableObject, WalletEnv {
               let value = TrackerEvents.RouteParamsDropped.RouteValue(rawValue: route)
         else { return }
         track(TrackerEvents.routeParamsDropped(page: route, route: value, droppedCount: count))
+    }
+}
+
+/// 从 Tab 根（「我的」）点的打开：没有导航实例可核对，由发起页给「那一次进入仍有效」与失败提示的出口。
+struct WalletTabOrigin {
+    let valid: @MainActor () -> Bool
+    let failed: @MainActor (Notice) -> Void
+}
+
+extension AppWallet {
+    /// 「我的」【提现】→ Withdraw：与钱包页【提现】同一套前置（本会话没查过实名状态先取 GET /v1/me，顺带记 phone_bound），再经 Router 守卫。
+    func openWithdraw(from root: WalletTabOrigin) {
+        let owner = currentOwner()
+        guard owner.account != nil, realnameState?.key != owner.key else {
+            open(WalletRoutes.withdraw, params: [:], from: nil)
+            return
+        }
+        refreshRealname(WalletOpenIntent(
+            route: WalletRoutes.withdraw, params: [:], origin: nil, nav: navGeneration, visible: 0, covered: 0,
+            root: root
+        ))
     }
 }

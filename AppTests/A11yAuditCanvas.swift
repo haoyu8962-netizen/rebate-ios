@@ -8,13 +8,22 @@ import XCTest
 
 // MARK: - 宿主
 
+/// 仅用于含原生导航栏或标签栏的快照。UIKit 对这两类栏取场景和窗口安全区的较大值。
+/// 以项目验收机型 iPhone 17 的 62/34 点为准，较小机型也能逐像素对照同一基准。
+@MainActor
+final class ArtboardWindow: UIWindow {
+    override var safeAreaInsets: UIEdgeInsets {
+        UIEdgeInsets(top: 62, left: 0, bottom: 34, right: 0)
+    }
+}
+
 @MainActor
 final class A11yCanvas {
     let window: UIWindow
     private var hidden: [UIWindow] = []
 
     init(_ page: AnyView, width: CGFloat = 390, height: CGFloat = 844, size: DynamicTypeSize = .large,
-         probe: CouliLayoutProbe? = nil) {
+         probe: CouliLayoutProbe? = nil, fixedArtboard: Bool = false) {
         let root = page
             .safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: 54) }
             .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: 34) }
@@ -26,7 +35,11 @@ final class A11yCanvas {
             host.safeAreaRegions = []
         }
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-        window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow()
+        if fixedArtboard, let scene {
+            window = ArtboardWindow(windowScene: scene)
+        } else {
+            window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow()
+        }
         window.frame = CGRect(x: 0, y: 0, width: width, height: height)
         window.overrideUserInterfaceStyle = .light
         window.windowLevel = .alert + 1

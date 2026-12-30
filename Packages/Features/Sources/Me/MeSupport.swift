@@ -60,7 +60,7 @@ struct MeToastBridge: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .couliToast($toast)
+            .couliToast($toast, reservesSpace: true)
             .onChange(of: notice) { show($0) }
             .onAppear { show(notice) }
     }

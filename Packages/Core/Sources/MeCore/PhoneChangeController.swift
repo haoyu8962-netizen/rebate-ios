@@ -58,6 +58,8 @@ public final class PhoneChangeController: ObservableObject {
     var stepGen = 0
     /// 第 2 步表单世代：返回第 1 步、重置时推进（共性第 27、28、35 条）。
     var formGen = 0
+    /// 只影响这次表单提交（含原键重放）的输错清空行为，不进入请求或持久化记录。
+    var submittedFromCodeField = false
     var pendingSerial = 0
     /// 本页自己的写请求刚结束、随后那条共享通知是自己的（不当成别处结算）。
     var ownSettling = false
@@ -115,13 +117,14 @@ public final class PhoneChangeController: ObservableObject {
     }
 
     public var oldCodeSendEnabled: Bool {
-        alive && state.step == .step1 && !state.oldSending && state.oldResendLeftSec == 0 && !wallet.gates.sms.active
+        alive && state.step == .step1 && !state.oldSending && !state.verifying && state.oldResendLeftSec == 0
+            && !wallet.gates.sms.active
             && !phoneUnbound && state.dialog == nil
     }
 
     public var nextEnabled: Bool {
         alive && state.step == .step1 && state.oldCode.count == StepUpUiState.codeLength && !state.verifying
-            && !wallet.gates.verify.active && !phoneUnbound && state.dialog == nil
+            && !state.oldSending && !wallet.gates.verify.active && !phoneUnbound && state.dialog == nil
     }
 
     public var newCodeSendEnabled: Bool {
@@ -132,7 +135,7 @@ public final class PhoneChangeController: ObservableObject {
     }
 
     public var submitEnabled: Bool {
-        alive && state.step == .step2 && state.pending == nil && !state.submitting
+        alive && state.step == .step2 && state.pending == nil && !state.submitting && !state.newSending
             && state.newCode.count == StepUpUiState.codeLength && !trimmedPhone.isEmpty && !bind.writeGated(owner)
             && !panel.showing && state.dialog == nil
     }
@@ -229,6 +232,7 @@ public final class PhoneChangeController: ObservableObject {
     /// 页面返回与系统返回的同一处理（共性第 27 条）：第 2 步 → 回第 1 步并重置第 2 步瞬时状态，返回 true（子页不关）；其余 → false（关子页）。
     func handleBack() -> Bool {
         guard alive, state.step == .step2 else { return false }
+        token = nil
         resetStep2()
         state.step = .step1
         state.version += 1

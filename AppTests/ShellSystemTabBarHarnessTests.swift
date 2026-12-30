@@ -60,6 +60,32 @@ final class ShellSystemTabBarHarnessTests: XCTestCase {
         XCTAssertEqual(ShellTabBarProbe.selectedIndex(controller), 0, "root 是首页时选中首页")
     }
 
+    func testSearchActionUsesItsOwnIconAndDoesNotSelectAI() async throws {
+        let harness = ShellTabHarness()
+        harness.showAgent = false
+        let (_, controller) = try await mount(harness)
+        XCTAssertEqual(ShellTabBarProbe.titles(controller)[1], ShellDraftTexts.tabSearch)
+        XCTAssertTrue(String(describing: ShellTabBarProbe.images(controller)[1]).contains("magnifyingglass"))
+        ShellTabBarProbe.simulateUserSelect(1, in: controller)
+        XCTAssertEqual(harness.taps, [.agent], "第二个入口仅交给守卫一次")
+        XCTAssertTrue(ShellTabBarProbe.selectionSamples(controller).allSatisfy { $0 == 0 })
+        harness.showAgent = true
+        await Task.yield()
+        let ready = await waitForTitle(ShellDraftTexts.tabAgent, in: controller)
+        XCTAssertTrue(ready, "配置更新后原位改回 AI 助手")
+        XCTAssertEqual(ShellTabBarProbe.selectedIndex(controller), 0)
+    }
+
+    private func waitForTitle(_ title: String, in controller: UITabBarController) async -> Bool {
+        for _ in 0..<40 {
+            if ShellTabBarProbe.titles(controller).dropFirst().first == title {
+                return true
+            }
+            try? await Task.sleep(nanoseconds: 25_000_000)
+        }
+        return false
+    }
+
     /// 方案 T3 的进程内一半：被拦（root 不变）时绑定回原值、不停在目标 Tab。
     /// 判据：点「订单」后 onSelect 恰好收到一次 .orders；点击之后每一帧（约 8ms 取一次、共 0.4 秒）UIKit 侧选中都是首页。
     /// 若 iOS 26 实测闪一帧（第一帧读数是目标 Tab），按方案 §1.2 退路（被拦时触发外壳重算、不动 TabView 身份）修，不放宽本判据。

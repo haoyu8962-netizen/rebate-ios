@@ -1,6 +1,12 @@
 import Foundation
 
 extension ApiClient {
+    func withKey(_ call: ApiCall, _ key: String?) -> ApiCall {
+        var copy = call
+        copy.idempotencyKey = key
+        return copy
+    }
+
     /// 一次交给传输层的结果：写出（含写出后被取消，结果未知）或没有写出（附本地结束原因：登记时已作废 call_cancelled，或最终准入
     /// 被发送前闸门拦下 send_blocked）。没有写出的按本地结束，与「已写出、结果未知」分开（APP-05a 共性 22；APP-08 共性第 32 条）。
     enum SendOnce {

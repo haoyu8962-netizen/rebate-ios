@@ -37,25 +37,34 @@ struct MeOverlays: ViewModifier {
     @ObservedObject var cs: CustomerServiceEntry
     @ObservedObject var withdraw: MeWithdrawState
     let me: AppMe
+    let loginID: UUID?
+    @EnvironmentObject private var router: Router
+    @EnvironmentObject private var login: AppLogin
 
     func body(content: Content) -> some View {
+        let scope = LoginOverlayScope(router: router, loginID: loginID)
         content
-            .sheet(item: Binding(get: { cs.sheet }, set: { value in
-                if value == nil, let sheet = cs.sheet {
-                    cs.dismiss(sheet.serial)
-                }
-            })) { sheet in
+            .couliToast(scope.notice(login), reservesSpace: true)
+            .sheet(item: scope.customerService(cs)) { sheet in
                 CsSheetView(entry: cs, sheet: sheet, texts: me.deps.texts)
                     .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.visible)
             }
-            .couliDialog(isPresented: withdraw.failed != nil) {
+            .couliDialog(isPresented: scope.active && withdraw.failed != nil) {
                 let id = withdraw.failed ?? 0
                 let texts = me.deps.texts
                 return CouliDialog(
                     title: texts.text("privacy_center.withdraw_failed"),
-                    primary: CouliDialogAction(texts.text("me.retry")) { me.retryWithdrawCleanup(id) },
-                    secondary: CouliDialogAction(texts.text("me.close")) { me.dismissWithdrawFailed(id) }
+                    primary: CouliDialogAction(texts.text("me.retry")) {
+                        if scope.active {
+                            me.retryWithdrawCleanup(id)
+                        }
+                    },
+                    secondary: CouliDialogAction(texts.text("me.close")) {
+                        if scope.active {
+                            me.dismissWithdrawFailed(id)
+                        }
+                    }
                 )
             }
     }

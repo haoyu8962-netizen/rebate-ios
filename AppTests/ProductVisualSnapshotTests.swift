@@ -9,11 +9,7 @@ import XCTest
 /// 名字与 Android `app/src/test/snapshots/product-v/` 同名，便于三端对照。默认只比对（缺图失败）；`TEST_RUNNER_COULI_RECORD_SNAPSHOTS=1`
 /// 只录缺图（`.missing`），不覆盖已有基准。
 @MainActor
-final class ProductVisualSnapshotTests: XCTestCase {
-    private var suiteName = ""
-    private var defaults: UserDefaults!
-    private var host: ProductVisualHost?
-
+final class ProductVisualSnapshotTests: ProductVisualTestCase {
     struct Shot {
         let name: String
         var card: String?
@@ -21,27 +17,8 @@ final class ProductVisualSnapshotTests: XCTestCase {
         var statuses: [String: String] = [:]
         var canvas = ProductVisualHost.Canvas()
         var expectImage = true
-    }
-
-    override func setUpWithError() throws {
-        AppStubProtocol.reset()
-        ProductVisualImages.install()
-    }
-
-    override func tearDown() async throws {
-        host?.close()
-        host = nil
-        cleanDefaults()
-        ProductVisualImages.uninstall()
-        AppStubProtocol.reset()
-    }
-
-    private func cleanDefaults() {
-        // 没建过套件时 suiteName 为空：拼出来的就是整个临时目录，删掉会让 URLSession / AsyncImage 之后再也拿不到图。
-        guard !suiteName.isEmpty else { return }
-        defaults?.removePersistentDomain(forName: suiteName)
-        try? FileManager.default
-            .removeItem(at: FileManager.default.temporaryDirectory.appendingPathComponent(suiteName))
+        var cancellation: ProductRecheck?
+        var offShelfAction: String?
     }
 
     /// 有稿浅色：正常、京东、比价取消后、三张取消后卡面、下架；pdd / 预售无稿。
@@ -51,11 +28,12 @@ final class ProductVisualSnapshotTests: XCTestCase {
             Shot(name: "ProductJd-light", card: "jd_no_coupon_single"),
             Shot(name: "state-pdd-light", card: "pdd_coupon", statuses: ["pdd": "on"]),
             Shot(name: "state-presale-light", card: "presale"),
-            Shot(name: "ProductPriceCompareCancelled-v2-light", card: "pdd_price_compare", statuses: ["pdd": "on"]),
-            Shot(name: "ProductRebateGoneCancelled-v2-light", card: "tb_rebate_gone"),
-            Shot(name: "ProductPriceChangedCancelled-v2-light", card: "tb_price_changed"),
-            Shot(name: "ProductPriceChangedRebateGoneCancelled-v2-light", card: "tb_price_changed_rebate_gone"),
-            Shot(name: "ProductOffShelf-v3-light", card: "tb_off_shelf", canvas: .init(height: 844)),
+            Shot(name: "ProductPriceCompareCancelled-v2-light", cancellation: .compare),
+            Shot(name: "ProductRebateGoneCancelled-v2-light", cancellation: .rebate),
+            Shot(name: "ProductPriceChangedCancelled-v2-light", cancellation: .price),
+            Shot(name: "ProductPriceChangedRebateGoneCancelled-v2-light", cancellation: .priceRebate),
+            Shot(name: "ProductOffShelf-v3-light", card: "tb_off_shelf", canvas: .init(height: 844),
+                 expectImage: false, offShelfAction: "搜相似商品"),
         ])
     }
 
@@ -63,7 +41,8 @@ final class ProductVisualSnapshotTests: XCTestCase {
     func testDarkArtboards() async throws {
         try await run([
             Shot(name: "ProductDark-dark", card: "tb_coupon_range", canvas: .init(dark: true)),
-            Shot(name: "ProductOffShelfDark-dark", card: "tb_off_shelf", canvas: .init(height: 844, dark: true)),
+            Shot(name: "ProductOffShelfDark-dark", card: "tb_off_shelf", canvas: .init(height: 844, dark: true),
+                 expectImage: false, offShelfAction: "搜相似商品"),
             Shot(name: "state-loading-dark", reply: .hold, canvas: .init(dark: true), expectImage: false),
             Shot(name: "state-error-dark", reply: .error(50001), canvas: .init(dark: true), expectImage: false),
         ])
@@ -90,7 +69,8 @@ final class ProductVisualSnapshotTests: XCTestCase {
             Shot(name: "state-loading-light", reply: .hold, expectImage: false),
             Shot(name: "state-error-light", reply: .error(50001), expectImage: false),
             Shot(name: "state-ref-expired-light", reply: .error(30143), expectImage: false),
-            Shot(name: "state-off-shelf-entry-light", reply: .error(30141), expectImage: false),
+            Shot(name: "state-off-shelf-entry-light", reply: .error(30141), expectImage: false,
+                 offShelfAction: "用商品名搜索"),
         ])
     }
 
@@ -119,23 +99,54 @@ final class ProductVisualSnapshotTests: XCTestCase {
         }
     }
 
-    private func take(_ shot: Shot, file: StaticString, testName: String, line: UInt) async throws {
-        host?.close()
-        host = nil
-        AppStubProtocol.reset()
-        cleanDefaults()
-        suiteName = "product-visual-\(UUID().uuidString)"
-        defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        let page: ProductVisualHost = if let id = shot.card {
-            try ProductVisualHost(suiteName: suiteName, defaults: defaults,
-                                  card: ProductVisualCards.screenshotCard(id), statuses: shot.statuses)
-        } else {
-            try ProductVisualHost(suiteName: suiteName, defaults: defaults, platform: "taobao",
-                                  productKey: "tb:visual-milk", reply: shot.reply ?? .hold)
+    /// 这三张卡由 getProduct 首次返回时，整页进入纠错。沿用真实截图宿主检查，无需为相同纠错页增建三份基准。
+    func testInitialNoRebateCardsSkipImagesAndShowSearch() async throws {
+        try A11yTree.enable(self)
+        for scenario in [ProductRecheck.compare, .rebate, .priceRebate] {
+            let card = try ProductVisualCards.screenshotCard(scenario.expectedCard)
+            let statuses = scenario == .compare ? ["pdd": "on"] : [:]
+            let (page, _) = try await open(card: card, statuses: statuses, expectImage: false)
+            try assertEntryCorrection(page, reason: "这件商品暂无返利", action: "搜相似商品")
         }
-        host = page
-        await page.show(shot.canvas)
-        guard let image = await page.stableImage(expectImage: shot.expectImage, file: file, line: line) else { return }
+    }
+
+    private func assertEntryCorrection(_ page: ProductVisualHost, reason: String, action: String) throws {
+        let window = try XCTUnwrap(page.window)
+        let elements = A11yTree.elements(window)
+        XCTAssertTrue(elements.contains { $0.label == reason }, A11yTree.dump(elements))
+        let actions = elements.filter { $0.isButton && $0.label == action }
+        XCTAssertEqual(actions.count, 1, A11yTree.dump(elements))
+        XCTAssertFalse(try XCTUnwrap(actions.first).traits.contains(.notEnabled))
+        let search = try page.probes.rect("product.recovery.search")
+        XCTAssertFalse(search.isEmpty)
+        assertInside(search, window.bounds, "纠错按钮必须可见")
+        XCTAssertTrue(ProductVisualImages.served.isEmpty, "纠错页不能请求商品图")
+        XCTAssertTrue(page.probes.ids(prefix: "product.amount").isEmpty)
+        for id in ["product.hero", "product.card", "product.title", "product.buy", "product.bottomBar",
+                   "product.priceTrend.toggle", "product.compareReason"] {
+            XCTAssertNil(page.probes[id], "进页即不可购买，不能显示 \(id)")
+        }
+    }
+
+    private func capture(_ shot: Shot, file: StaticString, line: UInt) async throws -> (ProductVisualHost, UIImage) {
+        if let cancellation = shot.cancellation {
+            return try await openAfterCancellation(cancellation, canvas: shot.canvas, file: file, line: line)
+        }
+        if let id = shot.card {
+            return try await open(card: ProductVisualCards.screenshotCard(id), statuses: shot.statuses,
+                                  canvas: shot.canvas, expectImage: shot.expectImage, file: file, line: line)
+        }
+        return try await openState(try XCTUnwrap(shot.reply), canvas: shot.canvas, file: file, line: line)
+    }
+
+    private func take(_ shot: Shot, file: StaticString, testName: String, line: UInt) async throws {
+        if shot.offShelfAction != nil {
+            try A11yTree.enable(self)
+        }
+        let (page, image) = try await capture(shot, file: file, line: line)
+        if let action = shot.offShelfAction {
+            try assertEntryCorrection(page, reason: "商品已下架", action: action)
+        }
         XCTAssertEqual(image.size, CGSize(width: shot.canvas.width, height: shot.canvas.height),
                        "\(shot.name)：画布尺寸", file: file, line: line)
         if shot.expectImage {

@@ -53,16 +53,14 @@ final class PrivacyVisualCsTests: PrivacyVisualTestCase {
         try assertNear(rect("cs.panel").maxX - hit.maxX, 4, 12.5, "靠右")
     }
 
-    /// 图标块色调与图标（G-P06）：打不开 / 只有帮助 = 警告 + 三角；未装 / HANDOFF = muted + 消息。四张同一模板。
+    /// 图标块色调与图标（G-P06）：打不开 / 只有帮助 = 警告 + 三角；未装 = muted + 消息。三张同一模板。
     func testBadgeMapping() async throws {
         for name in ["cs_open_failed", "cs_help_only", "cs_help_only_insecure"] {
             try await assertBadge(name, ground: CouliColor.statusWarningBackground, ink: CouliColor.statusWarningText,
                                   symbol: "exclamationmark.triangle")
         }
-        for name in ["cs_wechat_missing", "cs_handoff"] {
-            try await assertBadge(name, ground: CouliColor.backgroundMuted, ink: CouliColor.textSecondary,
-                                  symbol: "bubble.left")
-        }
+        try await assertBadge("cs_wechat_missing", ground: CouliColor.backgroundMuted, ink: CouliColor.textSecondary,
+                              symbol: "bubble.left")
     }
 
     private func assertBadge(_ name: String, ground: Color, ink: Color, symbol: String, file: StaticString = #filePath,
@@ -177,18 +175,32 @@ final class PrivacyVisualCsTests: PrivacyVisualTestCase {
         XCTAssertFalse(has("cs.retry.button"))
     }
 
-    /// 无稿态（G-P02、G-P06）：只有帮助 = 唯一主按钮、无复制；HANDOFF = 首个主、其余次，按钮与去向不变。
-    func testHelpOnlyAndHandoff() async throws {
+    /// 无稿态（G-P06）：没有可用配置 = 只有帮助，唯一主按钮，不给重试与复制，也不显示链接。
+    func testHelpOnlyHasNoRetryCopyOrLink() async throws {
         for name in ["cs_help_only", "cs_help_only_insecure"] {
             let image = try await openCs(name, waitFor: "cs.goHelp.button")
             XCTAssertEqual(try text("cs.title.text"), "暂时打不开客服", "\(name)（G-P06，同打不开标题；现状「联系客服」）")
             try assertPrimary(image, "cs.goHelp.button", name)
             XCTAssertFalse(has("cs.copyLink.button"), "\(name) 不显示复制")
+            XCTAssertFalse(has("cs.retry.button"), "\(name) 不显示重试")
+            XCTAssertFalse(has("cs.link.text"), "\(name) 不显示链接")
         }
-        let image = try await openCs("cs_handoff", waitFor: "cs.goHelp.button")
-        try assertPrimary(image, "cs.openWechat.button", "【打开微信】")
-        try assertSecondary(image, "cs.goHelp.button", "【先看看帮助中心】")
-        XCTAssertEqual(try record("cs.goHelp.button").text.isEmpty, false, "按钮字")
+    }
+
+    /// 正常：点一次直接打开，成功后页面上没有任何半屏内容。末尾用拉不起反证外壳确实接着同一个出口（不是没挂上才空）。
+    func testDirectOpenSuccessShowsNoPanel() async throws {
+        let host = try await openCsDirectly()
+        XCTAssertEqual(host.fixture.system.opened, [try PrivacyVisualData.text("cs", "kf")], "原串，一次")
+        XCTAssertNil(try cs.sheet, "成功没有半屏")
+        await quietWindow(0.5)
+        for id in ["cs.panel", "cs.title.text", "cs.openWechat.button", "cs.retry.button", "cs.goHelp.button"] {
+            XCTAssertFalse(has(id), "成功后出现 \(id)")
+        }
+        host.fixture.system.openResult = false
+        try cs.open(from: "Me")
+        _ = try await frame("cs.retry.button")
+        XCTAssertEqual(try cs.sheet?.decision.sheetRaw, CsEntryDecision.openFailed, "反证：失败才出半屏")
+        XCTAssertFalse(has("cs.openWechat.button"), "没有【打开微信】确认按钮")
     }
 
     /// 复制成功：半屏内一行成功色（16 对勾可选），在按钮上方、半屏不关、polite 一次、不走页面轻提示（§9 第 9 条不双播）。
@@ -202,6 +214,7 @@ final class PrivacyVisualCsTests: PrivacyVisualTestCase {
         XCTAssertEqual(line.text, "已复制客服链接")
         XCTAssertNotNil(try cs.sheet, "留在半屏")
         XCTAssertLessThan(line.rect.maxY, try rect("cs.copyLink.button").minY + 0.5, "在按钮上方")
+        XCTAssertFalse(has("cs.link.text"), "复制成功不显示原网址")
         try assertInk(image, "cs.toast.text", CouliColor.statusSuccessText, "成功色", minimum: 4)
         XCTAssertEqual(announcements.map(\.text), ["已复制客服链接"], "播报一次")
         XCTAssertEqual(announcements.map(\.assertive), [false], "polite")
@@ -221,5 +234,29 @@ final class PrivacyVisualCsTests: PrivacyVisualTestCase {
         try assertInk(image, "cs.toast.text", CouliColor.statusErrorText, "错误色", minimum: 4)
         XCTAssertFalse(has("cs.toast.icon"), "失败不带对勾")
         XCTAssertEqual(announcements.count, 1, "播报一次")
+    }
+
+    /// 复制写不进剪贴板时给出原网址供长按复制：逐字等于配置（不加省略号、不换写法），在按钮上方、完整在半屏里；复制失败前不显示。
+    /// 能不能长按选中由 `PrivacyVisualGuardTests` 钉 `.textSelection(.enabled)`，真手势留给设备验收。
+    func testCopyFailedShowsRawLinkForManualCopy() async throws {
+        let sizes = [Canvas(height: 620, top: 0), Canvas(width: 320, height: 1500, size: .accessibility3, top: 0)]
+        for name in ["cs_wechat_missing_copy_failed", "cs_open_failed"] {
+            for canvas in sizes {
+                try await openCs(name, canvas: canvas, waitFor: "cs.copyLink.button")
+                let host = try XCTUnwrap(page)
+                host.fixture.ledgerStore.failWrites = true
+                let label = "\(name) \(Int(canvas.width))"
+                XCTAssertFalse(has("cs.link.text"), "\(label)：复制失败前不显示")
+                try csActions.copyLink()
+                _ = try await frame("cs.link.text")
+                XCTAssertNil(host.fixture.clipboard.last, "\(label)：前提是没写进剪贴板")
+                XCTAssertEqual(try text("cs.link.text"), try PrivacyVisualData.text("cs", "kf"), "\(label)：原网址逐字")
+                try assertWhole("cs.link.text", inside: rect("cs.panel"), "\(label)：原网址")
+                try assertDisjoint(rect("cs.link.text"), rect("cs.toast.text"), "\(label)：不压失败提示")
+                XCTAssertLessThan(try rect("cs.link.text").maxY, try rect("cs.copyLink.button").minY + 0.5,
+                                  "\(label)：在按钮上方")
+                XCTAssertNotNil(try cs.sheet, "\(label)：留在半屏")
+            }
+        }
     }
 }

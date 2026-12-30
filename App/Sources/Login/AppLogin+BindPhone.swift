@@ -54,6 +54,18 @@ extension AppLogin {
     }
 
     func wireBindPhone() {
+        bind.onMerged = { [weak self] source, page, generation in
+            self?.finishMerge(from: source, page: page, generation: generation)
+        }
+        bind.onMergeSessionLost = { [weak self] source, page in
+            guard let self else { return }
+            routing.router.sessionEnded(throughSession: source.request.generation)
+            removeBindPage(page)
+            routing.sessionStateChanged(resumePending: false)
+            if !routing.mustShowForceUpdate {
+                openSessionExpiredLogin()
+            }
+        }
         // 第三方新号：登录页关闭后盖在恢复页上弹引导（不新增路由，rule-gaps 22 同口径）
         host.onBindGuide = { [weak self] session, provider in
             guard let self else { return }
@@ -74,6 +86,19 @@ extension AppLogin {
         pathWatch = routing.router.$path.sink { [weak self] next in
             MainActor.assumeIsolated { self?.pathChanged(next) }
         }
+    }
+
+    private func finishMerge(from source: BindPhoneOwner, page: UUID, generation: UInt64) {
+        guard client.sessionGeneration == generation else { return }
+        // 先清掉原账号的路由和购买待办。同步新身份时其他页面会立即接到会话通知。
+        routing.router.sessionEnded(throughSession: source.request.generation)
+        removeBindPage(page)
+        phone.recordBindSucceeded(generation: generation)
+        onLoginCompleted?(generation)
+        routing.sessionStateChanged(resumePending: false)
+        let current = bind.identity()
+        guard current.usable, current.request.generation == generation else { return }
+        onBoundRefresh?(current)
     }
 
     private func pathChanged(_ next: [RouteDestination]) {

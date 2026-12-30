@@ -34,6 +34,7 @@ enum HomeVisualAppHost {
             credentialsReadable: { fixture.runner.credentialsReadable }, withdrawalRegistry: fixture.withdrawal,
             environmentRegistry: fixture.environmentSwitch
         )
+        fixture.home.connect(me: me)
         let permissions = AppPermissions(file: ClientFile(name: "permissions.json", baseDirectory: directory))
         return AnyView(RootView(routing: fixture.routing)
             .environmentObject(fixture.environment).environmentObject(fixture.router)

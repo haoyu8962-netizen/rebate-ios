@@ -136,9 +136,7 @@ struct SettingsBody: View {
                 if controller.identity.member {
                     accountNotice(actions)
                 }
-                ForEach(Array(model.groups.enumerated()), id: \.offset) { _, group in
-                    groupView(group, actions)
-                }
+                groups(model, actions)
                 footer(model.footer, actions)
             }
             .padding(.top, CouliSpacing.s2)
@@ -146,12 +144,30 @@ struct SettingsBody: View {
             .meContentWidth()
         }
     }
+}
 
-    private func groupView(_ group: SettingsGroup, _ actions: SettingsActions) -> some View {
-        let key = MeDraftTexts.settingsKey(group.name)
+extension SettingsBody {
+    /// 只调整游客可见行的排列，沿用控制器签发的原始行、权限和响应动作。
+    @ViewBuilder private func groups(_ model: SettingsModel, _ actions: SettingsActions) -> some View {
+        if model.footer == SettingsItems.footerLogin {
+            let rows = model.groups.flatMap(\.rows)
+            let privacy = [SettingsItems.idPrivacy, SettingsItems.idAgreement]
+            let other = rows.filter { !privacy.contains($0.id) }
+            groupView(SettingsItems.groupPrivacy, rows.filter { privacy.contains($0.id) }, actions)
+            groupView(SettingsItems.groupGeneral, other.filter { $0.id != SettingsItems.idAbout }
+                + other.filter { $0.id == SettingsItems.idAbout }, actions)
+        } else {
+            ForEach(Array(model.groups.enumerated()), id: \.offset) { _, group in
+                groupView(group.name, group.rows, actions)
+            }
+        }
+    }
+
+    private func groupView(_ name: String, _ rows: [SettingsRow], _ actions: SettingsActions) -> some View {
+        let key = MeDraftTexts.settingsKey(name)
         let probe = key ?? "settings.group.main"
         return MeGroup(title: key.map(texts.text), style: .settings, probe: probe) {
-            ForEach(Array(group.rows.enumerated()), id: \.offset) { index, row in
+            ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
                 if index > 0 {
                     SettingsDivider(probe: "\(probe).divider.\(index - 1)")
                 }

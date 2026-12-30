@@ -103,7 +103,7 @@ final class HomeVisualAppSnapshotTests: HomeAppTestCase {
         AppColorBlockImages.reset()
         let root = HomeVisualAppHost.root(fixture, defaults: defaults, directory: storageRoot)
             .environment(\.colorScheme, dark ? .dark : .light).environment(\.dynamicTypeSize, size)
-        let host = UIHostingController(rootView: root)
+        let host = artboardHost(root)
         // #24 test-change（FU-IOS-NATIVE-TABBAR v3，D10-826 ⑤）：系统标签栏下，不挂场景的独立 UIWindow 里可滚动列表画不出来
         // （layer.render 空白；drawHierarchy 0 像素或连续两帧始终不同，实现 r1-1），只有挂在场景上的 Basic-w840 能录。
         // 11 张一律挂到 App 的窗口场景上（与真实 App 一致）；判据（像素达标、连续两帧相同、与基准比对）不变。
@@ -112,7 +112,7 @@ final class HomeVisualAppSnapshotTests: HomeAppTestCase {
             XCTFail("App 宿主没有窗口场景，不能截整窗", file: file, line: line)
             return
         }
-        let canvas = UIWindow(windowScene: windowScene)
+        let canvas = ArtboardWindow(windowScene: windowScene)
         canvas.frame = CGRect(x: 0, y: 0, width: width, height: height)
         canvas.overrideUserInterfaceStyle = dark ? .dark : .light
         canvas.rootViewController = host
@@ -136,6 +136,19 @@ final class HomeVisualAppSnapshotTests: HomeAppTestCase {
                 assertSnapshot(of: image, as: .image(precision: 0.99, perceptualPrecision: 0.98), named: name,
                                file: file, testName: testName, line: line)
             }
+    }
+
+    /// Main-v3、HomeGuest-v3、MainDark-v3、MainRankEntry-v3 与 BasicMode-v2 画板均为顶 54、底 34。
+    /// 画板内容沿用 ProductVisualHost 的留白。原生 Tab 栏所在窗口单独使用验收机型的安全区。
+    private func artboardHost(_ root: some View) -> UIViewController {
+        // 16.4 之前不能关闭宿主安全区，保留原先的场景布局，不能再叠一层画板留白。
+        guard #available(iOS 16.4, *) else { return UIHostingController(rootView: root) }
+        let content = root
+            .safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: 54) }
+            .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: 34) }
+        let host = UIHostingController(rootView: content)
+        host.safeAreaRegions = []
+        return host
     }
 
     /// 请求完成不代表 AsyncImage 已上屏；只有像素达标且连续两帧整图相同才可比对或录制。

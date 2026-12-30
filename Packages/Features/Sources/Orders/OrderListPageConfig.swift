@@ -1,3 +1,4 @@
+import Combine
 import CouliNetwork
 import OrderCore
 import SwiftUI
@@ -10,6 +11,7 @@ public final class OrderListPageConfig: ObservableObject {
     public let mask: AmountMaskStore
     /// 自购子 Tab 顶部的待跟单卡（G07 ①，显示全部未关闭的卡）；nil = 不显示。
     public let pendingTrack: PendingTrackService?
+    private var pendingHelpWatch: AnyCancellable?
     /// 滚动锚点（进程回收恢复的一次性顶对齐与视口顶部记录）。
     public let anchor: OrderAnchorKeeper
     /// 打开详情（经 Router：OrderDetail {order_id}）。
@@ -52,6 +54,14 @@ public final class OrderListPageConfig: ObservableObject {
         self.mask = mask
         self.pendingTrack = pendingTrack
         self.anchor = anchor
+        // 同步卡由独立执行器异步更新，仅当帮助入口的归属变化时重算列表头。
+        pendingHelpWatch = pendingTrack?.$state
+            .map { $0.cards.contains(where: \.claimEntry) }
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated { self?.objectWillChange.send() }
+            }
     }
 
     /// 进程恢复的一次性顶对齐（共性第 10、17、21、24、35 条）：目标未加载时翻页等待；对齐放到下一轮主循环，执行前复核页面有效、
@@ -126,6 +136,28 @@ public final class OrderListPageConfig: ObservableObject {
     public func recordTop(_ top: String?) -> Bool {
         guard live else { return false }
         return anchor.record(top: top)
+    }
+
+    /// 身份未绑定的页面会在确认后被替换，仅把位置选择交给新页面，不覆盖原有筛选与搜索。
+    public private(set) var requestedTop = false
+
+    /// 重选订单标签是用户主动接管位置。即使当前已在顶端、没有新的位置回调，也要废弃补页中的目标并立即记下首单。
+    public func returnToTop() -> Bool {
+        let check = pageCheck()
+        guard check != .stale else { return false }
+        requestedTop = true
+        controller.deferral.drop(OrderListController.anchorSlot)
+        anchor.cancel()
+        anchor.record(top: controller.snapshot.items.first?.orderId)
+        if check == .current {
+            onStateChange()
+        } else {
+            controller.deferral.hold(OrderListController.anchorSlot) { [weak self] in
+                guard let self, live else { return }
+                onStateChange()
+            }
+        }
+        return true
     }
 
     /// 挂载过的视图实例个数（每个 OrdersScreen 实例只算一次）。

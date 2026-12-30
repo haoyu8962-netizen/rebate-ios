@@ -3,63 +3,23 @@ import CouliNetwork
 import Foundation
 import TradeJump
 
-/// 授权管理的一行（BR-ID-17 细则「授权管理页」）。
-public struct AuthManageRow: Equatable, Sendable {
-    public let platform: String
-    /// 只有两种文案：active 已授权，其余未授权（失效不另写「已失效」）。
-    public var authorized: Bool
-    /// blocked 且用户未被封禁：不给【去授权】，行下方 error.30153 +【联系客服】（AuthManageBlocked）。
-    public var blocked: Bool
-
-    /// 【去授权】只给未授权、未停用的行。
-    public var canAuthorize: Bool {
-        !authorized && !blocked
-    }
-}
-
-/// 授权管理页的阶段。
-public enum AuthManagePhase: String, Sendable {
-    case loading
-    case content
-    case error
-}
-
-/// 授权管理页状态。
-public struct AuthManageState {
-    public var phase: AuthManagePhase = .loading
-    public var rows: [AuthManageRow] = []
-    public var busyPlatform: String?
-    /// 列表加载失败的文案键（按实际错误映射，共性第 23 条）：42901 → error.42901，5xxxx → 对应错误，传输失败 → 网络错误。
-    public var errorKey: String?
-    /// 列表加载失败要展示的 trace（只有 5xxxx 带 trace6；其余为 nil）。
-    public var errorTraceId: String?
-    public var toast: PurchaseToast?
-    /// 42901 限时禁用（Retry-After，缺省 5 秒）：列表【重试】与【去授权】都不可点，到期自动恢复（共性第 11 条）。
-    public var rateLimited = false
-
-    public init() {}
-}
-
 /// 授权管理执行器（APP-06b；BR-ID-17 细则「授权管理页」、BR-ID-22，routes.json AuthManage）：
-/// - 只列淘宝、拼多多（京东不需要用户授权，不列）；listUnionBindings 的 active → 已授权；unbound / pending_auth / invalid / released →
-///   未授权 +【去授权】；blocked → 未授权、不给【去授权】，显示 error.30153 +【联系客服】；
-/// - 进入页面不自动发起授权（共性第 14 条）；【去授权】只能由用户在 App 内点击发起：getUnionAuthUrl → 淘宝按 auth_methods 取本端能执行的
-///   第一种（bindings 每次新键；30104 按 reason 重新取授权上下文并换方式，TaobaoAuthFlow），拼多多执行 auth_jump（不上报 link_jump；
-///   只在前台继续下一步，共性第 25 条），回到前台后刷新本页；本页发起的授权不重放任何 open；
+/// - 淘宝、拼多多以列表里的 active 判已授权；blocked 只给联系客服，其他未授权状态可点【去授权】。
+/// - 只响应用户点击，不重放购买。淘宝按 auth_methods 优先级和许可走 TaobaoAuthFlow，每次绑定用新键。
+/// - 拼多多只在前台执行 auth_jump（不上报 link_jump），回到前台重新读取状态（共性第 14、25 条）。
 /// - auth-url 返回 30153 → 该行改为停用（只给联系客服）；30101 / 30102 auth_unavailable → 只提示；
 /// - 不提供改绑、解绑；不显示任何账号名、昵称、头像或授权时间。
 @MainActor
 public final class AuthManageController: ObservableObject {
-    /// 授权管理页列出的平台（需要用户授权的：淘宝、拼多多；京东不列，BR-ID-22）。
-    public static let platforms = ["taobao", "pdd"]
-    public static let genericKey = "error.50001"
-    public static let authFailedKey = "error.30104.credential_invalid"
-    public static let networkKey = "buy.timeout"
     static let group = "manage"
 
     @Published public internal(set) var state = AuthManageState()
 
     private let calls: TradeCalls
+    private let confirmations: AuthManageConfirmations
+    private let page = UUID()
+    private var confirmationWatch: AnyCancellable?
+    private let resultVisible: @MainActor (AuthManageController) -> Bool
     private let executor: TradeJumpExecutor
     private let ports: JumpPorts
     private let webCode: WebCodeAuthorizer
@@ -68,16 +28,19 @@ public final class AuthManageController: ObservableObject {
     private let gate: TradeRetryGate
     private var left = false
     private var generation = 0
+    /// 早于 30153 发出的列表不能恢复该平台的授权入口，下一次主动读取才接受服务器的新状态。
+    private var blockedDuringLoad = Set<String>()
     /// 授权世代：每次点【去授权】加 1，离开时加 1（旧授权流程的结果只丢弃）。
     private var authGen = 0
-    private var awaitingReturn = false
+    private var awaitingReturn: String?
+    private var externalRead: AuthManageConfirmations.Attempt?
     private var foreground = true
     /// 用户点【去授权】发出的授权许可（进入后台即撤销，共性第 31 条）。
     private var authPermit = false
     /// 在途的淘宝授权流程（离页、作废时收它自己的授权会话；流程结束即为 nil）。
     private weak var authFlow: TaobaoAuthFlow?
     private var backgroundCount = 0
-    private var toastSeq = 0
+    var notices = AuthManageNotices()
     /// 页面构造时**一次**固定的请求归属（APP-08 iOS 第五次修复，APP-09 共性第 65 条）：加载、取授权地址、淘宝绑定与 30104 恢复都带着它
     /// 交网络层比较；之后换了账号 / 会话 / 环境的旧页面零发送（本地按不一致结束，显示网络错误），不把请求重新绑定到当前会话。nil = 不比较。
     private let ownership: RequestOwnership?
@@ -95,9 +58,13 @@ public final class AuthManageController: ObservableObject {
         keyGenerator: @escaping () -> String = { UUID().uuidString.lowercased() },
         clock: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
         ownership: RequestOwnership? = nil,
+        confirmations: AuthManageConfirmations = AuthManageConfirmations(),
+        resultVisible: @escaping @MainActor (AuthManageController) -> Bool = { _ in true },
         stillOwned: (@MainActor () -> Bool)? = nil
     ) {
         self.ownership = ownership
+        self.confirmations = confirmations
+        self.resultVisible = resultVisible
         self.stillOwned = stillOwned
         calls = TradeCalls(api: api)
         self.executor = executor
@@ -106,41 +73,43 @@ public final class AuthManageController: ObservableObject {
         self.baichuan = baichuan
         self.keyGenerator = keyGenerator
         gate = TradeRetryGate(clock: clock)
+        confirmationWatch = confirmations.observe(owner: ownership, page: page) { [weak self] platform, update in
+            self?.confirmationChanged(platform, update)
+        }
+    }
+
+    /// 结果出现时页面仍位于前台栈顶。用于约束授权完成后的返回操作，不能据此推断绑定成功。
+    public var canPresentResult: Bool {
+        foreground && !left && !revoked && resultVisible(self)
     }
 
     /// 加载（进入页面、【重试】、授权回来）。42901 禁用期间执行层直接拦下（不只靠按钮置灰）。
     public func load() {
         guard owned(), !left, !gate.active else { return }
+        watchAttempt()
         generation += 1
         let gen = generation
+        let jump = awaitingReturn == nil ? externalRead : nil
+        blockedDuringLoad.removeAll()
         state.phase = .loading
         Task { @MainActor [weak self] in
-            guard let self else { return }
+            guard let self, !left, gen == generation, owned() else { return }
             let result = await calls.send(
                 ApiCall(operationId: TradeOperations.listUnionBindings), group: Self.group, expected: ownership
             )
             // 结算前比较构造时的归属（r3f NEW-04）：换号后才回来的 A 的结果零展示
             guard !left, gen == generation, owned() else { return }
-            switch result {
-            case let .success(data, _, _):
-                state.rows = Self.rows(TJSON.objects(TJSON.parse(data)?["items"]))
-                state.phase = .content
-                state.errorKey = nil
-                state.errorTraceId = nil
-            case let .failure(rawCode, _, data, traceId, effect, _):
-                // 按实际错误码选文案（共性第 23 条）：42901 用 error.42901 并按 Retry-After 禁用；5xxxx 用对应文案并带 trace6。
-                // 非强更的 10405 按 50001（F-X-09，FU-IOS-0712）
-                let code = NonForcedUpdate.pageCode(code: rawCode, effect: effect)
-                state.errorKey = OpenErrorAction.map(code: code, data: TJSON.parse(data) ?? [:]).textKey ?? Self
-                    .genericKey
-                state.errorTraceId = (50000...59999).contains(code) ? traceId : nil
-                state.phase = .error
+            defer {
+                if state.stage == .refreshingBindings {
+                    state.busyPlatform = nil
+                }
+            }
+            let read = state.applyBindings(result, preserving: blockedDuringLoad)
+            if case .failure = result {
                 rateLimit(result)
-            default:
-                // 传输失败（断网、超时）：网络错误文案，不冒充服务端错误
-                state.errorKey = Self.networkKey
-                state.errorTraceId = nil
-                state.phase = .error
+            }
+            if read, let jump, jump.id == externalRead?.id {
+                finishExternalRead()
             }
         }
     }
@@ -148,15 +117,17 @@ public final class AuthManageController: ObservableObject {
     /// 用户点【去授权】。
     public func authorize(_ platform: String) {
         guard owned(), let row = state.rows.first(where: { $0.platform == platform }), !gate.active, !left,
-              row.canAuthorize, state.busyPlatform == nil
+              row.canAuthorize, state.phase == .content, state.busyPlatform == nil,
+              !confirmations.isConfirming(owner: ownership, platform: platform)
         else { return }
-        state.busyPlatform = platform
+        notices.begin()
+        state.begin(platform, .requestingAddress)
         authPermit = true
         authGen += 1
         let gen = authGen
         let installed = ports.installed(platform)
         Task { @MainActor [weak self] in
-            guard let self else { return }
+            guard let self, alive(gen) else { return }
             let call = ApiCall(
                 operationId: TradeOperations.getUnionAuthUrl, pathParams: ["platform": platform],
                 query: "installed=" + installed
@@ -199,10 +170,13 @@ public final class AuthManageController: ObservableObject {
     private func revoke() {
         guard !revoked else { return }
         revoked = true
+        notices.cancel()
+        confirmationWatch?.cancel()
         generation += 1
         authGen += 1
         authPermit = false
-        awaitingReturn = false
+        awaitingReturn = nil
+        externalRead = nil
         gate.cancelTimer()
         authFlow?.cancelSession()
         calls.cancel()
@@ -212,31 +186,9 @@ public final class AuthManageController: ObservableObject {
         state = cleared
     }
 
-    /// 拼多多：授权跳转（不上报 link_jump）。只在前台、仍属本次授权、用户许可仍有效时执行下一步（共性第 25、31 条）。
-    private func runAuthJump(_ platform: String, _ authJump: TradeObject, gen: Int) async {
-        let backgrounds = backgroundCount
-        // 只在前台、仍属本次授权、用户许可仍有效时执行下一步（共性第 25、31 条）
-        let outcome = await executor.execute(
-            plan: authJump, platform: platform, installed: ports.installed(platform), identity: nil,
-            allowed: { [weak self] in self.map { $0.alive(gen) && $0.foreground && $0.authPermit } ?? false }
-        )
-        guard alive(gen) else { return }
-        if outcome.run.final == JumpTypes.finalOpened || outcome.run.final == JumpTypes.finalBrowser
-            || outcome.stopped {
-            state.busyPlatform = nil
-            // 拉起的异步回调晚于回前台通知：已进过后台、此刻已在前台就立即刷新（共性第 38 条）
-            if foreground, backgroundCount > backgrounds {
-                load()
-            } else {
-                awaitingReturn = true
-            }
-        } else {
-            done(Self.authFailedKey)
-        }
-    }
-
     private func run(_ platform: String, _ data: TradeObject, gen: Int) async {
         if let authJump = TJSON.object(data["auth_jump"]) {
+            state.begin(platform, .waitingForCredential)
             await runAuthJump(platform, authJump, gen: gen)
             return
         }
@@ -254,16 +206,16 @@ public final class AuthManageController: ObservableObject {
             done(Self.authFailedKey)
             return
         }
+        connect(flow, platform: platform, gen: gen)
         authFlow = flow
         let outcome = await flow.run(platform: platform, initial: data)
         // 授权流程结束时本页已换号 / 离开 / 有新的点击（r3f NEW-04）：结果零展示
         guard alive(gen) else { return }
         switch outcome {
         case .bound:
-            // 绑定成功：刷新本页，不重放任何 open（BR-ID-17 细则）
-            state.busyPlatform = nil
-            load()
+            reloadBindings(platform)
         case .cancelled, .launchBlocked:
+            notices.cancel()
             // 用户取消，或 auth-url 回来后首次拉起前被拦（D10-3931 ②）：不提示，按钮回到可点，不自动补拉
             state.busyPlatform = nil
         case .failed:
@@ -282,29 +234,29 @@ public final class AuthManageController: ObservableObject {
     private func failed(_ platform: String, _ result: ApiResult) {
         guard case let .failure(rawCode, _, data, traceId, effect, _) = result else { return }
         let code = NonForcedUpdate.pageCode(code: rawCode, effect: effect)
-        let outcome = OpenErrorAction.map(code: code, data: TJSON.parse(data) ?? [:])
+        let fields = TJSON.parse(data) ?? [:]
+        state.refusal = AuthorizationRefusal(code, data: fields)
+        let outcome = OpenErrorAction.map(code: code, data: fields)
         rateLimit(result)
         if code == 30153 {
-            // 授权管理页的 30153：只给联系客服（error-codes 30153）
-            state.busyPlatform = nil
-            state.rows = state.rows.map { row in
-                guard row.platform == platform else { return row }
-                var out = row
-                out.authorized = false
-                out.blocked = true
-                return out
-            }
+            blockAuthorization(platform)
             return
         }
         done(outcome.textKey ?? Self.genericKey, traceId: outcome.showTrace6 ? traceId : nil)
     }
 
-    /// 回到前台：拼多多授权跳转之后刷新本页。
+    /// 回到前台：同页提交的结果只提示一次，拼多多外跳后按需重新读列表。
     public func onForeground() {
         foreground = true
+        guard owned(), canPresentResult else { return }
+        deliverPendingNotice()
+        refreshIfVisible()
+    }
+
+    private func refreshIfVisible() {
         // 换号后返回（r3f NEW-04）：先比较归属，不是当前的就清空 A 的状态
-        guard owned(), awaitingReturn, !left else { return }
-        awaitingReturn = false
+        guard owned(), awaitingReturn != nil, !left, !gate.active, canPresentResult else { return }
+        awaitingReturn = nil
         load()
     }
 
@@ -315,23 +267,26 @@ public final class AuthManageController: ObservableObject {
         backgroundCount += 1
     }
 
-    /// 页面出栈：作废在途授权，收掉本页自己的授权会话，取消在途请求。
+    /// 页面出栈时收掉自己的系统会话和未提交步骤，已发出的绑定由同身份的确认记录继续结算。
     public func leave() {
         left = true
+        notices.cancel()
         authGen += 1
+        authPermit = false
+        confirmationWatch?.cancel()
         authFlow?.cancelSession()
         gate.cancelTimer()
-        calls.cancel()
+        calls.cancel(group: Self.group)
+        // 真实外跳后未能确认就出栈，仍让同归属页面自行回查，绝不从外跳推断已授权。
+        if externalRead != nil, owned() {
+            finishExternalRead()
+        }
     }
 
-    public func consumeToast() {
-        state.toast = nil
-    }
-
-    private func done(_ key: String, traceId: String? = nil) {
-        toastSeq += 1
-        state.busyPlatform = nil
-        state.toast = PurchaseToast(key: key, traceId: traceId, id: toastSeq)
+    private func finishExternalRead() {
+        guard let jump = externalRead else { return }
+        externalRead = nil
+        confirmations.externalListRead(jump)
     }
 
     /// 42901：按 Retry-After（缺省 5 秒）禁用加载与授权，到期自动恢复（共性第 11 条）。
@@ -342,18 +297,102 @@ public final class AuthManageController: ObservableObject {
         gate.start(millis) { [weak self] in
             guard let self, !left else { return }
             state.rateLimited = false
+            if awaitingReturn != nil, canPresentResult {
+                onForeground()
+            }
         }
     }
 }
 
-public extension AuthManageController {
-    /// listUnionBindings 的投影：没有返回的平台按未授权。
-    static func rows(_ items: [TradeObject]) -> [AuthManageRow] {
-        platforms.map { platform in
-            let status = items.first { TJSON.string($0["platform"]) == platform }.flatMap { TJSON.string($0["status"]) }
-            return AuthManageRow(
-                platform: platform, authorized: status == TradeConstants.active, blocked: status == "blocked"
-            )
+private extension AuthManageController {
+    /// 拼多多：授权跳转（不上报 link_jump）。只在前台、仍属本次授权、用户许可仍有效时执行下一步（共性第 25、31 条）。
+    func runAuthJump(_ platform: String, _ authJump: TradeObject, gen: Int) async {
+        let backgrounds = backgroundCount
+        let outcome = await executor.execute(
+            plan: authJump, platform: platform, installed: ports.installed(platform), identity: nil,
+            allowed: { [weak self] in self.map { $0.alive(gen) && $0.foreground && $0.authPermit } ?? false }
+        )
+        guard alive(gen) else { return }
+        let opened = outcome.run.final == JumpTypes.finalOpened || outcome.run.final == JumpTypes.finalBrowser
+        if opened || outcome.stopped {
+            state.finishExternal(opened ? platform : nil)
+            // 许可作废也可能使执行器停止，不能因此让其他页面重读。
+            if opened {
+                externalRead = .init(owner: ownership, platform: platform, source: page)
+            }
+            awaitingReturn = platform
+            // 拉起的异步回调晚于回前台通知：已进过后台、此刻已在前台就立即刷新（共性第 38 条）
+            if foreground, backgroundCount > backgrounds {
+                onForeground()
+            }
+        } else {
+            done(Self.authFailedKey)
+        }
+    }
+
+    func connect(_ flow: TaobaoAuthFlow, platform: String, gen: Int) {
+        flow.manageStage = { [weak self] stage in
+            guard let self, alive(gen) else { return }
+            state.begin(platform, stage)
+        }
+        flow.manageBind = { [weak self] call in
+            guard let self, alive(gen) else { return nil }
+            let attempt = AuthManageConfirmations.Attempt(owner: ownership, platform: platform, source: page)
+            return await confirmations.submit(call, calls: calls, attempt: attempt) {
+                self.alive(gen) && self.canPresentResult && self.authPermit
+            }
+        }
+    }
+
+    /// 绑定成功后只在本页可见时重读列表，最终状态以最新列表为准。
+    func reloadBindings(_ platform: String) {
+        notices.cancel()
+        guard canPresentResult, !gate.active else {
+            state.busyPlatform = nil
+            awaitingReturn = platform
+            return
+        }
+        awaitingReturn = nil
+        state.begin(platform, .refreshingBindings)
+        load()
+    }
+
+    func blockAuthorization(_ platform: String) {
+        if awaitingReturn == platform {
+            awaitingReturn = nil
+        }
+        blockedDuringLoad.insert(platform)
+        state.rows = state.rows.map { $0.platform == platform ? $0.blockingAuthorization : $0 }
+        state.busyPlatform = nil
+    }
+
+    /// 来源有许可时独占原流程。被覆盖页面不生成提示，也不能补拉授权地址。
+    func confirmationChanged(_ platform: String, _ update: AuthManageConfirmations.Update) {
+        guard !left, owned() else { return }
+        if case .externalListRead = update {
+            // 被覆盖时只合并为一次待刷新。接收者不登记外跳，读取列表不会把通知传回来源。
+            awaitingReturn = awaitingReturn ?? platform
+            refreshIfVisible()
+            return
+        }
+        guard case let .finished(result) = update else {
+            awaitConfirmation(platform)
+            return
+        }
+        guard state.confirmingPlatform == platform else { return }
+        switch result {
+        case .unchanged:
+            state.busyPlatform = nil
+        case .blocked:
+            blockAuthorization(platform)
+        case .refresh:
+            reloadBindings(platform)
+        case .invalid:
+            done(Self.authFailedKey)
+        case let .rejected(error):
+            failed(platform, error)
+        case .transport:
+            done(Self.networkKey)
         }
     }
 }

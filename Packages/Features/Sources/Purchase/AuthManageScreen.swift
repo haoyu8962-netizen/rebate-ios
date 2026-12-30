@@ -1,3 +1,4 @@
+import Combine
 import DesignSystem
 import ProductSearch
 import SwiftUI
@@ -26,13 +27,14 @@ public final class AuthManagePageConfig: ObservableObject {
     }
 }
 
-/// 授权管理（设计稿 AuthManage、AuthManageBlocked；BR-ID-17 细则「授权管理页」）：返回 + 标题 → 平台行（平台名、已授权 / 未授权、
-/// 未授权且未停用给【去授权】；停用行下方「该平台返利已被停用，请联系客服」+【联系客服】）→ 「暂不支持自助更换授权的淘宝账号…」。
-/// 不提供改绑、解绑；不显示账号名、昵称、头像或授权时间。
+/// 只呈现当前执行器提供的状态。返回时由系统导航栈出栈；不复制平台绑定数据、不从外跳推断授权成功。
 public struct AuthManageScreen: View {
     private let config: AuthManagePageConfig
     @ObservedObject private var controller: AuthManageController
+    @Environment(\.scenePhase) private var scene
+    @State private var visible = false
     @State private var toast: CouliToastMessage?
+    @State private var lastUpdate: Int64?
 
     public init(config: AuthManagePageConfig) {
         self.config = config
@@ -44,123 +46,215 @@ public struct AuthManageScreen: View {
     }
 
     public var body: some View {
+        let state = controller.state
         VStack(spacing: 0) {
-            NavBar(
-                title: text.text(PurchaseKeys.manageTitle), backLabel: text.text(PurchaseKeys.back),
-                onBack: config.onBack
-            )
-            .background(CouliColor.backgroundCanvas)
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if let toast, visible, scene == .active, !controller.revoked {
+                // 在内容上方留足消息本身的高度，大字模式也不覆盖首个平台或操作。
+                Toast(toast.text, icon: toast.icon)
+                    .padding(.horizontal, CouliSpacing.s4)
+                    .padding(.top, CouliSpacing.s2)
+                    .accessibilityIdentifier("authManage.notice")
+                    .task(id: toast.id) {
+                        CouliStatusAnnouncer.polite(toast.text)
+                        try? await Task.sleep(nanoseconds: 2_000_000_000)
+                        if !Task.isCancelled, self.toast?.id == toast.id {
+                            self.toast = nil
+                        }
+                    }
+            }
+            if state.rows.isEmpty {
+                firstLoad(state)
+            } else {
+                platforms(state)
+            }
         }
         .background(CouliColor.backgroundCanvas.ignoresSafeArea())
-        .couliToast($toast)
+        .navigationTitle(Text(verbatim: text.text(PurchaseKeys.manageTitle)))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .onAppear {
+            visible = true
+            if scene == .active {
+                presentNotice(state.toast)
+            }
+        }
         .task { config.start() }
-        .onChange(of: controller.state.toast) { value in
-            guard let value else { return }
-            toast = CouliToastMessage(text.withTrace(value.key, platform: "", traceId: value.traceId))
-            controller.consumeToast()
+        .onDisappear {
+            visible = false
+            toast = nil
         }
+        .onChange(of: scene) { phase in
+            if phase != .active {
+                toast = nil
+            }
+        }
+        .onChange(of: state.phase) { phase in
+            if phase == .content {
+                lastUpdate = Self.now
+            }
+        }
+        // 场景回到前台和结果到达的顺序不固定。用两者的最新组合，避免在回调里读到上一次的场景。
+        .onChange(of: scene == .active ? state.toast : nil) { presentNotice($0) }
     }
 
-    @ViewBuilder private var content: some View {
-        let state = controller.state
-        switch state.phase {
-        case .loading:
+    private func presentNotice(_ value: PurchaseToast?) {
+        guard visible, controller.canPresentResult,
+              let value, controller.state.toast == value else { return }
+        toast = CouliToastMessage(resultMessage(value), icon: .warning)
+        controller.consumeToast()
+    }
+
+    @ViewBuilder
+    private func firstLoad(_ state: AuthManageState) -> some View {
+        if state.phase == .error {
             ScrollView {
-                ProductCardSkeleton(accessibilityLabel: text.text("search.loading"))
-                    .padding(CouliSpacing.s4)
+                if controller.revoked {
+                    EmptyState(icon: .alert, title: text.text("state.load_failed.title"),
+                               actionTitle: text.text(PurchaseKeys.back), action: config.onBack)
+                } else {
+                    let offline = state.errorKey == AuthManageController.networkKey
+                    ErrorState(
+                        title: text.text(offline ? "net.unavailable" : "state.load_failed.title"),
+                        message: failureMessage(state),
+                        retryTitle: text.text("state.retry"), retry: reload
+                    )
+                    .disabled(state.rateLimited)
+                }
             }
-            .accessibilityIdentifier("authManage.loading")
-        case .error:
-            // 按实际错误码选文案（共性第 23 条）：只有 5xxxx 带 trace6；42901 期间【重试】置灰
-            ErrorState(
-                title: text.withTrace(
-                    state.errorKey ?? AuthManageController.genericKey, platform: "", traceId: state.errorTraceId
-                ),
-                retryTitle: text.text(PurchaseKeys.retry)
-            ) {
-                controller.load()
-            }
-            .disabled(state.rateLimited)
             .accessibilityIdentifier("authManage.error")
-        case .content:
-            ScrollView {
-                VStack(alignment: .leading, spacing: CouliSpacing.s3) {
-                    VStack(spacing: 0) {
-                        ForEach(Array(state.rows.enumerated()), id: \.element.platform) { index, row in
-                            if index > 0 {
-                                Rectangle().fill(CouliColor.borderSubtle).frame(height: 1)
-                            }
-                            rowView(row, busy: state.busyPlatform == row.platform, blocked: state.rateLimited)
+        } else {
+            List {
+                ForEach(AuthManageController.platforms, id: \.self) { _ in
+                    HStack(spacing: CouliSpacing.s3) {
+                        SkeletonBlock(width: CouliComponentMetric.iconMedium, height: CouliComponentMetric.iconMedium)
+                        VStack(alignment: .leading, spacing: CouliSpacing.s2) {
+                            SkeletonBlock(width: CouliSpacing.s16, height: CouliSpacing.s4)
+                            SkeletonBlock(height: CouliSpacing.s3)
                         }
                     }
-                    .couliCard(padding: 0)
-                    Text(verbatim: text.text(PurchaseKeys.authRebindNote))
-                        .couliFont(.footnote)
-                        .foregroundColor(CouliColor.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, CouliSpacing.s1)
-                        .accessibilityIdentifier("authManage.note")
+                    .padding(.vertical, CouliSpacing.s3)
+                    .listRowBackground(CouliColor.backgroundSurface)
                 }
-                .padding(CouliSpacing.s4)
-                .frame(maxWidth: PurchaseLayout.maxContentWidth)
-                .frame(maxWidth: .infinity)
+            }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: text.text("state.loading")))
+            .accessibilityIdentifier("authManage.loading")
+        }
+    }
+
+    private func platforms(_ state: AuthManageState) -> some View {
+        List {
+            if state.phase == .error {
+                refreshFailure(state)
+                    .listRowBackground(CouliColor.statusWarningBackground)
+            } else if state.phase == .loading, state.busyPlatform == nil {
+                ProgressView(text.text("state.loading"))
+                    .accessibilityIdentifier("authManage.refreshing")
+            }
+            Section {
+                ForEach(state.rows, id: \.platform) { row in
+                    AuthManagePlatformView(
+                        row: row, text: text, progress: progress(row.platform, state),
+                        enabled: state.phase == .content && !state.rateLimited && state.busyPlatform == nil,
+                        active: visible && scene == .active && !controller.revoked,
+                        authorize: { controller.authorize(row.platform) }, contact: config.onContact
+                    )
+                    .listRowBackground(CouliColor.backgroundSurface)
+                }
+            } footer: {
+                Text(verbatim: text.text(PurchaseKeys.authRebindNote))
+                    .couliFont(.footnote)
+                    .foregroundColor(CouliColor.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("authManage.note")
+            }
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .refreshable { await refresh() }
+    }
+
+    /// 系统授权窗口不一定触发场景切换。只在已提交凭证、服务端未返回时显示确认进度。
+    private func progress(_ platform: String, _ state: AuthManageState) -> String? {
+        if state.confirmingPlatform == platform {
+            return text.text("auth.confirming")
+        }
+        return state.busyPlatform == platform ? text.text("state.loading") : nil
+    }
+
+    private func refreshFailure(_ state: AuthManageState) -> some View {
+        let message = failureMessage(state)
+        return CouliFlowLayout(horizontalSpacing: CouliSpacing.s3, verticalSpacing: CouliSpacing.s2) {
+            Text(verbatim: message)
+                .couliFont(.footnote)
+                .foregroundColor(CouliColor.statusWarningText)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("authManage.refreshFailure")
+            CouliButton(text.text("state.retry"), kind: .secondary, size: .compact,
+                        isEnabled: !state.rateLimited, mutedWhenDisabled: true, action: reload)
+                .accessibilityIdentifier("authManage.retry")
+                .couliFlowPushTrailing(.inlineOnly)
+        }
+        .accessibilityElement(children: .contain)
+        .task(id: message) {
+            if visible, scene == .active {
+                CouliStatusAnnouncer.polite(message)
             }
         }
     }
 
-    private func rowView(_ row: AuthManageRow, busy: Bool, blocked: Bool) -> some View {
-        let name = text.platformName(row.platform)
-        let status = text.text(row.authorized ? PurchaseKeys.manageAuthorized : PurchaseKeys.manageUnauthorized)
-        return VStack(alignment: .leading, spacing: CouliSpacing.s2) {
-            CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: CouliSpacing.s2) {
-                // UI-r3 授权管理：平台图标 20 + 平台名 + 状态；「已授权」带对勾，不只靠颜色区分；【去授权】同行贴右
-                HStack(spacing: CouliSpacing.s2) {
-                    PlatformIcon(platformCode: row.platform, size: .select)
-                    Text(verbatim: name)
-                        .couliFont(.body, weight: .couliSemibold)
-                        .foregroundColor(CouliColor.textPrimary)
-                    if row.authorized {
-                        HStack(spacing: CouliSpacing.s1) {
-                            CouliIconView(.check, size: CouliComponentMetric.iconInline, relativeTo: .footnote)
-                            Text(verbatim: status)
-                                .couliFont(.footnote)
-                        }
-                        .foregroundColor(CouliColor.statusSuccessText)
-                        .padding(.vertical, CouliSpacing.s1)
-                        .padding(.horizontal, CouliSpacing.s2)
-                        .background(Capsule().fill(CouliColor.statusSuccessBackground))
-                    } else {
-                        Text(verbatim: status)
-                            .couliFont(.footnote)
-                            .foregroundColor(CouliColor.textSecondary)
-                    }
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("authManage.status.\(row.platform)")
-                if row.canAuthorize {
-                    CouliButton(
-                        text.text(PurchaseKeys.authGo), kind: .secondary, size: .compact, isLoading: busy,
-                        isEnabled: !busy && !blocked
-                    ) {
-                        controller.authorize(row.platform)
-                    }
-                    .accessibilityIdentifier("authManage.authorize.\(row.platform)")
-                    .couliFlowPushTrailing(.inlineOnly)
-                }
+    private static var now: Int64 {
+        Int64(Date().timeIntervalSince1970 * 1000)
+    }
+
+    private func failureMessage(_ state: AuthManageState) -> String {
+        let key = state.errorKey ?? AuthManageController.genericKey
+        if key == AuthManageController.networkKey {
+            if !state.rows.isEmpty, let lastUpdate {
+                let time = CouliFormat.timeListPast(epochMillis: lastUpdate, nowEpochMillis: Self.now)
+                return text.text("net.stale_data", vars: ["time": time])
             }
-            if row.blocked {
-                Text(verbatim: text.text(PurchaseKeys.manageBlocked, platform: row.platform))
-                    .couliFont(.footnote)
-                    .foregroundColor(CouliColor.statusErrorText)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("authManage.blocked.\(row.platform)")
-                CouliButton(text.text(PurchaseKeys.contact), kind: .secondary, size: .compact, action: config.onContact)
-                    .accessibilityIdentifier("authManage.contact.\(row.platform)")
+            return text.text("net.unavailable.desc")
+        }
+        if key == AuthManageController.genericKey, state.errorTraceId == nil {
+            return text.text("state.load_failed.desc")
+        }
+        return text.withTrace(key, platform: "", traceId: state.errorTraceId)
+    }
+
+    /// 授权管理使用本页专用说明，避免出现购买或下单提示。
+    private func resultMessage(_ toast: PurchaseToast) -> String {
+        var key = toast.key
+        switch key {
+        case AuthManageController.networkKey:
+            key = "state.timeout"
+        case "error.30101.auth_unavailable", "error.30102.auth_unavailable", "error.30151":
+            let local = key + ".auth_manage"
+            if !text.text(local).isEmpty {
+                key = local
+            }
+        default:
+            break
+        }
+        return text.withTrace(key, platform: "", traceId: toast.traceId)
+    }
+
+    private func reload() {
+        let state = controller.state
+        guard visible, state.phase != .loading, state.busyPlatform == nil,
+              !state.rateLimited, !controller.revoked else { return }
+        controller.load()
+    }
+
+    private func refresh() async {
+        guard controller.state.phase != .loading else { return }
+        reload()
+        for await phase in controller.$state.map(\.phase).values {
+            if phase != .loading || Task.isCancelled {
+                return
             }
         }
-        .padding(CouliSpacing.s4)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

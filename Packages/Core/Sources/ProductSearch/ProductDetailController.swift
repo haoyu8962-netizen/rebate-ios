@@ -9,12 +9,24 @@ public enum ProductPhase: String, Sendable {
     case error
 }
 
+/// 首次进页已确定无法推广的商品仅用于换词查找。购买复核后下架另保留次要标题及问 AI 入口。
+public struct ProductEntryNotice: Equatable, Sendable {
+    public enum Reason: Sendable {
+        case offShelf, noRebate
+    }
+
+    public let reason: Reason
+    public let title: String?
+    public let afterPurchase: Bool
+}
+
 /// 详情页的状态。
 public struct ProductSnapshot {
     public var phase: ProductPhase = .loading
     /// getProduct 的 data（ProductCard）。
     public var product: [String: Any]?
     public var view: ProductDetailView?
+    public var notice: ProductEntryNotice?
     /// 错误态：30141 下架、30143 信息失效等的码与文案键（没有外壳 code 为 -1）。
     public var error: SearchResultView?
     public var shownSeq: Int64?
@@ -34,6 +46,8 @@ public final class ProductDetailController: ObservableObject {
     @Published public private(set) var snapshot = ProductSnapshot()
 
     private let api: SearchApi
+    private let productUpdates: ProductSessionUpdates?
+    private var productObservation: AnyCancellable?
     private let context: @MainActor () -> [String: Any]
     private let purchaseSource: PurchaseStatusSource?
     private var purchaseObservation: SearchObservation?
@@ -57,10 +71,12 @@ public final class ProductDetailController: ObservableObject {
         productKey: String,
         itemRef: String?,
         purchase: PurchaseStatusSource? = nil,
+        productUpdates: ProductSessionUpdates? = nil,
         context: @escaping @MainActor () -> [String: Any],
         clock: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
     ) {
         self.api = api
+        self.productUpdates = productUpdates
         self.platform = platform
         self.productKey = productKey
         self.itemRef = itemRef
@@ -70,6 +86,9 @@ public final class ProductDetailController: ObservableObject {
         snapshot.purchase = purchase?.purchase(platform: platform) ?? .on
         purchaseObservation = purchase?.observePurchaseStatus { [weak self] in
             self?.purchaseChanged()
+        }
+        productObservation = productUpdates?.changed.sink { [weak self] key in
+            self?.applySessionChange(key)
         }
     }
 
@@ -84,21 +103,31 @@ public final class ProductDetailController: ObservableObject {
         fetch()
     }
 
-    /// 以进程内的卡片种子显示（APP-07 G09：剪贴板 parse 只有 1 张卡）：直接进内容态，不发 getProduct；卡上的 link_id 原样留给购买
-    /// （entry_source=parse，AC-S1-02-TB）。只在第一次生效，之后的 `start()` 不再加载。
-    public func startSeeded(_ product: [String: Any]) {
+    /// 单卡识别与多卡选择均直接进内容态（APP-07 G09）。详情补取不进入购买写回流程，
+    /// 也不替换识别链接（entry_source=parse，AC-S1-02-TB）。只有首次进入且身份可确认时才请求。
+    public func startSeeded(
+        _ product: [String: Any], owner: (@MainActor () -> RequestOwnership?)? = nil
+    ) {
         guard !started, !left else { return }
         started = true
-        snapshot.product = product
-        snapshot.view = ProductDetailState.map(product, context: context())
-        snapshot.phase = .content
-        snapshot.error = nil
+        presentInitial(product)
+        guard snapshot.notice == nil, let owner, let expected = owner(),
+              JSON.string(product["product_key"]) == productKey,
+              JSON.string(product["platform"]) == platform, !platform.isEmpty else { return }
+        fetchSupplement(expected: expected) { [weak self] fresh in
+            guard let self, owner() == expected, snapshot.notice == nil, let current = snapshot.product,
+                  let enriched = ProductSeedSupplement.merge(current, fresh, original: product) else { return }
+            var updated = snapshot
+            updated.product = enriched
+            updated.view = ProductDetailState.map(enriched, context: context())
+            snapshot = updated
+        }
     }
 
     /// 【重试】：只在错误态、限流期外生效。
     @discardableResult
     public func retry() -> Bool {
-        guard snapshot.phase == .error, !block.active, !left else { return false }
+        guard snapshot.phase == .error, snapshot.notice == nil, !block.active, !left else { return false }
         fetch()
         return true
     }
@@ -106,6 +135,7 @@ public final class ProductDetailController: ObservableObject {
     /// 页面真正出栈：作废并取消在途请求，之后的迟到响应只丢弃。
     public func leave() {
         left = true
+        productObservation = nil
         session.leave()
         requests.cancelAll()
         patchRequests.cancelAll()
@@ -116,7 +146,8 @@ public final class ProductDetailController: ObservableObject {
 
     /// 此刻能否购买：详情映射允许（有按钮文案键、不是下架或价格不可用），且平台购买状态为 on。
     public var canBuy: Bool {
-        snapshot.phase == .content && snapshot.view?.buyEnabled == true && snapshot.purchase.allowsBuy
+        !left && snapshot.phase == .content && snapshot.notice == nil
+            && snapshot.view?.buyEnabled == true && snapshot.purchase.allowsBuy
     }
 
     /// 发出购买意图（APP-06a 只到这里）。TODO(APP-06b)：open 购买（8 秒超时、同键重试、可取消加载层）。
@@ -131,9 +162,17 @@ public final class ProductDetailController: ObservableObject {
     /// （下架、价格未知时购买按钮立即置灰，APP-06b 共性第 28 条）。不是内容态、已离开时不改。
     public func updateProduct(_ transform: ([String: Any]) -> [String: Any]) {
         guard !left, snapshot.phase == .content, let product = snapshot.product else { return }
-        let next = transform(product)
-        snapshot.product = next
-        snapshot.view = ProductDetailState.map(next, context: context())
+        let incoming = transform(product)
+        let next = productUpdates?.resolvePurchase(incoming, current: product) ?? incoming
+        // 此处仅处理复核下架，返利从正数变成零及比价结果仍由原购买流程处理。
+        var updated = snapshot
+        updated.product = next
+        updated.view = ProductDetailState.map(next, context: context())
+        if JSON.string(next["availability"]) == "off_shelf" {
+            updated.notice = notice(.offShelf, data: next, afterPurchase: true)
+        }
+        snapshot = updated
+        productUpdates?.rememberPurchase(productKey, before: product, after: next)
     }
 
     /// 按这张卡的 product_key + item_ref 重取权威商品卡（APP-06b 共性第 7、9、17、26 条），到达时用 `merge`（此刻的卡, 重取到的卡）
@@ -143,6 +182,14 @@ public final class ProductDetailController: ObservableObject {
     public func refetch(
         expected: RequestOwnership? = nil, merge: @escaping ([String: Any], [String: Any]) -> [String: Any]
     ) {
+        fetchSupplement(expected: expected) { [weak self] fresh in
+            self?.updateProduct { merge($0, fresh) }
+        }
+    }
+
+    private func fetchSupplement(
+        expected: RequestOwnership?, complete: @escaping @MainActor ([String: Any]) -> Void
+    ) {
         guard !left, !productKey.isEmpty else { return }
         patchSeq += 1
         let seq = patchSeq
@@ -150,7 +197,7 @@ public final class ProductDetailController: ObservableObject {
         let call = ApiCall(operationId: "getProduct", pathParams: ["product_key": productKey], query: query)
         patchRequests.send(api, call, seq: seq, expected: expected) { [weak self] result in
             guard let self, !left, case let .success(data, _, _) = result, let fresh = JSON.parse(data) else { return }
-            updateProduct { merge($0, fresh) }
+            complete(fresh)
         }
     }
 
@@ -161,6 +208,54 @@ public final class ProductDetailController: ObservableObject {
         if snapshot.purchase != current {
             snapshot.purchase = current
         }
+    }
+
+    /// 一次发布进页结果，避免先露出价格、返利或可点击的购买区。
+    private func presentInitial(_ response: [String: Any]) {
+        let product = productUpdates?.applyingQuote(to: response) ?? response
+        var updated = snapshot
+        updated.phase = .content
+        updated.error = nil
+        if JSON.string(product["availability"]) == "off_shelf" {
+            updated.notice = notice(.offShelf, data: product)
+        } else if JSON.string(product["rebate_basis"]) == "no_rebate" {
+            updated.notice = notice(.noRebate, data: product)
+        } else if let problem = productUpdates?.problem(for: productKey) {
+            updated.notice = notice(problem, data: product)
+        } else {
+            updated.product = product
+            updated.view = ProductDetailState.map(product, context: context())
+        }
+        snapshot = updated
+        if let issue = updated.notice,
+           response["product_key"] == nil || JSON.string(response["product_key"]) == productKey,
+           response["platform"] == nil || JSON.string(response["platform"]) == platform {
+            productUpdates?.mark(productKey, issue.reason)
+        }
+    }
+
+    private func applySessionChange(_ key: String) {
+        guard !left, key == productKey, let productUpdates, snapshot.notice == nil,
+              snapshot.phase == .content, let product = snapshot.product else { return }
+        var next = snapshot
+        if let reason = productUpdates.problem(for: key) {
+            next.notice = notice(reason, data: product)
+        } else {
+            let updated = productUpdates.applyingQuote(to: product)
+            next.product = updated
+            next.view = ProductDetailState.map(updated, context: context())
+        }
+        snapshot = next
+    }
+
+    private func notice(
+        _ reason: ProductEntryNotice.Reason, data: [String: Any], afterPurchase: Bool = false
+    ) -> ProductEntryNotice {
+        // 只取本商品的明确名称。原始链接、商品标识、item_ref、错误描述均不能当搜索词。
+        let samePlatform = data["platform"] == nil || JSON.string(data["platform"]) == platform
+        let sameKey = data["product_key"] == nil || JSON.string(data["product_key"]) == productKey
+        let title = samePlatform && sameKey ? JSON.string(data["title"]) : nil
+        return ProductEntryNotice(reason: reason, title: title, afterPurchase: afterPurchase)
     }
 
     private func fetch() {
@@ -180,13 +275,14 @@ public final class ProductDetailController: ObservableObject {
         guard !left, session.accept(seq) else { return }
         snapshot.shownSeq = seq
         if case let .success(data, _, _) = result, let product = JSON.parse(data) {
-            snapshot.product = product
-            snapshot.view = ProductDetailState.map(product, context: context())
-            snapshot.phase = .content
-            snapshot.error = nil
+            presentInitial(product)
         } else {
             let envelope = SearchResults.envelope(result)
             snapshot.error = envelope.map(SearchResultState.map) ?? SearchResults.transportError(result)
+            if snapshot.error?.code == 30141 {
+                productUpdates?.mark(productKey, .offShelf)
+                snapshot.notice = notice(.offShelf, data: JSON.object(envelope?["data"]) ?? [:])
+            }
             snapshot.phase = .error
             let millis = SearchResults.disableMillis(result)
             if millis > 0 {

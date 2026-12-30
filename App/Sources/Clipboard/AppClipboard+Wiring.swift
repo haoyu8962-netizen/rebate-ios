@@ -192,6 +192,7 @@ extension AppClipboard {
     }
 
     func invalidateAll() {
+        searchExclusions.removeAll()
         homeGen += 1
         screenGen += 1
         manualGen += 1

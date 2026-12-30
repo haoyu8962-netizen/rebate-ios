@@ -60,14 +60,14 @@ final class LoginAppleButtonTests: MeTestCase {
     // MARK: - 工具
 
     private func mount(dark: Bool = false, width: CGFloat = 390, height: CGFloat = 844,
-                       size: DynamicTypeSize = .large) async -> A11yCanvas {
+                       size: DynamicTypeSize = .large, fixedArtboard: Bool = false) async -> A11yCanvas {
         canvas?.close()
         let fixture = make(account: nil)
         self.fixture = fixture
         fixture.login.oauth.authorizers = [OAuthProvider.apple: apple]
         let page = AnyView(LoginView(config: fixture.login.pageConfig(restricted: false)))
         let canvas = A11yCanvas(AnyView(Themed(appearance: appearance, page: page)), width: width, height: height,
-                                size: size)
+                                size: size, fixedArtboard: fixedArtboard)
         self.canvas = canvas
         await turn(dark: dark, canvas)
         await canvas.pump(0.8)
@@ -127,9 +127,11 @@ final class LoginAppleButtonTests: MeTestCase {
 
     /// 【获取验证码】画出来的边界：读屏框外扩了焦点环，不能直接拿来比，按主色底的像素量。
     private func primaryBounds(_ canvas: A11yCanvas) throws -> CGRect {
-        let area = try element("login.getCode", canvas).frame
+        let button = try element("login.getCode", canvas)
+        let area = button.frame
         let shot = ProductVisualPixels(ProductVisualRender.image(canvas.window))
-        let fill = ProductVisualPixels.RGB(CouliColor.token("button.primary.default.background"), dark: false)
+        XCTAssertTrue(button.traits.contains(.notEnabled), "空手机号不应允许发码")
+        let fill = ProductVisualPixels.RGB(CouliColor.token("button.primary.disabled.background"), dark: false)
         func edges(_ length: CGFloat, _ point: (CGFloat) -> CGPoint) throws -> (CGFloat, CGFloat) {
             let hits = (0..<Int(length * shot.scale)).map { (CGFloat($0) + 0.5) / shot.scale }
                 .filter { shot.color(at: point($0)).near(fill, tolerance: 6) }
@@ -213,8 +215,8 @@ final class LoginAppleButtonTests: MeTestCase {
         XCTAssertTrue(requests("POST", Self.attempts).isEmpty, "没同意协议就发了请求")
         XCTAssertFalse(apple.authorizing)
 
-        let confirm = try XCTUnwrap(A11yTree.elements(canvas.window).first { $0.isButton && $0.label == "同意并继续" },
-                                    "确认框没有【同意并继续】")
+        let confirm = try XCTUnwrap(A11yTree.elements(canvas.window).first { $0.isButton && $0.label == "同意并登录" },
+                                    "确认框没有【同意并登录】")
         XCTAssertTrue(A11yTree.activate(confirm))
         await waitUntil("同意后没有拉起授权") { self.apple.authorizing }
         XCTAssertEqual(requests("POST", Self.attempts).count, 1)
@@ -286,7 +288,7 @@ final class LoginAppleButtonTests: MeTestCase {
 
     func testLoginPageSnapshots() async throws {
         for dark in [false, true] {
-            let canvas = await mount(dark: dark)
+            let canvas = await mount(dark: dark, fixedArtboard: true)
             try assertStyle(dark: dark, canvas)
             let image = ProductVisualRender.image(canvas.window)
             let name = dark ? "dark" : "light"

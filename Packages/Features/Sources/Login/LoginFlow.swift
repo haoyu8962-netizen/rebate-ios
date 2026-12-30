@@ -40,6 +40,11 @@ public enum PhoneNumber {
         return PhoneResult(valid: true, normalized: text, reasonRaw: nil)
     }
 
+    /// 仅在能识别完整大陆号码时去掉区号与分隔符，保留输入中的内容和不支持的号段，不能截取末 11 位。
+    static func inputText(_ raw: String) -> String {
+        normalize(raw).normalized ?? raw
+    }
+
     /// 页面显示用的脱敏号码：138****5678（设计稿 LoginCode「验证码已发送至」）。
     public static func masked(_ normalized: String) -> String {
         guard normalized.count == 11 else { return normalized }

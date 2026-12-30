@@ -88,9 +88,9 @@ public final class PrivacyCenterController: ObservableObject {
         }
     }
 
-    /// 两份清单、隐私政策、用户协议（G21、H03：收集清单 → Agreement {type: privacy}，共享清单 → {type: sdk_list}）。
+    /// 仅允许隐私中心四项。收集清单与隐私政策分别打开独立的文章。
     public func openDocument(_ type: String, version: Int) {
-        guard bound(version), ["privacy", "agreement", "sdk_list"].contains(type) else { return }
+        guard bound(version), ["privacy", "agreement", "sdk_list", "collect_list"].contains(type) else { return }
         deps.env.open(Self.agreement, params: ["type": type], from: page)
     }
 

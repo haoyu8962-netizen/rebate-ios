@@ -126,9 +126,13 @@ final class HomeVisualLayoutTests: HomeVisualUITestCase {
         for width in [320, 390] {
             try launch(.standard(width: width, category: "accessibilityExtraLarge"))
             // 第 4 批新稿：粘贴控件在互动卡（平台栏下、游客价值卡上）里；reveal 只往下滚，按自上而下的顺序找
-            for id in ["clipboard.homeCard.paste", "home.guest.login", "home.askAI"] {
+            for id in ["clipboard.homeCard.paste", "home.guest.login"] {
                 assertHit(try reveal(id))
             }
+            // R4：吸顶栏固定消息铃与【查返利】，滚动后仍可点；问 AI 只在底栏
+            assertHit(element("home.messages"))
+            assertHit(element("home.lookup"))
+            XCTAssertFalse(element("home.askAI").exists, "首页吸顶栏不再放问 AI")
             let labels = try probes().filter { $0.role == "button-label" }
             XCTAssertFalse(labels.isEmpty)
             for label in labels {
@@ -139,17 +143,19 @@ final class HomeVisualLayoutTests: HomeVisualUITestCase {
 
     /// S2-3；规划 origin/main:规划/03_前端架构.md §10.4。本测试走实际字号至少 200% 的口径。
     /// 字号来自正在显示的 Text，不能拿外围 dynamicTypeSize 或未套封顶修饰符的 UIFontMetrics 代替。
-    /// 第 4 批新稿：吸顶栏右侧【问 AI】改成纯图标按钮（没有文字，读屏名 + 系统大内容查看器），不再量它的字号，只验大字号下仍可点；
-    /// 有文字的搜索入口照旧量到 200%。
-    func testSearchAndAskAIFontsScaleAtLeast200PercentAtMaximumAccessibilitySize() throws {
+    /// R4：吸顶栏右侧是消息铃（纯图标，验命中区、读屏名与位置），不再有问 AI。可见的搜索文字在大字或窄标题下可以回落成「搜索」，
+    /// 字号仍须到 200%、回落后的字不能再被裁；读屏名在任何宽度与字号下都是完整的一句。
+    func testSearchFontScalesAndInboxStaysReachableAtMaximumAccessibilitySize() throws {
         for width in [320, 390] {
             for level in ["guest", "basic"] {
                 let search = level == "basic" ? "basic.search" : "home.search"
                 let identifiers = [search]
                 try launch(.standard(level: level, width: width))
                 let normal = try fontLabels(identifiers)
+                try assertSearchText(XCTUnwrap(normal[search]), id: search, mustBeFull: width == 390)
                 try launch(.standard(level: level, width: width, category: "accessibilityExtraExtraExtraLarge"))
                 let enlarged = try fontLabels(identifiers)
+                try assertSearchText(XCTUnwrap(enlarged[search]), id: search, mustBeFull: false)
                 for id in identifiers {
                     let baseline = try XCTUnwrap(normal[id])
                     let actual = try XCTUnwrap(enlarged[id])
@@ -159,21 +165,51 @@ final class HomeVisualLayoutTests: HomeVisualUITestCase {
                     XCTAssertEqual(actual.baseFontSize, baseline.baseFontSize, accuracy: 0.01)
                     XCTAssertGreaterThanOrEqual(actual.fontSize / baseline.fontSize, 2, "\(id) 实际放大不足 200%")
                     XCTAssertGreaterThanOrEqual(actual.fontSize / actual.baseFontSize, 2)
-                    XCTAssertEqual(actual.text, baseline.text, "不得以删短文字换取大字号通过")
                     assertHit(element(id))
                     XCTAssertTrue(element(id).frame.insetBy(dx: -1, dy: -1).contains(actual.frame))
                 }
+                XCTAssertFalse(element("home.askAI").exists, "首页吸顶栏不再放问 AI")
                 if level != "basic" {
-                    let ask = element("home.askAI")
-                    assertHit(ask)
-                    XCTAssertFalse(ask.label.isEmpty, "图标按钮要有读屏名")
+                    assertInboxAndLookup()
                 }
             }
         }
     }
 
+    private static let fullSearchText = "搜商品名或粘贴链接"
+    private static let shortSearchText = "搜索"
+
+    /// 可见文字只许是全称或「搜索」；`mustBeFull` 用于常规字号、390 宽（放得下，不许回落）。读屏名始终是全称。
+    private func assertSearchText(_ probe: Probe, id: String, mustBeFull: Bool) {
+        if mustBeFull {
+            XCTAssertEqual(probe.text, Self.fullSearchText, "\(id) 常规字号、390 宽放得下全称，不应回落")
+        } else {
+            XCTAssertTrue([Self.fullSearchText, Self.shortSearchText].contains(probe.text),
+                          "\(id) 只许显示全称或「搜索」：\(probe.text)")
+        }
+        if probe.text == Self.shortSearchText {
+            XCTAssertGreaterThanOrEqual(probe.frame.width + 0.5, probe.naturalWidth, "\(id) 回落后的字仍被裁")
+        }
+        XCTAssertEqual(element(id).label, Self.fullSearchText, "\(id) 读屏名不得随可见文字缩短")
+    }
+
+    /// 消息铃在搜索与【查返利】右侧，三者互不重叠、都在窗口内且可点。
+    private func assertInboxAndLookup() {
+        let search = element("home.search")
+        let bell = element("home.messages")
+        let lookup = element("home.lookup")
+        assertHit(bell)
+        assertHit(lookup)
+        XCTAssertEqual(bell.elementType, .button)
+        XCTAssertTrue(bell.label.contains("消息"), "图标按钮要有读屏名：\(bell.label)")
+        XCTAssertEqual(lookup.label, "查返利")
+        XCTAssertGreaterThanOrEqual(bell.frame.minX, max(search.frame.maxX, lookup.frame.maxX) - 1, "消息铃在最右侧")
+        XCTAssertFalse(search.frame.insetBy(dx: 0.5, dy: 0.5).intersects(lookup.frame), "搜索与【查返利】重叠")
+        XCTAssertLessThanOrEqual(bell.frame.maxX, app.windows.firstMatch.frame.maxX + 0.5, "消息铃出窗口")
+    }
+
     private func fontLabels(_ identifiers: [String]) throws -> [String: Probe] {
-        UIWait.until("实际搜索文字与问 AI 的字号测量已上报", ceiling: 5) {
+        UIWait.until("实际搜索文字的字号测量已上报", ceiling: 5) {
             guard let layout = try? self.probes() else { return false }
             return identifiers.allSatisfy { id in
                 layout.contains { $0.id == id + ".label" && $0.fontSize > 0 && $0.baseFontSize > 0 }

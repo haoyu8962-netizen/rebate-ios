@@ -32,6 +32,8 @@ enum RouteViewRegistry {
             // APP-13a-1：注销页（Features/Me；入口仍被 EntryGuard 过渡守卫挡着，since.ios=null，D10-1562）。
             "DeleteAccount": { AnyView(DeleteAccountRouteView(destination: $0)) },
             "Messages": { AnyView(H5RouteView(destination: $0)) },
+            "Notice": { AnyView(H5RouteView(destination: $0)) },
+            "Rules": { AnyView(H5RouteView(destination: $0)) },
             "InviteBackfill": { AnyView(InviteBackfillRouteView(destination: $0)) },
             "InviteShare": { AnyView(H5RouteView(destination: $0)) },
             // FU-IOS-AGREEMENT-ROUTE（D10-3555）：协议页是 H5（契约 h5_path /agreement）。

@@ -41,7 +41,9 @@ import Session
 public final class ApiClient: @unchecked Sendable {
     static let refreshOperation = "refreshToken"
     static let abandonOperation = "abandonIdempotencyKey"
-    static let loginOperations: Set<String> = ["loginBySms", "loginByWechat", "loginByApple", "loginByHuawei"]
+    static let loginOperations: Set<String> = [
+        "loginBySms", "loginByWechat", "loginByApple", "loginByHuawei", "mergeAccount",
+    ]
     static let maxSkewMillis: Int64 = 300_000
     /// 签名校验失败（BR-ID-09）：时钟偏差超过 300 秒时校时重签 1 次。
     static let invalidSignatureCode = 10401

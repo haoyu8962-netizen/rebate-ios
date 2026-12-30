@@ -12,6 +12,10 @@ public enum SearchKeys {
     public static let back = "search.back"
     public static let placeholder = "search.placeholder"
     public static let clear = "search.clear"
+    public static let basicPlaceholder = "basic.search.placeholder"
+    public static let cancel = "trade.cancel"
+    public static let clearTitle = "search.history.clear_confirm.title"
+    public static let clearMessage = "search.history.clear_confirm.desc"
     public static let submit = "search.submit"
     public static let hotWordsTitle = "search.hot_words.title"
     public static let historyTitle = "search.history.title"
@@ -111,11 +115,30 @@ public final class SearchPageConfig: ObservableObject {
     /// 路由参数（routes.json Search：q、platform 都可选）。
     public let initialQuery: String?
     public let initialPlatform: String?
+    public var initialExcludedProductKey: String?
+    public var onKeywordSubmitted: @MainActor () -> Void = {}
     /// 进程被回收前保存的页面状态（有就按它恢复，不再按路由参数从头打开；共性 20）。
     public let restored: SearchPageState?
     /// 输入框文字与价格区间面板未提交的草稿：放在随路由目的地存活的配置里，返回本页、界面重建后不丢（共性 17），
     /// 并随页面状态持久化（共性 20）。
-    @Published public var input = ""
+    @Published public var input = "" {
+        didSet { inputChanged(from: oldValue) }
+    }
+
+    @Published var focusInputRequest = 0
+    public internal(set) var inputRevision = 0
+    var stagedPaste: SearchPasteDraft?
+    var correctionPlatform: String?
+    var correctionProductKey: String?
+    public var captureLink: @MainActor () -> SearchPasteDraft? = { nil }
+    public var containsLink: @MainActor (String) -> Bool = { $0.contains("://") }
+    public var isQuotedPaste: @MainActor (String) -> Bool = { _ in false }
+    public var pasteObservation: AnyCancellable?
+    @Published public var allowsPaste = true
+    @Published public var pasteBusy = false
+    @Published public var pasteBlocked = false
+    public var fieldPaste: AnyView?
+
     @Published var prefersGrid = false
     var layoutAnchor: SearchResultAnchor?
     var detailAnchor: SearchResultAnchor?
@@ -132,7 +155,7 @@ public final class SearchPageConfig: ObservableObject {
     /// 恢复发起的那一轮查询（queryRound）：这一轮不算「新查询」，不重置锚点。
     private var restoreRound: Int?
     /// 页面已真正出栈（`leave()`）：之后不再记录视口顶部的卡。
-    private var departed = false
+    private(set) var departed = false
     public var onBack: () -> Void = {}
     public var loadHotWords: @MainActor () async -> SearchHotWords? = { nil }
     /// 打开商品详情（经 Router 打开 ProductDetail：platform、product_key、item_ref）。
@@ -152,21 +175,12 @@ public final class SearchPageConfig: ObservableObject {
     }
 
     private var purchaseRelay: AnyCancellable?
-    /// 剪贴板粘贴入口（APP-07，SearchTyping「粘贴查返利」：系统粘贴控件 + 说明文字；App 给）。输入态、无可搜平台、search_disabled
-    /// 回落提示期间显示（共性第 11 条）。nil = 不显示。
+    /// 全部平台关闭或单平台回落时保留独立入口，空输入框内另用 fieldPaste。
     public var pasteEntry: AnyView?
     /// 剪贴板粘贴结果（30132 与【用商品名搜索】、轻提示、邀请确认；App 给）：固定在头部下方，不随搜索 phase 隐藏（共性第 10 条）。
     public var pasteResult: AnyView?
     /// 待跟单卡（APP-08 G07：列表卡购买外跳回到前台后拉一次，只显示同平台那一张；App 给，卡片视图在 Orders 功能模块）。nil = 不显示。
     public var pendingTrack: AnyView?
-    /// 30132【用商品名搜索】填进本页搜索框并搜索（A15）。
-    public func searchByName(_ query: String) {
-        input = query
-        guard !SearchQuery.normalizeKeyword(query).isEmpty, controller.submit(query) else { return }
-        input = controller.snapshot.keyword
-        history.record(input)
-    }
-
     /// 页面状态变化（去重后）：App 写入场景状态（共性 20）。
     public var onStateChange: (SearchPageState) -> Void = { _ in }
     /// 平台购买状态的配置源（features.platform_status，R2-01）：列表卡购买按钮同样按它置灰。
@@ -215,8 +229,8 @@ public final class SearchPageConfig: ObservableObject {
     public func start() -> Bool {
         guard !started else { return false }
         started = true
-        if let restored {
-            input = restored.input
+        if let restored, !containsLink(restored.conditions.keyword) {
+            input = containsLink(restored.input) ? restored.conditions.keyword : restored.input
             priceDraftMin = restored.priceDraftMin
             priceDraftMax = restored.priceDraftMax
             showsPriceSheet = restored.priceSheetOpen
@@ -231,21 +245,22 @@ public final class SearchPageConfig: ObservableObject {
             persist()
             return false
         }
-        input = initialQuery ?? ""
-        controller.open(query: initialQuery, platform: initialPlatform)
+        let query = initialQuery.flatMap { containsLink($0) ? nil : $0 }
+        input = query ?? ""
+        controller.open(query: query, platform: initialPlatform, excludingProductKey: initialExcludedProductKey)
         persist()
-        if let query = initialQuery, !SearchQuery.normalizeKeyword(query).isEmpty {
+        if let query, !SearchQuery.normalizeKeyword(query).isEmpty {
             history.record(query)
             return false
         }
-        return true
+        return controller.snapshot.phase != .unavailable
     }
 
     /// 此刻要保存的页面状态。
     public func state() -> SearchPageState {
         SearchPageState(
             conditions: controller.snapshot.conditions,
-            input: input,
+            input: isPrivateInput ? controller.snapshot.keyword : input,
             priceDraftMin: priceDraftMin,
             priceDraftMax: priceDraftMax,
             priceSheetOpen: showsPriceSheet,
@@ -264,6 +279,10 @@ public final class SearchPageConfig: ObservableObject {
     /// 页面真正出栈：恢复目标作废，延迟保存取消（出栈后保存内容由 App 删除）。
     public func leave() {
         departed = true
+        if isPrivateInput {
+            cancelEditing()
+        }
+        pasteObservation = nil
         restoreTarget = nil
         offsetSave?.cancel()
         offsetSave = nil

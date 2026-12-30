@@ -60,7 +60,11 @@ final class LoginRateLimitWaitRig {
     }
 
     var canResendText: String {
-        texts.text("bind_phone.can_resend")
+        texts.text("login.code.can_resend")
+    }
+
+    func getCodeWait(_ seconds: Int) -> String {
+        texts.format("login.get_code.wait", ["n": String(seconds)])
     }
 
     func countdownText(_ seconds: Int) -> String {

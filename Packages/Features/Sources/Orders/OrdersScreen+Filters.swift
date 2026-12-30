@@ -3,7 +3,7 @@ import Generated
 import OrderCore
 import SwiftUI
 
-/// 筛选行（第 4 批新稿）：三个下拉（放得下时一行等宽，放不下时整项换行）——状态（系统菜单，取值同原状态分组胶囊 `OrderQuery.groups`）、平台、月份（沿用原半屏单选）。
+/// 筛选行（第 4 批新稿）：三个下拉（放得下时一行等宽，放不下时整项换行）——状态、平台、月份均用系统菜单单选。
 /// 视觉白底圆角 12、14 字 + 下箭头，已选非默认值时浅强调底 + 强调色 600；最小高 44（命中区即视觉框）；大字号下整项换行、不截断。
 extension OrdersScreen {
     /// 放得下时照稿一行三等分；三等分会把某项挤得过窄（大字号、窄屏）时改用 `CouliFlowLayout` 整项换行，
@@ -21,6 +21,68 @@ extension OrdersScreen {
             chosen: snapshot.query.platform != nil, sheet: .platform, focus: $platformFocused
         )
         filterButton(label: monthLabel, chosen: snapshot.query.month != nil, sheet: .month, focus: $monthFocused)
+    }
+
+    /// 提示只列实际选择的下拉项。搜索框内的订单号不重复放进空态。
+    var filterSummary: String? {
+        let query = snapshot.query
+        let values = [
+            query.group == OrderQuery.all ? nil : texts.text(OrderKeys.groupPrefix + query.group),
+            query.platform.map { texts.text("platform." + $0) },
+            query.month == nil ? nil : monthLabel,
+        ].compactMap(\.self).filter { !$0.isEmpty }
+        return values.isEmpty ? nil : values.joined(separator: " · ")
+    }
+
+    /// 服务端使用游标分页，未读完时只说明排序依据，不把已加载条数当成总数。
+    var filterActions: some View {
+        let complete = snapshot.nextCursor == nil && snapshot.pageError == nil && !snapshot.loadingMore
+        let caption = complete ? texts.format(OrderKeys.filterSummary, ["n": String(snapshot.items.count)])
+            : texts.text(OrderKeys.monthNote)
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: CouliSpacing.s2) {
+                filterCaption(caption).fixedSize()
+                Spacer(minLength: 0)
+                resetFilters(kind: .text).fixedSize()
+            }
+            VStack(alignment: .leading, spacing: CouliSpacing.s1) {
+                filterCaption(caption)
+                resetFilters(kind: .text)
+            }
+        }
+    }
+
+    private func filterCaption(_ title: String) -> some View {
+        Text(verbatim: title)
+            .couliFont(.footnote)
+            .foregroundColor(CouliColor.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("orders.filter.summary")
+    }
+
+    private func resetFilters(kind: CouliButtonKind) -> some View {
+        CouliButton(texts.text(OrderKeys.filterClear), kind: kind, size: .compact, isEnabled: !snapshot.blocked) {
+            searchFocused = false
+            controller.clearFilters()
+        }
+        .accessibilityIdentifier("orders.filter.clear")
+    }
+
+    var emptyFilterActions: some View {
+        CouliFlowLayout(horizontalSpacing: CouliSpacing.s3, verticalSpacing: CouliSpacing.s2) {
+            if snapshot.query.hasFilters {
+                resetFilters(kind: .secondary)
+            }
+            if snapshot.query.keyword != nil {
+                CouliButton(texts.pick(OrderKeys.searchClearAction, or: OrderKeys.searchClear), kind: .secondary,
+                            size: .compact, isEnabled: !snapshot.blocked) {
+                    searchFocused = false
+                    controller.clearSearch()
+                }
+                .accessibilityIdentifier("orders.empty.clearSearch")
+            }
+        }
+        .frame(maxWidth: .infinity)
     }
 
     /// 状态下拉：选项与原分组胶囊同一组取值、同一标识（orders.group.<group>），选中项带对勾；42901 禁用期整个下拉置灰。
@@ -57,22 +119,74 @@ extension OrdersScreen {
         return texts.format(OrderKeys.monthItem, ["year": parts.year, "month": parts.month])
     }
 
+    /// 平台和月份分别单选，可与已提交的搜索词和状态叠加。选择后仍由执行器核对身份与禁用期。
     func filterButton(
         label: String, chosen: Bool, sheet: OrderFilterSheet, focus: AccessibilityFocusState<Bool>.Binding
     ) -> some View {
-        let open = config.sheet == sheet
         let probe = "orders.filter.\(sheet.rawValue)"
-        return Button {
-            config.sheet = sheet
+        let stateLabel = texts.text(config.sheet == sheet ? OrderKeys.expanded : OrderKeys.collapsed)
+        let current = sheet == .platform ? snapshot.query.platform : snapshot.query.month
+        let round = snapshot.query.round
+        let selection = Binding<String?>(get: { current }, set: { value in
+            guard value != current, !config.invalidated, controller.snapshot.query.round == round else { return }
+            switch sheet {
+            case .platform:
+                controller.setPlatform(value)
+            case .month:
+                controller.setMonth(value)
+            }
+        })
+        return Menu {
+            if sheet == .month {
+                Section {
+                    filterPicker(sheet, label: label, selection: selection)
+                } header: {
+                    Text(verbatim: texts.text(OrderKeys.monthNote))
+                }
+            } else {
+                filterPicker(sheet, label: label, selection: selection)
+            }
         } label: {
             OrderFilterLabel(label: label, chosen: chosen, probe: probe)
         }
-        .buttonStyle(OrderChipButtonStyle())
+        .menuOrder(.fixed)
         .disabled(snapshot.blocked)
         .couliProbe(probe + ".hit", role: "hit")
         .accessibilityFocused(focus)
-        .accessibilityValue(Text(verbatim: texts.text(open ? OrderKeys.expanded : OrderKeys.collapsed)))
+        .accessibilityValue(Text(verbatim: stateLabel))
         .accessibilityIdentifier(probe)
+    }
+
+    private func filterPicker(_ sheet: OrderFilterSheet, label: String, selection: Binding<String?>) -> some View {
+        let values = sheet == .platform
+            ? OrderPlatformOptions.platforms
+            : OrderMonthOptions.months(snapshot.earliestVisibleDate, nowMs: config.now())
+        let options: [String?] = [nil] + values
+        return Picker(selection: selection) {
+            ForEach(options, id: \.self) { option in
+                optionLabel(sheet, option)
+                    .accessibilityIdentifier("orders.option.\(option ?? "all")")
+                    .tag(option)
+            }
+        } label: {
+            Text(verbatim: label)
+        }
+        .pickerStyle(.inline)
+        .labelsHidden()
+    }
+
+    @ViewBuilder private func optionLabel(_ sheet: OrderFilterSheet, _ option: String?) -> some View {
+        if sheet == .platform, let option {
+            let name = Text(verbatim: texts.text("platform." + option))
+            Label { name } icon: {
+                PlatformIcon.menuImage(for: option)
+            }
+            .accessibilityLabel(name)
+        } else if let parts = option.flatMap(OrderFormat.monthParts) {
+            Text(verbatim: texts.format(OrderKeys.monthItem, ["year": parts.year, "month": parts.month]))
+        } else {
+            Text(verbatim: texts.text(sheet == .platform ? OrderKeys.allPlatforms : OrderKeys.allMonths))
+        }
     }
 }
 

@@ -63,7 +63,7 @@ final class MeVisualFundsGuardTests: XCTestCase {
             "Packages/Core/Sources/MeCore/PushReportPolicy.swift":
                 "8823ef5d27bb49952aee206bc09ac064c1c0114edf86554d5d8031db66c4200a",
             "Packages/Core/Sources/MeCore/CustomerServiceEntry.swift":
-                "7596cfc8831a223a9732acfc2e7adc817c580b399da60b73095ad03e38d17132",
+                "745edc5c50e6eb76e183e1f77d1d3211ddd8c7c0d0f9d72ad1ec381b9970fe29",
             "Packages/Core/Sources/MeCore/MeJSON.swift":
                 "344cfb3cd896c92d6d1893fa59246df2d44f8c14e3783362fed0e035eb8df9c9",
             "Packages/Core/Sources/MeCore/MeDraftTexts.swift":
@@ -71,8 +71,8 @@ final class MeVisualFundsGuardTests: XCTestCase {
             "App/Sources/Me/AppMe+Env.swift": "07d55dd78a53883ed8cb4350f3af2c061a758b682af56c7a32478e1fc16eeca2",
             "App/Sources/Me/AppMe+Flows.swift": "5fb08371a46e880a1e7eb20b0471bbb76f85eb192e3a9ba0074c3ede352f0af6",
             "App/Sources/Me/AppMeTexts.swift": "8d696683f1cf48dbe271770c368659581d54db44aac39f8c12cb10150792db01",
-            "App/Sources/Me/MeRouteViews.swift": "3a32258056218f8c4b0f97f86ed93f02c1302a14740bd5de27d3990b11da9a72",
-            "App/Sources/Me/MeSystem.swift": "e7dc880181250359f034368ef803ac2b75d0a33e620fcd644aaf480f063ffbaa",
+            "App/Sources/Me/MeRouteViews.swift": "ebeb11196b3b3cfe5626bbfa486a6cb8c9196aa63c3a1219df50edff2baaf141",
+            "App/Sources/Me/MeSystem.swift": "dd28b244d77a73ff16327b12b9850a829ca14be9e6f1cb250fee6a013b5a7a82",
         ]
         let allowedLine = [
             "Packages/Core/Sources/MeCore/MeDraftTexts.swift":
@@ -86,6 +86,8 @@ final class MeVisualFundsGuardTests: XCTestCase {
     }
 
     /// 解钉的三个文件：F-X-14 只加自动路径的受限判定（`autoRefresh`），这些行（快照版本与身份核对、离开撤销、引导条、进入判定）一字不改。
+    /// test-change（R4）：【提现】改去 Withdraw，去掉「打开 Wallet」一行；它前面的版本、身份核对仍逐字钉住，新分支由
+    /// `testWithdrawBranchesOnReturnedRiskOnly` 守。
     func testExecutorLinesKept() throws {
         let kept: [String: [String]] = [
             "Packages/Core/Sources/MeCore/MeTabController.swift": [
@@ -98,7 +100,6 @@ final class MeVisualFundsGuardTests: XCTestCase {
                     + "              snapshot.me?.inviteCode == code else {",
                 "guard alive, snapshot.version == version, snapshot.identity == identity, "
                     + "snapshot.me != nil else { return }",
-                "deps.env.open(MeView.wallet, params: [:], from: nil)",
                 "deps.env.openNotificationSettings()",
                 "deps.local?.markGuideClosed(deps.env.nowMillis())",
                 "deps.repo.release(self)",
@@ -118,6 +119,24 @@ final class MeVisualFundsGuardTests: XCTestCase {
             for line in lines {
                 XCTAssertTrue(text.contains(line), "\(path) 改了 F-X-14 以外的逻辑：\(line)")
             }
+        }
+    }
+
+    /// R4【提现】：先核对快照，再看服务端明确返回的 frozen，最后才打开；不去 Wallet，不拿金额或别的风险状态在本端推断能不能提。
+    func testWithdrawBranchesOnReturnedRiskOnly() throws {
+        let path = "Packages/Core/Sources/MeCore/MeTabController.swift"
+        let text = try XCTUnwrap(String(bytes: read(path), encoding: .utf8))
+        let start = try XCTUnwrap(text.range(of: "public func withdraw(version: Int) {"), "没有 withdraw(version:)")
+        let end = try XCTUnwrap(text.range(of: "\n    }\n", range: start.upperBound..<text.endIndex))
+        let body = text[start.upperBound..<end.lowerBound]
+        let check = try XCTUnwrap(body.range(of: "snapshot.version == version"), "缺快照核对")
+        let frozen = try XCTUnwrap(body.range(of: "riskState == \"frozen\""), "缺明确的 frozen 判断")
+        let open = try XCTUnwrap(body.range(of: "deps.env.open("), "缺打开路由")
+        XCTAssertLessThan(check.lowerBound, frozen.lowerBound, "先核对快照再判冻结")
+        XCTAssertLessThan(frozen.lowerBound, open.lowerBound, "先判冻结再打开")
+        for word in ["MeView.wallet", "availableFen", "withdrawableFen", "estimatedTotalFen", "appealing", "banned",
+                     "frozenUntil"] {
+            XCTAssertFalse(body.contains(word), "【提现】出现 \(word)")
         }
     }
 
@@ -152,7 +171,7 @@ final class MeVisualFundsGuardTests: XCTestCase {
         let added = #"^\s*"(me\.amount_shown|notify\.not_asked|settings\.delete_account"#
             + #"|privacy\.system_permissions\.purpose\.push|privacy_center\.personalization_reverted)": "[^"\\]*",$"#
         XCTAssertEqual(digest(try droppingLines(of: Data(restored.utf8), matching: added)),
-                       "0f87b815d3849c5a93d969a659980bdbd83608121f3f8346f99f0c0e0080d61e", "已有草稿被改")
+                       "a71de6d86160f876e0bb9c81c16f8c89a02c6c4e164e3186c4b32c8c77ceff5e", "已有草稿被改")
     }
 
     /// F-IOS-68 ④（S2-1、S2-3）：放行的 `idDelete` 映射只许在 settingsKeys 的 resetTip 之后；文件头不许 BOM。

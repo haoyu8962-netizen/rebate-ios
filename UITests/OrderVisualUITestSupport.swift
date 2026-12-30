@@ -219,3 +219,176 @@ extension OrderVisualUITest {
         app.keyboards.firstMatch.exists
     }
 }
+
+/// 平台带图标的 Label 和月份的 Text 会由系统转成菜单操作。前者在部分系统下不保留 Picker 的 id。
+/// 整个菜单可能位于独立窗口，按 App 的读屏树找按钮，不在订单列表或第一个窗口里找。
+@MainActor
+enum OrderFilterMenu: String {
+    case platform
+    case month
+
+    /// 应用自绘控件 ≥ 44 pt（01 §7.5，半点取整余量）。系统菜单行高由 iOS 定（26.5 实测 42），下限取 Apple HIG 最小 28 pt。
+    private static let appTarget: CGFloat = 43.5
+    private static let systemRowFloor: CGFloat = 28
+    private typealias AllRow = (row: XCUIElement, height: CGFloat)
+
+    var allTitle: String {
+        self == .month ? "全部月份" : "全部平台"
+    }
+
+    func trigger(_ app: XCUIApplication) -> XCUIElement {
+        app.buttons["orders.filter.\(rawValue)"].firstMatch
+    }
+
+    /// 只认系统操作行。文字必须与读屏名完全一致，排除底下的同名筛选按钮。
+    func option(_ app: XCUIApplication, id: String, title: String) -> XCUIElement {
+        let predicate = NSPredicate(
+            format: "identifier == %@ OR (label == %@ AND NOT (identifier BEGINSWITH 'orders.filter.'))",
+            "orders.option." + id, title
+        )
+        let button = app.buttons.matching(predicate).firstMatch
+        if button.exists {
+            return button
+        }
+        return app.menuItems.matching(predicate).firstMatch
+    }
+
+    /// 系统弹出菜单相对触发按钮定位，不能拿屏幕高度的固定比例作拖动起点。
+    /// 保留真实滚动区域，避免读屏树里可见、但被菜单视口裁掉的选项提前通过。
+    struct Row {
+        let id: String
+        let title: String
+        let frame: CGRect
+        let viewport: CGRect
+
+        var fullyVisible: Bool {
+            !frame.isEmpty && viewport.insetBy(dx: -0.5, dy: -0.5).contains(frame)
+        }
+    }
+
+    func rows(_ app: XCUIApplication) throws -> [Row] {
+        var items: [Row] = []
+        func visit(_ node: XCUIElementSnapshot, visible: CGRect) {
+            var viewport = visible
+            switch node.elementType {
+            case .menu, .scrollView, .collectionView, .table, .window:
+                if !node.frame.isEmpty {
+                    viewport = visible.intersection(node.frame)
+                }
+            case .button, .menuItem:
+                let prefix = "orders.option."
+                if node.identifier.hasPrefix(prefix) {
+                    let id = String(node.identifier.dropFirst(prefix.count))
+                    items.append(Row(id: id, title: node.label, frame: node.frame, viewport: viewport))
+                } else if self == .platform, !node.identifier.hasPrefix("orders.filter."),
+                          let id = ["淘宝": "taobao", "京东": "jd", "拼多多": "pdd"][node.label] {
+                    items.append(Row(id: id, title: node.label, frame: node.frame, viewport: viewport))
+                }
+            default:
+                break
+            }
+            for child in node.children {
+                visit(child, visible: viewport)
+            }
+        }
+        try visit(app.snapshot(), visible: app.frame)
+        return items.sorted { $0.frame.midY < $1.frame.midY }
+    }
+
+    private func drag(_ app: XCUIApplication, rows: [Row]) throws {
+        let visible = rows.filter(\.fullyVisible)
+        func center(_ row: Row) -> XCUICoordinate? {
+            let item = option(app, id: row.id, title: row.title)
+            guard item.exists, item.isHittable else { return nil }
+            return item.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        }
+        let from = try XCTUnwrap(visible.reversed().lazy.compactMap(center).first, "菜单内没有可触摸的滚动起点")
+        let to = try XCTUnwrap(visible.lazy.compactMap(center).first, "菜单内没有可触摸的滚动终点")
+        XCTAssertGreaterThan(from.screenPoint.y, to.screenPoint.y, "拖动须落在两个不同的菜单项上")
+        from.press(forDuration: 0.05, thenDragTo: to, withVelocity: XCUIGestureVelocity(350),
+                   thenHoldForDuration: 0.15)
+    }
+
+    func select(_ app: XCUIApplication, id: String, title: String, mustScroll: Bool = false) throws {
+        let marker = app.descendants(matching: .any)["orders.option.all"].firstMatch
+        guard marker.waitForExistence(timeout: 5) else {
+            XCTFail("未打开\(allTitle)菜单")
+            return
+        }
+        XCTAssertEqual(marker.label, allTitle, "打开的是正确的系统菜单")
+        XCTAssertFalse(app.buttons["关闭"].firstMatch.exists, "自绘半屏有【关闭】且选项标识相同，不能按系统行验收")
+        let all = (row: marker, height: marker.frame.height) // 滚动后「全部」可能移出读屏树，先记行高
+        XCTAssertGreaterThanOrEqual(all.height, Self.systemRowFloor, "「\(allTitle)」行高不低于系统控件下限")
+        if self == .month {
+            try selectMonth(app, id: id, title: title, all: all, mustScroll: mustScroll)
+            return
+        }
+        var current = try rows(app)
+        func ready() -> XCUIElement? {
+            guard current.contains(where: { $0.id == id && $0.fullyVisible }) else { return nil }
+            let target = option(app, id: id, title: title)
+            return target.exists && target.isHittable ? target : nil
+        }
+        if mustScroll {
+            XCTAssertNil(ready(), "前提：末项起初无法完整命中")
+        }
+        var moved = false
+        for _ in 0..<10 {
+            if ready() != nil {
+                break
+            }
+            let before = current
+            try drag(app, rows: before)
+            current = try rows(app)
+            let changed = before.contains { old in
+                current.contains { $0.id == old.id && $0.frame.midY < old.frame.midY - 1 }
+            }
+            let newlyVisible = current.contains { item in
+                item.fullyVisible && !before.contains { $0.id == item.id && $0.fullyVisible }
+            }
+            guard changed || newlyVisible else {
+                XCTFail("菜单未向后滚动或已意外关闭，目标 \(title)，可见项 \(current.filter(\.fullyVisible).map(\.title))")
+                return
+            }
+            moved = true
+        }
+        guard let target = ready() else {
+            XCTFail("菜单中没有完整可点击的 \(title)，现有项 \(current.map(\.title))")
+            return
+        }
+        XCTAssertTrue(!mustScroll || moved, "长菜单须由真实手势滚到末项")
+        tapAndVerify(app, target: target, title: title, all: all)
+    }
+
+    /// 长菜单的末月可能尚未进入系统读屏树。先滚动到完整可点，再由原入口核对尺寸、读屏和选中状态。
+    private func selectMonth(_ app: XCUIApplication, id: String, title: String, all: AllRow, mustScroll: Bool) throws {
+        let target = try visibleMonth(app, id: id, title: title, mustScroll: mustScroll)
+        guard target.exists, target.isEnabled, target.isHittable else {
+            XCTFail("\(title) 不是可用的月份操作")
+            return
+        }
+        tapAndVerify(app, target: target, title: title, all: all)
+    }
+
+    private func tapAndVerify(_ app: XCUIApplication, target: XCUIElement, title: String, all: AllRow) {
+        XCTAssertEqual(target.label, title, "菜单项的读屏名正确且不含多余图标描述")
+        XCTAssertGreaterThanOrEqual(target.frame.height, Self.systemRowFloor, "系统菜单行高不低于系统控件下限")
+        XCTAssertGreaterThanOrEqual(target.frame.height, all.height - 0.5, "\(title) 不矮于同一菜单的「\(allTitle)」行")
+        XCTAssertGreaterThanOrEqual(target.frame.width, Self.appTarget, "菜单项命中宽度 ≥ 44 pt")
+        if self == .month {
+            target.tap()
+        } else {
+            target.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+        XCTAssertTrue(target.waitForNonExistence(timeout: 5), "选中后菜单操作行消失")
+        XCTAssertFalse(all.row.exists, "选中后系统菜单关闭")
+        let button = trigger(app)
+        guard button.waitForExistence(timeout: 5) else {
+            XCTFail("选中后找不到筛选入口 \(rawValue)")
+            return
+        }
+        XCTAssertGreaterThanOrEqual(min(button.frame.width, button.frame.height), Self.appTarget, "自绘筛选入口 ≥ 44 pt")
+        XCTAssertEqual(button.label, title, "筛选按钮读出选中的完整值")
+        XCTAssertEqual(button.value as? String, "已收起", "菜单关闭后的读屏状态")
+    }
+}

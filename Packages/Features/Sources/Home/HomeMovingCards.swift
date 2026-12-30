@@ -2,15 +2,56 @@ import DesignSystem
 import HomeCore
 import SwiftUI
 
+/// 轮播和公告共用。列表条数或播放间隔变化时，上一轮的计时任务必须取消。
+struct HomeCardPlayback: Equatable {
+    private let count: Int
+    let delay: Int64?
+
+    init(count: Int, millis: Int64, autoplay: Bool, reduceMotion: Bool) {
+        self.count = count
+        delay = autoplay && !reduceMotion && count > 1 && millis > 0 ? millis : nil
+    }
+
+    init(_ section: HomeSectionUi, reduceMotion: Bool) {
+        self.init(count: section.items.count, millis: section.autoplayMillis, autoplay: section.autoplay,
+                  reduceMotion: reduceMotion)
+    }
+
+    func selection(_ index: Int) -> Int {
+        (0..<count).contains(index) ? index : 0
+    }
+
+    func showsNotice(_ offset: Int, selection current: Int) -> Bool {
+        delay == nil || offset == selection(current)
+    }
+
+    @MainActor
+    func run(_ index: Binding<Int>) async {
+        guard !Task.isCancelled else { return }
+        if index.wrappedValue != selection(index.wrappedValue) {
+            index.wrappedValue = 0
+        }
+        guard let delay else { return }
+        while !Task.isCancelled {
+            do { try await Task.sleep(for: .milliseconds(delay)) } catch { return }
+            guard !Task.isCancelled else { return }
+            withAnimation { index.wrappedValue = (selection(index.wrappedValue) + 1) % count }
+        }
+    }
+}
+
 /// 轮播（Main 稿）：按 height_ratio 定高、圆角 16；左上「推广」胶囊；底部指示点（当前页 16×6 品牌色胶囊，其余 6×6 控件边框色）。
 /// 图片失败的那一帧只换成占位色且不可点，不把整张轮播压成禁用态。
 struct HomeBanner: View {
     let section: HomeSectionUi
     let controller: HomeController
-    @State private var index = 0
+    @State private var selectedIndex = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
+        let playback = HomeCardPlayback(section, reduceMotion: reduceMotion)
         GeometryReader { geometry in
-            TabView(selection: $index) {
+            TabView(selection: Binding(get: { playback.selection(selectedIndex) }, set: { selectedIndex = $0 })) {
                 ForEach(Array(section.items.enumerated()), id: \.element.id) { offset, item in
                     HomeItemImage(item: item, controller: controller)
                         .overlay(alignment: .topLeading) { HomeAdBadge(label: item.adLabel).padding(CouliSpacing.s2) }
@@ -29,6 +70,7 @@ struct HomeBanner: View {
         .aspectRatio(1 / section.heightRatio, contentMode: .fit)
         .overlay(alignment: .bottom) {
             if section.items.count > 1 {
+                let index = playback.selection(selectedIndex)
                 HStack(spacing: CouliSpacing.s1) {
                     ForEach(0..<section.items.count, id: \.self) { dot in
                         Capsule().fill(dot == index ? CouliColor.brandPrimary : CouliColor.borderControl)
@@ -40,13 +82,7 @@ struct HomeBanner: View {
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: CouliRadius.card, style: .continuous))
-        .task(id: section.autoplay) {
-            guard section.autoplay, section.items.count > 1 else { return }
-            while !Task.isCancelled {
-                do { try await Task.sleep(for: .milliseconds(max(1, section.autoplayMillis))) } catch { return }
-                withAnimation { index = (index + 1) % section.items.count }
-            }
-        }
+        .task(id: playback) { await playback.run($selectedIndex) }
     }
 }
 
@@ -56,10 +92,13 @@ struct HomeNoticeView: View {
     let section: HomeSectionUi
     let controller: HomeController
     @State private var index = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
+        let playback = HomeCardPlayback(section, reduceMotion: reduceMotion)
         VStack(spacing: 0) {
             ForEach(Array(section.items.enumerated()), id: \.element.id) { offset, item in
-                if !section.autoplay || offset == index % max(1, section.items.count) {
+                if playback.showsNotice(offset, selection: index) {
                     row(item)
                 }
             }
@@ -70,13 +109,7 @@ struct HomeNoticeView: View {
         .background(
             RoundedRectangle(cornerRadius: CouliRadius.card, style: .continuous).fill(CouliColor.brandSubtle)
         )
-        .task(id: section.autoplay) {
-            guard section.autoplay, section.items.count > 1 else { return }
-            while !Task.isCancelled {
-                do { try await Task.sleep(for: .milliseconds(max(1, section.autoplayMillis))) } catch { return }
-                withAnimation { index += 1 }
-            }
-        }
+        .task(id: playback) { await playback.run($index) }
     }
 
     private func row(_ item: HomeItemUi) -> some View {

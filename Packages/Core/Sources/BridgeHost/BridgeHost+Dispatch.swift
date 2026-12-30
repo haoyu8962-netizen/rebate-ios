@@ -10,11 +10,12 @@ public protocol InviteSharing: AnyObject {
 extension BridgeHost {
     func dispatch(
         _ method: String,
-        _ params: [String: Any],
+        _ args: BridgeParams,
         readOnlyMode: Bool,
         owner: BridgeCallOwner
     ) async -> BridgeOutcome {
         guard let ui else { return .fail(BridgeCode.nativeError) }
+        let params = args.raw
         if method.hasPrefix("ui.") || method == "nav.close" {
             return dispatchUI(method, params, ui: ui)
         }
@@ -44,7 +45,7 @@ extension BridgeHost {
                 await self.services.navOpen(route: route, paramsJson: target, readOnlyPagesOnly: readOnlyMode)
             }
         default:
-            return await dispatchDevice(method, params, owner: owner)
+            return await dispatchDevice(method, args, owner: owner)
         }
     }
 
@@ -61,13 +62,16 @@ extension BridgeHost {
         }
     }
 
-    /// 剪贴板、权限、埋点。
+    /// 分享、客服、剪贴板、权限、埋点。
     private func dispatchDevice(
         _ method: String,
-        _ params: [String: Any],
+        _ args: BridgeParams,
         owner: BridgeCallOwner
     ) async -> BridgeOutcome {
-        switch method {
+        let params = args.raw
+        return switch method {
+        case "cs.open":
+            await dispatchCustomerService(args, owner: owner)
         case "share.open":
             await dispatchShare(params, owner: owner)
         case "clipboard.write":
@@ -114,6 +118,14 @@ extension BridgeHost {
 /// 已校验的 params（只读，跨越一次 Task 边界用）。
 struct BridgeParams: @unchecked Sendable {
     let raw: [String: Any]
+    let origin: String?
+    let customerService: BridgeCustomerServiceCall?
+
+    init(raw: [String: Any], origin: String? = nil, customerService: BridgeCustomerServiceCall? = nil) {
+        self.raw = raw
+        self.origin = origin
+        self.customerService = customerService
+    }
 }
 
 /// 一次调用的归属：开始时的宿主世代、调用方状态与有效性。

@@ -17,7 +17,7 @@ extension PhoneChangeController {
     /// 【获取验证码】/【重新获取】。
     public func requestOldCode(version: Int) {
         guard accepts(version), state.step == .step1, state.dialog == nil, !state.oldSending,
-              state.oldResendLeftSec == 0,
+              !state.verifying, state.oldResendLeftSec == 0,
               let slot = oldSlot
         else { return }
         guard !phoneUnbound else {
@@ -62,10 +62,20 @@ extension PhoneChangeController {
         guard alive, gen == stepGen, state.step == .step1 else { return }
         state.oldSending = false
         if case .success = result, let deadline {
+            formGen += 1
+            state.oldCode = ""
             state.oldError = nil
             countdownOld(to: deadline)
             // 「已发送」礼貌播报（T14）
             state.announce = notice("step_up.sent", assertive: false)
+            return
+        }
+        if case let .failure(50401, _, _, traceId, _, _) = result {
+            // BR-ID-05：供应商超时仍核发新码，不启动重发冷却。
+            formGen += 1
+            state.oldCode = ""
+            state.oldError = deliveryUnknown(traceId)
+            state.announce = state.oldError
             return
         }
         if Self.code(result) == 30414 {
@@ -75,10 +85,49 @@ extension PhoneChangeController {
         state.oldError = failure(result, probe: probe)
     }
 
+    func deliveryUnknown(_ traceId: String?) -> MeNotice {
+        MeNotice("phone_change.delivery_unknown", id: nextId(), traceId: traceId,
+                 showTrace6: traceId?.isEmpty == false)
+    }
+
     /// 输入（只留数字，最多 6 位）。
     public func oldCode(_ text: String, version: Int) {
-        guard accepts(version), state.step == .step1, !state.verifying else { return }
+        guard accepts(version), state.step == .step1, !state.verifying, !state.oldSending else { return }
         state.oldCode = String(text.filter { $0.isASCII && $0.isNumber }.prefix(StepUpUiState.codeLength))
+    }
+
+    /// 仅由六格输入框的真实编辑触发。视图重建、回到前台或限流结束都不重发。
+    /// 同一页面内换过新号码后，旧输入框迟到的系统填充也不能提交到另一个号码。
+    public func codeEditor(version: Int) -> @MainActor (String) -> Void {
+        let target = formGen
+        return { [weak self] value in
+            guard let self, accepts(version), target == formGen, state.dialog == nil,
+                  !panel.showing, state.pending == nil, !state.verifying, !state.submitting,
+                  !state.oldSending, !state.newSending else { return }
+            let digits = value.precomposedStringWithCompatibilityMapping.filter { !$0.isWhitespace && $0 != "-" }
+            let valid = digits.count <= StepUpUiState.codeLength && digits.utf8.allSatisfy { (48...57).contains($0) }
+            let entered = valid ? digits : ""
+            switch state.step {
+            case .step1:
+                guard !valid || entered != state.oldCode else { return }
+                oldCode(entered, version: version)
+                state.oldError = valid ? nil : notice("login.code.format")
+                if nextEnabled {
+                    next(version: version)
+                }
+            case .step2:
+                guard !valid || entered != state.newCode else { return }
+                newCode(entered, version: version)
+                if !valid {
+                    state.codeError = notice("login.code.format")
+                }
+                if submitEnabled {
+                    submitEnteredCode(version: version)
+                }
+            case .pending, .done:
+                return
+            }
+        }
     }
 
     /// 【下一步】：stepUp {action: phone_change, code}。

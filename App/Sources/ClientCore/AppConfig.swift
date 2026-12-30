@@ -35,6 +35,7 @@ final class AppConfig: ObservableObject {
         let generation: UInt64
         let state: SessionState
         let bindingEpoch: UInt64
+        let consented: Bool
     }
 
     private var entryScope: EntryScope?
@@ -124,22 +125,25 @@ final class AppConfig: ObservableObject {
     }
 
     /// BR-AI-12：换号、退出或手机绑定变化时先收起。ConfigStore 会合并在途请求后的刷新。
-    func agentSessionChanged(generation: UInt64, state: SessionState, bindingEpoch: UInt64 = 0) {
+    func agentSessionChanged(generation: UInt64, state: SessionState, bindingEpoch: UInt64 = 0,
+                             consented: Bool = true) {
         // 冷启动 getMe 只补齐既有事实。实际绑定成功才会改变 PhoneBindingStore.epoch。
         let access: SessionState = state == .phoneBound ? .loggedIn : state
-        let next = EntryScope(generation: generation, state: access, bindingEpoch: bindingEpoch)
+        let next = EntryScope(generation: generation, state: access, bindingEpoch: bindingEpoch, consented: consented)
         guard entryScope != next else { return }
         entryScope = next
         entryAfter = store.issuedFetchId
         entryConfirmed = false
         agentAccess = AgentAvailability(config: "{}")
-        requestFresh()
+        if consented {
+            requestFresh()
+        }
     }
 
     private func apply(_ updated: ConfigStore) {
         let snapshot = updated.snapshotJson
         // 本地文件和包内示例没有本次身份的确认。相同内容的 200 或有效的 304 也可以恢复。
-        let confirmed = updated.appliedFetchId > entryAfter
+        let confirmed = entryScope?.consented != false && updated.appliedFetchId > entryAfter
         if confirmed != entryConfirmed || (confirmed && snapshotJson != snapshot) {
             agentAccess = AgentAvailability(config: confirmed ? snapshot : "{}")
             entryConfirmed = confirmed

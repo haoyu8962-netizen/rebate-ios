@@ -72,6 +72,7 @@ public struct MeTabScreen: View {
 
 struct MeTabBody: View {
     @Environment(\.dynamicTypeSize) var identityType
+    @Environment(\.couliTabReselection) private var reselected
     @ObservedObject var controller: MeTabController
     /// 执行时取「这一次进入」的执行器（onChange 闭包里的 `controller` 可能是上一次渲染的，R3-01）。
     let host: MePageHost<MeTabController>
@@ -129,6 +130,9 @@ struct MeTabBody: View {
                     if let anchor = scroll.anchor(for: controller.identity) {
                         proxy.scrollTo(anchor, anchor: .top)
                     }
+                }
+                .onChange(of: reselected) { _ in
+                    proxy.scrollTo("me.section.top", anchor: .top)
                 }
             }
             .accessibilityIdentifier("me.scroll")

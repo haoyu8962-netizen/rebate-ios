@@ -17,6 +17,7 @@ import XCTest
 final class SearchWiringTests: XCTestCase {
     private var suiteName = ""
     private var defaults: UserDefaults!
+    private var config: AppConfig?
 
     override func setUpWithError() throws {
         suiteName = "SearchWiringTests.\(UUID().uuidString)"
@@ -59,6 +60,7 @@ final class SearchWiringTests: XCTestCase {
             client: network.client, file: ClientFile(name: suiteName + ".json"),
             environmentRegistry: EnvironmentSwitchCleanerRegistry(cleaners: [])
         )
+        self.config = config
         network.attach(environment: environment, privacy: privacy, update: update)
         if shellReady {
             routing.shellAppeared()
@@ -126,8 +128,14 @@ final class SearchWiringTests: XCTestCase {
     }
 
     /// R1-02：详情页【问问 AI】经 Router 打开 AgentChat（AI 助手的 Tab 根），不是未登记的路由（不进升级提示）。
-    func testAskAIButtonOpensAgentChatThroughRouter() throws {
+    /// BR-AI-12：没有确认过的配置按关闭处理，所以先经真实拉取明确开放。
+    func testAskAIButtonOpensAgentChatThroughRouter() async throws {
+        let reply = "{\"code\":0,\"msg\":\"\",\"data\":\(MeSamples.config),\"trace_id\":\"t\"}"
+        AppStubProtocol.install { _ in .json(status: 200, body: reply) }
         let (search, routing) = makeSearch()
+        let config = try XCTUnwrap(config)
+        addTeardownBlock { @MainActor in try? config.store.clearForEnvironmentSwitch() }
+        await config.confirmAgentForVisualTest()
         let router = routing.router
         router.open(RouteRequest(
             route: "ProductDetail", values: ["platform": .string("taobao"), "product_key": .string("tb:milk")],

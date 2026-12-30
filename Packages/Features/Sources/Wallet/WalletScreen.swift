@@ -21,7 +21,11 @@ public struct WalletActions {
             records: { [weak controller] in controller?.openRecords(version: version, owner: owner) },
             entry: { [weak controller] route in controller?.openEntry(route, version: version, owner: owner) },
             toggleMask: { [weak controller] in controller?.toggleMask(owner: owner) },
-            retry: { [weak controller] in controller?.refresh() }
+            retry: { [weak controller] in
+                guard let controller, controller.state.owner == owner, controller.state.version == version,
+                      !controller.state.refreshing else { return }
+                controller.refresh()
+            }
         )
     }
 }
@@ -35,6 +39,7 @@ public struct WalletScreen: View {
     @ObservedObject var readGate: RetryAfterGate
     @ObservedObject var context: WalletPageContext
     @State var help: String?
+    @State var pendingOwner: WalletOwner?
     /// 最近打开的说明主题（半屏关闭后 `help` 已清空，还焦点时仍要知道是哪个问号）。
     @State var helpTopic: String?
     @AccessibilityFocusState var frozenHelpFocused: Bool
@@ -70,6 +75,12 @@ public struct WalletScreen: View {
                     sheet: { helpSheet(help ?? "") })
         .couliToast($toast)
         .task { controller.load() }
+        .task(id: snapshot) {
+            guard snapshot.phase == .content, !snapshot.refreshing else { return }
+            let pending = await context.hasPendingWithdrawal(snapshot.owner)
+            guard !Task.isCancelled, controller.state == snapshot else { return }
+            pendingOwner = pending ? snapshot.owner : nil
+        }
     }
 
     @ViewBuilder func content(_ snapshot: WalletSnapshot, _ actions: WalletActions) -> some View {
@@ -106,8 +117,7 @@ public struct WalletScreen: View {
                 hero(view, snapshot, actions)
                 if let negative = view.negativeLine {
                     negativeStrip(negative)
-                }
-                if let reason = view.withdrawReasonKey {
+                } else if let reason = view.withdrawReasonKey {
                     disabledStrip(reason)
                 }
                 estimatedCard(view)
@@ -135,11 +145,18 @@ public struct WalletScreen: View {
 
     @ViewBuilder func banners(_ snapshot: WalletSnapshot, _ actions: WalletActions) -> some View {
         if let text = staleText(snapshot) {
+            let showsRetry = snapshot.staleNetwork && snapshot.error == nil
             // 设计稿 WalletStale（W8）：警告浅底条、断网图标 20 + 14 警告字色，最先、紧贴导航栏（role=status）
             WalletStrip(icon: snapshot.staleNetwork ? .wifiOff : .info, probe: "wallet.stale") {
                 WalletText(text, style: .footnote, probe: "wallet.stale.text")
+                if showsRetry {
+                    CouliButton(texts.text(snapshot.refreshing ? "state.loading" : "wallet.retry"),
+                                kind: .text, size: .compact, isEnabled: !readGate.blocked && !snapshot.refreshing,
+                                action: actions.retry)
+                        .accessibilityIdentifier("wallet.stale.retry")
+                }
             }
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: showsRetry ? .contain : .combine)
             .accessibilityAddTraits(.updatesFrequently)
             .accessibilityIdentifier("wallet.stale")
             .padding(.bottom, CouliSpacing.s1)
@@ -147,7 +164,8 @@ public struct WalletScreen: View {
         if let error = snapshot.error {
             NoticeBar(
                 text: error.message(texts), noticeId: error.id, retryTitle: texts.text("wallet.retry"),
-                retryEnabled: !readGate.blocked, retry: actions.retry, identifier: "wallet.refreshError"
+                retryEnabled: !readGate.blocked && !snapshot.refreshing, retry: actions.retry,
+                identifier: "wallet.refreshError"
             )
         }
     }

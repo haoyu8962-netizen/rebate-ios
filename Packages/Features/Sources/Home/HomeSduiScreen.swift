@@ -89,7 +89,9 @@ public struct HomeSduiScreen: View {
             .padding(.bottom, CouliSpacing.s4 + HomeScrollBottomMargin.legacy(bottomInset))
             .frame(maxWidth: .infinity)
             .background(HomeScrollInsets(rows: rows, bottom: $bottomInset))
+            .id(HomeReselection.top)
         }
+        .modifier(HomeReselection())
         // 列表外层的修饰收在一个修饰器里（视图类型层级浅，既有身份探针按层级找行 ForEach）
         .modifier(HomeListChrome(model: model, owner: owner, grayscale: grayscale, rows: rows, bottom: bottomInset,
                                  width: $width, viewport: $viewport))
@@ -288,6 +290,20 @@ public struct HomeRootTone<Content: View>: View {
 
     public var body: some View {
         content.grayscale(grayscale ? 1 : 0)
+    }
+}
+
+/// 重选底栏首页时回到列表顶部，保留原有列表和数据。
+private struct HomeReselection: ViewModifier {
+    static let top = "home.scroll.top"
+    @Environment(\.couliTabReselection) private var count
+
+    func body(content: Content) -> some View {
+        ScrollViewReader { proxy in
+            content.onChange(of: count) { _ in
+                proxy.scrollTo(Self.top, anchor: .top)
+            }
+        }
     }
 }
 

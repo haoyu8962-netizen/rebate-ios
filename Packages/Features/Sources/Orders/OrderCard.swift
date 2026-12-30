@@ -52,6 +52,10 @@ struct OrderCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .couliProbe(probe + ".status", role: "status")
+            if item.isPriceCompare == true {
+                CouliTag(texts.text(OrderKeys.compareTag), style: .outline)
+                    .couliProbe(probe + ".compareTag", role: "tag", text: texts.text(OrderKeys.compareTag))
+            }
             if let tailText {
                 OrderProbedText(tailText, style: .caption, monospacedDigits: true, probeID: probe + ".number")
                     .foregroundColor(CouliColor.textSecondary)

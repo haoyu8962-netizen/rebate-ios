@@ -6,15 +6,26 @@ import SwiftUI
 extension OrderDetailScreen {
     // MARK: - 提示条
 
-    /// 断网显示上次数据（共性第 26 条）：页顶警告浅底提示条（断网图标，同列表 OrdersStale-v2）+ 现有【重试】（读屏用户无法下拉）。
-    func staleBanner(_ at: Int64, blocked: Bool) -> some View {
-        let text = texts.format(
-            OrderKeys.staleData, ["time": CouliFormat.timeListPast(epochMillis: at, nowEpochMillis: config.now())]
-        )
-        return VStack(alignment: .leading, spacing: CouliSpacing.s2) {
+    /// 页面已有数据时，刷新失败保留订单。仅断网用离线提示，服务端错误沿用真实文案和追踪尾号。
+    func refreshNotice(_ snapshot: OrderDetailSnapshot) -> (text: String, icon: CouliIcon)? {
+        guard snapshot.detail != nil, snapshot.phase == .stale || snapshot.refreshError != nil else { return nil }
+        let time = (snapshot.staleAt ?? snapshot.fetchedAt).map {
+            CouliFormat.timeListPast(epochMillis: $0, nowEpochMillis: config.now())
+        }
+        if let error = snapshot.refreshError, error.actionRaw != OrderErrorKind.networkError {
+            let reason = OrderErrorAction.message(texts, error)
+            let updated = time.map { texts.format("order_detail.updated_at", ["time": $0]) }
+            return ([reason, updated].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: "\n"), .info)
+        }
+        let note = time.map { texts.format(OrderKeys.staleData, ["time": $0]) }
+        return (note ?? texts.text(OrderErrorAction.networkKey), .wifiOff)
+    }
+
+    func staleBanner(_ notice: (text: String, icon: CouliIcon), blocked: Bool) -> some View {
+        VStack(alignment: .leading, spacing: CouliSpacing.s2) {
             HStack(alignment: .center, spacing: CouliSpacing.s2) {
-                CouliIconView(.wifiOff, size: CouliComponentMetric.iconMedium, relativeTo: .footnote)
-                Text(verbatim: text)
+                CouliIconView(notice.icon, size: CouliComponentMetric.iconMedium, relativeTo: .footnote)
+                Text(verbatim: notice.text)
                     .couliFont(.footnote)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.updatesFrequently)
@@ -22,8 +33,12 @@ extension OrderDetailScreen {
             .foregroundColor(CouliColor.statusWarningText)
             // 缓存态的刷新入口：遵守共享 42901 禁用期
             CouliButton(texts.text(OrderKeys.retry), kind: .secondary, size: .compact, isEnabled: !blocked) {
-                controller.refresh()
+                guard !controller.snapshot.refreshing, refreshNotice(controller.snapshot) != nil else { return }
+                retryFromBanner = controller.refresh()
             }
+            .accessibilityFocused($retryFocused)
+            .couliFocusProbe("orderDetail.staleRetry", focused: retryFocused, requests: retryFocusRequests)
+            .onDisappear { retryFromBanner = false }
             .accessibilityIdentifier("orderDetail.staleRetry")
         }
         .padding(CouliSpacing.s3)
@@ -51,7 +66,11 @@ extension OrderDetailScreen {
         return VStack(alignment: .leading, spacing: CouliSpacing.s3) {
             VStack(alignment: .leading, spacing: CouliSpacing.s1) {
                 statusCaptionRow(summary)
-                statusTitle(summary)
+                if detail.isPriceCompare == true {
+                    compareStatus(summary, withHelp: lower.helpByTag)
+                } else {
+                    statusTitle(summary)
+                }
             }
             OrderDetailAmounts(summary: summary, texts: texts, hidden: mask.hidden)
                 .accessibilityElement(children: .contain)
@@ -101,10 +120,10 @@ extension OrderDetailScreen {
                     .accessibilityHidden(true)
             }
             Spacer(minLength: CouliSpacing.s2)
+            let inset = -max(0, (CouliHitTarget.minimum - statusIconSize) / 2)
             AmountMaskButton(mask: mask, texts: texts)
                 .fixedSize()
-                .padding(.vertical, -(CouliHitTarget.minimum - CouliComponentMetric.iconMedium) / 2)
-                .padding(.trailing, -(CouliHitTarget.minimum - CouliComponentMetric.iconMedium) / 2)
+                .padding([.vertical, .trailing], inset)
         }
     }
 

@@ -66,10 +66,24 @@ enum DebugFakeProductCards {
         return DebugFakeSearch.json(object)
     }
 
+    private static func priceTrend(path: String, query: [String: String]) -> DebugFakeTrade.Answer? {
+        guard path.hasPrefix("/v1/products/"), path.hasSuffix("/price-trend") else { return nil }
+        let pathKey = path.dropFirst("/v1/products/".count).dropLast("/price-trend".count)
+        guard let key = String(pathKey).removingPercentEncoding,
+              cards.contains(where: {
+                  ($0["product_key"] as? String) == key && ($0["platform"] as? String) == query["platform"]
+              }),
+              let encoded = ProcessInfo.processInfo.environment["COULI_FAKE_PRODUCT_TREND"],
+              let bytes = Data(base64Encoded: encoded), let payload = String(data: bytes, encoding: .utf8)
+        else { return nil }
+        return DebugFakeTrade.Answer(code: 0, data: payload, delay: 0.3)
+    }
+
     /// 注入卡先回答，不相关时交给购买场景（DebugFakeTrade）。
     static func answerOrTrade(path: String, query: [String: String], request: URLRequest,
                               body: [String: Any]) -> DebugFakeTrade.Answer? {
-        answer(path: path, query: query, request: request, body: body)
+        priceTrend(path: path, query: query)
+            ?? answer(path: path, query: query, request: request, body: body)
             ?? DebugFakeTrade.answer(path: path, query: query, request: request, body: body)
     }
 

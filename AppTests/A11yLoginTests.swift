@@ -9,7 +9,7 @@ import XCTest
 /// FU-IOS-A11Y（QA-12b iOS 报告 P8 登录）：真实 App 组合（MeAppFixture + 本地假服务）出生产短信登录页，打开 SwiftUI 无障碍树，
 /// 按读屏的方式操作（系统输入框键入、双击按钮、Z 形擦除）。
 /// - A11Y-03 / 共性 ②：手机号格式错、验证码错时立即播报错误，焦点移到出错的框（焦点经 `couliFocusProbe` 报编号：手机号
-///   `login.phone` 或错误行 `login.phoneError`；验证码 `login.code` 或 `login.codeError`）。读屏开着（替身）时生产写法若等播报结束再移焦，
+///   `login.phone` 或错误行 `login.phoneError`；验证码自动提交失败后回到 `login.code`）。读屏开着（替身）时生产写法若等播报结束再移焦，
 ///   用例在拦到播报后补发系统「播报结束」通知。
 /// - A11Y-01 / 共性 ④：协议确认、注册被拦（44001）、注销中（10007）三种弹窗都能用读屏「返回」手势关闭，等同【取消】/【我知道了】：
 ///   不发码、不跳客服、不离开登录页。
@@ -81,26 +81,21 @@ final class A11yLoginTests: MeTestCase {
         await canvas.pump(0.3)
     }
 
-    /// 填验证码（v5）：页面上可能不止一个数字键盘框；逐个试，直到树里 `login.code` 的值就是这串码。
-    private func enterCode(_ code: String, in canvas: A11yCanvas, file: StaticString = #filePath,
-                           line: UInt = #line) async {
-        func fields(_ view: UIView) -> [UITextField] {
-            ((view as? UITextField).map { [$0] } ?? []) + view.subviews.flatMap(fields)
-        }
-        for field in fields(canvas.window) where field.keyboardType == .numberPad {
-            _ = field.becomeFirstResponder()
-            field.insertText(code)
-            await canvas.pump(0.3)
-            if A11yTree.node("login.code", in: canvas.root)?.value == code {
-                break
-            }
-        }
-        canvas.window.endEditing(true)
-        let filled = await canvas.wait(3) { $0.contains { $0.id == "login.code" && $0.value == code } }
-        XCTAssertTrue(filled, "验证码没有填进 login.code\(scene(canvas))", file: file, line: line)
+    /// 第六位会提交并可能立即清空。用实际发出的请求断言，避免等一个短暂的视觉状态。
+    func enterCode(_ code: String, in canvas: A11yCanvas, file: StaticString = #filePath,
+                   line: UInt = #line) async throws {
+        let inputs = BindPhoneLayoutCanvas.all(canvas.window).compactMap { $0 as? UITextField }
+            .filter { $0.textContentType == .oneTimeCode }
+        XCTAssertEqual(inputs.count, 1, file: file, line: line)
+        let field = try XCTUnwrap(inputs.first, file: file, line: line)
+        let count = requests("POST", "/v1/auth/login/sms").count
+        _ = field.becomeFirstResponder()
+        field.insertText(code)
+        let submitted = await canvas.wait { _ in self.requests("POST", "/v1/auth/login/sms").count > count }
+        XCTAssertTrue(submitted, "输入完整验证码后必须提交", file: file, line: line)
+        XCTAssertEqual(requests("POST", "/v1/auth/login/sms").count, count + 1, file: file, line: line)
     }
 
-    /// 同意协议、获取验证码、进验证码步、填 6 位码。
     func codeStep(_ fixture: MeAppFixture, phone: String = A11yLoginTests.phone) async throws -> A11yCanvas {
         let canvas = await mount(fixture)
         try await type(phone, keyboard: .phonePad, in: canvas)
@@ -111,7 +106,6 @@ final class A11yLoginTests: MeTestCase {
         try await tap("login.getCode", in: canvas)
         let entered = await canvas.wait(8) { $0.contains { $0.id == "login.code" } }
         XCTAssertTrue(entered, "前提：发码成功进验证码步\(scene(canvas))")
-        await enterCode("123456", in: canvas)
         return canvas
     }
 
@@ -137,12 +131,24 @@ final class A11yLoginTests: MeTestCase {
     func testPhoneErrorIsAnnouncedAndFocusesPhoneField() async throws {
         A11yAudit.installTap(self, voiceOver: true)
         let canvas = await mount(make(account: nil))
-        try await type("123", keyboard: .phonePad, in: canvas)
         probes.clearFocus()
-        try await tap("login.getCode", in: canvas)
+        try await type("123", keyboard: .phonePad, in: canvas)
+        let button = try XCTUnwrap(A11yTree.node("login.getCode", in: canvas.root))
+        XCTAssertTrue(button.traits.contains(.notEnabled), "非法号码失焦时提示，不能发码")
         try await assertAnnouncedAndFocused("login.phoneError", targets: ["login.phone", "login.phoneError"],
                                             in: canvas)
         XCTAssertEqual(requests("POST", "/v1/auth/sms-codes").count, 0, "格式不对不发码")
+    }
+
+    func testAutomaticCodeErrorIsAnnouncedAndFocusesCodeField() async throws {
+        A11yAudit.installTap(self, voiceOver: true)
+        script.fail("POST /v1/auth/login/sms", 20002)
+        let fixture = make(account: nil)
+        defer { withExtendedLifetime(fixture) {} }
+        let canvas = try await codeStep(fixture)
+        probes.clearFocus()
+        try await enterCode("123456", in: canvas)
+        try await assertAnnouncedAndFocused("login.codeError", targets: ["login.code"], in: canvas)
     }
 
     // MARK: - A11Y-01 弹窗返回手势
@@ -195,7 +201,7 @@ final class A11yLoginTests: MeTestCase {
             let canvas = try await codeStep(fixture, phone: phone)
             let paths = fixture.router.path.count
             let before = headers(canvas)
-            try await tap("login.submit", in: canvas)
+            try await enterCode("123456", in: canvas)
             let title = try await dialogTitle(after: before, in: canvas)
             await assertEscapeCloses(title, in: canvas, name)
             await quietWindow(0.6)

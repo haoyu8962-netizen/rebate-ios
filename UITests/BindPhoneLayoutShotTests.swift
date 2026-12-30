@@ -24,8 +24,8 @@ final class BindPhoneLayoutShotTests: XCTestCase {
             let app = launch(extra)
             openLogin(app)
             reveal(app, "login.wechat").tap()
-            XCTAssertTrue(app.buttons["同意并继续"].waitForExistence(timeout: 5))
-            app.buttons["同意并继续"].tap()
+            XCTAssertTrue(app.buttons["同意并登录"].waitForExistence(timeout: 5))
+            app.buttons["同意并登录"].tap()
             let bind = app.buttons["去绑定"]
             XCTAssertTrue(bind.waitForExistence(timeout: 10))
             if !bind.isHittable {
@@ -34,21 +34,17 @@ final class BindPhoneLayoutShotTests: XCTestCase {
             bind.tap()
             XCTAssertTrue(element(app, "bindPhone.page").waitForExistence(timeout: 10))
             save(app, "BindPhone-\(tier)-empty")
-            let phone = app.textFields["bindPhone.phone"]
-            phone.tap()
-            phone.typeText("13800005678")
+            let flow = BindPhoneTestUI(app: app)
+            guard flow.reveal(flow.phone, allowScroll: tier != "normal") else { return }
+            flow.assertPhoneStep()
+            guard flow.enterPhone("13800005678"), flow.requireVisible(flow.send, "发码时的主按钮") else { return }
             save(app, "BindPhone-\(tier)-keyboard")
-            let send = app.buttons["bindPhone.getCode"]
-            if !send.isHittable {
-                app.swipeUp()
-            }
-            send.tap()
-            XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "秒后重新获取")).firstMatch
-                .waitForExistence(timeout: 10))
-            app.textFields["bindPhone.code"].tap()
+            flow.send.tap()
+            guard flow.checkCodeStep(for: "13800005678") else { return }
             save(app, "BindPhone-\(tier)-countdown")
-            element(app, "bindPhone.title").tap()
-            app.swipeUp()
+            flow.done.tap()
+            XCTAssertTrue(flow.keyboard.waitForNonExistence(timeout: 5))
+            guard flow.reveal(app.buttons["bindPhone.help"]) else { return }
             save(app, "BindPhone-\(tier)-scrolled")
             app.terminate()
         }

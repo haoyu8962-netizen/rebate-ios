@@ -6,13 +6,7 @@ extension SearchView {
     @ViewBuilder var content: some View {
         switch snapshot.phase {
         case .idle:
-            SearchHistoryView(
-                texts: texts, history: history, canSearch: !snapshot.tabs.isEmpty && !snapshot.blocked,
-                loadHotWords: page.loadHotWords
-            ) { keyword in
-                page.input = keyword
-                submit()
-            }
+            inputSuggestions
         case .loading:
             ScrollView {
                 VStack(spacing: CouliSpacing.s3) {
@@ -40,10 +34,17 @@ extension SearchView {
                 .accessibilityIdentifier("search.error")
             }
         case .unavailable:
-            VStack(spacing: 0) {
-                noticeBanner.padding(CouliSpacing.s4)
-                EmptyState(title: texts.text(SearchKeys.unavailableTitle))
-                    .accessibilityIdentifier("search.unavailable")
+            ScrollView {
+                VStack(spacing: CouliSpacing.s3) {
+                    EmptyState(title: texts.text(SearchKeys.unavailableTitle))
+                        .accessibilityIdentifier("search.unavailable")
+                    if page.allowsPaste {
+                        page.pasteEntry
+                    }
+                }
+                .padding(CouliSpacing.s4)
+                .frame(maxWidth: SearchLayout.maxContentWidth)
+                .frame(maxWidth: .infinity)
             }
         }
     }
@@ -158,8 +159,7 @@ extension SearchView {
     }
 
     @ViewBuilder private var emptyBlock: some View {
-        EmptyState(title: texts.text(SearchKeys.emptyTitle), message: texts.text(SearchKeys.emptyMessage))
-            .accessibilityIdentifier("search.empty")
+        resultEmptyState
         if !snapshot.fallbackItems.isEmpty {
             let name = texts.text(SearchErrorText.platformKey(snapshot.platform ?? ""))
             VStack(alignment: .leading, spacing: CouliSpacing.s1) {
@@ -190,6 +190,9 @@ extension SearchView {
                 icon: .alert
             )
             .accessibilityIdentifier("search.notice")
+            if page.allowsPaste {
+                page.pasteEntry
+            }
         }
     }
 

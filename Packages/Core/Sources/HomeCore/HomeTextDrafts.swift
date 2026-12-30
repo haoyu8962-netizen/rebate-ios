@@ -4,8 +4,7 @@ import Foundation
 public enum HomeTextDrafts {
     public static let values = [
         "home.order.help": "订单帮助",
-        "home.rail.title": "购物，先查返利",
-        "home.rail.lead": "购物，", "home.rail.action": "先查返利",
+        "home.rail.title": "平台返利",
         "home.search.placeholder": "搜商品名或粘贴链接",
         "home.deck.lookup": "这件能返多少？",
         "home.deck.lookup.hint": "复制商品链接或口令来查",

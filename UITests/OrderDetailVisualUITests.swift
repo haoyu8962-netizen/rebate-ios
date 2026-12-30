@@ -153,10 +153,90 @@ final class OrderDetailVisualUITests: XCTestCase, OrderVisualUITest {
         }
     }
 
+}
+
+extension OrderDetailVisualUITests {
+    /// BR-TEXT-03「比价说明入口」：「查看说明」先出系统中等高度半屏摘要；关闭不导航、可再次打开；【查看完整说明】才打开配置的文章，一次。
+    /// 半屏盖着时底层的 `debug.order.log` 可能读不到：基线在打开前取，半屏收起后再读；记录只增不减，期间误发的路由收起后仍能查到。
     func testViewHelpOpensConfiguredArticle() throws {
         let app = try launchDetail("detail_settled")
-        let added = press(app, node(app, "orderDetail.viewHelp"))
-        XCTAssertEqual(added.filter { $0.hasPrefix("route:") }, ["route:Help?article_id=example-article-one"])
+        let before = routes(app)
+        XCTAssertEqual(before, ["route:OrderDetail?order_id=H"], "前提：只从列表进了这笔订单")
+
+        try openCompareSummary(app)
+        try saveCompareSummary(app, name: "OrderCompareSummary")
+        node(app, "orderDetail.compare.close").tap()
+        try waitCompareSummaryClosed(app)
+        XCTAssertEqual(routes(app), before, "点「查看说明」只出摘要，关闭也不导航")
+        XCTAssertFalse(node(app, "h5.container").exists, "关闭后没有打开文章")
+        XCTAssertTrue(node(app, "orderDetail.product").exists, "关闭后仍在这笔订单")
+
+        try openCompareSummary(app)
+        let article = node(app, "orderDetail.compare.article")
+        XCTAssertEqual(article.label, "查看完整说明")
+        article.tap()
+        XCTAssertTrue(node(app, "h5.container").waitForExistence(timeout: 10), "【查看完整说明】打开帮助文章页")
+        try waitCompareSummaryClosed(app)
+        let added = Array(routes(app).dropFirst(before.count))
+        XCTAssertEqual(added, ["route:Help?article_id=example-article-one"], "两次打开摘要、一次点文章，总共只跳转一次")
+    }
+
+    func testOnlyTagAndSummaryRemainUsableAtLargeText() throws {
+        let order = try detail("detail_price_compare_risk").merging(["is_price_compare": true]) { $1 }
+        let app = try launchDetail(order, extra: ["-CouliDebugLayoutWidth", "320",
+                                                  "-UIPreferredContentSizeCategoryName",
+                                                  "UICTContentSizeCategoryAccessibilityL"])
+        let tag = node(app, "orderDetail.compareTag")
+        XCTAssertTrue(tag.waitForExistence(timeout: 5))
+        XCTAssertEqual(tag.label, "比价订单")
+        let help = node(app, "orderDetail.viewHelp")
+        XCTAssertTrue(help.isHittable)
+        XCTAssertGreaterThanOrEqual(help.frame.height, 43.5)
+        XCTAssertFalse(help.frame.intersects(tag.frame))
+        help.tap()
+        let close = node(app, "orderDetail.compare.close")
+        let article = node(app, "orderDetail.compare.article")
+        XCTAssertTrue(UIWait.until("大字下摘要的关闭和文章都能操作", ceiling: 5) {
+            close.exists && close.isHittable && article.exists && article.isHittable
+        })
+        XCTAssertTrue(app.staticTexts["什么是比价订单"].firstMatch.exists)
+        XCTAssertEqual(article.label, "查看完整说明")
+        try saveCompareSummary(app, name: "OrderCompareSummary-Large")
+        close.tap()
+        try waitCompareSummaryClosed(app)
+        XCTAssertTrue(help.isHittable)
+        XCTAssertEqual(routes(app).count, 1)
+    }
+
+    private func saveCompareSummary(_ app: XCUIApplication, name: String) throws {
+        guard let dir = ProcessInfo.processInfo.environment["COULI_SHOT_DIR"], !dir.isEmpty else { return }
+        let url = URL(fileURLWithPath: dir).appendingPathComponent(name + ".png")
+        try app.screenshot().pngRepresentation.write(to: url)
+    }
+
+    /// 点「查看说明」并核对摘要：标题、正文（BR-TEXT-14 表 C `order_detail.price_compare.*`）、两个按钮，且不是整屏。
+    private func openCompareSummary(_ app: XCUIApplication) throws {
+        let entry = node(app, "orderDetail.viewHelp")
+        XCTAssertTrue(entry.waitForExistence(timeout: 5), "没有「查看说明」")
+        entry.tap()
+        XCTAssertTrue(node(app, "orderDetail.compare.summary").waitForExistence(timeout: 5), "点「查看说明」先出摘要")
+        let title = app.staticTexts["什么是比价订单"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 3), "摘要标题")
+        let body = "当平台判定这笔订单属于比价订单时，返利会按平台规则降低或不予返利，是否构成比价以平台判定为准。"
+        XCTAssertTrue(app.staticTexts[body].firstMatch.exists, "摘要正文")
+        for id in ["orderDetail.compare.close", "orderDetail.compare.article"] {
+            XCTAssertTrue(UIWait.until("摘要里的 \(id) 不可点", ceiling: 5) {
+                self.node(app, id).exists && self.node(app, id).isHittable
+            })
+        }
+        XCTAssertGreaterThan(title.frame.minY, app.frame.height * 0.3, "摘要是中等高度半屏，不是整屏")
+    }
+
+    /// 等摘要收起、记录重新可读，再留 1 秒收进迟到或重复的跳转。
+    private func waitCompareSummaryClosed(_ app: XCUIApplication) throws {
+        XCTAssertTrue(node(app, "orderDetail.compare.summary").waitForNonExistence(timeout: 5), "摘要没有收起")
+        try requireLog(app)
+        Thread.sleep(forTimeInterval: 1)
     }
 
     func testViewProductOpensProductDetailWithPlatformAndKeyOnly() throws {

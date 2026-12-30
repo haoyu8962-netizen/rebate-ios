@@ -12,7 +12,11 @@ public struct OrdersScreen: View {
     @ObservedObject var controller: OrderListController
     @ObservedObject var mask: AmountMaskStore
     @State var toast: CouliToastMessage?
+    @State var retryFromBanner = false
+    @State var retryFocusRequests = 0
+    @AccessibilityFocusState var retryFocused: Bool
     @Environment(\.dynamicTypeSize) var dynamicTypeSize
+    @Environment(\.couliTabReselection) private var reselected
     /// 各卡在视口里的框（只给「视口顶部那张卡」的记录用，不参与绘制）：放在不被观察的盒子里，写入不触发重绘。
     /// 原为 @State：半屏开关的动画期间卡片框逐帧变化 → 写 State → 重算 body → 框再变，动画不断叠加、事件循环不空闲
     /// （APP-08v-a 测试 v3 月份半屏用例复现，评审 r1 后修）。
@@ -66,6 +70,7 @@ public struct OrdersScreen: View {
                                         .onChange(of: geometry.size.height) { headerHeight = $0 }
                                 })
                                 .padding(.bottom, CouliSpacing.s3)
+                                .id("orders.controls.top")
                             if snapshot.query.scope == OrderQuery.selfScope, let pending = config.pendingTrack {
                                 OrderListPendingSlot(service: pending, texts: texts, onHelp: config.onOrderHelp)
                                     .background(GeometryReader { geometry in
@@ -93,6 +98,11 @@ public struct OrdersScreen: View {
                     })
                 }
                 .coordinateSpace(name: OrderListSpace.name)
+                .onChange(of: reselected) { _ in
+                    guard config.returnToTop() else { return }
+                    cancelRestoreSettle()
+                    proxy.scrollTo("orders.controls.top", anchor: .top)
+                }
                 .modifier(OrderScrollInteraction(onInteract: cancelRestoreSettle))
                 .background(GeometryReader { geometry in
                     Color.clear
@@ -137,7 +147,13 @@ public struct OrdersScreen: View {
             config.toastKey = nil
         }
         .onChange(of: controller.snapshot.toast) { value in
-            guard let value else { return }
+            guard let value, controller.snapshot.toast?.id == value.id else { return }
+            if retryFromBanner, snapshot.phase == .stale, !snapshot.blocked {
+                retryFocused = true
+                retryFocusRequests += 1
+            }
+            retryFromBanner = false
+            // 首次离线的提示由缓存条承担。再次请求失败时需要新的可见提示和播报。
             toast = value.couli(texts)
             controller.consumeToast()
         }

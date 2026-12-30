@@ -17,6 +17,7 @@ extension HomeController {
         continuationCounts = [:]
         continuationCursors = [:]
         failedImages = []
+        loadedActivityImages = []
         noticeTimer?.cancel()
         state.render = HomeRenderTicket(controller: id, generation: state.render.generation + 1)
         state.source = source
@@ -127,8 +128,16 @@ extension HomeController {
         output.badge = item.badge?.shownText(at: now)
         output.product = item.product
         output.imageTicket = imageTicket
-        output
-            .imageFailed = failed
+        output.imageFailed = failed
+        if section.type == "activity_entry" {
+            if output.title?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true {
+                output.title = nil
+            }
+            // 保留图片票据驱动加载，纯图卡在素材就绪前不发点击票据。
+            guard !failed, output.title != nil || imageTicket.map(loadedActivityImages.contains) == true else {
+                return output
+            }
+        }
         if !failed || section.type != "banner" {
             output.tap = item.action.map { tap($0, section: section.id, slot: slot) }
         }
@@ -155,8 +164,15 @@ extension HomeController {
     public func open(_ tap: HomeTap) {
         guard deps.identityCheck() == .current, accepts(tap.render) else { return }
         let image = HomeImageTicket(render: tap.render, sectionId: tap.sectionId, slot: tap.slot)
-        if page?.sections.first(where: { $0.id == tap.sectionId })?.type == "banner", failedImages.contains(image) {
+        let type = page?.sections.first(where: { $0.id == tap.sectionId })?.type
+        if type == "banner", failedImages.contains(image) {
             return
+        }
+        if type == "activity_entry", tap.slot > 0 {
+            // 加载失败后已发出的旧点击也作废。分区标题的「更多」使用独立槽位 0。
+            let section = state.sections.first { $0.id == tap.sectionId }
+            guard !failedImages.contains(image),
+                  section?.items.contains(where: { $0.tap == tap }) == true else { return }
         }
         userInteracted = true
         deps.open(tap)
@@ -182,7 +198,14 @@ extension HomeController {
     public func imageLoaded(_ ticket: HomeImageTicket, ok: Bool) {
         afterIdentity(slot: "image.\(ticket.render.generation).\(ticket.sectionId).\(ticket.slot)") { [weak self] in
             guard let self, accepts(ticket.render) else { return }
-            let changed = ok ? failedImages.remove(ticket) != nil : failedImages.insert(ticket).inserted
+            var changed = ok ? failedImages.remove(ticket) != nil : failedImages.insert(ticket).inserted
+            if page?.sections.first(where: { $0.id == ticket.sectionId })?.type == "activity_entry" {
+                if ok {
+                    changed = loadedActivityImages.insert(ticket).inserted || changed
+                } else {
+                    loadedActivityImages.remove(ticket)
+                }
+            }
             if changed {
                 rebuild()
             }

@@ -94,6 +94,7 @@ extension OrderDetailScreen {
                     label.layoutPriority(1)
                     Spacer(minLength: CouliSpacing.s2)
                     timelineTime(row, current: kind == .current)
+                        .fixedSize()
                 }
                 VStack(alignment: .leading, spacing: 0) {
                     label
@@ -136,7 +137,7 @@ extension OrderDetailScreen {
             Text(verbatim: time)
                 .couliFont(.caption, weight: current ? .couliSemibold : .regular, monospacedDigits: true)
                 .foregroundColor(current ? CouliColor.textPrimary : CouliColor.textSecondary)
-                .fixedSize()
+                .fixedSize(horizontal: false, vertical: true)
                 .couliLineBox(.caption)
         }
     }

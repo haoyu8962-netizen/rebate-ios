@@ -9,7 +9,7 @@ import UIKit
 import XCTest
 
 /// APP-12v 余额卡沿用资金页口径（brief §0、§4；类名含 Money，D10-512 不吃 verify 重试）：金额只取服务端字段、不相加不推算、缺字段 / null / 字符串不补 0、
-/// 金额隐藏覆盖全部文字；【提现】任何数据下都去 Wallet。读屏覆盖在 UITests/MeVisualMoneyUITests。
+/// 金额隐藏覆盖全部文字；【提现】去 Withdraw，明确冻结时留在本页。读屏覆盖在 UITests/MeVisualMoneyUITests。
 @MainActor
 final class MeVisualMoneyTests: MeVisualTestCase {
     /// me_no_sum 的 available（9900）故意与可提现不同：页面只显示 withdrawable / estimated_total，不出现 available 与任何相加相减结果。
@@ -78,16 +78,25 @@ final class MeVisualMoneyTests: MeVisualTestCase {
         }
     }
 
-    /// 【提现】任何数据下可点并去 Wallet（G-M03 / G-M04 / G-M05）：空参数、一次；不预取 rules、无写请求、不直接开 Withdraw。
-    func testWithdrawAlwaysGoesToWallet() async throws {
+    /// 【提现】任何数据下可点（G-M03 / G-M04）；不预取 rules、无写请求。test-change（R4）：明确 frozen 留在本页出 30303 轻提示，其余恰一次去
+    /// Withdraw、空参数；待抵扣不由 available<0 推算，交给提现页的 rules。
+    func testWithdrawOpensWithdrawUnlessFrozen() async throws {
         for name in ["me_member", "me_negative", "me_frozen", "me_new_user"] {
+            toasts = []
             let setup = Setup(profile: name, custom: true)
             let (host, _) = try await open(setup, waitFor: nil)
             let env = try XCTUnwrap(host.custom?.env)
             let before = WalletStubProtocol.requests.count
             host.actions.withdraw()
-            XCTAssertEqual(env.opened.map(\.route), ["Wallet"], "\(name)：恰一次、去 Wallet")
-            XCTAssertEqual(env.opened.first?.params, [:], "\(name)：空参数")
+            if name == "me_frozen" {
+                await waitUntil("\(name)：没有轻提示") { !self.toasts.isEmpty }
+                XCTAssertEqual(toasts, [host.texts.text("error.30303.account_frozen")], "\(name)：恰一条")
+                XCTAssertTrue(env.opened.isEmpty, "\(name)：不打开任何路由")
+            } else {
+                XCTAssertEqual(env.opened.map(\.route), ["Withdraw"], "\(name)：恰一次、去 Withdraw")
+                XCTAssertEqual(env.opened.first?.params, [:], "\(name)：空参数")
+                XCTAssertTrue(toasts.isEmpty, "\(name)：不出冻结提示")
+            }
             await quietWindow(0.3)
             let after = WalletStubProtocol.requests.dropFirst(before)
             XCTAssertFalse(after.contains { $0.path == "/v1/withdrawals/rules" }, "\(name)：不预取 rules")

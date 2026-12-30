@@ -177,15 +177,21 @@ final class PurchaseVisualReviewR1UITests: XCTestCase, ProductVisualUITest {
     func testDetailOffShelfAnnouncedOnce() throws {
         let app = try launch("t-offshelf")
         buy(app)
-        let capsule = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "商品已下架"))
-        XCTAssertTrue(capsule.firstMatch.waitForExistence(timeout: 10), "详情卡原位置灰")
+        let status = app.staticTexts.matching(NSPredicate(format: "label == %@", "商品已下架")).firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 10), "详情复核下架后应显示原因")
         Thread.sleep(forTimeInterval: 2)
         var log = try PurchaseVisualLog.read(app)
         XCTAssertEqual(log.announcements.filter { $0.contains("商品已下架") }.count, 1, "变成下架时礼貌播报恰好一次")
-        node(app, "product.buy").tap()
+        XCTAssertFalse(node(app, "product.buy").exists)
+        let search = node(app, "product.similar")
+        XCTAssertTrue(search.isEnabled && search.isHittable)
+        search.tap()
+        let field = app.textFields["search.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertEqual(field.value as? String, try visualCard("tb_coupon_range")["title"] as? String)
         Thread.sleep(forTimeInterval: 1.5)
         log = try PurchaseVisualLog.read(app)
         XCTAssertEqual(log.announcements.filter { $0.contains("商品已下架") }.count, 1, "已是下架时不再播")
-        XCTAssertEqual(log.opens.count, 1, "下架卡再点不发 open")
+        XCTAssertEqual(log.opens.count, 1, "点击原购买区的纠错入口不再发 open")
     }
 }

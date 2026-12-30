@@ -7,6 +7,7 @@ extension WalletScreen {
     func hero(_ view: WalletSummaryDisplay, _ snapshot: WalletSnapshot, _ actions: WalletActions) -> some View {
         WalletHeroPanel(
             view: view, hidden: mask.hidden, withdrawEnabled: snapshot.withdrawEnabled,
+            pending: pendingOwner == snapshot.owner,
             opening: context.isOpeningWithdraw, disabledReason: disabledReason(view, snapshot), texts: texts,
             actions: actions,
             onHelp: open(help:), frozenHelpFocus: $frozenHelpFocused
@@ -119,13 +120,13 @@ extension WalletScreen {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// 结算时间一行：入账核对中优先（G-W07），否则「最早预计」+ 月份；都没有返回 nil（不造）。
+    /// 不同订单可以分别有预计月份和核对提示。两者共存时各占一行。
     private func estimateTiming(_ view: WalletSummaryDisplay) -> String? {
-        if view.overdueNote {
-            return texts.text("wallet.overdue")
+        guard let month = view.earliestMonth else {
+            return view.overdueNote ? texts.text("wallet.overdue") : nil
         }
-        guard let month = view.earliestMonth else { return nil }
-        return texts.text("wallet.earliest_label") + " " + texts.format("wallet.earliest", ["month": month])
+        let timing = texts.text("wallet.earliest_label") + " " + texts.format("wallet.earliest", ["month": month])
+        return view.overdueNote ? timing + "\n" + texts.text("wallet.overdue") : timing
     }
 
     /// 「其中 {x} 暂缓入账」+ 问号（浅底条：上下 8、左右 12、12 号字；问号 14，命中区 44 溢出不撑高）。

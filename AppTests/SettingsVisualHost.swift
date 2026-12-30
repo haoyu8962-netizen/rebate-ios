@@ -86,7 +86,7 @@ final class SettingsVisualHost {
             host.safeAreaRegions = []
         }
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-        let frame = scene.map { UIWindow(windowScene: $0) } ?? UIWindow()
+        let frame = scene.map { ArtboardWindow(windowScene: $0) } ?? ArtboardWindow()
         frame.frame = CGRect(x: 0, y: 0, width: canvas.width, height: canvas.height)
         frame.overrideUserInterfaceStyle = canvas.dark ? .dark : .light
         frame.rootViewController = host

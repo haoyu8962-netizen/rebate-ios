@@ -16,7 +16,8 @@ struct OrderDetailLower {
     let why: WhyNoRebateView
     /// 原因说明（含扣回「已从余额扣除」）；nil = 只标题。
     let reasonDesc: String?
-    let help: RouteTarget?
+    let helpByTag: Bool
+    let helpBelow: Bool
     let appealPending: Bool
     let split: OrderDetailActionSplit
 
@@ -38,7 +39,10 @@ struct OrderDetailLower {
         hintMuted = status == .unknown
         why = WhyNoRebate.view(detail)
         reasonDesc = Self.desc(why, status: status, appealPending: detail.appealPending, texts: texts)
-        help = PriceCompareEntry.view(detail, helpLinks: helpLinks, routes: Routes.all)
+        let hasArticle = PriceCompareEntry.view(detail, helpLinks: helpLinks, routes: Routes.all) != nil
+        helpByTag = hasArticle && detail.isPriceCompare == true && why.reason != "PRICE_COMPARE"
+            && why.hintKey != WhyNoRebate.priceCompareHint
+        helpBelow = hasArticle && !helpByTag
         appealPending = actions.appealPendingBlock
         self.split = split
     }
@@ -75,7 +79,7 @@ struct OrderDetailLower {
     }
 
     var hasContent: Bool {
-        hint != nil || showsReason || showsDiff || help != nil || appealPending || !split.card.isEmpty
+        hint != nil || showsReason || showsDiff || helpBelow || appealPending || !split.card.isEmpty
             || split.unknownLedger != nil
     }
 }
@@ -95,8 +99,8 @@ extension OrderDetailScreen {
             }
             if lower.showsDiff {
                 diffRow(lower)
-            } else if let help = lower.help {
-                helpLink(help, reserve: lower.reservesHelpHit)
+            } else if lower.helpBelow {
+                helpLink(reserve: lower.reservesHelpHit)
             }
             if lower.appealPending {
                 appealBlock(reserve: lower.buttonsBelow)
@@ -148,29 +152,31 @@ extension OrderDetailScreen {
             HStack(alignment: .center, spacing: CouliSpacing.s2) {
                 label.fixedSize()
                 Spacer(minLength: CouliSpacing.s2)
-                if let help = lower.help {
-                    helpLink(help, reserve: lower.reservesHelpHit).fixedSize()
+                if lower.helpBelow {
+                    helpLink(reserve: lower.reservesHelpHit).fixedSize()
                 }
             }
             VStack(alignment: .leading, spacing: 0) {
                 label.fixedSize(horizontal: false, vertical: true)
-                if let help = lower.help {
-                    helpLink(help, reserve: lower.reservesHelpHit)
+                if lower.helpBelow {
+                    helpLink(reserve: lower.reservesHelpHit)
                 }
             }
         }
     }
 
     /// 「查看说明 ›」：不占按钮位（BR-TEXT-03）。
-    func helpLink(_ help: RouteTarget, reserve: Bool) -> some View {
+    func helpLink(reserve: Bool) -> some View {
         OrderDetailLink(
             title: texts.text(OrderKeys.viewHelp),
             probe: "orderDetail.viewHelp",
             reservesHitSpace: reserve
         ) {
-            config.onOpen(help)
+            guard compareTarget != nil, !openArticleOnDismiss else { return }
+            compareSummaryPresented = true
         }
         .accessibilityIdentifier("orderDetail.viewHelp")
+        .accessibilityFocused($compareHelpFocused)
     }
 
     /// 「申诉中」块（appeal_pending=true）：灰胶囊「申诉中」（钟表 14）→ 说明（不带提交时间，G-O03）→「查看申诉进度 ›」（Appeal，不带参数）。

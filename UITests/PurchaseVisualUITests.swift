@@ -113,11 +113,21 @@ final class PurchaseVisualUITests: XCTestCase, ProductVisualUITest {
     func testOffShelfAfterOpenHasNoToastOnDetailAndSearchList() throws {
         var app = try launchProduct(card("t-offshelf"))
         buy(app)
-        let capsule = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "商品已下架"))
-        XCTAssertTrue(capsule.firstMatch.waitForExistence(timeout: 10), "详情卡原位置灰，可读「商品已下架」")
+        let status = app.staticTexts.matching(NSPredicate(format: "label == %@", "商品已下架"))
+        XCTAssertTrue(status.firstMatch.waitForExistence(timeout: 10), "详情复核下架应可读")
         Thread.sleep(forTimeInterval: 1.0)
-        XCTAssertEqual(capsule.count, 1, "只有卡上的状态，没有另一条「商品已下架」轻提示")
-        XCTAssertFalse(node(app, "product.buy").isEnabled, "按钮置灰")
+        XCTAssertEqual(status.count, 1, "只显示一个原因，不再叠加同名轻提示")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "全脂纯牛奶")).firstMatch.exists)
+        XCTAssertTrue(node(app, "product.askAI").isHittable)
+        XCTAssertFalse(node(app, "product.buy").exists, "复核下架后移除购买栏")
+        XCTAssertFalse(node(app, "product.image.loaded").exists)
+        let search = node(app, "product.similar")
+        XCTAssertEqual(search.label, "搜相似商品")
+        XCTAssertTrue(search.isHittable && search.isEnabled)
+        let items = try readingOrder(app)
+        for term in ["46.78", "56.78", "1.23", "2.34", "45.55", "有券", "购买"] {
+            XCTAssertFalse(items.contains { $0.label.contains(term) }, "复核下架不能再出现 \(term)")
+        }
         app.terminate()
 
         app = try launchProduct(card("t-offshelf"))
@@ -149,8 +159,9 @@ final class PurchaseVisualUITests: XCTestCase, ProductVisualUITest {
 
         app = try launchProduct(card("t-noinst"), extra: ["-CouliFakeInstalled", "taobao=false"])
         buy(app)
-        Thread.sleep(forTimeInterval: 2.0)
-        XCTAssertFalse(node(app, "product.buy").label.hasPrefix("复制淘口令"), "没有口令步骤：不能出【复制淘口令】")
+        XCTAssertTrue(node(app, "purchase.notInstalled").waitForExistence(timeout: 10), "无口令时保留安装提示")
+        XCTAssertFalse(node(app, "product.buy").exists, "没有口令步骤时隐藏购买按钮")
+        XCTAssertFalse(app.buttons["复制淘口令"].exists, "没有口令步骤时不能出【复制淘口令】")
         XCTAssertFalse(app.staticTexts["已复制淘口令"].exists, "没复制不能说已复制")
     }
 }

@@ -48,6 +48,9 @@ final class App13a2WalletZeroChangeTests: WalletFlowTestCase {
         payoutActions(controller).save()
         try await passStepUp(controller.flow.stepUp)
         await waitUntil("没有重放") { self.saves.count == 2 }
+        // 收到第二次请求不代表异步结算已经完成，先等保存成功再销毁环境。
+        await waitUntil("重放保存没有完成") { controller.state.form == PayoutForm() }
+        withExtendedLifetime(fixture) {}
         XCTAssertEqual(WalletStubProtocol.requests("POST", Self.smsSend).last?.body,
                        "{\"action\":\"payout_account_change\",\"purpose\":\"step_up\"}", "(零变化) 发码体")
         XCTAssertEqual(saves[1].header("Idempotency-Key"), saves[0].header("Idempotency-Key"), "(零变化) 原键")
@@ -70,6 +73,8 @@ final class App13a2WalletZeroChangeTests: WalletFlowTestCase {
         XCTAssertEqual(stepUp.state?.action, "payout_account_change")
         try await passStepUp(stepUp)
         await waitUntil("没有重放") { self.saves.count == 2 }
+        await waitUntil("重放保存没有完成") { controller.state.form == PayoutForm() }
+        withExtendedLifetime(fixture) {}
         let verify = try XCTUnwrap(WalletStubProtocol.requests("POST", Self.verify).last)
         XCTAssertNotNil(verify.json["summary"], "(零变化) 改收款验证带 summary")
         XCTAssertEqual(saves[1].header("Idempotency-Key"), saves[0].header("Idempotency-Key"))

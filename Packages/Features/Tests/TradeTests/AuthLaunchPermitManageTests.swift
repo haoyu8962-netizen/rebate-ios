@@ -5,7 +5,7 @@ import XCTest
 
 /// FU-IOS-TB-AUTH-LAUNCH-PERMIT P1（D10-3930 / D10-3931 ②，共性第 25、31 条）：授权管理页淘宝首次拉起前核「前台 + 拉起许可」，
 /// 只由 TaobaoAuthFlow 的 `launchAllowed`（必传，D10-4000）这一道把住。
-/// 首次被拦：拉起 0 次、清 busy、不提示、不自动补拉，用户再点照常；恢复后再拉起被拦维持 `.failed`（P3 现状，D10-3716）。
+/// 首次被拦：拉起 0 次、清 busy、不提示、不自动补拉，用户再点照常；恢复后再拉起被拦仍按授权失败提示（D10-3716），后台里得到的失败留到回前台提示一次。
 /// 另钉 30104 恢复后再取消（check.md ① 的缺口）。
 @MainActor
 final class AuthLaunchPermitManageTests: XCTestCase {
@@ -177,23 +177,6 @@ final class AuthLaunchPermitManageTests: XCTestCase {
         rig.web.release()
     }
 
-    // MARK: - 恢复后再拉起（P3 现状）
-
-    /// bindings 在途时进后台 → 30104 → 重新取 auth-url → 许可已撤，不再拉起，维持「授权未完成」提示。
-    func testBlockedRelaunchAfterRecoveryKeepsFailedToast() async {
-        let rig = LaunchPermitManageRig()
-        await rig.tapUntilBindInFlight()
-        rig.controller.onBackground()
-        rig.replyBind(0, LaunchPermitFixtures.recoverable())
-        await eventually { rig.authUrls == 2 }
-        rig.replyAuthUrl(1, state: "st2")
-        await eventually { rig.controller.state.toast != nil }
-        XCTAssertEqual(rig.controller.state.toast?.key, AuthManageController.authFailedKey)
-        XCTAssertNil(rig.controller.state.busyPlatform)
-        XCTAssertEqual(rig.web.states, ["st1"], "不自动再拉起")
-        XCTAssertEqual(rig.binds.count, 1)
-    }
-
     // MARK: - 30104 恢复后再取消（① 的缺口）
 
     /// 恢复后的第二次拉起被用户取消：state 用恢复后那次的、bindings 不因取消再发、不提示，再点照常重新取 auth-url。
@@ -218,5 +201,124 @@ final class AuthLaunchPermitManageTests: XCTestCase {
         await eventually { rig.web.hanging == 1 }
         XCTAssertEqual(rig.web.states.last, "st3", "再点用新的一次 state，不沿用旧的")
         rig.web.release()
+    }
+}
+
+// MARK: - 30104 之后不自动再拉起，失败提示不丢
+
+extension AuthLaunchPermitManageTests {
+    /// 没有自动再拉起、没有再次提交，按钮可点。
+    private func assertNoRelaunch(_ rig: LaunchPermitManageRig, authUrls: Int, _ why: String) {
+        XCTAssertEqual(rig.web.states, ["st1"], "\(why)：不自动再拉起")
+        XCTAssertEqual(rig.binds.count, 1, "\(why)：bindings 不再提交")
+        XCTAssertEqual(rig.authUrls, authUrls, "\(why)：取授权地址的次数")
+        XCTAssertNil(rig.controller.state.busyPlatform, "\(why)：等待已结束")
+        XCTAssertEqual(rig.controller.state.rows.first?.authorized, false, "\(why)：仍是未授权")
+        XCTAssertEqual(rig.controller.state.rows.first?.canAuthorize, true, "\(why)：【去授权】可再点")
+    }
+
+    /// 后台里没有提示，回到仍在栈顶的本页后提示恰一次，再进出后台不重复。
+    private func assertNoticeOnceOnReturn(_ rig: LaunchPermitManageRig, _ why: String) async {
+        XCTAssertNil(rig.controller.state.toast, "\(why)：后台里不发提示（页面不在前台会直接丢掉它）")
+        rig.controller.onForeground()
+        await launchPermitDrain()
+        XCTAssertEqual(rig.controller.state.toast?.key, AuthManageController.authFailedKey, "\(why)：回来要说明失败")
+        rig.controller.consumeToast()
+        rig.controller.onBackground()
+        rig.controller.onForeground()
+        await launchPermitDrain()
+        XCTAssertNil(rig.controller.state.toast, "\(why)：同一结果只提示一次")
+    }
+
+    /// bindings 在途时进后台 → 30104：许可已撤，等用户再点才重新取授权地址；回前台提示失败，再点用新 state 拉起。
+    func testBlockedRelaunchAfterRecoveryKeepsFailedToast() async {
+        let rig = LaunchPermitManageRig()
+        await rig.tapUntilBindInFlight()
+        rig.controller.onBackground()
+        rig.replyBind(0, TradeFixtures.fail(30104, ["reason": "credential_invalid"]))
+        await launchPermitDrain()
+        assertNoRelaunch(rig, authUrls: 1, "后台里回 30104")
+        await assertNoticeOnceOnReturn(rig, "后台里回 30104")
+        assertNoRelaunch(rig, authUrls: 1, "回前台后")
+
+        rig.controller.authorize("taobao")
+        await launchPermitDrain()
+        XCTAssertEqual(rig.authUrls, 2, "用户再点才重新取授权地址")
+        guard rig.authUrls == 2 else { return }
+        rig.replyAuthUrl(1, state: "st2")
+        await launchPermitDrain()
+        XCTAssertEqual(rig.web.states, ["st1", "st2"], "只按再点这一次拉起")
+        XCTAssertEqual(rig.binds.count, 1, "新凭证未到不提交")
+        rig.web.release()
+    }
+
+    /// 进过后台又回来才收到 30104：许可不随回前台恢复，取来的地址用不上，所以不取。按服务端原因提示一次，等用户再点。
+    /// 许可仍在时照常恢复，见 testCancelAfterRecoveryUsesRefreshedStateAndSendsNoMoreBindings。
+    func testReturningBeforeRecoveryDoesNotRestoreRelaunchPermit() async {
+        let expired = "error.30104"
+        let failed = AuthManageController.authFailedKey
+        // method_not_allowed 没有单独的文案，两句通用的都可以。
+        let cases: [(data: TradeObject, keys: [String])] = [
+            ([:], [expired]),
+            (["reason": "credential_invalid"], [failed]),
+            (["reason": "method_not_allowed"], [expired, failed]),
+        ]
+        for (data, keys) in cases {
+            let why = "回前台后回 30104 \(data)"
+            let rig = LaunchPermitManageRig()
+            await rig.tapUntilBindInFlight()
+            rig.controller.onBackground()
+            rig.controller.onForeground()
+            rig.replyBind(0, TradeFixtures.fail(30104, data))
+            await launchPermitDrain()
+            assertNoRelaunch(rig, authUrls: 1, why)
+            let shown = rig.controller.state.toast?.key
+            XCTAssertTrue(shown.map(keys.contains) ?? false, "\(why)：提示是 \(shown ?? "无")")
+            rig.controller.consumeToast()
+            rig.controller.onBackground()
+            rig.controller.onForeground()
+            await launchPermitDrain()
+            XCTAssertNil(rig.controller.state.toast, "\(why)：只提示一次")
+            assertNoRelaunch(rig, authUrls: 1, why)
+            rig.web.release()
+        }
+    }
+
+    /// 前台收到 30104、重新取授权地址途中进后台：地址回来不拉起，失败同样留到回前台提示。
+    func testBackgroundDuringRecoveryAuthUrlKeepsFailedToast() async {
+        let rig = LaunchPermitManageRig()
+        await rig.tapUntilBindInFlight()
+        rig.replyBind(0, LaunchPermitFixtures.recoverable())
+        await eventually { rig.authUrls == 2 }
+        guard rig.authUrls == 2 else { return }
+        rig.controller.onBackground()
+        rig.replyAuthUrl(1, state: "st2")
+        await launchPermitDrain()
+        assertNoRelaunch(rig, authUrls: 2, "恢复的地址在后台里到达")
+        await assertNoticeOnceOnReturn(rig, "恢复的地址在后台里到达")
+        rig.web.release()
+    }
+
+    /// 后台里得到的失败只属于本页、本账号：离页或换号之后不再提示。
+    func testBackgroundFailureIsDroppedAfterLeaveOrOwnerChange() async {
+        for leaving in [true, false] {
+            let rig = LaunchPermitManageRig()
+            await rig.tapUntilBindInFlight()
+            rig.controller.onBackground()
+            rig.replyBind(0, TradeFixtures.fail(30104, ["reason": "credential_invalid"]))
+            await launchPermitDrain()
+            if leaving {
+                rig.controller.leave()
+            } else {
+                rig.owned.set(false)
+            }
+            rig.controller.onForeground()
+            await launchPermitDrain()
+            XCTAssertNil(rig.controller.state.toast, leaving ? "离页后不提示" : "换号后不提示")
+            XCTAssertEqual(rig.controller.revoked, !leaving)
+            XCTAssertEqual(rig.authUrls, 1)
+            XCTAssertEqual(rig.binds.count, 1)
+            XCTAssertEqual(rig.web.states, ["st1"])
+        }
     }
 }

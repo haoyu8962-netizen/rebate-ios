@@ -51,7 +51,8 @@ public struct ClipboardRules: Sendable, Equatable {
 /// 文本片段的抽取（G04、BR-TEXT-14 的 30132 预填规则）：只在内存里做，原文不落盘、不进日志。
 public enum ClipboardText {
     /// http(s) 链接：只取 ASCII URL 字符，遇到空白、全角与中文标点即止（G03、G04）。
-    private static let linkPattern = "(?i)https?://[A-Za-z0-9\\-._~:/?#\\[\\]@!$&'()*+,;=%]+"
+    /// 逗号、分号可出现在合法参数里；后面紧接独立链接或口令才断开。redirect=https://… 仍属于原链接。
+    private static let linkPattern = "(?i)https?://(?:(?![,;](?:https?://|\(tokenPattern)))[!#-&(-;=?-_a-~])+"
     private static let titlePattern = "「([^「」]+)」"
 
     public static func links(_ text: String) -> [String] {
@@ -78,7 +79,73 @@ public enum ClipboardText {
 
     /// 上传内容（G04）：链接（最多 maxLinks 个，按出现顺序）加「」内的标题，换行连接；原文其余部分不上传。
     public static func uploadText(links: [String], text: String, maxLinks: Int) -> String {
-        (Array(links.prefix(maxLinks)) + [quotedTitle(text)].compactMap(\.self)).joined(separator: "\n")
+        // 自动任务的链接上限仍按原规则。若还含有口令，不把其标题附到其它商品链接上。
+        let hasToken = productCandidates(text).contains { !$0.value.contains("://") }
+        let title = hasToken ? nil : singleQuotedName(text)
+        return (Array(links.prefix(maxLinks)) + [title].compactMap(\.self)).joined(separator: "\n")
+    }
+
+    /// parseInput 的 tpwd 语法。货币分隔符之间为 6～32 位 ASCII 字母数字，至少有一个字母。
+    private static let delimiters = "￥¥$€£₤₳¢₴₰₵₲₭₮₱₹₣₦₩"
+    private static let tokenPattern = "[\(delimiters)](?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{6,32}[\(delimiters)]"
+
+    /// 从原文取最小片段。先消耗完整 URL，URL 内的口令串不算第二件。顺序、选区均用原文 UTF-16。
+    public static func productCandidates(_ text: String) -> [(value: String, range: NSRange)] {
+        let source = text as NSString
+        let all = NSRange(location: 0, length: source.length)
+        func positions(_ pattern: String) -> [NSRange] {
+            guard let expression = try? NSRegularExpression(pattern: pattern) else { return [] }
+            return expression.matches(in: text, range: all).map(\.range)
+        }
+        let urls = positions(linkPattern)
+        let tokens = positions(tokenPattern).filter { token in
+            !urls.contains { NSIntersectionRange($0, token).length > 0 }
+        }
+        return (urls + tokens).sorted { $0.location < $1.location }.compactMap { range in
+            let raw = source.substring(with: range)
+            let value = raw.replacingOccurrences(of: #"[.,;:!?]+$"#, with: "", options: .regularExpression)
+            guard !value.isEmpty else { return nil }
+            return (value, NSRange(location: range.location, length: value.utf16.count))
+        }
+    }
+
+    /// 非商品名输入需要先交给本地判定。形似但不符合提取规则的口令也不能进入历史或当标题发送。
+    public static func containsReference(_ text: String) -> Bool {
+        let input = nfkc(text)
+        let pattern = #"(?i)www\.|[\w-]+\.(?:cn|com|net|hk|xyz|invalid)\b|复制.{0,8}打开"#
+        let currency = "[\(delimiters)][^\\s\(delimiters)]{4,}[\(delimiters)]"
+        return input.contains("://") || input.contains("淘口令") || input.contains(ClipboardRules.inviteKeywordDefault)
+            || input.range(of: pattern, options: .regularExpression) != nil
+            || input.range(of: currency, options: .regularExpression) != nil
+    }
+
+    public static func productName(_ text: String?) -> String? {
+        guard let name = text?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !name.isEmpty, !name.contains(where: \.isNewline), !containsReference(name) else { return nil }
+        return name
+    }
+
+    /// 只有一对书名括号，且其间没有链接、口令、邀请码或跨行正文。
+    public static func singleQuotedName(_ text: String) -> String? {
+        guard text.filter({ $0 == "「" }).count == 1, text.filter({ $0 == "」" }).count == 1 else { return nil }
+        return productName(quotedTitle(text))
+    }
+
+    /// 多件商品各自的标题只留在本机，不能把第一段标题作为整个请求的标题。
+    public static func singleCandidateName(_ text: String) -> String? {
+        let candidates = productCandidates(text)
+        guard candidates.count == 1, let item = candidates.first,
+              let range = Range(item.range, in: text), !containsReference(text.replacingCharacters(
+                  in: range,
+                  with: " "
+              ))
+        else { return nil }
+        return singleQuotedName(text)
+    }
+
+    public static func manualUpload(_ items: [String], input: String, limit: Int) -> String {
+        let title = items.count == 1 ? singleCandidateName(input) : nil
+        return (Array(items.prefix(limit)) + [title].compactMap(\.self)).joined(separator: "\n")
     }
 
     /// NFKC 规范化（全角 → 半角等，BR-INV-04 细则）。

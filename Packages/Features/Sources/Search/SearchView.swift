@@ -9,6 +9,7 @@ import UIKit
 /// 状态与请求归属全在 SearchController；页面只发动作、按快照渲染。
 public struct SearchView: View {
     let config: SearchPageConfig
+    let entries: SearchEntryActions?
     @ObservedObject var controller: SearchController
     @ObservedObject var history: SearchHistory
     @ObservedObject var page: SearchPageConfig
@@ -30,6 +31,10 @@ public struct SearchView: View {
     @AccessibilityFocusState var priceChipFocused: Bool
     @AccessibilityFocusState var loadMoreRetryFocused: Bool
     @FocusState var fieldFocused: Bool
+    @State var editingResults = false
+    @State var hotWords: SearchHotWords?
+    /// 只在本次加载时的搜索范围显示占位。切平台沿用原提示，热词仍按原规则可点。
+    @State var defaultWordPlatform: String?
     /// 等播报结束再移焦的那条翻页失败文案。
     @State var pendingAnnouncement: String?
 
@@ -37,8 +42,9 @@ public struct SearchView: View {
         let lines: [String]
     }
 
-    public init(config: SearchPageConfig) {
+    public init(config: SearchPageConfig, entries: SearchEntryActions? = nil) {
         self.config = config
+        self.entries = entries
         controller = config.controller
         history = config.history
         page = config
@@ -56,12 +62,44 @@ public struct SearchView: View {
         VStack(spacing: 0) {
             header
             pasteSlots
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            ZStack(alignment: .top) {
+                // 改词时保留底层列表和滚动锚点，迟到的结果只更新原列表。
+                VStack(spacing: 0) {
+                    resultControls
+                    content
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .accessibilityHidden(editingResults)
+                .allowsHitTesting(!editingResults)
+                if editingResults {
+                    inputSuggestions
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(CouliColor.backgroundCanvas)
+                }
+            }
             purchaseTimeout
         }
         .background(CouliColor.backgroundCanvas.ignoresSafeArea())
         .onAppear(perform: openOnce)
+        .onChange(of: fieldFocused) { focused in
+            if focused, snapshot.phase != .idle, snapshot.phase != .unavailable {
+                editingResults = true
+            }
+        }
+        .onChange(of: snapshot.phase) { phase in
+            if phase == .unavailable {
+                cancelEdit()
+            }
+        }
+        .task(id: shouldLoadHotWords) {
+            guard !Task.isCancelled else { return }
+            defaultWordPlatform = nil
+            let platform = snapshot.platform
+            guard shouldLoadHotWords, let words = await page.loadHotWords(), !Task.isCancelled,
+                  words.isCurrent() else { return }
+            hotWords = words
+            defaultWordPlatform = platform
+        }
         .onChange(of: snapshot.loadMoreError) { error in
             if let error {
                 announceLoadMoreFailure(error)
@@ -87,21 +125,19 @@ public struct SearchView: View {
         )
     }
 
-    /// 剪贴板（APP-07）：粘贴结果固定在头部下方（不随 phase 隐藏，共性第 10 条）；粘贴入口在输入态、无可搜平台、有 search_disabled
-    /// 回落提示时显示（共性第 11 条）。
+    /// 只在初次输入请求热词，编辑已提交的词时只读本页已有的内容。
+    private var shouldLoadHotWords: Bool {
+        snapshot.phase == .idle && !snapshot.tabs.isEmpty && !snapshot.blocked
+    }
+
+    /// 剪贴板结果和跟单反馈独立于列表阶段，避免失败或回落时失去重试入口。
     @ViewBuilder private var pasteSlots: some View {
-        let showsEntry = snapshot.phase == .idle || snapshot.phase == .unavailable || snapshot.notice != nil
-        if page.pasteResult != nil || (showsEntry && page.pasteEntry != nil) || page.pendingTrack != nil {
+        if page.pasteResult != nil || page.pendingTrack != nil {
             VStack(spacing: CouliSpacing.s3) {
-                // 待跟单卡（APP-08 G07）：没有卡时视图本身为空
                 page.pendingTrack
                 page.pasteResult
-                if showsEntry {
-                    page.pasteEntry
-                }
             }
             .padding(.horizontal, CouliSpacing.s4)
-            .padding(.top, CouliSpacing.s3)
             .frame(maxWidth: SearchLayout.maxContentWidth)
             .frame(maxWidth: .infinity)
         }
@@ -160,10 +196,15 @@ public struct SearchView: View {
     }
 
     func submit() {
-        guard controller.submit(page.input) else { return }
-        page.input = controller.snapshot.keyword
-        history.record(page.input)
+        guard page.submitInput() else { return }
         fieldFocused = false
+        editingResults = false
+    }
+
+    func cancelEdit() {
+        page.cancelEditing()
+        fieldFocused = false
+        editingResults = false
     }
 
     /// 翻页失败（共性 16，与 DS ErrorState 同一顺序）：立即播报错误文案（默认播报，打断当前朗读），播报结束后焦点移到

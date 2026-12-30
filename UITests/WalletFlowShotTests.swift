@@ -175,7 +175,7 @@ final class WalletFlowShotTests: XCTestCase, WalletUITest {
 
     func testShotsAdapt() throws {
         try requireShots()
-        let xxxl = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryExtraExtraExtraLarge"]
+        let xxxl = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"]
         let ax = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"]
         let narrow = ["-CouliDebugLayoutWidth", "320"]
         for (extra, suffix) in [(xxxl, "AdaptLargeText130"), (ax, "AdaptLargeText200"), (narrow, "AdaptNarrow"),

@@ -79,6 +79,9 @@ extension PhoneChangeController {
                 state.codeError = notice("error.20001")
             }
         case 20002:
+            if submittedFromCodeField {
+                state.newCode = ""
+            }
             state.codeError = notice("error.20002")
         case 20003:
             state.newCode = ""

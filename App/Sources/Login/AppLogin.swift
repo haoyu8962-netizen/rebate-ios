@@ -34,7 +34,8 @@ final class AppLogin: ObservableObject {
 
     private func syncAgentEntry() {
         agentConfig?.agentSessionChanged(
-            generation: client.sessionGeneration, state: routing.currentSession, bindingEpoch: phone.epoch
+            generation: client.sessionGeneration, state: routing.currentSession, bindingEpoch: phone.epoch,
+            consented: routing.privacy.routerPrivacy == .consented
         )
     }
 
@@ -121,6 +122,8 @@ final class AppLogin: ObservableObject {
     /// 会话状态变化与启动协调前的钩子：刷新会话显示、同步会话状态；启动协调前按需查 phone_bound（共性第 8 条），并做冷启动同步
     /// （FU-IOS-PHONE-BINDING-COLDSTART，D10-2676）。
     private func wireSessionHooks() {
+        // 撤回同意会清掉会话，可能不经过登录回调。重新同意后也要按这一次的身份确认入口。
+        routing.privacy.observeState { [weak self] _ in self?.syncAgentEntry() }
         routing.onSessionStateChanged = { [weak self] in
             self?.syncAgentEntry()
             self?.sessionVersion &+= 1
@@ -186,23 +189,26 @@ final class AppLogin: ObservableObject {
         openSessionExpiredLogin()
     }
 
-    /// 打开会话失效的登录页（LoginSessionExpired）。登录页已在栈顶时不再叠一层，只提示。
-    private func openSessionExpiredLogin() {
+    /// 新表单从配置读一次失效提示。登录已存在时，子页退回原表单后直接通知当前宿主。
+    func openSessionExpiredLogin() {
         let router = routing.router
-        if router.path.last?.route == RoutePolicy.login {
-            toast = CouliToastMessage(LoginDraftTexts.text(LoginKeys.sessionExpired))
-            return
+        let existing = LoginPresentation(router.path).login
+        if router.path.last?.route != RoutePolicy.login {
+            let decision = router.open(RouteRequest(route: RoutePolicy.login, from: .inApp))
+            guard decision.kind == .open || decision.kind == .openReadonly else {
+                sessionExpiredPending = false
+                return
+            }
         }
-        sessionExpiredPending = true
-        let decision = router.open(RouteRequest(route: RoutePolicy.login, from: .inApp))
-        if decision.kind != .open, decision.kind != .openReadonly {
-            // 没打开（守卫拦下）：提示标记不留给以后别的登录页。
-            sessionExpiredPending = false
+        guard let current = LoginPresentation(router.path).login else { return }
+        sessionExpiredPending = existing?.id != current.id
+        if !sessionExpiredPending {
+            toast = CouliToastMessage(LoginDraftTexts.text(LoginKeys.sessionExpired), icon: .info)
         }
     }
 
     /// 登录页配置。restricted：从强更页进入（APP-02c 内部来源标记 `RouteDestination.fromForceUpdatePage`）。
-    func pageConfig(restricted: Bool) -> LoginPageConfig {
+    func pageConfig(restricted: Bool, loginID: UUID? = nil) -> LoginPageConfig {
         let config = LoginPageConfig(service: service, texts: texts)
         config.restricted = restricted
         config.sessionExpired = sessionExpiredPending
@@ -210,25 +216,19 @@ final class AppLogin: ObservableObject {
         // 第三方登录（APP-05b）：按钮是否显示由适配器决定（正式微信恒不可用；Apple 的 entitlement 开关，rule-gaps iOS I01）
         config.oauth = oauth
         let router = routing.router
-        config.onClose = { router.removeRoute(RoutePolicy.login) }
-        config.onSettings = { router.open(RouteRequest(route: "Settings", from: .inApp)) }
-        // login.help_entry：help_links.login_help 未配置时打开帮助中心首页（BR-TEXT-14 表 C）。TODO(N-26)：接 help_links。
-        config.onHelp = { router.open(RouteRequest(route: "Help", from: .inApp)) }
-        config.onAgreement = { type in
-            let request = RouteRequest(route: "Agreement", values: ["type": .string(type)], from: .inApp)
-            if restricted {
-                router.openFromForceUpdatePage(request)
-            } else {
-                router.open(request)
-            }
+        let id = loginID ?? router.path.last(where: { $0.route == RoutePolicy.login })?.id
+        let current = { [weak router] in
+            guard let router else { return false }
+            return router.path.last(where: { $0.route == RoutePolicy.login })?.id == id
         }
-        // APP-12：统一客服出口（原样 kf.url；未装微信给复制链接与帮助中心，G20）
-        config.onCustomerService = { [weak self] in
-            if let customerService = self?.customerService {
-                customerService(RoutePolicy.login)
-            } else {
-                router.open(RouteRequest(route: "Help", from: .inApp))
-            }
+        config.isCurrent = current
+        config.onClose = {
+            guard let id, router.path.last?.id == id else { return }
+            router.path.removeLast()
+        }
+        // 请求可随登录页保留在栈内，点击动作只由当前可见的页面处理。
+        connectSupport(config, router: router, restricted: restricted) {
+            current() && router.path.last?.id == id
         }
         config.onLoggedIn = { [weak self] outcome in
             guard let self else { return }
@@ -241,12 +241,45 @@ final class AppLogin: ObservableObject {
             config.invitePaste = clipboard.makeLoginInvitePaste()
         }
         config.onForceUpdate = { [weak self] key in
+            guard current() else { return }
             // 10405：提示先更新（error.10405.no_account 等），关闭登录页回到强更页（BR-ID-01 细则「受限登录」）。
-            self?.toast = CouliToastMessage(LoginDraftTexts.text(key ?? "error.10405"))
+            self?.toast = CouliToastMessage(LoginDraftTexts.text(key ?? "error.10405"), icon: .warning)
             router.removeRoute(RoutePolicy.login)
             self?.routing.sessionStateChanged(resumePending: false)
         }
         return config
+    }
+
+    /// 每次点按都从同一份配置读取完整目标，缺失或不符合 HelpLinkTarget 时回帮助中心首页。
+    private var loginHelpParams: [String: JSONValue] {
+        guard let id = agentConfig?.store.helpArticleID(for: "login_help") else { return [:] }
+        return ["article_id": .string(id)]
+    }
+
+    private func connectSupport(_ config: LoginPageConfig, router: Router, restricted: Bool,
+                                current: @escaping () -> Bool) {
+        config.onHelp = { [weak self] in
+            guard let self, !restricted, current(), router.path.last?.route == RoutePolicy.login else { return }
+            router.open(RouteRequest(route: "Help", values: loginHelpParams, from: .inApp))
+        }
+        config.onAgreement = { type in
+            guard current() else { return }
+            let request = RouteRequest(route: "Agreement", values: ["type": .string(type)], from: .inApp)
+            if restricted {
+                router.openFromForceUpdatePage(request)
+            } else {
+                router.open(request)
+            }
+        }
+        // APP-12：统一客服出口（原样 kf.url；未装微信给复制链接与帮助中心，G20）
+        config.onCustomerService = { [weak self] in
+            guard current() else { return }
+            if let customerService = self?.customerService {
+                customerService(RoutePolicy.login)
+            } else {
+                router.open(RouteRequest(route: "Help", from: .inApp))
+            }
+        }
     }
 
     /// 登录成功后的邀请绑定结果（LoginInviteBound / LoginInviteFailed；BR-INV-06 细则）：bound → 轻提示；failed → 弹窗，

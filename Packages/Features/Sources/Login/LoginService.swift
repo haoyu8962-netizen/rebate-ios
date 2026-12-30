@@ -118,7 +118,7 @@ public final class LoginService {
         let remaining = deadlines.remainingSec(normalized, now: clock())
         if gate.kind == SmsCountdown.stateSent {
             return SendCodeOutcome(SendCodeOutcome.countdownActive, countdownSec: remaining, phone: normalized,
-                                   hasReceivedCode: true)
+                                   hasReceivedCode: deadlines.hasReceivedCode(normalized, now: clock()))
         }
         return SendCodeOutcome(SmsCountdown.stateRateLimited, countdownSec: remaining, textKey: "error.42901",
                                phone: normalized, hasReceivedCode: deadlines.hasReceivedCode(normalized, now: clock()))
@@ -140,8 +140,8 @@ public final class LoginService {
                 code: code, disableMillis: effect.disableMillis ?? 0, data: Self.object(data)
             )
             if code == Self.providerTimeoutCode {
-                // 共性 16：供应商超时（50401）时短信可能已发出：允许用户继续输入实际收到的验证码（不计倒计时）。
-                deadlines.recordSent(normalized, at: clock())
+                // BR-ID-05：供应商超时仍生成新码，但未确认送达，也没有重发倒计时。
+                deadlines.recordSent(normalized, at: clock(), confirmed: false)
             }
             if countdown.stateRaw == SmsCountdown.stateRateLimited {
                 deadlines.record(normalized, until: clock() + Int64(countdown.countdownSec) * 1000,
@@ -150,12 +150,12 @@ public final class LoginService {
             guard attempt.isValid else { return SendCodeOutcome(LoginOutcome.stale) }
             return SendCodeOutcome(countdown.stateRaw, countdownSec: countdown.countdownSec, textKey: mapped.textKey,
                                    field: mapped.field, phone: normalized, trace6: Self.trace6(traceId),
-                                   hasReceivedCode: deadlines.hasReceivedCode(normalized, now: clock()))
+                                   hasReceivedCode: deadlines.hasReceivedCode(normalized, now: clock()),
+                                   providerTimedOut: code == Self.providerTimeoutCode)
         default:
-            if case .transportFailure = result {
-                // 共性 22：请求已写出、结果未知（换号 / 离开页面后被取消、超时、断连）：短信可能已发出，这个号码照样保留
-                // 「可以继续输入验证码」的期限（不计倒计时）。请求还没写出的（localReject）不记。旧请求不改当前页面（下面的归属）。
-                deadlines.recordSent(normalized, at: clock())
+            if case .transportFailure = result, !deadlines.hasReceivedCode(normalized, now: clock()) {
+                // 客户端断网无法确认服务端是否收到。允许主动输入，不能把上一个码的有效期往后推。
+                deadlines.recordSent(normalized, at: clock(), confirmed: false)
             }
             guard attempt.isValid else { return SendCodeOutcome(LoginOutcome.stale) }
             let failed = Self.otherFailure(result)
@@ -210,6 +210,8 @@ public final class LoginService {
         recordCommit(saved.value, phoneBound: true)
         switch result {
         case let .success(data, _, _):
+            // 已登录的验证码已核销，重发冷却仍由同一号码的截止时间控制。
+            deadlines.invalidateCode(for: phone)
             return await loggedIn(Self.object(data), attempt: attempt, restricted: restricted)
         case let .failure(code, _, _, traceId, effect, _):
             guard attempt.isValid else { return LoginOutcome(LoginOutcome.stale) }

@@ -75,10 +75,10 @@ enum ProductDetailFit {
     }
 }
 
-/// 详情页的一段不可拆金额（主价、券前、券额、返利两端、预估返后）：单行、不截断、字号随系统放大。
+/// 详情页的一段不可拆金额（主价、券前、券额、返利两端）：单行、不截断、字号随系统放大。
 /// 极端长金额在窄屏大字号下整段比可用宽还宽时，依次退到辅助字号第 1 档、超大档、默认档（不小于默认字号，不截断、不越出卡片；
 /// 03 §10.4「放不下时换行、改纵向排列」之外的最后防线）。常规金额不受影响。
-struct ProductDetailAmount: View {
+public struct ProductDetailAmount: View {
     let text: String
     let style: CouliTextStyle
     let weight: Font.Weight
@@ -87,7 +87,14 @@ struct ProductDetailAmount: View {
     @Environment(\.productAmountWidth) private var available
     @Environment(\.displayScale) private var scale
 
-    var body: some View {
+    public init(text: String, style: CouliTextStyle, weight: Font.Weight, probeID: String?) {
+        self.text = text
+        self.style = style
+        self.weight = weight
+        self.probeID = probeID
+    }
+
+    public var body: some View {
         let cap = ProductDetailFit.cap(text, style: style, weight: weight, current: dynamicType,
                                        room: available.map { ($0, scale) })
         let natural = ProductDetailFit.width(text, style: style, weight: weight,

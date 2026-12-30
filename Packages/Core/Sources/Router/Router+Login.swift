@@ -1,6 +1,25 @@
 // 登录（APP-05a）用到的 Router 入口：查询 / 丢弃 pending_action、关闭登录页。
 import Foundation
 
+extension Router {
+    /// 过守卫、登记待办之后再决定页面位置。帮助等子页面再次要求登录时回到同一个表单，
+    /// 避免发布包含两层登录的路径。普通与强更受限登录互不复用。
+    func appendPage(_ destination: RouteDestination) {
+        guard destination.route == RoutePolicy.login,
+              let index = path.firstIndex(where: { $0.route == RoutePolicy.login }) else {
+            path.append(destination)
+            return
+        }
+        if path[index].fromForceUpdatePage == destination.fromForceUpdatePage {
+            if index + 1 < path.count {
+                path.removeSubrange((index + 1)...)
+            }
+        } else {
+            path.replaceSubrange(index..., with: [destination])
+        }
+    }
+}
+
 public extension Router {
     /// 本机有没有未过期的 pending_action（读取不重置计时；过期的读取时删除）。
     var hasPendingAction: Bool {

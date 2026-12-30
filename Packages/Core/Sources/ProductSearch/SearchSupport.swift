@@ -227,14 +227,16 @@ public enum SearchErrorText {
     }
 }
 
-/// 热词只是一组可提交的普通关键词。与商品分页分开请求，不解读服务端给出的路由或默认词。
+/// 热词可以点选，默认词只作输入框占位。两者共用现有请求，不解析关键词路由。
 @MainActor
 public final class SearchHotWords {
     public let keywords: [String]
+    public let defaultWord: String?
     public let isCurrent: @MainActor () -> Bool
 
-    private init(_ keywords: [String], isCurrent: @escaping @MainActor () -> Bool) {
+    private init(_ keywords: [String], defaultWord: String?, isCurrent: @escaping @MainActor () -> Bool) {
         self.keywords = keywords
+        self.defaultWord = defaultWord
         self.isCurrent = isCurrent
     }
 
@@ -246,13 +248,33 @@ public final class SearchHotWords {
             ApiCall(operationId: "getSearchHotWords"), isValid: { !Task.isCancelled }, expected: expected
         )
         guard !Task.isCancelled, isCurrent(), case let .success(data, _, _) = result else { return nil }
-        let words = parse(data)
-        return words.isEmpty ? nil : SearchHotWords(words, isCurrent: isCurrent)
+        let content = parseContent(data)
+        guard !content.keywords.isEmpty || content.defaultWord != nil else { return nil }
+        return SearchHotWords(content.keywords, defaultWord: content.defaultWord, isCurrent: isCurrent)
+    }
+
+    nonisolated static func parse(_ data: Data?) -> [String] {
+        parseContent(data).keywords
+    }
+
+    /// APP-21 的默认词可单独下发，不能补进热词、联想或历史。
+    nonisolated static func parseContent(_ data: Data?) -> (keywords: [String], defaultWord: String?) {
+        let payload = JSON.parse(data)
+        let keywords = parseKeywords(payload?["hot_words"])
+        // 组合表情中的零宽连接符也是一个码点。保留它，但不显示纯不可见文字或换行、双向控制符。
+        let disallowed = CharacterSet.controlCharacters.subtracting(CharacterSet(charactersIn: "\u{200D}"))
+        guard let raw = payload?["default_word"] as? String, (1...20).contains(raw.unicodeScalars.count),
+              raw.rangeOfCharacter(from: disallowed) == nil,
+              raw.unicodeScalars
+              .contains(where: { !$0.properties.isWhitespace && !$0.properties.isDefaultIgnorableCodePoint })
+        else { return (keywords, nil) }
+        let word = SearchQuery.normalizeKeyword(raw)
+        return (keywords, word.isEmpty ? nil : word)
     }
 
     /// 保留配置顺序，按契约计 Unicode 码点。只取首十项，不将其他字段用作文字或跳转。
-    nonisolated static func parse(_ data: Data?) -> [String] {
-        guard let items = JSON.parse(data)?["hot_words"] as? [Any] else { return [] }
+    private nonisolated static func parseKeywords(_ value: Any?) -> [String] {
+        guard let items = value as? [Any] else { return [] }
         var seen: Set<String> = []
         return items.prefix(10).compactMap { item in
             guard let raw = JSON.object(item)?["text"] as? String, (1...20).contains(raw.unicodeScalars.count)

@@ -66,6 +66,10 @@ struct FilterChip: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: CouliSpacing.s1) {
+                if selected {
+                    CouliIconView(.check, size: CouliComponentMetric.iconSmall, relativeTo: .footnote)
+                        .accessibilityHidden(true)
+                }
                 Text(verbatim: title)
                     .fixedSize(horizontal: false, vertical: true)
                 if showsChevron {
@@ -84,73 +88,191 @@ struct FilterChip: View {
             .frame(minWidth: CouliHitTarget.minimum, minHeight: CouliHitTarget.minimum)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CouliPlainButtonStyle(cornerRadius: CouliRadius.small))
         .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 }
 
-/// 搜索历史与热词共用关键词提交入口。热词只在输入态存活，不写入页面恢复数据。
+/// 逐字输入只查当前页内存，历史在前，热词排重后接在后面。粘贴内容不参与匹配。
 struct SearchHistoryView: View {
     let texts: SearchTexts
     @ObservedObject var history: SearchHistory
     let canSearch: Bool
-    let loadHotWords: @MainActor () async -> SearchHotWords?
+    let input: String
+    let isPrivateInput: Bool
+    let hotWords: SearchHotWords?
+    let terms: [String]
+    let start: SearchStart?
+    let field: FocusState<Bool>.Binding
+    let onCancel: () -> Void
     let onPick: (String) -> Void
-    @State private var hotWords: SearchHotWords?
+    @FocusState private var choice: String?
+    @State private var clearingHistory = false
+
+    static func matching(_ input: String, history: [String], hotWords: [String]) -> [String] {
+        let prefix = SearchQuery.normalizeKeyword(input).lowercased()
+        guard !prefix.isEmpty else { return [] }
+        var seen: Set<String> = []
+        let words = (history + hotWords).filter { word in
+            let key = word.lowercased()
+            return key.hasPrefix(prefix) && seen.insert(key).inserted
+        }
+        return Array(words.prefix(6))
+    }
 
     var body: some View {
         ScrollView {
-            if !history.keywords.isEmpty {
-                VStack(alignment: .leading, spacing: CouliSpacing.s2) {
-                    HStack {
-                        Text(verbatim: texts.text(SearchKeys.historyTitle))
-                            .couliFont(.body, weight: .couliSemibold)
+            VStack(alignment: .leading, spacing: CouliSpacing.s3) {
+                if input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    if !history.keywords.isEmpty {
+                        recent
+                    }
+                    if let start {
+                        platforms(start)
+                    }
+                    if canSearch, !terms.isEmpty, let hotWords, hotWords.isCurrent() {
+                        discovery(hotWords)
+                    } else if let rank = start?.ranking {
+                        discoveryHeading(rank)
+                    }
+                    if let start, !start.examples.isEmpty {
+                        examples(start)
+                    }
+                } else if !isPrivateInput {
+                    suggestions
+                }
+            }
+            .frame(maxWidth: SearchLayout.maxContentWidth, alignment: .leading)
+            .padding(CouliSpacing.s4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .alert(Text(verbatim: texts.text(SearchKeys.clearTitle)), isPresented: $clearingHistory) {
+            Button(role: .cancel) {} label: { Text(verbatim: texts.text(SearchKeys.cancel)) }
+            Button(role: .destructive) { history.clear() } label: {
+                Text(verbatim: texts.text(SearchKeys.historyClear))
+            }
+        } message: {
+            Text(verbatim: texts.text(SearchKeys.clearMessage))
+        }
+    }
+
+    private var recent: some View {
+        VStack(alignment: .leading, spacing: CouliSpacing.s2) {
+            HStack {
+                heading(SearchKeys.historyTitle)
+                Spacer()
+                CouliButton(texts.text(SearchKeys.historyClear), kind: .text, size: .compact) {
+                    clearingHistory = true
+                }
+                .accessibilityIdentifier("search.history.clear")
+            }
+            CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: CouliSpacing.s1) {
+                ForEach(history.keywords, id: \.self) { keyword in
+                    FilterChip(title: keyword, selected: false, showsChevron: false) {
+                        guard history.keywords.contains(keyword) else { return }
+                        onPick(keyword)
+                    }
+                    .disabled(!canSearch)
+                }
+            }
+        }
+        .accessibilityIdentifier("search.history")
+    }
+
+    private func discovery(_ words: SearchHotWords) -> some View {
+        VStack(alignment: .leading, spacing: CouliSpacing.s2) {
+            discoveryHeading(start?.ranking)
+            CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: CouliSpacing.s1) {
+                ForEach(terms.indices, id: \.self) { index in
+                    let word = terms[index]
+                    FilterChip(title: word, selected: false, showsChevron: false) {
+                        guard hotWords === words, words.isCurrent() else { return }
+                        onPick(word)
+                    }
+                    .accessibilityIdentifier("search.hotWord.\(index)")
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("search.hotWords")
+    }
+
+    private var suggestions: some View {
+        let matches = Self.matching(
+            input, history: history.keywords, hotWords: hotWords?.isCurrent() == true ? terms : []
+        )
+        return VStack(alignment: .leading, spacing: 0) {
+            ForEach(matches.indices, id: \.self) { index in
+                let word = matches[index]
+                let recent = history.keywords.contains(word)
+                let pick = {
+                    guard canSearch, recent ? history.keywords.contains(word) : hotWords?.isCurrent() == true else {
+                        return
+                    }
+                    onPick(word)
+                }
+                Button(action: pick) {
+                    HStack(spacing: CouliSpacing.s3) {
+                        Image(systemName: recent ? "clock" : "magnifyingglass")
+                            .foregroundColor(CouliColor.textSecondary)
+                            .accessibilityHidden(true)
+                        Text(verbatim: word)
+                            .couliFont(.body)
                             .foregroundColor(CouliColor.textPrimary)
-                            .accessibilityAddTraits(.isHeader)
-                        Spacer()
-                        CouliButton(texts.text(SearchKeys.historyClear), kind: .text, size: .compact) {
-                            history.clear()
-                        }
-                        .accessibilityIdentifier("search.history.clear")
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right")
+                            .foregroundColor(CouliColor.textSecondary)
+                            .accessibilityHidden(true)
                     }
-                    CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: CouliSpacing.s1) {
-                        ForEach(history.keywords, id: \.self) { keyword in
-                            FilterChip(title: keyword, selected: false, showsChevron: false) {
-                                onPick(keyword)
-                            }
-                        }
-                    }
+                    .frame(minHeight: CouliHitTarget.minimum)
+                    .contentShape(Rectangle())
                 }
-                .padding(CouliSpacing.s4)
-                .accessibilityIdentifier("search.history")
-            }
-            if canSearch, let words = hotWords, words.isCurrent() {
-                VStack(alignment: .leading, spacing: CouliSpacing.s2) {
-                    Text(verbatim: texts.text(SearchKeys.hotWordsTitle))
-                        .couliFont(.body, weight: .couliSemibold)
-                        .foregroundColor(CouliColor.textPrimary)
-                        .accessibilityAddTraits(.isHeader)
-                    CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: CouliSpacing.s1) {
-                        ForEach(words.keywords.indices, id: \.self) { index in
-                            let word = words.keywords[index]
-                            FilterChip(title: word, selected: false, showsChevron: false) {
-                                guard hotWords === words, words.isCurrent() else { return }
-                                onPick(word)
-                            }
-                            .accessibilityIdentifier("search.hotWord.\(index)")
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(CouliSpacing.s4)
-                .accessibilityIdentifier("search.hotWords")
+                .buttonStyle(CouliPlainButtonStyle())
+                .disabled(!canSearch)
+                .accessibilityIdentifier("search.suggestion.\(index)")
+                .modifier(SearchSuggestionKeys(
+                    words: matches, index: index, focused: $choice, field: field, select: pick, cancel: onCancel
+                ))
             }
         }
-        .task(id: canSearch) {
-            hotWords = nil
-            guard canSearch, let result = await loadHotWords(), !Task.isCancelled, result.isCurrent() else { return }
-            hotWords = result
+    }
+
+    private func heading(_ key: String) -> some View {
+        sectionHeading(texts.text(key))
+    }
+}
+
+extension SearchView {
+    /// 推荐列表不受筛选限制，清除条件也不能覆盖搜索词、平台或排序。
+    @ViewBuilder var resultEmptyState: some View {
+        let hasPrice = snapshot.priceMinFen != nil || snapshot.priceMaxFen != nil
+        if hasPrice || snapshot.hasCoupon {
+            let conditions = [
+                snapshot.hasCoupon ? texts.text(SearchKeys.filterCoupon) : nil,
+                hasPrice ? priceChipTitle : nil,
+            ].compactMap(\.self).joined(separator: "\u{3001}")
+            EmptyState(
+                title: texts.text("search.empty_filtered.title"),
+                message: texts.format("filter.current", ["conditions": conditions]),
+                actionTitle: texts.text("filter.clear")
+            ) {
+                page.clearAppliedFilters()
+            }
+            .disabled(snapshot.blocked)
+            .accessibilityIdentifier("search.empty")
+        } else {
+            EmptyState(
+                title: texts.text(SearchKeys.emptyTitle),
+                message: texts.text(SearchKeys.emptyMessage),
+                actionTitle: texts.text("product.research")
+            ) {
+                editingResults = true
+                fieldFocused = true
+            }
+            .accessibilityIdentifier("search.empty")
+            agentForEmpty
         }
-        .onDisappear { hotWords = nil }
     }
 }

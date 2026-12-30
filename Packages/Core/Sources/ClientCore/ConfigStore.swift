@@ -352,6 +352,21 @@ public final class ConfigStore {
     }
 }
 
+public extension ConfigStore {
+    private var configuredHelpLinks: [String: Any]? {
+        effectiveDocument?.object["help_links"] as? [String: Any]
+    }
+
+    /// 04 §10.1：帮助入口只来自整份生效配置。成功响应省略键等于撤下，不能逐键补回旧文章。
+    var helpLinks: [String: Any]? {
+        configuredHelpLinks?.filter { ConfigResolver.helpArticleID(in: $0.value) != nil }
+    }
+
+    func helpArticleID(for key: String) -> String? {
+        ConfigResolver.helpArticleID(in: configuredHelpLinks?[key])
+    }
+}
+
 /// 配置日志（系统日志；只写键名，不写取值）。
 enum ConfigLog {
     static let logger = Logger(subsystem: "com.couli.app", category: "config")

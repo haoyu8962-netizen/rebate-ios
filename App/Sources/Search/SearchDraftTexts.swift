@@ -12,6 +12,13 @@ import ProductSearch
 
 /// 搜索 / 详情草稿文字（集中一处）。TODO(N-27) 待定稿，不得提审。
 enum SearchDraftTexts {
+    // UI-r4 搜索入口沿用稿件原词。示例只在本机作为可编辑草稿，不读取动态热词和用户输入。
+    static let browsePlatforms = "按平台逛"
+    static let rankEntry = "热销榜"
+    static let agentSearchHeading = "试试这样搜"
+    static let agentSearchExamples = ["帮我找早餐牛奶", "推荐家用抽纸"]
+    static let emptyAgentEntry = "让 AI 帮我找"
+
     /// TODO(N-27) 待定稿，不得提审。键 → 草稿文字。
     static let drafts: [String: String] = [
         "search.layout.grid": "切换到双列",
@@ -50,14 +57,16 @@ enum SearchDraftTexts {
         "card.price_stale": "价格可能已变化，以下单页为准",
         // Search / SearchTyping
         "search.back": "返回",
-        "search.hot_words.title": "热门搜索",
+        "search.hot_words.title": "搜索发现",
         "search.placeholder": "搜索商品",
         "search.clear": "清除",
         "search.submit": "搜索",
         "search.tabs": "平台",
         "search.history.title": "搜索历史",
         "search.history.clear": "清空",
-        "search.sort.relevance": "综合",
+        "search.history.clear_confirm.title": "清空搜索历史？",
+        "search.history.clear_confirm.desc": "清空后不能恢复",
+        "search.sort.relevance": "综合排序",
         "search.sort.sales_desc": "销量",
         "search.sort.final_price_asc": "券后价从低到高",
         "search.sort.rebate_desc": "返利从高到低",
@@ -75,10 +84,13 @@ enum SearchDraftTexts {
         "search.filter.sheet.close": "关闭",
         "search.filter.sheet.invalid": "请输入 0.01–100000 元，最低价不能高于最高价",
         // SearchEmpty
-        "search.empty.title": "没有找到符合条件的商品",
-        "search.empty.message": "换个关键词，或放宽价格区间再试试",
+        "search.empty.title": "没有找到相关商品",
+        "search.empty_filtered.title": "没有找到符合条件的商品",
+        "filter.current": "当前筛选：{conditions}",
+        "filter.clear": "清除筛选条件",
+        "search.empty.message": "换个关键词，或换个平台试试",
         "search.fallback.title": "看看{platform_name}的其他商品",
-        "search.fallback.note": "{platform_name}推荐商品，不受当前关键词和价格区间限制",
+        "search.fallback.note": "{platform_name}推荐商品，不受当前关键词和筛选条件限制",
         // 没有可搜索的平台（BR-PROD-10；设计稿无此画板）
         "search.unavailable.title": "暂时没有可以搜索的平台",
         // 分页（设计稿无文字，按 GUIDE §3 列表底部写法）
@@ -91,8 +103,39 @@ enum SearchDraftTexts {
         "product.title": "商品详情",
         "product.back": "返回",
         "product.ask_ai": "问问 AI",
+        "product.contact": "客服",
         "product.image": "商品图片，{title}",
+        "image.load_failed": "图片加载失败",
+        "image.tap_retry": "点一下重试",
+        "image.name.main": "商品主图",
+        "image.name.other_n": "商品图 {n}",
+        "product.gallery.open": "查看商品大图",
+        "product.gallery.zoom": "放大商品图片",
+        "product.gallery.restore": "还原商品图片",
+        "feedback.reason.label": "选择问题",
+        "feedback.note.limit": "补充说明最多 100 字",
+        "feedback.note.done": "完成",
+        "feedback.quote_expired": "当前报价已失效，请重新打开商品详情",
         "product.research": "重新搜索",
+        // 商品详情的优惠明细，平台用词独立于分享页，价格和券额由商品响应提供。
+        "product.price_from": "起",
+        "product.has_coupon": "有券",
+        "coupon.detail.title": "优惠明细",
+        "coupon.detail.pre_coupon": "券前价",
+        "coupon.detail.pre_coupon.pdd": "拼单券前价",
+        "coupon.detail.coupon": "优惠券",
+        "coupon.detail.final": "券后价",
+        "coupon.detail.final.pdd": "拼单券后价",
+        "coupon.detail.terms": "在{platform_name}领券后，结算时核对抵扣金额。",
+        "coupon.detail.terms.pdd": "选择拼单购买，结算时核对券是否抵扣。",
+        // 价格走势。标题、来源、最常见价及口径说明使用契约键。摘要遵循 BR-TEXT-13。
+        "price_trend.summary": "自 {start_date} 以来我们记录到的价格：当前 {current}，曾为 {low}",
+        "price_trend.previous": "上一条价格记录",
+        "price_trend.next": "下一条价格记录",
+        "price_trend.date": "{month} 月 {day} 日",
+        "price_trend.hint": "拖动图表或点箭头查看价格。",
+        "price_trend.open": "已展开",
+        "price_trend.closed": "已收起",
         // 底栏组合胶囊左段【分享赚】（商品详情 v3，APP-13s；只在本构建能打开 ProductShare 时出现）
         "product.share": "分享赚",
         // 购买意图（只在 Debug / Staging 冒烟时提示；TODO(APP-06b) 换成 open 流程）

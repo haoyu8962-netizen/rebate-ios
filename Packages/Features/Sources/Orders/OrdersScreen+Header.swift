@@ -8,6 +8,12 @@ import SwiftUI
 extension OrdersScreen {
     // MARK: - 标题行
 
+    /// 同一屏只保留一处订单帮助。同步卡优先，其次是置顶行，最后是标题栏。
+    private var helpInPendingCard: Bool {
+        snapshot.query.scope == OrderQuery.selfScope
+            && config.pendingTrack?.state.cards.contains(where: \.claimEntry) == true
+    }
+
     var titleBar: some View {
         HStack(alignment: .center, spacing: CouliSpacing.s1) {
             OrderProbedText(texts.pick(OrderKeys.pageTitle, or: OrderKeys.title), style: .title, weight: .couliBold,
@@ -20,7 +26,7 @@ extension OrdersScreen {
             AmountMaskButton(mask: mask, texts: texts)
                 .couliProbe("orders.mask.hit", role: "hit")
                 .fixedSize()
-            if !snapshot.claimPinned {
+            if !snapshot.claimPinned, !helpInPendingCard {
                 // 右上「订单帮助」（信息图标；置顶时不显示，G-O04）。标识 orders.findEntry 也是登录 / OAuth 冒烟「进了订单页」的标志，不改
                 Button(action: config.onOrderHelp) {
                     CouliIconView(.info, size: CouliComponentMetric.iconMedium)
@@ -71,7 +77,7 @@ extension OrdersScreen {
 
     var controls: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if snapshot.claimPinned {
+            if snapshot.claimPinned, !helpInPendingCard {
                 pinnedFindRow.padding(.bottom, CouliSpacing.s3)
             }
             if snapshot.phase == .stale, let at = snapshot.staleAt {
@@ -82,6 +88,9 @@ extension OrdersScreen {
                 searchField.padding(.bottom, CouliSpacing.s3)
             }
             filterRow
+            if snapshot.query.hasFilters, snapshot.phase == .content {
+                filterActions.padding(.top, CouliSpacing.s1)
+            }
         }
         .padding(.top, CouliSpacing.s1)
     }
@@ -113,15 +122,31 @@ extension OrdersScreen {
     }
 
     /// 断网提示条（OrdersStale-v2）：警告浅底圆角 12、断网图标 20 +「网络不可用，显示的是 {time} 的数据」14；礼貌播报。
-    func staleBanner(_ at: Int64) -> some View {
-        let text = texts.format(
+    func staleText(_ at: Int64) -> String {
+        texts.format(
             OrderKeys.staleData, ["time": CouliFormat.timeListPast(epochMillis: at, nowEpochMillis: config.now())]
         )
+    }
+
+    func staleBanner(_ at: Int64) -> some View {
+        let text = staleText(at)
         return HStack(alignment: .center, spacing: CouliSpacing.s2) {
             CouliIconView(.wifiOff, size: CouliComponentMetric.iconMedium, relativeTo: .footnote)
                 .couliProbe("orders.stale.icon", role: "icon")
             OrderProbedText(text, style: .footnote, probeID: "orders.stale.text")
                 .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityAddTraits(.updatesFrequently)
+            CouliButton(texts.text(OrderKeys.retry), kind: .text, size: .compact,
+                        isEnabled: !snapshot.blocked && !snapshot.refreshing) {
+                guard !controller.snapshot.refreshing, controller.snapshot.phase == .stale else { return }
+                retryFromBanner = controller.retryPage()
+            }
+            .accessibilityFocused($retryFocused)
+            .couliFocusProbe("orders.staleRetry", focused: retryFocused, requests: retryFocusRequests)
+            .onDisappear { retryFromBanner = false }
+            .accessibilityIdentifier("orders.staleRetry")
+            .fixedSize(horizontal: true, vertical: true)
         }
         .foregroundColor(CouliColor.statusWarningText)
         .padding(CouliSpacing.s3)
@@ -131,8 +156,7 @@ extension OrdersScreen {
                 .fill(CouliColor.statusWarningBackground)
         )
         .couliProbe("orders.stale", role: "banner")
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.updatesFrequently)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("orders.stale")
     }
 

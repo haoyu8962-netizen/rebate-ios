@@ -5,16 +5,26 @@ import SwiftUI
 
 /// 路由 Login（APP-05a）：登录页（Features/Login 的 LoginView）。`destination.fromForceUpdatePage` 是 APP-02c 已有的
 /// 「从强更页进入」内部来源标记（routes.json 的 Login.params 没有这个参数，不进路由参数，rule-gaps ROUTE-01）。
-/// 用自己的顶栏（关闭 / 返回），系统导航栏隐藏。
+/// 登录页管理系统导航栈，协议和求助仍走同一个 App 路由和权限检查。
 struct LoginRouteView: View {
     let destination: RouteDestination
     @EnvironmentObject private var login: AppLogin
+    @EnvironmentObject private var router: Router
 
     var body: some View {
-        LoginView(config: login.pageConfig(restricted: destination.fromForceUpdatePage))
-            .toolbar(.hidden, for: .navigationBar)
-            .navigationBarBackButtonHidden(true)
-            .id(destination.id)
+        let presentation = LoginPresentation(router.path)
+        LoginView(config: login.pageConfig(restricted: destination.fromForceUpdatePage, loginID: destination.id),
+                  linkedPages: presentation.pages.map(\.id), onReturn: { ids in
+                      guard destination.id == presentation.login?.id,
+                            let path = presentation.returning(to: ids, current: router.path) else { return }
+                      router.path = path
+                  }, linkedPage: { id in
+                      guard let page = presentation.pages.first(where: { $0.id == id }) else {
+                          return AnyView(EmptyView())
+                      }
+                      return AnyView(RouteViewRegistry.view(for: page))
+                  })
+                  .id(destination.id)
     }
 }
 

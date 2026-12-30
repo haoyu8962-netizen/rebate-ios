@@ -14,87 +14,133 @@ extension LoginView {
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityFocused($titleFocused)
                     .accessibilityIdentifier("login.codeTitle")
-                Text(verbatim: model.format(LoginKeys.codeSentTo, "phone", model.sentTo))
+                Text(verbatim: model.deliveryText)
                     .couliFont(.body)
                     .foregroundColor(CouliColor.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, CouliSpacing.s4)
-            CodeCells(
-                code: model.codeText,
+            .padding(.top, keyboardShown ? CouliSpacing.s2 : CouliSpacing.s4)
+            CouliCodeCells(
+                code: Binding(get: { model.codeText }, set: model.editCode),
                 hasError: !model.codeError.isEmpty,
                 label: text(LoginKeys.codeLabel),
-                binding: Binding(get: { model.codeText }, set: model.setCode),
+                identifier: "login.code",
+                doneTitle: text(LoginKeys.keyboardDone),
                 focused: $codeFocused
             )
             // 钉底期间被底栏挡住时滚到栏上沿以上 16pt（FU-LOGIN-KEYBOARD-AVOID-ios r4）；不占布局
+            .accessibilityFocused($codeAccessibilityFocused)
+            .couliAnnounceThenFocus(model.codeUnavailable ? "" : model.codeError, trigger: model.codeErrorCount,
+                                    focusProbeID: "login.code")
+            .disabled(model.codeUnavailable || model.sending || model.loginRateLimited)
             .keyboardPrimaryAnchor(Self.codeAnchor, extends: KeyboardPrimary.margin)
             if !model.codeError.isEmpty {
                 Text(verbatim: model.codeError)
                     .couliFont(.footnote)
                     .foregroundColor(CouliColor.statusErrorText)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    // 出错立即播报，播完读屏焦点移到这一行（FU-IOS-A11Y-03）
-                    .couliAnnounceThenFocus(model.codeError, trigger: model.codeErrorCount,
+                    // 有效期内的输错回到输入框。过期时输入框不可用，留在重新获取的说明。
+                    .couliAnnounceThenFocus(model.codeUnavailable ? model.codeError : "", trigger: model.codeErrorCount,
                                             focusProbeID: "login.codeError")
                     .accessibilityIdentifier("login.codeError")
             }
-            HStack {
-                Spacer()
-                if model.resendCountdown > 0 {
-                    // 成功发码的倒计时，或重发收到 42901 后服务端仍在限流（D10-2767 ③）：都显示还要等多久，不给可点的【重新获取】
-                    Text(verbatim: sendWaitText(model.resendCountdown))
-                        .couliFont(.body, monospacedDigits: true)
-                        .foregroundColor(CouliColor.textSecondary)
-                        .accessibilityIdentifier("login.countdown")
-                } else {
-                    Button(action: model.requestCode) {
-                        Text(verbatim: text(LoginKeys.codeResend))
-                            .couliFont(.body, weight: .couliMedium)
-                            .foregroundColor(model.sendRateLimited ? CouliColor.textSecondary : CouliColor
-                                .brandEmphasis)
-                            .couliHitTarget()
-                    }
-                    .buttonStyle(CouliPlainButtonStyle())
-                    .disabled(model.sendRateLimited || model.sending)
-                    .accessibilityIdentifier("login.resend")
+            if !model.sendError.isEmpty {
+                sendFailure
+            } else if model.sendRateLimited {
+                Text(verbatim: text(LoginKeys.rateLimited))
+                    .couliFont(.footnote)
+                    .foregroundColor(CouliColor.statusErrorText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("login.resendRateLimit")
+            }
+            if model.submitting {
+                ProgressView(text(LoginKeys.codeChecking))
+                    .accessibilityIdentifier("login.checking")
+            } else {
+                if model.codeText.count == CodeInput.length, !model.codeUnavailable {
+                    // 登录限流后只按用户明确操作再试，不因后台恢复重发。
+                    CouliButton(text(LoginKeys.codeRetry), isEnabled: model.canSubmit && !model.sending,
+                                fillsWidth: true, action: model.submit)
+                        .accessibilityIdentifier("login.retry")
                 }
+                codeActions
             }
-            if !restricted {
-                inviteField
-            }
-            agreementRow
-            // 键盘收起时【登录】在协议行之下（原位）；键盘弹起时移到底栏，这里不渲染，同一时刻只有一个实例
-            if !primaryPinned {
-                submitButton
-            }
-            Spacer(minLength: CouliSpacing.s8)
-            helpEntry
         }
-        .onAppear {
+        .task {
+            guard !Task.isCancelled, model.step == .code, model.dialog == nil, linkedPages.isEmpty,
+                  !model.codeUnavailable, !model.submitting else { return }
             codeFocused = true
+        }
+        .onChange(of: model.codeErrorCount) { _ in
+            codeFocused = !model.codeUnavailable
+        }
+        .onChange(of: model.sending) { sending in
+            if !sending, model.dialog == nil, !model.codeUnavailable {
+                codeFocused = true
+            }
         }
     }
 
-    /// 发码等待处的文字（D10-2767，手机号步【获取验证码】与验证码步重发处共用）：剩余 ≤ 60 秒（或成功发码的倒计时）为
-    /// `login.code.countdown`「{n} 秒后可重新获取」逐秒递减；42901 限流剩余 > 60 秒为 `error.42901`「操作太频繁，请稍后再试」。
-    /// TODO(D10-2767) 契约补按分钟 / 小时的等待键后，> 60 秒改用新键。
-    func sendWaitText(_ remaining: Int) -> String {
-        if model.sendRateLimited, remaining > LoginViewModel.waitSecondsShown {
-            return text(LoginKeys.rateLimited)
+    private var codeActions: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: CouliSpacing.s2) {
+                codeHelp
+                Spacer(minLength: 0)
+                resend
+            }
+            VStack(spacing: CouliSpacing.s2) {
+                resend
+                codeHelp
+            }
         }
-        return model.format(LoginKeys.codeCountdown, "n", String(remaining))
+        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder private var codeHelp: some View {
+        if !restricted {
+            textButton(LoginKeys.codeHelp, id: "login.help", action: model.config.onHelp)
+                .disabled(model.sending)
+        }
+    }
+
+    /// 两步共用展示单位和文案占位符。可点击时刻始终由服务端截止时间决定。
+    func waitText(_ remaining: Int, resend: Bool) -> String {
+        let base = resend ? LoginKeys.codeCountdown : LoginKeys.getCodeWait
+        if remaining >= 3600 {
+            return model.format(base + "_hour", "h", String(1 + (remaining - 1) / 3600))
+        }
+        if remaining > LoginViewModel.waitSecondsShown {
+            return model.format(base + "_min", "m", String(1 + (remaining - 1) / 60))
+        }
+        return model.format(base, "n", String(remaining))
+    }
+
+    @ViewBuilder private var resend: some View {
+        if model.resendCountdown > 0 {
+            Text(verbatim: waitText(model.resendCountdown, resend: true))
+                .couliFont(.body, monospacedDigits: true)
+                .foregroundColor(CouliColor.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .multilineTextAlignment(.center)
+                .accessibilityIdentifier("login.countdown")
+        } else if model.sending {
+            ProgressView(text(LoginKeys.codeSending))
+        } else {
+            textButton(LoginKeys.codeResend, id: "login.resend", action: model.requestCode)
+                .disabled(model.sendRateLimited || model.submitting)
+        }
     }
 
     // MARK: - 弹窗
 
     var dialog: CouliDialog {
         switch model.dialog {
-        case let .blocked(titleKey):
+        case let .blocked(titleKey), let .sendBlocked(titleKey):
             CouliDialog(
                 title: text(titleKey),
-                message: text(LoginKeys.riskBlockedDesc),
+                message: text(model.dialog == .sendBlocked(titleKey)
+                    ? LoginKeys.sendRiskDescription : LoginKeys.riskBlockedDesc),
                 // 读屏「返回」手势等同【我知道了】，不走申诉 / 客服（FU-IOS-A11Y-01）
                 onEscape: { model.dialog = nil },
                 primary: CouliDialogAction(text(LoginKeys.riskBlockedOK)) { model.dialog = nil },
@@ -129,24 +175,51 @@ extension LoginView {
             // LoginAgreeConfirm（共性 8）：正文里的《用户协议》《隐私政策》是两个可点、读屏可单独聚焦的链接（各 44pt 命中区）。
             CouliDialog(
                 title: text(LoginKeys.confirmTitle),
+                titleTrailing: text(LoginKeys.confirmTitleTrailing),
                 centeredTitle: true,
+                fitSecondaryTitle: true,
                 // 读屏「返回」手势等同【取消】：不算同意、不发码
                 onEscape: model.cancelAgreement,
-                primary: CouliDialogAction(text(LoginKeys.confirmOK), action: model.confirmAgreement),
+                primary: CouliDialogAction(text(model.consentPurpose.titleKey), action: model.confirmAgreement),
                 secondary: CouliDialogAction(text(LoginKeys.confirmCancel), action: model.cancelAgreement)
             ) {
-                CouliFlowLayout(horizontalSpacing: 0, verticalSpacing: 0) {
-                    PlainPiece(text(LoginKeys.confirmBodyPrefix), primary: true)
-                    AgreementLinkButton(title: text(LoginKeys.agreeAgreement), id: "login.confirm.agreement") {
-                        model.openAgreementFromConfirm(LoginViewModel.agreementType)
-                    }
-                    PlainPiece(text(LoginKeys.agreeAnd), primary: true)
-                    AgreementLinkButton(title: text(LoginKeys.agreePrivacy), id: "login.confirm.privacy") {
-                        model.openAgreementFromConfirm(LoginViewModel.privacyType)
-                    }
-                    PlainPiece(text(LoginKeys.confirmBodySuffix), primary: true)
-                }
+                confirmText
             }
         }
+    }
+
+    private var confirmText: some View {
+        let body = text(model.consentPurpose.bodyKey)
+        let terms = text(LoginKeys.agreeAgreement)
+        let privacy = text(LoginKeys.agreePrivacy)
+        let notice = body.range(of: privacy).map { String(body[$0.upperBound...].drop(while: {
+            $0.isPunctuation || $0.isWhitespace
+        })) } ?? body
+        return VStack(alignment: .leading, spacing: CouliSpacing.s2) {
+            CouliFlowLayout(horizontalSpacing: 0, verticalSpacing: 0) {
+                agreementDocument(terms, type: LoginViewModel.agreementType)
+                agreementDocument(privacy, type: LoginViewModel.privacyType)
+            }
+            if !restricted, !notice.isEmpty {
+                Text(verbatim: notice)
+                    .couliFont(.footnote)
+                    .foregroundColor(CouliColor.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .task {
+            guard let document = model.returningFromAgreement else { return }
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard !Task.isCancelled, model.dialog == .agreeConfirm else { return }
+            selectedDocument = document
+            model.returningFromAgreement = nil
+        }
+    }
+
+    private func agreementDocument(_ title: String, type: String) -> some View {
+        AgreementLinkButton(title: title, id: "login.confirm." + type) {
+            model.openAgreementFromConfirm(type)
+        }
+        .accessibilityFocused($selectedDocument, equals: type)
     }
 }

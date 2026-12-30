@@ -129,8 +129,8 @@ final class SettingsVisualUITests: XCTestCase, MeVisualUITest {
         enterSettings(app)
         let items = try spoken(app)
         keep(items, "settings-guest-order")
-        assertOrder(items, ["设置", "隐私中心", "用户协议与隐私政策", "关于凑狸", "清除缓存.*", "帮助中心",
-                            "登录后可以管理账号、授权和通知", "去登录"])
+        assertOrder(items, ["设置", "隐私", "隐私中心", "用户协议与隐私政策", "通用", "打开 App 自动识别剪贴板", "清除缓存.*",
+                            "帮助中心", "关于凑狸", "登录后可以管理账号、授权和通知", "去登录"])
         let link = reveal(app, "settings.login")
         XCTAssertGreaterThanOrEqual(link.frame.height, 43.5, "去登录命中高")
         XCTAssertLessThan(link.frame.width, 200, "是文字链接，不是通栏按钮（现状通栏）")

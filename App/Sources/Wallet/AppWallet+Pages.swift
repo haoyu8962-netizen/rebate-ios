@@ -103,6 +103,13 @@ extension AppWallet {
     private func walletEntry(_ destination: RouteDestination, _ context: WalletPageContext) -> WalletPageEntry {
         let controller = WalletController(deps: deps)
         controller.page = destination.id
+        context.hasPendingWithdrawal = { [weak self] owner in
+            guard let self, let account = owner.account, deps.env.isCurrent(owner) else { return false }
+            let pending = await deps.api.pendingStatus(operationId: WithdrawController.operation)
+            guard case let .record(record) = pending, record.account == account,
+                  !Task.isCancelled, deps.env.isCurrent(owner) else { return false }
+            return true
+        }
         let mask = mask
         let entry = WalletPageEntry(
             route: WalletRoutes.wallet, context: context, controller: controller,

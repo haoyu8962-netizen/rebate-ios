@@ -6,11 +6,13 @@ public struct ParseRow: @unchecked Sendable {
     public let card: [String: Any]?
     public let errorCode: Int?
     public let hitRaw: String?
+    public let hitPlatform: String?
 
-    public init(card: [String: Any]?, errorCode: Int?, hitRaw: String?) {
+    public init(card: [String: Any]?, errorCode: Int?, hitRaw: String?, hitPlatform: String? = nil) {
         self.card = card
         self.errorCode = errorCode
         self.hitRaw = hitRaw
+        self.hitPlatform = hitPlatform
     }
 }
 
@@ -31,6 +33,8 @@ public struct ParseAction: @unchecked Sendable {
     public var disableMs: Int64?
     public var card: [String: Any]?
     public var rows: [ParseRow] = []
+    /// 单条失败也保留命中信息，供原文编辑器定位，不能把整批的第一件当作这一件。
+    public var failedHit: ParseRow?
     public var errorCode: Int?
     public var traceId: String?
     /// 来自结果行的 error_code（外层成功）：网络层没见到，行内 10405 要由执行层主动进强更（共性第 20 条）。
@@ -83,7 +87,8 @@ public enum ParseResultAction {
             ParseRow(
                 card: row["card"] as? [String: Any],
                 errorCode: integer(row["error_code"]),
-                hitRaw: (row["hit"] as? [String: Any])?["raw"] as? String
+                hitRaw: (row["hit"] as? [String: Any])?["raw"] as? String,
+                hitPlatform: (row["hit"] as? [String: Any])?["platform"] as? String
             )
         }.filter { $0.card != nil || $0.errorCode != nil }
         if rows.isEmpty {
@@ -108,12 +113,16 @@ public enum ParseResultAction {
             var action = ParseAction(actionRaw: openDetail)
             action.linkId = card["link_id"] as? String
             action.card = card
+            action.rows = rows
             action.traceId = trace
             return action
         }
         var action = failure(rows[0].errorCode ?? serverErrorMin + 1, retryAfter: retryAfter, traceId: trace,
                              hitRaw: rows[0].hitRaw)
         action.inline = true
+        if rows[0].errorCode == unrecognized || rows[0].errorCode == unsupported || rows[0].errorCode == offShelf {
+            action.failedHit = rows[0]
+        }
         return action
     }
 
@@ -220,7 +229,7 @@ public enum ManualPasteAction {
         if !selfWritten, ClipboardClassifier.productRejection(text, links: links, rules: rules) == nil {
             return ManualPasteDecision(
                 actionRaw: parse,
-                uploadText: ClipboardText.uploadText(links: links, text: text, maxLinks: rules.maxUploadLinks)
+                uploadText: ClipboardText.manualUpload(links, input: text, limit: rules.maxUploadLinks)
             )
         }
         if let code = InviteCodeExtractor.extract(text),

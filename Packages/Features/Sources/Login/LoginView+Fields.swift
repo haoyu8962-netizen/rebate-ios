@@ -12,7 +12,6 @@ extension LoginView {
             // 共用手机号组件（D10-1223）：与绑定手机号页同一个；非空即显示清除按钮
             PhoneNumberField(
                 text: Binding(get: { model.phoneText }, set: model.setPhone),
-                prefix: text(LoginKeys.phonePrefix),
                 placeholder: text(LoginKeys.phonePlaceholder),
                 label: text(LoginKeys.phoneLabel),
                 clearLabel: text(LoginKeys.phoneClear),
@@ -20,6 +19,7 @@ extension LoginView {
                 focus: $phoneFocused,
                 focusValue: true,
                 error: !model.phoneError.isEmpty,
+                locked: model.sending,
                 showsClear: !model.phoneText.isEmpty,
                 onClear: model.clearPhone
             )
@@ -35,6 +35,9 @@ extension LoginView {
                                             focusProbeID: "login.phoneError")
                     .accessibilityIdentifier("login.phoneError")
             }
+            if model.phoneError.isEmpty, !model.sendError.isEmpty {
+                sendFailure
+            }
             if model.phoneError.isEmpty, model.sendRateLimited {
                 // 发码 42901 限流期内常驻（D10-2767 ②，Login-v2「输入框下『操作太频繁，请稍后再试』」）：限流走完自动消失，
                 // 换号按新号码重算。出现时不另播报、不移焦（收到 42901 的那一下有轻提示播报；关页重进不抢标题焦点）。
@@ -47,123 +50,163 @@ extension LoginView {
         }
     }
 
-    /// 协议行（BR-ID-04；A11yFocusLogin 第 6–8 项、A11yHitLogin；共性 6）：一行可换行的流式布局——「复选框 +『我已阅读
-    /// 并同意』」是一个读屏单元、一个命中区（选中态 + 自动注册说明作提示），点它切换勾选；《用户协议》《隐私政策》是两个
+    /// 协议行（BR-ID-04；A11yFocusLogin 第 6–8 项、A11yHitLogin；共性 6）：放不下时换行——「复选框 +『我已阅读
+    /// 并同意』」是一个读屏单元、一个命中区（选中态，名称读整句声明），点它切换勾选；《用户协议》《隐私政策》是两个
     /// 独立链接，各自至少 44pt 命中区。窄屏、大字号时整节换行，命中区不重叠。
     var agreementRow: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            CouliFlowLayout(horizontalSpacing: 0, verticalSpacing: 0) {
-                Button(action: model.toggleAgreement) {
-                    HStack(spacing: CouliSpacing.s3) {
-                        CouliCheckGlyph(checked: model.agreed)
-                        Text(verbatim: text(LoginKeys.agreePrefix))
-                            .couliFont(.footnote)
-                            .foregroundColor(CouliColor.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .frame(minHeight: CouliHitTarget.minimum)
-                    .contentShape(Rectangle())
+        ViewThatFits(in: .horizontal) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 0) {
+                    agreementCheck()
+                    userAgreementLink
+                    privacyLink()
                 }
-                .buttonStyle(CouliPlainButtonStyle())
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text(verbatim: text(LoginKeys.agreePrefix)))
-                .accessibilityHint(Text(verbatim: text(LoginKeys.agreeHint)))
-                .accessibilityAddTraits(model.agreed ? [.isButton, .isSelected] : .isButton)
-                // 合并成一项后按钮自带的默认动作不再保证保留（读屏双击只能靠模拟点按）：显式给默认动作 = 切换勾选
-                .accessibilityAction { model.toggleAgreement() }
-                .accessibilityIdentifier("login.agreeCheckbox")
-                AgreementLinkButton(title: text(LoginKeys.agreeAgreement), id: "login.link.agreement") {
-                    model.config.onAgreement(LoginViewModel.agreementType)
-                }
-                PlainPiece(text(LoginKeys.agreeAnd))
-                AgreementLinkButton(title: text(LoginKeys.agreePrivacy), id: "login.link.privacy") {
-                    model.config.onAgreement(LoginViewModel.privacyType)
-                }
-                PlainPiece(text(LoginKeys.agreeSuffix))
+                .fixedSize()
+                agreementNotice(inset: agreementInset)
             }
-            Text(verbatim: text(LoginKeys.agreeHint))
-                .couliFont(.footnote)
-                .foregroundColor(CouliColor.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.leading, CouliCheckGlyph.baseSize + CouliSpacing.s3)
-                .accessibilityHidden(true)
+            // 勾选行文字贴命中区下沿，与下一行链接靠近；各行命中区仍是 44pt 且不重叠
+            VStack(alignment: .leading, spacing: 0) {
+                agreementCheck(alignment: .bottom)
+                HStack(spacing: 0) {
+                    userAgreementLink
+                    privacyLink()
+                }
+                .fixedSize()
+                .padding(.leading, agreementInset)
+                agreementNotice(inset: agreementInset)
+            }
+            stackedAgreement(inset: agreementInset)
+            // 最大字号的窄屏上，缩进后链接会从中间折断：改为与勾选圆左对齐
+            stackedAgreement(inset: 0)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    var inviteField: some View {
-        VStack(alignment: .leading, spacing: CouliSpacing.s2) {
-            Text(verbatim: text(LoginKeys.inviteLabel))
-                .couliFont(.footnote)
-                .foregroundColor(CouliColor.textSecondary)
-                .accessibilityHidden(true)
-            HStack(spacing: 0) {
-                TextField(
-                    text: $model.inviteText,
-                    prompt: Text(verbatim: text(LoginKeys.invitePlaceholder))
-                ) {
-                    Text(verbatim: text(LoginKeys.inviteLabel))
+    /// 两个链接也放不下一行：末行链接文字贴上沿，说明紧接文字而不是命中区下沿，各行疏密一致。
+    private func stackedAgreement(inset: CGFloat) -> some View {
+        // 上面几行的行距由 44pt 命中区撑开，说明补上同样的空档；文字高过命中区时不再需要
+        let line = UIFont.systemFont(ofSize: agreementFontSize).lineHeight
+        let gap = max((CouliHitTarget.minimum - line) / 2, 0)
+        return VStack(alignment: .leading, spacing: 0) {
+            agreementCheck(alignment: .bottom, lineSpacing: gap)
+            userAgreementLink
+                .padding(.leading, inset)
+            ZStack(alignment: .topLeading) {
+                privacyLink(alignment: .top)
+                    .padding(.leading, inset)
+                VStack(alignment: .leading, spacing: gap) {
+                    // 只占链接文字的高度
+                    Text(verbatim: text(LoginKeys.agreePrivacy))
+                        .couliFont(.footnote)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.leading, inset)
+                        .hidden()
+                    agreementNotice(inset: inset, lineSpacing: gap)
                 }
-                .couliFont(.title)
-                .foregroundColor(CouliColor.textPrimary)
-                .textInputAutocapitalization(.characters)
-                .autocorrectionDisabled()
-                .padding(.horizontal, CouliSpacing.s4)
-                .frame(minHeight: CouliComponentMetric.controlMinHeight + CouliSpacing.s1)
-                .accessibilityLabel(Text(verbatim: text(LoginKeys.inviteLabel)))
-                .accessibilityIdentifier("login.invite")
-                if !model.inviteText.isEmpty {
-                    Button { model.inviteText = "" } label: {
-                        CouliIconView(.close, size: CouliComponentMetric.iconMedium)
-                            .foregroundColor(CouliColor.textSecondary)
-                            .couliHitTarget()
-                    }
-                    .buttonStyle(CouliPlainButtonStyle())
-                    .accessibilityLabel(Text(verbatim: text(LoginKeys.inviteClear)))
-                }
-                if let paste = model.config.invitePaste {
-                    InvitePasteButton(paste: paste, model: model)
-                        .padding(.trailing, CouliSpacing.s2)
-                }
+                .allowsHitTesting(false)
             }
-            .background(
-                RoundedRectangle(cornerRadius: CouliRadius.button, style: .continuous)
-                    .fill(CouliColor.backgroundSurface)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: CouliRadius.button, style: .continuous)
-                    .strokeBorder(CouliColor.borderControl)
-            )
-            // 告知句（BR-INV-18 细则）：输入框下方，有效码与无效码都显示；语法不对不拦登录（INVITE-01）。
-            Text(verbatim: text(model.inviteDecision.noticeKey ?? InviteField.noticeKey))
+        }
+    }
+
+    private var agreementInset: CGFloat {
+        agreementGlyphSize + agreementGap
+    }
+
+    @ViewBuilder
+    private func agreementNotice(inset: CGFloat, lineSpacing: CGFloat? = nil) -> some View {
+        if !registrationNotice.isEmpty {
+            Text(verbatim: registrationNotice)
+                .transformEnvironment(\.lineSpacing) { $0 = lineSpacing ?? $0 }
                 .couliFont(.footnote)
                 .foregroundColor(CouliColor.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("login.inviteNotice")
+                .padding(.leading, inset)
+                // 说明可以换行，不参与上面「一行放不放得下」的判断
+                .frame(idealWidth: 0, maxWidth: .infinity, alignment: .leading)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
     }
-}
 
-/// 邀请码行【粘贴】（APP-07，LoginCodeInvite）：系统粘贴控件（文字与读屏名由系统给），用户点了才读；只抽码填入，抽不到轻提示、不清空已有
-/// 输入（BR-INV-04）。42901 禁用期内置灰（共性第 6 条）。
-struct InvitePasteButton: View {
-    @ObservedObject var paste: LoginInvitePaste
-    let model: LoginViewModel
+    private func agreementCheck(alignment: Alignment = .center, lineSpacing: CGFloat? = nil) -> some View {
+        Button(action: model.toggleAgreement) {
+            HStack(spacing: agreementGap) {
+                CouliCheckGlyph(checked: model.agreed)
+                Text(verbatim: text(LoginKeys.agreePrefix))
+                    .transformEnvironment(\.lineSpacing) { $0 = lineSpacing ?? $0 }
+                    .couliFont(.footnote)
+                    .foregroundColor(CouliColor.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(minHeight: CouliHitTarget.minimum, alignment: alignment)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(CouliPlainButtonStyle())
+        .accessibilityElement(children: .ignore)
+        // 名称就是整句声明：读屏提示可被用户关掉，自动注册说明不能只放在提示里
+        .accessibilityLabel(Text(verbatim: agreementStatement))
+        .accessibilityAddTraits(model.agreed ? [.isButton, .isSelected] : .isButton)
+        // 合并成一项后按钮自带的默认动作不再保证保留（读屏双击只能靠模拟点按）：显式给默认动作 = 切换勾选
+        .accessibilityAction { model.toggleAgreement() }
+        .accessibilityIdentifier("login.agreeCheckbox")
+    }
 
-    var body: some View {
-        SystemPasteControl(style: .plain, isEnabled: paste.enabled, identifier: "login.invitePaste") {
-            guard let handle = paste.begin() else { return nil }
-            return { [model] text in
-                switch handle(text) {
-                case let .code(code):
-                    model.inviteText = code
-                case let .message(message):
-                    model.toast = CouliToastMessage(message)
-                case .ignored:
-                    break
-                }
+    private var userAgreementLink: some View {
+        HStack(spacing: 0) {
+            AgreementLinkButton(title: text(LoginKeys.agreeAgreement), id: "login.link.agreement") {
+                model.config.onAgreement(LoginViewModel.agreementType)
+            }
+            PlainPiece(text(LoginKeys.agreeAnd))
+        }
+    }
+
+    private func privacyLink(alignment: Alignment = .center) -> some View {
+        AgreementLinkButton(title: text(LoginKeys.agreePrivacy), id: "login.link.privacy", alignment: alignment) {
+            model.config.onAgreement(LoginViewModel.privacyType)
+        }
+    }
+
+    /// 勾选框的读屏名称：普通登录读契约整句（含自动注册说明），受限登录只到两份协议。
+    private var agreementStatement: String {
+        guard restricted else { return text(LoginKeys.agreeText) }
+        return [LoginKeys.agreePrefix, LoginKeys.agreeAgreement, LoginKeys.agreeAnd, LoginKeys.agreePrivacy]
+            .map(text).joined()
+    }
+
+    /// 自动注册的告知取自当前契约的整句，与链接分开布局但不重复播报。
+    var registrationNotice: String {
+        guard !restricted else { return "" }
+        let full = text(LoginKeys.agreeText)
+        guard let start = full.range(of: text(LoginKeys.agreePrivacy))?.upperBound else { return full }
+        return String(full[start...].drop(while: { $0.isPunctuation || $0.isWhitespace }))
+    }
+
+    var sendFailure: some View {
+        Text(verbatim: model.sendError)
+            .couliFont(.footnote)
+            .foregroundColor(CouliColor.statusErrorText)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("login.sendError")
+    }
+
+    /// 首页确认过的待绑定码和登录请求读取同一份内存记录。可移除，不能在这里另填一份。
+    func pendingInvite(_ row: PendingInviteRow) -> some View {
+        let summary = Text(verbatim: model.format(row.textKey, "code", row.code))
+            .couliFont(.footnote)
+            .foregroundColor(CouliColor.textSecondary)
+            .accessibilityIdentifier("login.pendingInvite")
+        let remove = textButton(row.removeKey, id: "login.removeInvite") {
+            model.removePendingInvite(matching: row.code)
+        }
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: CouliSpacing.s2) {
+                summary.fixedSize()
+                remove.fixedSize()
+            }
+            VStack(spacing: 0) {
+                summary.fixedSize(horizontal: false, vertical: true)
+                remove
             }
         }
-        .fixedSize()
     }
 }

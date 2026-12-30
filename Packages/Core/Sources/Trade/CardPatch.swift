@@ -33,7 +33,11 @@ public enum CardPatch {
             out["link_id"] = link
         }
         let couponGone = TJSON.string(data["availability"]) == Availability.couponGone.rawValue
-        if priceChanged(card, data) {
+        let repriced = priceChanged(card, data)
+        if couponGone || repriced {
+            out["coupon_end_at"] = nil
+        }
+        if repriced {
             out["final_price_fen"] = TJSON.fen(data["new_final_price_fen"]).map { NSNumber(value: $0) } ?? NSNull()
             // 券前价与券额响应不带：一律置未知（coupon_gone 只说明原券失效，不等于当前无券，共性第 21 条），等重取补齐
             out["coupon_fen"] = NSNull()
@@ -154,6 +158,19 @@ public enum CardPatch {
         }
     }
 
+    /// 只在同一报价补回券额时一并取新券期限。缺少商品或平台依据时不沿用任何日期。
+    private static func replacementExpiry(_ current: TradeObject, _ fresh: TradeObject) -> String? {
+        guard let key = TJSON.string(current["product_key"]), !key.isEmpty, key == TJSON.string(fresh["product_key"]),
+              let platform = TJSON.string(current["platform"]), !platform.isEmpty,
+              platform == TJSON.string(fresh["platform"]),
+              let value = TJSON.string(fresh["coupon_end_at"]) else { return nil }
+        let formatter = ISO8601DateFormatter()
+        if value.contains(".") {
+            formatter.formatOptions.insert(.withFractionalSeconds)
+        }
+        return formatter.date(from: value) == nil ? nil : value
+    }
+
     static func fill(_ current: TradeObject, _ fresh: TradeObject) -> TradeObject {
         if let key = TJSON.string(current["product_key"]), let freshKey = TJSON.string(fresh["product_key"]),
            key != freshKey {
@@ -169,6 +186,7 @@ public enum CardPatch {
             }
         }
         if missing.contains("coupon_fen"), let coupon = TJSON.fen(fresh["coupon_fen"]) {
+            out["coupon_end_at"] = coupon > 0 ? replacementExpiry(current, fresh) : nil
             syncCoupon(&out, hasCoupon: coupon > 0)
         }
         if TJSON.fen(out["price_fen"]) != nil, TJSON.fen(out["coupon_fen"]) != nil {

@@ -2,6 +2,16 @@ import Combine
 import CouliNetwork
 import Foundation
 
+/// 【提现】直达 Withdraw 的受保护入口（App 接到钱包已有的资金页打开流程：本会话没查过实名、绑手机状态时先取 getMe，再经 Router 守卫）。
+/// 未接入钱包查询的环境也走 Router 的绑定与实名守卫。
+@MainActor
+public protocol MeWithdrawEntry: AnyObject {
+    /// `valid`：点击的那一次进入仍有效（查询之后、导航与提示之前核对）；`failed`：查询失败的提示。返回 false = 没接上，什么都没做。
+    func openWithdraw(
+        valid: @escaping @MainActor () -> Bool, failed: @escaping @MainActor (MeNotice) -> Void
+    ) -> Bool
+}
+
 /// 「我的」Tab 的执行器（brief §2.2；G04、G05、G06、G28、G31、G36）。构造时固定身份（APP-09 第 65 条）；每一次进入 Tab 建一个（Android R1-03、
 /// R2-01）：切走 Tab、被下一页盖住、身份变了都在同步出口 `leave`，之后它的回调一律被拒、它发起的 getMe 作废并取消。按钮回调都带渲染时的
 /// 快照版本与身份，执行前核对（APP-09 第 4、63 条）。
@@ -13,10 +23,12 @@ public final class MeTabController: ObservableObject, MeReader {
     public static let login = "Login"
     public static let copied = "invite.copy_code.done"
     public static let copyFailed = "me.copy_failed"
+    public static let withdrawRoute = "Withdraw"
+    static let accountFrozen = "error.30303.account_frozen"
 
     public let identity: MeIdentity
     public let deps: MeDeps
-    /// 一次性的复制结果提示（polite 播报一次）。
+    /// 一次性的操作结果提示：复制结果、【提现】留在本页的原因（polite 播报一次）。
     @Published public private(set) var toast: MeNotice?
     /// 通知引导条（G28）：进入、回前台、从系统设置回来时重新判断。
     @Published public private(set) var guideVisible = false
@@ -120,11 +132,34 @@ public final class MeTabController: ObservableObject, MeReader {
         deps.env.open(route, params: [:], from: nil)
     }
 
-    /// 【提现】→ Wallet（G06）：只在渲染时的快照仍是当前快照时打开。
+    /// 【提现】→ Withdraw（app-me §1、app-withdraw「从哪来」）：只在渲染时的快照仍是当前快照时执行。
+    /// - 风控冻结（getMe 的 risk.state = frozen）：留在本页，只出一句提示（BR-WDR-05 细则）；
+    /// - 其余状态不在这里判断（appealing 分不出申诉前是冻结还是封禁，契约没给）：由 Router 守卫与 Withdraw 页的 rules 决定；
+    /// - 先用钱包的前置查询补全当前会话的实名状态。没有查询提供方时仍须经过 Router 的守卫。
     public func withdraw(version: Int) {
         let snapshot = deps.repo.state
         guard alive, snapshot.version == version, snapshot.identity == identity, snapshot.me != nil else { return }
-        deps.env.open(MeView.wallet, params: [:], from: nil)
+        if snapshot.me?.riskState == "frozen" {
+            show(MeNotice(Self.accountFrozen, id: 0))
+            return
+        }
+        if let entry = deps.env as? MeWithdrawEntry {
+            let opened = entry.openWithdraw(
+                valid: { [weak self] in self?.alive == true }, failed: { [weak self] in self?.show($0) }
+            )
+            if opened {
+                return
+            }
+        }
+        deps.env.open(Self.withdrawRoute, params: [:], from: nil)
+    }
+
+    /// 在本页出一句提示（换成本执行器的编号，礼貌播报）；已离开或换了身份不出。
+    private func show(_ notice: MeNotice) {
+        guard alive else { return }
+        toastIds += 1
+        toast = MeNotice(notice.key, id: toastIds, traceId: notice.traceId, showTrace6: notice.showTrace6,
+                         assertive: false)
     }
 
     /// 铃铛 → Messages（G04，h5；无红点）。

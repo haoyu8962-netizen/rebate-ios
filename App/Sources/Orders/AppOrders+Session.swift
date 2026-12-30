@@ -79,6 +79,9 @@ extension AppOrders {
     /// 决策并恢复）；详情换上这一次的身份；各页补做因身份暂时未知中止的读取。
     func identityConfirmed(_ snapshot: IdentitySnapshot) {
         if let page = listConfig, unbound(page.controller.owner, now: snapshot) {
+            if page.requestedTop {
+                restoreAtTop = true
+            }
             if page.controller.userTookOver {
                 let taken = page.controller.snapshot
                 takeover = (taken.query.conditions, taken.searchText)
@@ -91,6 +94,8 @@ extension AppOrders {
         }
         confirmPendingSlots(snapshot)
         let confirmed = owner(for: snapshot)
+        // 原详情可能已出栈。首次核对通过的 30701 只允许在原固定身份确认后补清缓存。
+        cache.resumeUnavailable(for: confirmed)
         let live = details.values.compactMap(\.controller)
         for controller in live {
             controller.identityConfirmed(confirmed)

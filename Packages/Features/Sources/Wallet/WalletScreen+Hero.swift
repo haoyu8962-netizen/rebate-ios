@@ -13,6 +13,7 @@ struct WalletHeroPanel: View {
     let view: WalletSummaryDisplay
     let hidden: Bool
     let withdrawEnabled: Bool
+    let pending: Bool
     /// 点【提现】后实名前置查询在途（`WalletPageContext.isOpeningWithdraw`）：显示进行中、不可连点，读屏值「加载中」。
     let opening: Bool
     /// 置灰时【提现】的读屏原因（字典文案；可点时 nil）。
@@ -125,7 +126,8 @@ struct WalletHeroPanel: View {
     /// （DS-02-iOS-1 计划 ③），本页不再局部强制外观（原 F-IOS-50 写法）。实名前置查询在途时带进行中（`isLoading`，同时不可点）。
     private var withdrawButton: some View {
         CouliButton(
-            texts.text("wallet.withdraw"), kind: .inverse, isLoading: opening, isEnabled: withdrawEnabled,
+            texts.text(pending ? "wallet.pending.view" : "wallet.withdraw"),
+            kind: .inverse, isLoading: opening, isEnabled: withdrawEnabled,
             labelProbeID: "wallet.hero.withdraw.label", minWidth: CouliSpacing.s12 * 2, action: actions.withdraw
         )
         .fixedSize()

@@ -9,15 +9,15 @@ public final class OrderDetailPageConfig: ObservableObject {
     public let controller: OrderDetailController
     public let texts: OrderTexts
     public let mask: AmountMaskStore
-    public var onBack: () -> Void = {}
     /// 经 Router 打开一个目标（详情按钮、「查看说明」、「查看商品」、【查看申诉进度】；路由名都在 routes.json）。
     public var onOpen: (_ target: RouteTarget) -> Void = { _ in }
     /// 【联系客服】（CONTACT_CS）走统一客服出口（APP-12）：返回 true = 已交给客服出口；false（没接）时照旧经 `onOpen` 打开 Help。
     public var onContactService: () -> Bool = { false }
     /// /v1/config.help_links（「查看说明」的目标；未配置为 nil）。
     public var helpLinks: () -> [String: Any]? = { nil }
+    @Published public var isCurrent = true
     /// 【问问 AI】（G-I02，与 Android 同）：打开 AgentChat 并带本单 context.order_id、不自动发送。nil = 不显示入口。
-    public var showAgent = true
+    @Published public var showAgent = true
     public var onAskAI: (() -> Void)?
     public var now: () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
 
@@ -38,9 +38,16 @@ public struct OrderDetailScreen: View {
     @ObservedObject var controller: OrderDetailController
     @ObservedObject var mask: AmountMaskStore
     @State var toast: CouliToastMessage?
+    @State var compareSummaryPresented = false
+    @State var openArticleOnDismiss = false
+    @State var retryFromBanner = false
+    @State var retryFocusRequests = 0
+    @AccessibilityFocusState var retryFocused: Bool
+    @AccessibilityFocusState var compareHelpFocused: Bool
     /// 订单进度节点的圆点槽高：footnote 令牌行高，随系统字号缩放（与节点名的 `couliLineBox(.footnote)` 同一算法）。
     @ScaledMetric(relativeTo: CouliTextStyle.footnote.relativeTo)
     var timelineDotArea: CGFloat = CouliTextStyle.footnote.baseSize * CouliTextStyle.footnote.lineHeightMultiple
+    @ScaledMetric(relativeTo: .body) var statusIconSize: CGFloat = CouliComponentMetric.iconMedium
 
     public init(config: OrderDetailPageConfig) {
         self.config = config
@@ -54,16 +61,25 @@ public struct OrderDetailScreen: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            NavBar(
-                title: texts.text(OrderKeys.detailTitle),
-                backLabel: texts.text(OrderKeys.back),
-                onBack: config.onBack
-            )
-            .background(CouliColor.backgroundCanvas)
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(CouliColor.backgroundCanvas.ignoresSafeArea())
+        .navigationTitle(Text(verbatim: texts.text(OrderKeys.detailTitle)))
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $compareSummaryPresented, onDismiss: compareSummaryDismissed) {
+            compareSummary
+        }
+        .onReceive(config.$isCurrent) { current in
+            if !current {
+                cancelCompareSummary()
+            }
+        }
+        .onChange(of: compareTarget) { target in
+            if target == nil {
+                cancelCompareSummary()
+            }
+        }
         .task { controller.start() }
         .couliToast($toast)
         .onChange(of: controller.snapshot.copyToast) { value in
@@ -72,8 +88,17 @@ public struct OrderDetailScreen: View {
             controller.consumeCopyToast()
         }
         .onChange(of: controller.snapshot.toast) { value in
-            guard let value else { return }
-            toast = value.couli(texts)
+            guard let value, controller.snapshot.toast?.id == value.id else { return }
+            if controller.snapshot.refreshError != nil, let message = refreshNotice(controller.snapshot) {
+                if retryFromBanner, !controller.snapshot.blocked {
+                    retryFocused = true
+                    retryFocusRequests += 1
+                }
+                CouliStatusAnnouncer.polite(message.text)
+            } else {
+                toast = value.couli(texts)
+            }
+            retryFromBanner = false
             controller.consumeToast()
         }
     }
@@ -118,8 +143,8 @@ public struct OrderDetailScreen: View {
         let split = OrderDetailActionSplit(detail: detail, actions: actions)
         return ScrollView {
             VStack(alignment: .leading, spacing: CouliSpacing.s3) {
-                if snapshot.phase == .stale, let at = snapshot.staleAt {
-                    staleBanner(at, blocked: snapshot.blocked || snapshot.refreshing)
+                if let notice = refreshNotice(snapshot) {
+                    staleBanner(notice, blocked: snapshot.blocked || snapshot.refreshing)
                 }
                 statusCard(detail, actions: actions, split: split, snapshot: snapshot)
                 productCard(detail)

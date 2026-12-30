@@ -1,3 +1,4 @@
+import Combine
 import CouliNetwork
 import Foundation
 import Generated
@@ -70,7 +71,7 @@ public enum BindPageAction: Equatable, Sendable {
 
 /// 绑手机的会话级服务（APP-05b 任务书 §2.3；APP-13a 共性第 7–9、17、18、21、25、40、45、48 条）。App 建一份、各绑手机页共用：
 /// - phoneGate（`gate`）：提交、确认、放弃共用一份 42901 截止时间，每次实际写出前检查，页面订阅置灰；
-/// - 发码（purpose=bind）：按「账号 + 规范化号码」记倒计时与 42901 截止时间，同一号码同一时刻只有一个发码在途；
+/// - 发码（purpose=bind）：按「固定会话 + 规范化号码」分别记录验证码有效期、重发冷却和 42901 截止时间，同一号码同一时刻只有一个发码在途；
 /// - 写请求（bindPhone、确认、放弃）离页不取消（未决记录兜底），带固定身份发送（网络层只比较、零发送）；结果先在这里按固定身份做
 ///   共享结算（绑定状态推进更新世代、`onBound` 清全部 step-up token / 刷新「我的」/ 守卫重算、42901、未决通知），再交给页面（页面按
 ///   自己的许可决定是否更新、导航）；
@@ -90,10 +91,13 @@ public final class BindPhoneService {
     public var newKey: () -> String = { UUID().uuidString.lowercased() }
     /// 绑定成功的共享结算出口（App：清全部 action 的 step-up token、刷新「我的」、解除暂缓、守卫重算）。已核对固定身份仍是当前会话。
     public var onBound: ((BindPhoneOwner) -> Void)?
+    /// 合并会建立新会话。即使原页面已离开，也由应用层结束旧账号的待办。
+    public var onMerged: ((BindPhoneOwner, UUID, UInt64) -> Void)?
+    public var onMergeSessionLost: ((BindPhoneOwner, UUID) -> Void)?
     private var listeners: [Int: (BindPendingSettled) -> Void] = [:]
     private var listenerSerial = 0
-    private var sms = BindSmsDeadlines()
-    private var smsSending: Set<String> = []
+    var sms = BindSmsDeadlines()
+    let smsChanged = PassthroughSubject<(BindPhoneOwner, String), Never>()
     var writing: Set<String> = []
     /// phoneGate 是哪个固定归属的 42901 记下的（R1-09）：会话级限流只限制同一归属；归属变更时在同步出口清掉。
     var gateOwner: RequestOwnership?
@@ -152,90 +156,77 @@ public final class BindPhoneService {
 
     // MARK: - 发码
 
-    /// 这个号码的发码剩余秒数（成功发码的倒计时或 42901 禁用期）。
-    public func smsRemainingSec(_ owner: BindPhoneOwner, phone: String, now: Int64) -> Int {
-        sms.remainingSec(Self.slot(owner, phone), now: now)
-    }
-
-    public func smsRateLimited(_ owner: BindPhoneOwner, phone: String, now: Int64) -> Bool {
-        sms.active(Self.slot(owner, phone), now: now)?.kind == SmsCountdown.stateRateLimited
-    }
-
-    /// 这个号码的发码截止时刻（倒计时结束播报绑定原号码与真实截止时间，鸿蒙 / Android 共性第 17 条）。
-    public func smsDeadline(_ owner: BindPhoneOwner, phone: String) -> Int64? {
-        sms.deadline(Self.slot(owner, phone))
-    }
-
-    public func smsSending(_ owner: BindPhoneOwner, phone: String) -> Bool {
-        smsSending.contains(Self.slot(owner, phone))
-    }
-
-    static func slot(_ owner: BindPhoneOwner, _ phone: String) -> String {
-        "\(owner.account ?? "-")|\(phone)|\(smsPurpose)"
-    }
-
     /// 发码（purpose=bind，BR-ID-05）：`phone` 已规范化。截止时间与限流不论页面是否还在都按固定身份记下；页面结果交 `completion`。
     public func sendCode(
         _ owner: BindPhoneOwner, phone: String, completion: @escaping (BindSmsResult) -> Void
     ) {
-        let slot = Self.slot(owner, phone)
         guard isCurrent(owner) else {
             completion(.silent)
             return
         }
-        if let active = sms.active(slot, now: clock()) {
-            completion(active.kind == SmsCountdown.stateSent ? .sent : .rateLimited)
+        sms.prepare(owner)
+        if let active = sms.deadlines.active(phone, now: clock()) {
+            completion(active.kind == SmsCountdown.stateSent ? .silent : .rateLimited)
             return
         }
-        guard !smsSending.contains(slot) else {
+        guard let ticket = sms.acquire(phone) else {
             completion(.silent)
             return
         }
-        smsSending.insert(slot)
+        smsChanged.send((owner, phone))
         let body = LoginService.json(["phone": phone, "purpose": Self.smsPurpose])
         let client = client
         // 发码离页不取消（共性第 40 条）：结算按固定身份完成；归属变了网络层零发送
         // 声明「身份未知也可发」（D10-1709 ③，purpose=bind）；固定了账号时网络层照旧核账号（读不出 / 换人 → account_mismatch）
         let call = ApiCall(operationId: BindPhoneAction.smsOperation, body: body, sendsWhenIdentityUnknown: true)
-        Task { @MainActor [weak self] in
+        Task { @MainActor [weak self, clock] in
+            let sentAt = clock()
             let result = await client.send(call, isValid: { true }, sendAllowed: { true }, expected: owner.request)
             guard let self else { return }
-            smsSending.remove(slot)
-            completion(smsSettled(result, owner: owner, slot: slot))
+            guard sms.finish(phone, ticket: ticket), isCurrent(owner) else {
+                completion(.silent)
+                return
+            }
+            completion(smsSettled(result, phone: phone, sentAt: sentAt))
+            smsChanged.send((owner, phone))
         }
     }
 
-    private func smsSettled(_ result: ApiResult, owner: BindPhoneOwner, slot: String) -> BindSmsResult {
-        // 旧会话的结果不改新会话的倒计时与限流（APP-12 共性第 34 条）
-        guard isCurrent(owner) else { return .silent }
+    private func smsSettled(_ result: ApiResult, phone: String, sentAt: Int64) -> BindSmsResult {
         switch result {
         case let .success(data, _, _):
             let sent = SmsCountdown.fromMillis(code: 0, disableMillis: 0, data: LoginService.object(data))
-            sms.record(slot, until: clock() + Int64(sent.countdownSec) * 1000, kind: SmsCountdown.stateSent)
-            sms.recordSent(slot, at: clock())
+            sms.record(phone, until: clock() + Int64(sent.countdownSec) * 1000, kind: SmsCountdown.stateSent)
+            sms.recordSent(phone, at: sentAt, confirmed: true)
             return .sent
         case let .failure(code, _, data, traceId, effect, _):
-            return smsFailure(code: code, data: LoginService.object(data), traceId: traceId, effect: effect, slot: slot)
+            if code == LoginService.providerTimeoutCode {
+                // BR-ID-05：新码已生成，旧码失效。未确认送达，不额外设置重发冷却。
+                sms.recordSent(phone, at: sentAt, confirmed: false)
+                return .deliveryUnknown(trace6: LoginService.trace6(traceId))
+            }
+            return smsFailure(
+                code: code,
+                data: LoginService.object(data),
+                traceId: traceId,
+                effect: effect,
+                phone: phone
+            )
         case .transportFailure:
-            // 已写出、结果未知：短信可能已发出（APP-05a 共性 22），不计倒计时
-            sms.recordSent(slot, at: clock())
+            // 普通断连不代表服务端生成了新码。保留原输入，也不延长原码的有效期。
             return .notice(textKey: LoginService.genericKey, trace6: "")
         default:
             return .silent
         }
     }
 
-    private func smsFailure(code: Int, data: [String: Any], traceId: String?, effect: ErrorEffect, slot: String)
+    private func smsFailure(code: Int, data: [String: Any], traceId: String?, effect: ErrorEffect, phone: String)
         -> BindSmsResult {
         switch code {
         case 42901:
             let millis = effect.disableMillis ?? ErrorActionMapper.defaultRetryAfterMillis
-            sms.record(slot, until: clock() + max(1000, millis), kind: SmsCountdown.stateRateLimited)
+            sms.record(phone, until: clock() + max(1000, millis), kind: SmsCountdown.stateRateLimited)
             return .rateLimited
-        case 50401:
-            // 供应商超时：结果未知，可能已发出（APP-05a 共性 16）——允许继续输入实际收到的码，不计倒计时
-            sms.recordSent(slot, at: clock())
-            return .notice(textKey: effect.textKey ?? "error.50401", trace6: LoginService.trace6(traceId))
         case 20001:
             let key = ErrorActionMapper.resolveTextKey(
                 code: code, reason: data["reason"] as? String, hasText: { DefaultTexts.text($0) != nil }
@@ -276,10 +267,14 @@ public final class BindPhoneService {
         }
         let body = LoginService.json(["phone": phone, "code": code])
         let summary = LoginService.json(["phone": PhoneNumber.masked(phone)])
+        let key = newKey()
+        if sms.owner == owner {
+            sms.submitting(key, phone: phone)
+        }
         let call = ApiCall(
-            operationId: Self.operationId, body: body, idempotencyKey: newKey(), summary: summary
+            operationId: Self.operationId, body: body, idempotencyKey: key, summary: summary
         )
-        run(owner, account: account, phase: .submit, completion: completion) { [client] probe in
+        run(owner, key: key, phase: .submit, completion: completion) { [client] probe in
             await client.send(call, isValid: { true }, sendAllowed: probe.allowed, expected: owner.request)
         }
     }
@@ -295,7 +290,7 @@ public final class BindPhoneService {
             completion(.pending(noticeKey: SensitiveTexts.retryLater, trace6: ""))
             return
         }
-        run(owner, account: account, phase: .confirm, completion: completion) { [client] probe in
+        run(owner, key: key, phase: .confirm, completion: completion) { [client] probe in
             await client.confirmPending(
                 operationId: Self.operationId, stepUpToken: nil,
                 target: PendingTarget(account: account, key: key, expected: owner.request, sendAllowed: probe.allowed)
@@ -314,7 +309,7 @@ public final class BindPhoneService {
             completion(.pending(noticeKey: SensitiveTexts.retryLater, trace6: ""))
             return
         }
-        run(owner, account: account, phase: .abandon, completion: completion) { [client] probe in
+        run(owner, key: key, phase: .abandon, completion: completion) { [client] probe in
             await client.abandonPending(
                 operationId: Self.operationId,
                 target: PendingTarget(account: account, key: key, expected: owner.request, sendAllowed: probe.allowed)
@@ -323,10 +318,14 @@ public final class BindPhoneService {
     }
 
     private func run(
-        _ owner: BindPhoneOwner, account: String, phase: BindOutcomes.Phase,
+        _ owner: BindPhoneOwner, key: String, phase: BindOutcomes.Phase,
         completion: @escaping (BindPageAction) -> Void,
         send: @escaping @Sendable (SendProbe) async -> ApiResult
     ) {
+        guard let account = owner.account else {
+            completion(.silent)
+            return
+        }
         writing.insert(account)
         let probe = gate.probe()
         // 写请求离页不取消（APP-13a 共性第 21 条）：任务持有固定身份直接结算（共性第 66 条），页面更新另经 completion
@@ -335,6 +334,7 @@ public final class BindPhoneService {
             guard let self else { return }
             writing.remove(account)
             let (action, kind) = BindOutcomes.map(result, phase: phase, gated: probe.gated(result))
+            settleSms(owner, key: key, result: result, kind: kind)
             settle(owner, result: result, kind: kind)
             completion(action)
             notifyPending(owner, account: account, kind)
@@ -354,46 +354,10 @@ public final class BindPhoneService {
     }
 }
 
-/// 发码结果（页面按自己的表单身份决定是否显示）。
-public enum BindSmsResult: Equatable, Sendable {
-    case sent
-    case rateLimited
-    case field(field: String, textKey: String)
-    case risk(titleKey: String)
-    case navigate(route: String)
-    case notice(textKey: String, trace6: String)
-    case silent
-}
-
 /// 待确认卡与通用提示的契约键。
 enum SensitiveTexts {
     static let retryLater = "pending_confirm.retry_later"
     static let cannotConfirm = "pending_confirm.cannot_confirm"
     static let abandoned = "pending_confirm.abandoned"
     static let abandonBusy = "pending_confirm.abandon_busy"
-}
-
-/// 绑手机发码的截止时间（按「账号 | 规范化号码 | bind」；APP-09 共性第 6 条同口径，与登录发码分开）。只在内存。
-struct BindSmsDeadlines {
-    private var deadlines = SmsSendDeadlines()
-
-    mutating func record(_ slot: String, until: Int64, kind: String) {
-        deadlines.record(slot, until: until, kind: kind)
-    }
-
-    mutating func recordSent(_ slot: String, at now: Int64) {
-        deadlines.recordSent(slot, at: now)
-    }
-
-    func active(_ slot: String, now: Int64) -> SmsSendDeadlines.Deadline? {
-        deadlines.active(slot, now: now)
-    }
-
-    func remainingSec(_ slot: String, now: Int64) -> Int {
-        deadlines.remainingSec(slot, now: now)
-    }
-
-    func deadline(_ slot: String) -> Int64? {
-        deadlines.until(slot)
-    }
 }

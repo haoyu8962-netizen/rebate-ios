@@ -11,7 +11,11 @@ extension BindPhoneService {
 
     /// 请求归属变更的同步出口（App：会话状态同步时调；R1-09）：上一个归属记下的禁用期不带给新会话。
     public func ownershipChanged() {
-        if let gateOwner, gateOwner != identity().request {
+        let current = identity()
+        if let owner = sms.owner, owner != current {
+            sms = BindSmsDeadlines()
+        }
+        if let gateOwner, gateOwner != current.request {
             clearGate()
         }
     }

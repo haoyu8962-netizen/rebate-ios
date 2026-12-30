@@ -40,7 +40,7 @@ extension ApiClient {
             // 登录：会话保存成功才算登录成功（R1-11）。
             if case let .notSaved(reason) = await captureLogin(
                 operation, envelope.data, epoch: options.epoch, generation: ready.generation, valid: options.callValid,
-                saved: options.onSessionSaved
+                saved: options.onSessionSaved, expected: options.expected
             ) {
                 return .sessionNotSaved(reason: reason, traceId: envelope.traceId)
             }
@@ -196,6 +196,9 @@ extension ApiClient {
         let status: Int?
         switch outcome {
         case let .failure(failureKind):
+            if failureKind == HttpTransport.kindNoConnection, ready.request.distinguishOffline {
+                return .localReject(reason: LocalRejectReason.mergeNotSubmitted)
+            }
             kind = failureKind
             status = nil
         case let .response(code, _, _):
@@ -258,6 +261,9 @@ extension ApiClient {
             if mapped.kind == .refreshOnly {
                 let generic = ErrorEffect(code: envelope.code, kind: .genericError, includeTrace6: true)
                 return Self.refreshFailed10405(envelope, effect: generic, idempotencyKey: ready.idempotencyKey)
+            }
+            if call.operationId == "mergeAccount", envelope.code == 10002 {
+                return .localReject(reason: LocalRejectReason.mergeNotSubmitted)
             }
             return .transportFailure(
                 kind: kind, httpStatus: nil, idempotencyKey: ready.idempotencyKey,
@@ -384,12 +390,6 @@ extension ApiClient {
         }
         return registered
             ? .replay : .effect(ErrorEffect(code: effect.code, kind: .genericError, includeTrace6: true))
-    }
-
-    func withKey(_ call: ApiCall, _ key: String?) -> ApiCall {
-        var copy = call
-        copy.idempotencyKey = key
-        return copy
     }
 
     func isUnknown(_ held: PendingHold) -> Bool {

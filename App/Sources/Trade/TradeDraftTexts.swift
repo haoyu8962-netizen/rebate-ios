@@ -16,6 +16,8 @@ enum TradeDraftTexts {
     static let drafts: [String: String] = [
         // 浏览器打开（ProductJumpBrowser，BR-ATTR-27 京东行「将通过浏览器打开京东」）
         "trade.browser_notice": "将通过浏览器打开{platform_name}",
+        "trade.shop.auth_declined.body": "{platform_name}授权未完成。请重新授权后再进店。",
+        "trade.shop.auth_check.body": "尚未打开{platform_name}店铺。可以重新查询，无需重复授权。",
         // 价格变动 / 券失效 / 返利归零（BR-PRICE-13 / 14）
         "trade.price_changed.title": "价格已变动",
         "trade.price_changed.before": "之前（{price_label}）",
@@ -51,6 +53,10 @@ enum TradeDraftTexts {
         "trade.auth.reason": "授权后，才能识别你在{platform_name}下的订单并计算返利",
         "trade.auth.privacy": "只用于识别订单，不获取你的{platform_name}昵称、头像和账号名",
         "trade.auth_declined.title": "未授权将无法获得返利",
+        "buy.not_now": "先不买了",
+        "trade.auth_check.title": "暂时无法确认授权结果",
+        "trade.auth_check.body": "尚未打开{platform_name}商品。可以重新查询，无需重复授权。",
+        "trade.auth_check.retry": "重新查询",
         "trade.auth_declined.body":
             "完成{platform_name}授权后购买，才能识别这笔订单并计算返利。也可以不授权直接去{platform_name}购买，这笔订单不计返利。",
         "trade.auth_failed.body": "未授权将无法获得返利。可以重新授权，或不授权直接去{platform_name}购买（这笔订单不计返利）。",
@@ -73,6 +79,9 @@ enum TradeDraftTexts {
         "trade.jump_expired": "购买链接已过期，请重新点购买",
         // 联系客服（统一客服出口未接入，暂经 Router 打开帮助中心）
         "trade.contact": "联系客服",
+        // BR-TEXT-14 表 C，授权管理页独立取键，不依赖平台下发的购买授权说明。
+        "auth_manage.purpose": "授权后，才能识别你在{platform_name}下的订单并计算返利",
+        "auth.confirming": "正在确认授权结果",
         // 授权管理入口（「我的」与设置页的一行，A22 同口径）
         "trade.auth_manage.entry": "授权管理",
     ]

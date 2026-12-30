@@ -7,6 +7,8 @@ import SwiftUI
 struct AgreementLinkButton: View {
     let title: String
     let id: String
+    /// 文字在 44pt 命中区里的纵向位置；相邻行靠它收拢文字间距，命中区不缩小。
+    var alignment: Alignment = .center
     let action: () -> Void
 
     var body: some View {
@@ -15,7 +17,7 @@ struct AgreementLinkButton: View {
                 .couliFont(.footnote)
                 .foregroundColor(CouliColor.brandEmphasis)
                 .fixedSize(horizontal: false, vertical: true)
-                .frame(minWidth: CouliHitTarget.minimum, minHeight: CouliHitTarget.minimum)
+                .frame(minWidth: CouliHitTarget.minimum, minHeight: CouliHitTarget.minimum, alignment: alignment)
                 .contentShape(Rectangle())
         }
         .buttonStyle(CouliPlainButtonStyle())

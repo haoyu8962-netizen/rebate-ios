@@ -2,6 +2,7 @@ import CouliNetwork
 import DesignSystem
 import MeCore
 import SwiftUI
+import WalletCore
 
 /// 换手机号子页（设置 → 账号与安全 → 手机号；页内子页，不注册路由，G22）：两步（验证当前手机号 → 验证新手机号）+ Done + 待确认 + 弹窗。
 /// 写法照设置子页（昵称 / 通知）：白卡、底部固定主按钮栏（键盘弹起时主按钮随栏上移、保持可见），ScrollView 承载 320 宽 / AX5。读屏：
@@ -11,6 +12,8 @@ struct PhoneChangeView: View {
     @ObservedObject var controller: PhoneChangeController
     @State private var announced = 0
     @FocusState private var focus: PhoneChangeField?
+    @State private var codeFocused = false
+    @Environment(\.scenePhase) private var scene
     @Environment(\.phoneChangeNumberField) private var numberField
 
     var texts: MeTexts {
@@ -30,20 +33,64 @@ struct PhoneChangeView: View {
                     .padding([.horizontal, .bottom], CouliSpacing.s4)
                     .meContentWidth()
                 }
+                .scrollDismissesKeyboard(.interactively)
                 bottomBar(state, actions, safeBottom: proxy.safeAreaInsets.bottom)
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("phoneChange.page")
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                if focus != nil {
+                    Spacer()
+                    Button(texts.text("phone_change.finish")) { focus = nil }
+                        .accessibilityIdentifier("phoneChange.keyboardDone")
+                }
+            }
+        }
         .couliDialog(isPresented: state.dialog != nil) {
             dialog(state.dialog ?? .unavailable(id: 0), actions)
+        }
+        .onChange(of: state.step) { _ in
+            focus = nil
+            codeFocused = false
+        }
+        .onChange(of: focus) { field in
+            if field == .newPhone {
+                codeFocused = false
+            }
+        }
+        .onChange(of: state.oldError?.id) { _ in
+            restoreCodeEntry(controller.state.oldError)
+        }
+        .onChange(of: state.codeError?.id) { _ in
+            restoreCodeEntry(controller.state.codeError)
+        }
+        .onChange(of: state.dialog) { dialog in
+            if dialog != nil {
+                focus = nil
+                codeFocused = false
+            }
         }
         .onChange(of: state.announce?.id) { id in
             // 读执行器此刻的状态（iOS 16 的 onChange 捕获的是上一次渲染的 state）
             guard let id, id != announced, let notice = controller.state.announce else { return }
             announced = id
+            if scene == .active, controller.alive, controller.state.dialog == nil,
+               ["step_up.sent", "phone_change.new_sent", "phone_change.delivery_unknown"].contains(notice.key) {
+                focus = nil
+                codeFocused = true
+            }
             MeAnnounce.post(notice.message(texts), assertive: notice.assertive)
         }
+    }
+
+    private func restoreCodeEntry(_ error: MeNotice?) {
+        guard controller.alive, let error, controller.state.dialog == nil,
+              ["error.20002", "error.20003", "login.code.format"].contains(error.key) else { return }
+        focus = nil
+        codeFocused = error.key != "error.20003"
+        MeAnnounce.post(error.message(texts), assertive: true)
     }
 
     @ViewBuilder
@@ -73,9 +120,10 @@ struct PhoneChangeView: View {
             VStack(alignment: .leading, spacing: CouliSpacing.s2) {
                 MeText(texts.text("phone_change.current_hint"), style: .footnote, probe: "phoneChange.currentHint")
                     .foregroundColor(CouliColor.textSecondary)
-                codeRow(code: state.oldCode, error: state.oldError, field: .oldCode, onChange: actions.oldCode,
-                        send: sendButton(left: Int(state.oldResendLeftSec), sending: state.oldSending,
-                                         enabled: controller.oldCodeSendEnabled, action: actions.requestOldCode))
+                codeInput(state, current: true)
+                sendButton(left: Int(state.oldResendLeftSec), sending: state.oldSending,
+                           enabled: controller.oldCodeSendEnabled && !state.verifying,
+                           action: actions.requestOldCode)
                 errorRow(state.oldError, id: "phoneChange.oldError")
             }
             .couliCard()
@@ -86,7 +134,7 @@ struct PhoneChangeView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(minHeight: CouliHitTarget.minimum)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(CouliPlainButtonStyle())
             .accessibilityIdentifier("phoneChange.oldUnavailable")
         }
     }
@@ -98,12 +146,13 @@ struct PhoneChangeView: View {
             stepBar(current: 2)
             VStack(alignment: .leading, spacing: CouliSpacing.s2) {
                 phoneField(state, actions)
-                errorRow(state.phoneError, id: "phoneChange.phoneError")
+                errorRow(phoneError(state), id: "phoneChange.phoneError")
                 MeText(texts.text("phone_change.new_hint"), style: .caption, probe: "phoneChange.newHint")
                     .foregroundColor(CouliColor.textSecondary)
-                codeRow(code: state.newCode, error: state.codeError, field: .newCode, onChange: actions.newCode,
-                        send: sendButton(left: state.newResendLeftSec, sending: state.newSending,
-                                         enabled: controller.newCodeSendEnabled, action: actions.requestNewCode))
+                codeInput(state, current: false)
+                sendButton(left: state.newResendLeftSec, sending: state.newSending,
+                           enabled: controller.newCodeSendEnabled && state.dialog == nil,
+                           action: actions.requestNewCode)
                 errorRow(state.codeError, id: "phoneChange.codeError")
             }
             .couliCard()
@@ -113,11 +162,20 @@ struct PhoneChangeView: View {
         }
     }
 
-    /// 新号输入框：用 App 注入的共用手机号组件（Login PhoneNumberField，电话键盘、读屏「新手机号 +86」、错误描边，全 App 只写一处，
+    /// 格式错误时发码按钮不可用。失焦后在原处解释原因，号码仍交给共用校验器判断。
+    private func phoneError(_ state: PhoneChangeState) -> MeNotice? {
+        if let error = state.phoneError {
+            return error
+        }
+        guard focus != .newPhone, !state.newPhone.isEmpty, MePhone.normalize(state.newPhone) == nil else { return nil }
+        return MeNotice("error.20001.phone_invalid", id: state.version)
+    }
+
+    /// 新号输入框：用 App 注入的共用手机号组件（Login PhoneNumberField，电话键盘、读屏「新手机号」、错误描边，全 App 只写一处，
     /// D10-1223）；没注入（视觉替身等）时退回普通单行框。
     @ViewBuilder
     private func phoneField(_ state: PhoneChangeState, _ actions: PhoneChangeActions) -> some View {
-        let error = state.phoneError.map { $0.message(texts) }
+        let error = phoneError(state).map { $0.message(texts) }
         let phone = Binding(get: { state.newPhone }, set: { actions.newPhone($0) })
         if let numberField {
             numberField(PhoneChangeNumberInput(
@@ -138,36 +196,28 @@ struct PhoneChangeView: View {
         }
     }
 
-    private func codeRow(code: String, error: MeNotice?, field: PhoneChangeField, onChange: @escaping (String) -> Void,
-                         send: some View) -> some View {
-        let spoken = texts.format("step_up.code_spoken", ["n": String(code.count)])
-        let message = error.map { $0.message(texts) }
-        return ViewThatFits(in: .horizontal) {
-            HStack(spacing: CouliSpacing.s2) {
-                codeField(code, field: field, spoken: spoken, error: message, onChange: onChange)
-                send
-            }
-            VStack(alignment: .leading, spacing: CouliSpacing.s2) {
-                codeField(code, field: field, spoken: spoken, error: message, onChange: onChange)
-                send
-            }
+    private func codeInput(_ state: PhoneChangeState, current: Bool) -> some View {
+        let hint = texts.text(current ? "phone_change.verify.auto" : "phone_change.submit.auto")
+        let error = current ? state.oldError : state.codeError
+        let count = current ? state.oldCode.count : state.newCode.count
+        let editor = controller.codeEditor(version: state.version)
+        return VStack(alignment: .leading, spacing: CouliSpacing.s2) {
+            Text(verbatim: hint)
+                .couliFont(.footnote)
+                .foregroundColor(CouliColor.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityHidden(true)
+            CouliCodeCells(
+                code: Binding(get: { current ? controller.state.oldCode : controller.state.newCode }, set: editor),
+                hasError: error != nil, label: texts.text("step_up.code_label"),
+                identifier: current ? "phoneChange.oldCode" : "phoneChange.newCode",
+                doneTitle: texts.text("phone_change.finish"), focused: $codeFocused,
+                hint: error?.message(texts) ?? hint
+            )
+            .accessibilityValue(Text(verbatim: texts.format("step_up.code_spoken", ["n": String(count)])))
+            .disabled(state.dialog != nil || state.verifying || state.submitting ||
+                state.oldSending || state.newSending || controller.stepUp?.showing == true)
         }
-    }
-
-    private func codeField(_ code: String, field: PhoneChangeField, spoken: String, error: String?,
-                           onChange: @escaping (String) -> Void) -> some View {
-        TextField(texts.text("bind_phone.code.placeholder"), text: Binding(get: { code }, set: onChange))
-            .couliFont(.body, monospacedDigits: true)
-            .keyboardType(.numberPad)
-            .textContentType(.oneTimeCode)
-            .focused($focus, equals: field)
-            .accessibilityLabel(Text(verbatim: texts.text("step_up.code_label")))
-            .accessibilityValue(Text(verbatim: spoken))
-            .accessibilityHint(Text(verbatim: error ?? ""))
-            .accessibilityIdentifier(field == .oldCode ? "phoneChange.oldCode" : "phoneChange.newCode")
-            .padding(.horizontal, CouliSpacing.s3)
-            .frame(maxWidth: .infinity, minHeight: CouliHitTarget.minimum)
-            .background(fieldBorder(error: error != nil, focused: focus == field))
     }
 
     // MARK: - 底部主按钮栏（键盘弹起时随栏上移）
@@ -183,10 +233,18 @@ struct PhoneChangeView: View {
                     .padding(.horizontal, CouliSpacing.s4)
                     .meContentWidth()
                     .padding(.top, CouliSpacing.s3)
-                    .padding(.bottom, focus != nil ? CouliSpacing.s3 : max(0, CouliSpacing.s3 - safeBottom))
+                    .padding(.bottom, barBottomPadding(safeBottom))
             }
             .background(CouliColor.backgroundSurface)
         }
+    }
+
+    private func barBottomPadding(_ safeBottom: CGFloat) -> CGFloat {
+        guard focus != nil || codeFocused else { return max(0, CouliSpacing.s3 - safeBottom) }
+        if #available(iOS 26, *), safeBottom > CouliHitTarget.minimum {
+            return CouliHitTarget.minimum + CouliSpacing.s1
+        }
+        return CouliSpacing.s3
     }
 }
 

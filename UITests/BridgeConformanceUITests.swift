@@ -4,7 +4,7 @@ import XCTest
 /// 标签暴露精简后的逐项结果）。先按 `BridgeConformanceCaseList` 校验结果的用例 ID 完整、无重复、无清单外用例（共性第 55 条），
 /// 再按清单逐项断言（`BridgeConformanceExpectations`）：
 /// - 本任务已实现的方法：必须 passed；
-/// - 本任务不实现的方法（trade.*、share.open、media.*、ext.*、cs.open）的 normal 用例：断言规定错误码 90001；其余用例
+/// - 本任务不实现的方法（trade.*、share.open、media.*、ext.*）的 normal 用例：断言规定错误码 90001；其余用例
 ///   （bad_params、no_gesture、trade_only、platform_link 等协议判定）必须 passed；
 /// - 受环境限制的用例：只认 `environmentExceptions` 里登记的错误码（登记为未完成）；清单里的 harness 用例由测试桩控制，
 ///   一致性页本身不跑，必须保持待定；

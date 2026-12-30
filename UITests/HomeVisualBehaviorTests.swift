@@ -27,6 +27,36 @@ final class HomeVisualBehaviorTests: HomeVisualUITestCase {
         XCTAssertEqual(search.frame.minY, before.0.minY, accuracy: 1)
     }
 
+    /// R4：游客也有固定消息铃；滚动时不动，点按经 Messages 的登录守卫到登录页。问 AI 只在底栏。
+    func testGuestInboxStaysPinnedAndGoesThroughLoginGuard() throws {
+        try launch()
+        let bell = element("home.messages")
+        assertHit(bell)
+        assertHit(element("home.lookup"))
+        XCTAssertFalse(element("home.askAI").exists, "首页吸顶栏不再放问 AI")
+        XCTAssertTrue(ShellTabBar.button(app, "AI 助手").exists, "问 AI 的入口在底栏")
+        let before = bell.frame
+        element("home.list").swipeUp(velocity: .slow)
+        XCTAssertEqual(bell.frame.minY, before.minY, accuracy: 1, "消息铃随搜索行固定")
+        assertHit(bell)
+        bell.tap()
+        XCTAssertTrue(element("login.page").waitForExistence(timeout: 10), "游客点消息铃先登录")
+    }
+
+    /// 登录前后是同一个入口，不在消息与问 AI 之间切换。会员不点进消息页（H5，会加载真实网页）。
+    func testInboxEntryIsTheSameForGuestAndMember() throws {
+        try launch(.standard(level: "member"))
+        assertHit(element("home.messages"))
+        XCTAssertFalse(element("home.askAI").exists)
+        try launch()
+        let guestLabel = element("home.messages").label
+        HomeUITestSignalNames.post("com.couli.app.debug.uitest.home-visual.login-hold")
+        UIWait.until("身份切到会员", ceiling: 10) { (try? self.diagnostics().level) == "member" }
+        assertHit(element("home.messages"))
+        XCTAssertTrue(element("home.messages").label.hasPrefix(guestLabel), "登录后仍是消息入口")
+        XCTAssertFalse(element("home.askAI").exists)
+    }
+
     func testPullFromNativeHeaderOnlyRefreshesSdui() throws {
         try launch(.standard(scene: "invite"))
         let before = try diagnostics()
@@ -88,6 +118,11 @@ final class HomeVisualBehaviorTests: HomeVisualUITestCase {
         let rail = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH %@", "home.platform.")).allElementsBoundByIndex
         XCTAssertFalse(rail.isEmpty, "平台栏至少有一个平台入口")
+        let title = element("home.rail.title")
+        XCTAssertEqual(title.label, "平台返利")
+        let guide = element("home.beginner")
+        assertHit(guide)
+        XCTAssertFalse(title.frame.intersects(guide.frame), "新手指南不能挡住平台栏标题")
         for cell in rail {
             let code = String(cell.identifier.dropFirst("home.platform.".count))
             let name = try XCTUnwrap(names[code], "未知平台入口：\(cell.identifier)")

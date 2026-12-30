@@ -30,25 +30,53 @@ final class MeCsAboutTests: MeTestCase {
         XCTAssertEqual(fixture.router.path.last?.route, "Help")
     }
 
-    /// 检测未知 → CsHandoff，拉不起 → CsOpenFailed（【重试】【复制客服链接】【去帮助中心】）；kf 缺失 → 只有帮助中心。
-    func testUnknownHandoffOpenFailedAndMissingKf() async throws {
+    /// 已装或检测未知 → 点一次直接打开 kf.url 原串，成功没有半屏。
+    func testKnownOrUnknownWechatOpensDirectly() async throws {
+        let fixture = make()
+        await fixture.loadConfig()
+        let controller = await fixture.enterMeTab()
+        let cell = try XCTUnwrap(controller.view(fixture.me.deps.repo.state, masked: false).grid.first { $0.cs })
+        for (index, wechat) in ["unknown", "yes"].enumerated() {
+            fixture.system.wechat = wechat
+            MeTabActions.make(controller, fixture.me.deps.repo.state).tap(cell)
+            await waitUntil("\(wechat)：没有直接打开") { fixture.system.opened.count == index + 1 }
+            await settle()
+            XCTAssertNil(fixture.me.cs.sheet, "\(wechat)：成功没有半屏")
+        }
+        XCTAssertEqual(fixture.system.opened, [MeSamples.kf, MeSamples.kf], "原串，每次点击一次")
+        XCTAssertNil(fixture.clipboard.last)
+        XCTAssertNotEqual(fixture.router.path.last?.route, "Help", "不绕去帮助中心")
+    }
+
+    /// 拉不起 → CsOpenFailed（【重试】【复制客服链接】【去帮助中心】），重试仍用原串；kf 缺失 → 只有帮助中心，不尝试。
+    func testOpenFailedRetryAndMissingKf() async throws {
         let fixture = make()
         await fixture.loadConfig()
         fixture.system.openResult = false
         fixture.me.cs.open(from: "Me")
+        await waitUntil("拉不起没有出半屏") { fixture.me.cs.sheet != nil }
         let sheet = try XCTUnwrap(fixture.me.cs.sheet)
-        XCTAssertEqual(sheet.decision.sheetRaw, CsEntryDecision.handoff)
-        CsActions.make(fixture.me.cs, sheet).openWechat()
-        await waitUntil("没换成打不开") { fixture.me.cs.sheet?.decision.sheetRaw == CsEntryDecision.openFailed }
+        XCTAssertEqual(sheet.decision.sheetRaw, CsEntryDecision.openFailed, "不先出确认半屏")
+        XCTAssertEqual(sheet.decision.buttons, ["retry", "copy_link", "go_help"])
+        XCTAssertEqual(sheet.decision.copyText, MeSamples.kf)
         XCTAssertEqual(fixture.system.opened, [MeSamples.kf])
-        XCTAssertEqual(fixture.me.cs.sheet?.decision.buttons, ["retry", "copy_link", "go_help"])
+        CsActions.make(fixture.me.cs, sheet).openWechat()
+        await waitUntil("重试失败没有换新半屏") {
+            fixture.me.cs.sheet != nil && fixture.me.cs.sheet?.serial != sheet.serial
+        }
+        XCTAssertEqual(fixture.system.opened, [MeSamples.kf, MeSamples.kf], "重试原串一次")
+        XCTAssertEqual(fixture.me.cs.sheet?.decision.sheetRaw, CsEntryDecision.openFailed)
         // 旧半屏的回调不再生效
         CsActions.make(fixture.me.cs, sheet).goHelp()
         XCTAssertNotNil(fixture.me.cs.sheet)
+        XCTAssertNotEqual(fixture.router.path.last?.route, "Help")
 
         let bare = make()
         bare.me.cs.open(from: "Me")
         XCTAssertEqual(bare.me.cs.sheet?.decision.sheetRaw, CsEntryDecision.helpOnly, "kf 缺失")
+        XCTAssertEqual(bare.me.cs.sheet?.decision.buttons, ["go_help"], "没有配置不提供复制")
+        await settle()
+        XCTAssertTrue(bare.system.opened.isEmpty, "没有配置不尝试")
     }
 
     /// 两个账号从同一页打开的链接逐字相同，不含 uid、手机号、device_id、邀请码、令牌。

@@ -88,8 +88,7 @@ struct OrderDetailRouteView: View {
 
     var body: some View {
         OrderDetailRouteContent(orders: orders, destination: destination)
-            .toolbar(.hidden, for: .navigationBar)
-            .navigationBarBackButtonHidden(true)
+            .toolbar(.visible, for: .navigationBar)
     }
 }
 
@@ -120,7 +119,23 @@ enum H5RouteURL {
         let trimmedBase = base.path.hasSuffix("/") ? String(base.path.dropLast()) : base.path
         base.path = trimmedBase + (path.hasPrefix("/") ? path : "/" + path)
         let items = params.keys.sorted().compactMap { key -> URLQueryItem? in
-            params[key]?.stringValue.map { URLQueryItem(name: key, value: $0) }
+            guard let field = spec.param(key), let value = params[key] else { return nil }
+            switch field.type {
+            case .string:
+                return value.stringValue.map { URLQueryItem(name: key, value: $0) }
+            case .integer:
+                // Agreement.version 传指定版本。Router 同样放行 3.0，H5 只按十进制整数识别。
+                let number: Int64?
+                switch value {
+                case let .integer(raw): number = raw
+                case let .number(raw): number = Int64(exactly: raw)
+                default: return nil
+                }
+                guard let number, field.minimum.map({ number >= Int64($0) }) ?? true else { return nil }
+                return URLQueryItem(name: key, value: String(number))
+            default:
+                return nil
+            }
         }
         base.queryItems = items.isEmpty ? nil : items
         return base.url

@@ -52,10 +52,24 @@ extension AppMe {
     }
 }
 
+/// 「我的」【提现】：交给钱包已有的资金页打开流程，不在这里另判实名、绑手机。没接钱包（`connect(wallet:)` 之前）返回 false。
+extension AppMe: MeWithdrawEntry {
+    func openWithdraw(
+        valid: @escaping @MainActor () -> Bool, failed: @escaping @MainActor (MeNotice) -> Void
+    ) -> Bool {
+        guard let wallet = phoneChangeLink?.wallet else { return false }
+        wallet.openWithdraw(from: WalletTabOrigin(valid: valid) { notice in
+            failed(MeNotice(notice.key, id: notice.id, traceId: notice.traceId, showTrace6: notice.showTrace6))
+        })
+        return true
+    }
+}
+
 /// 换号子页的外部依赖（App 侧适配）：钱包二次验证依赖 + BindPhoneService 适配成 MeCore 的 `PhoneBindPort`。只在主线程使用。
 @MainActor
 final class AppPhoneChangePorts: PhoneChangePorts, PhoneBindPort {
-    private let wallet: AppWallet
+    /// 「我的」【提现】也经它打开 Withdraw（见上面的 MeWithdrawEntry）。
+    let wallet: AppWallet
     private let login: AppLogin
     private let service: BindPhoneService
 
@@ -162,6 +176,7 @@ final class AppPhoneChangePorts: PhoneChangePorts, PhoneBindPort {
         service.sendCode(Self.theirs(owner), phone: phone) { result in
             let mapped: PhoneBindSms = switch result {
             case .sent: .sent
+            case let .deliveryUnknown(trace6): .deliveryUnknown(trace6: trace6)
             case .rateLimited: .rateLimited
             case .silent: .silent
             case let .field(_, textKey): .field(textKey: textKey)
@@ -211,11 +226,10 @@ struct SettingsRouteContent: View {
             .background(PhoneChangeStepUpLayer(settings: host.controller, gates: gates).id(host.serial))
     }
 
-    /// 换号第 2 步的新号输入框：Login 的共用手机号组件（同 BindPhone 页用法：「+86」前缀、读屏标签、清除按钮、错误描边与说明，
+    /// 换号第 2 步的新号输入框：Login 的共用手机号组件（同 BindPhone 页用法：读屏标签、清除按钮、错误描边与说明，
     /// 电话键盘全 App 只写一处，BindPhoneLayoutTests）。
     static let numberField: @MainActor @Sendable (PhoneChangeNumberInput) -> AnyView = { input in
         var config = PhoneNumberInput<PhoneChangeField?>.Config()
-        config.prefix = LoginDraftTexts.text(LoginKeys.phonePrefix)
         config.placeholder = input.placeholder
         config.label = input.label
         config.clearLabel = LoginDraftTexts.text(LoginKeys.phoneClear)
@@ -275,6 +289,9 @@ struct PhoneChangePanelTexts: WalletTexts {
     }
 
     func text(_ key: String) -> String {
+        if key == "phone_change.delivery_unknown", let message = LoginDraftTexts.drafts[key] {
+            return message
+        }
         guard key == Self.summaryKey, let maskedPhone else { return base.text(key) }
         return base.format(key, ["phone": maskedPhone])
     }

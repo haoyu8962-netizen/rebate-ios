@@ -104,19 +104,24 @@ struct HomeSectionView: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("home.section.\(section.id)")
             }
-        default:
-            // 活动入口：2 列等宽白卡（无标题）；只有一张时占整行
-            VStack(alignment: .leading, spacing: CouliSpacing.s3) {
-                header
-                let count = size.isAccessibilitySize ? 1 : max(1, min(2, section.items.count))
-                LazyVGrid(
-                    columns: Array(repeating: GridItem(.flexible(), spacing: CouliSpacing.s3, alignment: .top),
-                                   count: count),
-                    spacing: CouliSpacing.s3
-                ) {
-                    ForEach(section.items) { HomeActivityCell(item: $0, controller: controller) }
+        case "activity_entry":
+            // 只展示有落点且素材有效的入口。保留原始条目及其点击票据，避免重排后指向相邻活动。
+            let available = section.items.filter { HomeActivityCell.canShow($0) }
+            if !available.isEmpty {
+                VStack(alignment: .leading, spacing: CouliSpacing.s3) {
+                    header
+                    let count = size.isAccessibilitySize ? 1 : min(2, available.count)
+                    LazyVGrid(
+                        columns: Array(repeating: GridItem(.flexible(), spacing: CouliSpacing.s3, alignment: .top),
+                                       count: count),
+                        spacing: CouliSpacing.s3
+                    ) {
+                        ForEach(available) { HomeActivityCell(item: $0, controller: controller) }
+                    }
                 }
             }
+        default:
+            EmptyView()
         }
     }
 
@@ -132,7 +137,7 @@ struct HomeSectionView: View {
         if let title = section.title {
             HStack(alignment: .center, spacing: CouliSpacing.s3) {
                 Text(verbatim: title).couliFont(.body, weight: .couliSemibold).foregroundColor(CouliColor.textPrimary)
-                    .lineLimit(2).accessibilityAddTraits(.isHeader)
+                    .lineLimit(size.isAccessibilitySize ? nil : 2).accessibilityAddTraits(.isHeader)
                     .couliLineBox(.body)
                 Spacer(minLength: 0)
                 if let more = section.more {
@@ -253,44 +258,6 @@ struct HomeIconCell: View {
     }
 }
 
-/// 活动入口格（Main-v3 双入口）：白卡、圆角 16、阴影，内边距 12、最小高 72；标题 14/600 最多两行，副标题 12 次要色。
-/// 步骤点 / 圆底小图标等装饰无契约字段（G-V04），不做。
-struct HomeActivityCell: View {
-    let item: HomeItemUi
-    let controller: HomeController
-    var body: some View {
-        VStack(alignment: .leading, spacing: CouliSpacing.s1) {
-            HomeAdBadge(label: item.adLabel)
-            if item.image != nil {
-                HomeItemImage(item: item, controller: controller).frame(height: 90)
-                    .clipShape(RoundedRectangle(cornerRadius: CouliRadius.small, style: .continuous))
-            }
-            if let title = item.title {
-                Text(verbatim: title).couliFont(.footnote, weight: .couliSemibold)
-                    .foregroundColor(CouliColor.textPrimary)
-                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                    .couliLineBox(.footnote)
-            }
-            if let subtitle = item.subtitle {
-                Text(verbatim: subtitle).couliFont(.caption).foregroundColor(CouliColor.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .couliLineBox(.caption)
-            }
-            if let badge = item.badge {
-                Text(verbatim: badge).couliFont(.caption).foregroundColor(CouliColor.textLink)
-            }
-        }
-        .frame(maxWidth: .infinity, minHeight: CouliComponentMetric.gridCellMinHeight - CouliSpacing.s3 * 2,
-               alignment: .leading)
-        .padding(CouliSpacing.s3)
-        .homeCard()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: ([item.adLabel, item.spokenName, item.subtitle, item.badge]
-                .compactMap(\.self)).joined(separator: ", ")))
-        .homeTap(item.tap, controller)
-    }
-}
-
 /// 「推广」角标（BR-TEXT-17 原样显示、读屏读出）：白底胶囊、装饰描边，caption 次要色，高 22（Main 稿）。
 struct HomeAdBadge: View {
     let label: String?
@@ -316,13 +283,15 @@ struct HomeAdBadge: View {
 struct HomeItemImage: View {
     let item: HomeItemUi
     let controller: HomeController
+    var contentMode: ContentMode = .fill
+
     var body: some View {
         let ticket = item.imageTicket
         // 图片叠在占位色上、按占位的框裁切：scaledToFill 的大图不会把框撑大（否则叠在框角上的「推广」被挤出可见区域）
         CouliColor.backgroundPlaceholder
             .overlay {
                 if !item.imageFailed {
-                    ProductRemoteImage(url: ProductImageSource.url(item.image)) { phase in
+                    ProductRemoteImage(url: ProductImageSource.url(item.image), contentMode: contentMode) { phase in
                         if let ticket, phase == .loaded || phase == .failed {
                             controller.imageLoaded(ticket, ok: phase == .loaded)
                         }

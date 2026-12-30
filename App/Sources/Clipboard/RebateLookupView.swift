@@ -2,22 +2,13 @@ import Clipboard
 import DesignSystem
 import SwiftUI
 
-/// 首页互动卡与搜索页使用同一个入口。打开时不读剪贴板。
-struct RebateLookupEntry: View {
-    @ObservedObject var clipboard: AppClipboard
-
-    var body: some View {
-        CouliButton(ClipboardDraftTexts.text("lookup.entry"), kind: .text, size: .compact,
-                    isEnabled: clipboard.pasteEnabled, horizontalPadding: 0, action: clipboard.beginLookup)
-            .accessibilityIdentifier("lookup.open")
-    }
-}
-
 struct RebateLookupView: View {
     @ObservedObject var clipboard: AppClipboard
     @ObservedObject var draft: RebateLookup
     var share: AppShare?
-    @FocusState private var editing: Bool
+    var revealEditor: (() -> Void)?
+    @StateObject private var editorFocus = LookupEditorFocus()
+    static let editorID = "lookup.editor"
 
     private var submitTitle: String {
         if draft.retryable {
@@ -33,8 +24,8 @@ struct RebateLookupView: View {
 
     /// 只查出一件可买商品时，底栏主按钮是【查看商品与购买方式】（稿 checkQuote4）；多件时各卡自己进详情。
     private var singleQuoteIndex: Int? {
-        guard draft.rows.count == 1, let card = draft.rows[0].card,
-              card["availability"] as? String != "off_shelf" else { return nil }
+        guard draft.rows.count == 1, draft.localIssues.isEmpty, let card = draft.rows[0].card,
+              clipboard.lookupProblem(card) == nil else { return nil }
         return 0
     }
 
@@ -66,9 +57,7 @@ struct RebateLookupView: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("lookup.notice")
                     }
-                    if draft.searchByName {
-                        searchAlternative
-                    }
+                    correctionPrompts
                     if !draft.rows.isEmpty {
                         Text(verbatim: ClipboardDraftTexts.format(
                             "lookup.results",
@@ -83,7 +72,7 @@ struct RebateLookupView: View {
                         result(row, index: index, revision: draft.revision)
                             .id(index)
                     }
-                    if draft.rows.isEmpty, !draft.searchByName {
+                    if draft.rows.isEmpty, !draft.searchByName || !draft.allowsNameSearch() {
                         shortcuts
                     }
                 }, actions: {
@@ -100,7 +89,7 @@ struct RebateLookupView: View {
                                 isEnabled: clipboard.pasteEnabled && !draft.input
                                     .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                                 fillsWidth: true) {
-                        editing = false
+                        editorFocus.dismiss()
                         clipboard.queryLookup(draft)
                     }
                     .accessibilityIdentifier("lookup.submit")
@@ -111,8 +100,11 @@ struct RebateLookupView: View {
                     proxy.scrollTo(index, anchor: .center)
                 }
             }
+            .onChange(of: editorFocus.request) { _ in
+                proxy.scrollTo(Self.editorID, anchor: .top)
+            }
             .onChange(of: draft.rows.count) { count in
-                if count > 0 {
+                if count > 0, draft.localIssues.isEmpty {
                     proxy.scrollTo("lookup.results", anchor: .top)
                 }
             }
@@ -130,24 +122,23 @@ struct RebateLookupView: View {
                         isEnabled: clipboard.pasteEnabled && !draft.input
                             .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                         fillsWidth: true) {
-                editing = false
+                editorFocus.dismiss()
                 clipboard.queryLookup(draft)
             }
             .accessibilityIdentifier("hub.parse")
             if let notice = draft.notice {
                 Text(verbatim: notice).couliFont(.footnote).foregroundColor(CouliColor.textSecondary)
             }
-            if draft.searchByName {
-                searchAlternative
-            }
+            correctionPrompts
             let revision = draft.revision
             ForEach(Array(draft.rows.enumerated()), id: \.offset) { index, row in
                 result(row, index: index, revision: revision)
-                if let card = row.card, share.shareable(card) {
+                if let card = row.card, clipboard.lookupProblem(card) == nil, share.shareable(card) {
                     CouliButton(share.texts.text("hub.pick"), size: .compact, isEnabled: clipboard.pasteEnabled,
                                 fillsWidth: true) {
                         guard clipboard.lookup === draft, !draft.returningFromDetail, revision == draft.revision,
                               clipboard.currentOrigin() == draft.origin, clipboard.pasteEnabled, share.shareable(card),
+                              clipboard.lookupProblem(card) == nil,
                               let origin = UUID(uuidString: draft.origin) else { return }
                         draft.selectedRow = index
                         draft.returningFromDetail = true
@@ -168,20 +159,21 @@ struct RebateLookupView: View {
     private var editor: some View {
         VStack(alignment: .leading, spacing: CouliSpacing.s2) {
             let hint = share?.texts.text("hub.paste_hint") ?? ClipboardDraftTexts.text("lookup.hint")
-            TextField(text: Binding(get: { draft.input }, set: draft.edit), axis: .vertical) {
-                Text(verbatim: hint)
-            }
-            .lineLimit(2...5)
-            .focused($editing)
-            .autocorrectionDisabled()
-            .textInputAutocapitalization(.never)
-            .couliFont(.body)
-            .foregroundColor(CouliColor.textPrimary)
-            .padding(CouliSpacing.s3)
-            .background(CouliColor.backgroundMuted, in: RoundedRectangle(cornerRadius: CouliRadius.small))
-            .disabled(clipboard.busy)
-            .accessibilityLabel(Text(verbatim: hint))
-            .accessibilityIdentifier("lookup.input")
+            LookupTextEditor(draft: draft, focus: editorFocus, hint: hint, isEnabled: !clipboard.busy)
+                .overlay(alignment: .topLeading) {
+                    if draft.input.isEmpty {
+                        Text(verbatim: hint)
+                            .couliFont(.body)
+                            .foregroundColor(CouliColor.textSecondary)
+                            .lineLimit(2)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .padding(CouliSpacing.s3)
+                .background(CouliColor.backgroundMuted, in: RoundedRectangle(cornerRadius: CouliRadius.small))
+                .id(Self.editorID)
+                .onChange(of: editorFocus.request) { _ in revealEditor?() }
             CouliFlowLayout(horizontalSpacing: CouliSpacing.s3, verticalSpacing: CouliSpacing.s1) {
                 SystemPasteControl(style: .tinted, isEnabled: clipboard.pasteEnabled, identifier: "lookup.paste") {
                     clipboard.beginPaste(entry: AppClipboard.isHomeOrigin(draft.origin)
@@ -191,7 +183,7 @@ struct RebateLookupView: View {
                     CouliButton(ClipboardDraftTexts.text("lookup.clear"), kind: .text, size: .compact,
                                 isEnabled: !clipboard.busy) {
                         draft.edit("")
-                        editing = true
+                        editorFocus.focus()
                     }
                     .accessibilityIdentifier("lookup.clear")
                     .couliFlowPushTrailing()
@@ -203,8 +195,10 @@ struct RebateLookupView: View {
     /// 稿 rebateCheck 的次要入口：按商品名搜索、优惠券与预估返利说明（帮助中心）。有结果或已提示改搜时不重复出现。
     private var shortcuts: some View {
         VStack(spacing: 0) {
-            shortcut("lookup.by_name", identifier: "lookup.byName") { clipboard.lookupSearch(draft) }
-            Rectangle().fill(CouliColor.borderSubtle).frame(height: 1).accessibilityHidden(true)
+            if draft.allowsNameSearch() {
+                shortcut("lookup.by_name", identifier: "lookup.byName") { clipboard.lookupSearch(draft) }
+                Rectangle().fill(CouliColor.borderSubtle).frame(height: 1).accessibilityHidden(true)
+            }
             shortcut("lookup.help", identifier: "lookup.help") { clipboard.lookupHelp(draft) }
         }
         .padding(.horizontal, CouliSpacing.s4)
@@ -229,17 +223,64 @@ struct RebateLookupView: View {
         .disabled(!clipboard.pasteEnabled)
         .accessibilityIdentifier(identifier)
     }
+}
 
-    private var searchAlternative: some View {
-        CouliButton(ClipboardDraftTexts.text("clipboard.search_by_name"), kind: .text, size: .compact,
-                    isEnabled: clipboard.pasteEnabled) {
-            clipboard.lookupSearch(draft)
+extension RebateLookupView {
+    @ViewBuilder private var correctionPrompts: some View {
+        if let issue = draft.singleIssue {
+            correctionActions(issue)
+        }
+        ForEach(draft.localIssues, id: \.id) { issue in
+            if let source = issue.source {
+                let code = source.rejection == nil ? ParseResultAction.unrecognized : ParseResultAction
+                    .unsupported
+                let reason = ClipboardDraftTexts.text(ParseResultAction.key(code))
+                VStack(alignment: .leading, spacing: CouliSpacing.s1) {
+                    Text(verbatim: ClipboardDraftTexts.format("lookup.item_error", [
+                        "number": String(source.number), "reason": reason,
+                    ]))
+                    .couliFont(.footnote)
+                    .foregroundColor(CouliColor.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    correctionActions(issue)
+                }
+                .accessibilityElement(children: .contain)
+            }
+        }
+    }
+
+    private func correctionActions(_ issue: LookupIssue, canSearch: Bool = true) -> some View {
+        let modify = ClipboardDraftTexts.text("lookup.modify")
+        let search = LookupCorrection(title: issue.cardTitle, platform: issue.platform, fromCard: true).actionTitle
+        let number = issue.source.map { String($0.number) }
+        return CouliFlowLayout(horizontalSpacing: CouliSpacing.s3, verticalSpacing: CouliSpacing.s1) {
+            CouliButton(modify, kind: .text, size: .compact, isEnabled: !clipboard.busy) {
+                guard clipboard.lookup === draft, clipboard.currentOrigin() == draft.origin,
+                      draft.revision == issue.revision, !draft.returningFromDetail, !clipboard.busy else { return }
+                editorFocus.focus(issue.source)
+            }
+            .accessibilityIdentifier("lookup.modify.\(issue.id)")
+            .accessibilityLabel(Text(verbatim: number.map {
+                ClipboardDraftTexts.format("lookup.modify_item", ["number": $0])
+            } ?? modify))
+            if canSearch, draft.allowsNameSearch() {
+                CouliButton(search, kind: .text, size: .compact, isEnabled: clipboard.pasteEnabled) {
+                    clipboard.lookupSearch(draft, issue: issue)
+                }
+                .accessibilityIdentifier("lookup.byName.\(issue.id)")
+                .accessibilityLabel(Text(verbatim: number.map {
+                    ClipboardText.productName(issue.cardTitle) == nil
+                        ? ClipboardDraftTexts.format("lookup.search_item", ["number": $0])
+                        : ClipboardDraftTexts.format("lookup.similar_item", ["number": $0, "action": search])
+                } ?? search))
+            }
         }
     }
 
     @ViewBuilder
     private func result(_ row: ParseRow, index: Int, revision: Int) -> some View {
-        if let card = row.card, card["availability"] as? String != "off_shelf" {
+        let problem = row.card.flatMap(clipboard.lookupProblem)
+        if let card = row.card, problem == nil {
             let data = clipboard.cardMapping(card).data
             let style = SearchCardPresentation(data, item: card, grid: false, texts: AppSearchTexts().text)
             let open = { clipboard.lookupDetail(draft, index: index, revision: revision) }
@@ -258,17 +299,18 @@ struct RebateLookupView: View {
                 if let raw = row.hitRaw {
                     Text(verbatim: raw).lineLimit(1).truncationMode(.middle)
                 }
-                Text(verbatim: row.card == nil ? AppClipboard.rowText(row, traceId: draft.trace)
-                    : ClipboardDraftTexts.text(ParseResultAction.key(ParseResultAction.offShelf)))
+                Text(verbatim: problem?.message ?? AppClipboard.rowText(row, traceId: draft.trace))
                     .fixedSize(horizontal: false, vertical: true)
-                if row.errorCode == ParseResultAction.unrecognized {
-                    searchAlternative
+                if problem != nil || AppClipboard.searchableError(row.errorCode) {
+                    correctionActions(draft.issue(for: row, id: String(index)),
+                                      canSearch: problem?.canSearch ?? true)
                 }
             }
             .couliFont(.footnote)
             .foregroundColor(CouliColor.textSecondary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .couliCard(padding: CouliSpacing.s3)
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("lookup.error.\(index)")
         }
     }

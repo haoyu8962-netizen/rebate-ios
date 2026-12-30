@@ -24,8 +24,8 @@ extension LoginViewModel {
 
     /// 点第三方按钮：未勾选协议先弹确认框（与短信登录同一确认框，BR-ID-04），同意后记下时刻再发起。
     public func startOAuth(_ provider: String) {
-        guard config.oauth != nil, oauthEnabled(provider) else { return }
-        withAgreement { [weak self] in
+        guard config.isCurrent(), config.oauth != nil, oauthEnabled(provider) else { return }
+        withAgreement(.provider) { [weak self] in
             self?.runOAuth(provider)
         }
     }
@@ -36,6 +36,7 @@ extension LoginViewModel {
         let consent = agreement.consentAtMillis
         let restricted = config.restricted
         Task { @MainActor [weak self] in
+            guard self?.config.isCurrent() == true else { return }
             let outcome = await oauth.start(provider: provider, consentAtMillis: consent, restricted: restricted)
             guard let self else { return }
             oauthProvider = nil
@@ -65,17 +66,18 @@ extension LoginViewModel {
         case OAuthLoginErrorAction.retryAfter, OAuthOutcome.rateLimited:
             now = service.now
             startTicking()
-            toastText(config.texts.format(outcome.textKey ?? "error.42901", vars))
+            warn(config.texts.format(outcome.textKey ?? "error.42901", vars))
         default:
             // reauthorize（20004）、provider_unavailable（50305，保留其他方式）、unavailable（未装 / 不可用）、5xxxx 附 trace6：
             // 只提示，不自动重试
-            toastText(config.texts.format(outcome.textKey ?? LoginKeys.generic, vars))
+            warn(config.texts.format(outcome.textKey ?? LoginKeys.generic, vars))
         }
     }
 
-    private func toastText(_ message: String) {
+    /// 走到这里都是没登录成功，不能用缺省的成功勾。
+    private func warn(_ message: String) {
         if !message.isEmpty {
-            toast = CouliToastMessage(message)
+            toast = CouliToastMessage(message, icon: .warning)
         }
     }
 }
@@ -93,6 +95,7 @@ struct ThirdPartyArea: View {
                     .couliFont(.footnote)
                     .foregroundColor(CouliColor.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(1)
                     .multilineTextAlignment(.center)
                     .accessibilityAddTraits(.isHeader)
                 Rectangle().fill(CouliColor.borderSubtle).frame(height: 1).accessibilityHidden(true)

@@ -91,6 +91,8 @@ final class WalletVisualSnapshotTests: WalletVisualTestCase {
                  canvas: .init(height: 1200, dark: true, size: ax), ready: "wallet.estimate.right"),
             Shot(name: "Wallet-font200-w320-light", source: .summary("overdue"),
                  canvas: .init(width: 320, height: 1300, size: ax), ready: "wallet.estimate.right"),
+            Shot(name: "WalletStale-font200-w320-light", source: .stale("normal"),
+                 canvas: .init(width: 320, height: 1650, size: ax), ready: "wallet.stale"),
             Shot(name: "state-long-font200-w320-light", source: .summary("long_amounts"),
                  canvas: .init(width: 320, height: 1400, size: ax), ready: "wallet.paused"),
             Shot(name: "Wallet-w840-light", source: .summary("normal"), canvas: .init(width: 840, height: 1000),

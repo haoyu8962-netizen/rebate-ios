@@ -84,6 +84,21 @@ final class ShellSystemTabBarRootTests: HomeAppTestCase {
 
     // MARK: 首页常驻与滚动位置
 
+    func testReselectionScrollsHomeWithoutReplacingThePage() async throws {
+        let fixture = try products(account: "tabbar-member")
+        let (canvas, controller) = try await mount(fixture)
+        let scroll = try XCTUnwrap(homeScroll(in: canvas))
+        scroll.setContentOffset(CGPoint(x: 0, y: 300), animated: false)
+        await settle()
+        let entry = fixture.router.tabRoot
+        XCTAssertGreaterThan(scroll.contentOffset.y, 250)
+        ShellTabBarProbe.simulateUserSelect(0, in: controller)
+        await settle(40)
+        XCTAssertEqual(fixture.router.tabRoot.id, entry.id, "再点当前页不应创建新的路由")
+        XCTAssertTrue(homeScroll(in: canvas) === scroll)
+        XCTAssertEqual(scroll.contentOffset.y + scroll.adjustedContentInset.top, 0, accuracy: 1)
+    }
+
     func testHomeRetainedWithScrollPositionAcrossTabs() async throws {
         let fixture = try products(account: "tabbar-member")
         let (canvas, _) = try await mount(fixture)

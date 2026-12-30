@@ -3,7 +3,7 @@ import OrderCore
 import SwiftUI
 
 /// 待跟单卡区（设计稿 ProductPendingTrack / ProductPendingTrackDecided）：每张卡白底圆角，钟表 +「订单同步中」+ 说明（{platform_name} 取平台名）；
-/// 右上关闭（读屏「关闭订单同步提示」，44 命中区）；show_claim_entry 时出「订单帮助」；通知行（分隔线 + 铃铛 + perm.push.card_hint +
+/// 右上关闭（读屏含对应平台，44 命中区）；show_claim_entry 时出「订单帮助」；通知行（分隔线 + 铃铛 + perm.push.card_hint +
 /// 【开启通知】）只在 `notificationRow` 时出现。42901 禁用、关闭在途（任一位置）时关闭按钮不可点。没有卡时整块为空。
 /// 订单列表、商品详情、搜索页共用（App 把它作为 AnyView 交给 Product / Search 页面；Feature 之间不互相依赖）。
 public struct PendingTrackCardsView: View {
@@ -23,12 +23,16 @@ public struct PendingTrackCardsView: View {
 
     public var body: some View {
         let state = service.state
+        // 每个平台保留自己的关闭操作，通用入口只交给首张具备该条件的卡。
+        let helpKey = state.cards.first(where: \.claimEntry)?.key
+        let notificationKey = state.cards.first(where: \.notificationRow)?.key
         VStack(spacing: CouliSpacing.s3) {
             ForEach(state.cards) { card in
                 // 渲染这一刻取出不可变票据（执行器、显示世代、会话世代、固定身份、卡片与它的有效期）；回调只用它（共性第 42、46 条）
                 let ticket = service.ticket(for: card)
                 PendingTrackCard(
-                    card: card, texts: texts,
+                    card: card, texts: texts, showsHelp: card.key == helpKey,
+                    showsNotification: card.key == notificationKey,
                     closeEnabled: !state.blocked && !state.busy.contains(card.key),
                     onClose: { service.dismiss(ticket) },
                     onHelp: onHelp,
@@ -89,6 +93,8 @@ public struct PendingTrackSlotView: View {
 private struct PendingTrackCard: View {
     let card: PendingTrackCardView
     let texts: OrderTexts
+    let showsHelp: Bool
+    let showsNotification: Bool
     let closeEnabled: Bool
     let onClose: () -> Void
     let onHelp: () -> Void
@@ -96,6 +102,8 @@ private struct PendingTrackCard: View {
 
     var body: some View {
         let title = texts.text("pending_track_card.title")
+        let platform = texts.text("platform." + card.platform)
+        let closeLabel = [texts.text("pending_track_card.close"), platform].joined(separator: PriceTerms.spokenPause)
         VStack(alignment: .leading, spacing: CouliSpacing.s3) {
             HStack(alignment: .top, spacing: CouliSpacing.s2) {
                 CouliIconView(.clock, size: CouliComponentMetric.iconMedium, relativeTo: .body)
@@ -107,7 +115,7 @@ private struct PendingTrackCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                     Text(verbatim: texts.format(
-                        "pending_track_card.desc", ["platform_name": texts.text("platform." + card.platform)]
+                        "pending_track_card.desc", ["platform_name": platform]
                     ))
                     .couliFont(.footnote)
                     .foregroundColor(CouliColor.textSecondary)
@@ -121,14 +129,14 @@ private struct PendingTrackCard: View {
                 }
                 .buttonStyle(CouliPlainButtonStyle())
                 .disabled(!closeEnabled)
-                .accessibilityLabel(Text(verbatim: texts.text("pending_track_card.close")))
+                .accessibilityLabel(Text(verbatim: closeLabel))
                 .accessibilityIdentifier("pendingTrack.close")
             }
-            if card.claimEntry {
+            if showsHelp {
                 CouliButton(texts.text(OrderKeys.helpEntry), kind: .text, size: .compact, action: onHelp)
                     .accessibilityIdentifier("pendingTrack.claim")
             }
-            if card.notificationRow {
+            if showsNotification {
                 Rectangle()
                     .fill(CouliColor.borderSubtle)
                     .frame(height: 1)

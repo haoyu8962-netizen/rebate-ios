@@ -80,22 +80,15 @@ final class ClipboardShotTests: XCTestCase {
         XCTAssertTrue(element(app, "clipboard.homeCard.paste").isHittable)
         ShellTabBar.tap(app, "订单")
         XCTAssertTrue(element(app, "login.page").waitForExistence(timeout: 10))
-        let phone = app.textFields["login.phone"]
-        phone.tap()
-        phone.typeText("13800005678")
-        element(app, "login.agreeCheckbox").tap()
-        app.buttons["login.getCode"].tap()
-        XCTAssertTrue(element(app, "login.codeTitle").waitForExistence(timeout: 10))
-        let invite = app.textFields["login.invite"]
+        let invite = element(app, "login.pendingInvite")
         XCTAssertTrue(invite.waitForExistence(timeout: 5))
-        XCTAssertNotEqual(invite.value as? String, "K7M3QX", "待绑定码不预填到手动输入框")
-        let paste = element(app, "login.invitePaste")
-        XCTAssertTrue(paste.exists, "邀请码行【粘贴】")
-        paste.tap()
-        UIWait.until("主动粘贴后填入剪贴板里的邀请码", ceiling: 5) {
-            invite.value as? String == "K7M3QX"
-        }
-        save(app, "LoginCodeInvite")
+        XCTAssertTrue(invite.label.contains("K7M3QX"))
+        XCTAssertFalse(app.textFields["login.invite"].exists)
+        XCTAssertFalse(element(app, "login.invitePaste").exists)
+        save(app, "Login-pending-invite")
+        element(app, "login.removeInvite").tap()
+        XCTAssertTrue(invite.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.textFields["login.phone"].exists)
         app = pasteFromHomeCard(
             "邀请码 K7M3QX 一起来", expect: "clipboard.invitePrompt",
             ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]

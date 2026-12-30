@@ -17,6 +17,8 @@ extension OpenPurchaseController {
             // 取消、离开、后台、超时之后才到：只更新卡片（新价格、new_link_id、无返利状态），不外跳、不弹确认、不进登录 / 授权
             if case let .success(data, _, _) = result, let object = TJSON.parse(data) {
                 patchCard(attempt, object)
+            } else if case .failure(30141, _, _, _, _, _) = result {
+                markOffShelf(attempt)
             }
             if state.phase == .loading {
                 state.phase = .idle
@@ -183,14 +185,19 @@ extension OpenPurchaseController {
         }
     }
 
+    /// 下架只更新原卡，取消后的迟到结果也不能让同一商品继续进店。
+    private func markOffShelf(_ attempt: PurchaseAttempt) {
+        updateCard(attempt) { card in
+            var out = card
+            out["availability"] = Availability.offShelf.rawValue
+            return out
+        }
+    }
+
     /// 受阻类：30141 下架绑定这张卡（共性第 5、28 条：卡片置灰，按钮立即不可点）；50303 重试 / 无返利；其余错误提示带 trace6。
     private func blocked(code: Int, outcome: OpenErrorOutcome, traceId: String?, attempt: PurchaseAttempt) {
         if code == 30141 {
-            updateCard(attempt) { card in
-                var out = card
-                out["availability"] = Availability.offShelf.rawValue
-                return out
-            }
+            markOffShelf(attempt)
             // 不再出轻提示：卡片原位置灰 + 页面按卡片状态 polite 播报（APP-06v G-D07）
         } else if code == 50303 {
             showDialog(

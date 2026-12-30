@@ -228,6 +228,7 @@ struct NotifySettingsView: View {
                     MeNoticeBar(text: error.message(texts), noticeId: error.id, retryTitle: texts.text("me.retry"),
                                 retryEnabled: !gate.blocked, retry: actions.retry, identifier: "notify.error")
                 }
+                notificationPermission(state, actions)
             }
             .padding(.top, CouliSpacing.s2)
             .padding([.horizontal, .bottom], CouliSpacing.s4)
@@ -239,6 +240,28 @@ struct NotifySettingsView: View {
         .onChange(of: scenePhase) { phase in
             if phase == .active {
                 controller.refreshSystem()
+            }
+        }
+    }
+
+    /// 服务推送偏好与系统权限互相独立。未决定时只显示原有的中性指引，首次申请仍由跟单流程发起。
+    @ViewBuilder
+    private func notificationPermission(_ state: NotifySettingsState, _ actions: NotifyActions) -> some View {
+        if let raw = state.systemStatus, raw != PermissionStatusRaw.notAsked {
+            let status = raw == PermissionStatusRaw.granted ? "granted" : "denied"
+            VStack(alignment: .leading, spacing: CouliSpacing.s2) {
+                MeText(texts.text("privacy.system_permissions.title"), style: .footnote, weight: .couliSemibold,
+                       probe: "notify.permissions.title")
+                    .foregroundColor(CouliColor.textSecondary)
+                    .padding(.horizontal, CouliSpacing.s1)
+                    .accessibilityAddTraits(.isHeader)
+                PrivacyPermissionRow(
+                    type: "push", name: texts.text("privacy_center.permission.push"), purpose: nil,
+                    status: texts.text("privacy.system_permissions.status." + status),
+                    clickable: true, probePrefix: "notify.permission.", action: actions.goSettings
+                )
+                .padding(.horizontal, CouliSpacing.s4)
+                .couliCard(padding: 0)
             }
         }
     }

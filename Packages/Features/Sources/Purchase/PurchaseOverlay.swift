@@ -11,7 +11,8 @@ enum PurchaseLayout {
 /// 购买浮层（APP-06b）：盖在发起页（详情、搜索）之上，按执行器状态渲染——
 /// 加载层 ProductBuyOpening、浏览器提示 ProductJumpBrowser、确认框 ProductPriceChanged(+RebateGone) / ProductRebateGone / 券失效、
 /// 比价无返利居中弹窗 ProductPriceCompareNoRebate-v2（APP-06v G-D10）、授权半屏 ProductAuthSheet、
-/// 二选一 ProductAuthDeclined / ProductAuthFailed、ProductAuthUnavailable、授权结果查不到、JumpTip、ProductJumpSdkFailed、错误提示（30103 /
+/// 授权未完成 ProductAuthDeclined / ProductAuthFailed、ProductAuthUnavailable、授权结果查不到、JumpTip、ProductJumpSdkFailed、错误提示（30103
+/// /
 /// 30121 / 30151 / 30153 / 50303）与轻提示。
 /// 全部模态：底层对读屏隐藏、焦点进标题；遮罩不关闭（要用户明确选择）；系统返回由发起页转成「取消 / 关闭」。
 public struct PurchaseOverlay: ViewModifier {
@@ -19,6 +20,7 @@ public struct PurchaseOverlay: ViewModifier {
     let text: PurchaseText
     let host: PurchaseOverlayHost
     @State private var toast: CouliToastMessage?
+    @State private var showingAuthorization = false
     @Environment(\.dynamicTypeSize) var dynamicTypeSize
     /// 详情页自绘导航栏的高度（最小 44，随标题字号增高）：轻提示放在它下方约 8（画板「导航栏下约 8」，评审 r1 S2-1）。
     @ScaledMetric(relativeTo: .body) private var navTitleLine: CGFloat = 26
@@ -46,17 +48,24 @@ public struct PurchaseOverlay: ViewModifier {
         // 渲染时一次取出全部按钮回调（r3g NEW-02）：每个回调只带这次渲染的票据，执行时不读当前状态。
         let actions = overlayActions()
         return content
-            // 半屏：关闭键、点遮罩、读屏双指擦除都等同关闭（A11yFocusAuthSheet「关闭方式」）；下单须知没有关闭键（画板），
-            // 另开下滑关闭（回调同关闭）
+            // 同一时刻只显示一层。系统授权说明收起后再把焦点交给未授权提示或下单须知。
+            .sheet(item: authorization(actions), onDismiss: { showingAuthorization = false }, content: { item in
+                PurchaseAuthorizationSheet(
+                    controller: controller, presentation: item, text: text,
+                    title: text.withTrace(authTitleKey(item.platform), platform: item.platform, traceId: nil),
+                    lines: authLines(item.platform)
+                )
+                .onAppear { showingAuthorization = true }
+            })
             .couliSheet(
-                isPresented: state.dialog?.isSheet == true, dismissOnScrim: actions.dismiss,
-                dismissal: state.dialog?.isJumpTip == true ? CouliSheetDismissal(dismissOnSwipe: true) : nil
+                isPresented: !showingAuthorization && state.dialog?.isJumpTip == true, dismissOnScrim: actions.dismiss,
+                dismissal: CouliSheetDismissal(dismissOnSwipe: true)
             ) {
                 sheet.frame(maxWidth: PurchaseLayout.maxContentWidth)
                     .accessibilityAction(.escape) { actions.dismiss() }
             }
             // 居中弹窗：遮罩不关闭（要用户明确选择）；读屏双指擦除等同【取消】
-            .couliPanel(isPresented: state.dialog.map { !$0.isSheet } ?? false) {
+            .couliPanel(isPresented: !showingAuthorization && state.dialog.map { !$0.isSheet } == true) {
                 dialog.frame(maxWidth: PurchaseLayout.maxContentWidth)
                     .accessibilityAction(.escape) { actions.dismiss() }
             }
@@ -92,28 +101,24 @@ public struct PurchaseOverlay: ViewModifier {
 
     // MARK: - 半屏
 
+    private func authorization(_ actions: PurchaseDialogActions) -> Binding<PurchaseAuthorization?> {
+        let item: PurchaseAuthorization? = if case let .authSheet(platform, _) = state.dialog,
+                                              let ticket = state.dialogTicket {
+            PurchaseAuthorization(id: ticket.serial, platform: platform, actions: actions)
+        } else {
+            nil
+        }
+        return Binding(get: { item }, set: { value in
+            // 侧滑或下拉关闭要走同一个取消出口，不能清理后来的票据。
+            if value == nil {
+                item?.actions.dismiss()
+            }
+        })
+    }
+
     @ViewBuilder private var sheet: some View {
-        // 渲染时捕获（r3g NEW-02）
         let actions = overlayActions()
         switch state.dialog {
-        case let .authSheet(platform, busy):
-            // 标题约 20/700、标题前 32 平台官方图标（内置图、不改色、读屏隐藏；G-D14）
-            CouliSheet(
-                title: text.withTrace(authTitleKey(platform), platform: platform, traceId: nil),
-                closeLabel: text.text(PurchaseKeys.close),
-                titleStyle: .prominent,
-                titleLeading: PlatformIcon.hasBuiltinImage(platform)
-                    ? AnyView(PlatformIcon(platformCode: platform, size: .sheet)) : nil,
-                onClose: actions.dismiss
-            ) {
-                BulletBox(lines: authLines(platform))
-            } actions: {
-                CouliButton(text.text(PurchaseKeys.authGo), isLoading: busy, isEnabled: !busy, fillsWidth: true) {
-                    actions.authorize()
-                }
-                .accessibilityIdentifier("purchase.auth.go")
-            }
-            .accessibilityIdentifier("purchase.authSheet")
         case let .jumpTip(platform):
             // 标题约 20/700、两行圆点正文 17、无右上关闭（画板 ProductJumpTip-v2；Android b r1 S2-5；评审 r1 S2-2）
             CouliSheet(
@@ -215,7 +220,7 @@ struct DialogClose {
     let action: () -> Void
 }
 
-/// 居中弹窗卡（标题 → 正文 → 按钮竖排）：与 DS 弹窗同一外观；正文放不下时滚动，标题与按钮固定；读屏焦点进标题。
+/// 居中弹窗卡。放不下时标题、正文和操作一起滚动，读屏焦点先到标题。
 /// - `iconColor`：标题前图标颜色（缺省：警告三角错误色、其余主文字色；30153 类用警告色、50303 的 i 用次文字色，APP-06v）。
 /// - `close`：右上关闭（缺省无）。有关闭时标题在两侧等宽留白间居中，关闭视觉 24、命中 44 向外溢出到弹窗内边距，读屏顺序在标题之后。
 struct DialogCard<Content: View, Buttons: View>: View {
@@ -244,20 +249,10 @@ struct DialogCard<Content: View, Buttons: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: CouliSpacing.s4) {
-            if let close {
-                closableTitle(close)
-            } else {
-                titleRow
-            }
-            ViewThatFits(in: .vertical) {
-                VStack(alignment: .leading, spacing: CouliSpacing.s3) { content }
-                ScrollView {
-                    VStack(alignment: .leading, spacing: CouliSpacing.s3) { content }
-                }
-            }
-            VStack(spacing: CouliSpacing.s3) { buttons }
-                .fixedSize(horizontal: false, vertical: true)
+        ViewThatFits(in: .vertical) {
+            cardContent.fixedSize(horizontal: false, vertical: true)
+            // 大字和横屏时三项操作也必须能滚动到，不把正文挤到零高。
+            ScrollView { cardContent }
         }
         .padding(CouliSpacing.s5)
         .background(
@@ -269,6 +264,18 @@ struct DialogCard<Content: View, Buttons: View>: View {
         .task {
             try? await Task.sleep(nanoseconds: 150_000_000)
             titleFocused = true
+        }
+    }
+
+    private var cardContent: some View {
+        VStack(alignment: .leading, spacing: CouliSpacing.s4) {
+            if let close {
+                closableTitle(close)
+            } else {
+                titleRow
+            }
+            VStack(alignment: .leading, spacing: CouliSpacing.s3) { content }
+            VStack(spacing: CouliSpacing.s3) { buttons }
         }
     }
 
@@ -333,20 +340,6 @@ struct PriceRow: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: label + " " + spoken))
-    }
-}
-
-/// 灰底要点框（ProductAuthSheet）。
-struct BulletBox: View {
-    let lines: [String]
-
-    var body: some View {
-        BulletList(lines: lines)
-            .padding(CouliSpacing.s3)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: CouliRadius.card, style: .continuous).fill(CouliColor.backgroundMuted)
-            )
     }
 }
 

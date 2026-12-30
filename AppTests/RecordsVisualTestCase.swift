@@ -102,6 +102,16 @@ class RecordsVisualTestCase: WalletVisualTestCase {
         try XCTUnwrap(records?.viewport, "记录页没有可滚动的列表", file: file, line: line)
     }
 
+    /// ⌈自然宽 ÷ 实际宽⌉，只扣掉浮点尾差。实际宽由全局坐标相减得到，同一个宽度会与单独量的自然宽差 1 个 ULP（70.33333333333333 /
+    /// 70.33333333333331），直接进一会多算一行。超出整行数不超过 4 ULP（宽 70 时约 6e-14 pt）才算同宽；这不是像素容差，
+    /// 真实超宽（@3x 一个像素是 1/3 pt）照样多算一行。
+    static func requiredLines(natural: CGFloat, width: CGFloat) -> CGFloat {
+        let lines = (natural / width).rounded(.up)
+        let fewer = lines - 1
+        guard fewer >= 1, natural - fewer * width <= 4 * natural.ulp else { return lines }
+        return fewer
+    }
+
     /// 可换行文字不截断：自然宽 > 实际宽时，实际高至少容纳 ⌈自然宽 ÷ 实际宽⌉ 行（行高按字号 × 1.1 下限）；字号不缩。
     func assertNotTruncated(_ id: String, _ message: String, file: StaticString = #filePath,
                             line: UInt = #line) throws {
@@ -114,7 +124,7 @@ class RecordsVisualTestCase: WalletVisualTestCase {
             XCTFail("\(message)：宽为 0", file: file, line: line)
             return
         }
-        let lines = (item.naturalWidth / item.rect.width).rounded(.up)
+        let lines = Self.requiredLines(natural: item.naturalWidth, width: item.rect.width)
         XCTAssertGreaterThanOrEqual(item.rect.height + 0.5, lines * item.fontSize * 1.1,
                                     "\(message)：自然宽 \(item.naturalWidth) / 宽 \(item.rect.width) 需 \(lines) 行，实际高 "
                                         + "\(item.rect.height)（被截断 / 限行）", file: file, line: line)

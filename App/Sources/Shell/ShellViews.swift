@@ -63,6 +63,7 @@ struct TabShellView<Home: View>: View {
     /// 每次点 Tab 加一：外壳随之重算，选中绑定把 Router 的当前 Tab 推回标签栏。系统标签栏在点击时先自己切到目标项、再经绑定问外壳；
     /// 被守卫拦下时 Router 不变，外壳若不重算，标签栏会停在目标项上（实测 iOS 26）。只触发重算，不动 TabView 的身份（方案 §1.2 退路）。
     @State private var taps = 0
+    @State private var reselections: [ShellTab: Int] = [:]
 
     private var selected: ShellTab {
         ShellTab(rootRoute: root.route)
@@ -73,10 +74,16 @@ struct TabShellView<Home: View>: View {
     /// 不给 TabView 或页面加 `.id`（会重建首页、丢滚动位置）。
     var body: some View {
         TabView(selection: Binding(get: { selected }, set: { tab in
-            onSelect(tab)
+            if tab != selected || (tab == .agent && !showAgent) {
+                onSelect(tab)
+            } else {
+                // 重选只通知当前滚动容器，不从路由重开页面或重置筛选、会话。
+                reselections[tab, default: 0] &+= 1
+            }
             taps &+= 1
         })) {
             home(selected == .home ? root : retainedHome)
+                .environment(\.couliTabReselection, reselections[.home, default: 0])
                 .modifier(Page(tab: .home))
             ForEach(ShellTab.allCases.filter { $0 != .home }, id: \.self) { tab in
                 Group {
@@ -86,6 +93,7 @@ struct TabShellView<Home: View>: View {
                         Color.clear
                     }
                 }
+                .environment(\.couliTabReselection, reselections[tab, default: 0])
                 .modifier(Page(tab: tab, showAgent: showAgent))
             }
         }

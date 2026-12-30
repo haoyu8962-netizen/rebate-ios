@@ -55,6 +55,8 @@ public final class TrustedWebController: NSObject, ObservableObject {
     var loadIssued = false
     /// 当前 WebView 的主框架文档编号（每次提交 +1；0 = 还没有文档）与提交时的地址（切号恢复时重新加载的「当前入口」）。
     var documentSerial = 0
+    private var onScreen = false
+    private var visibilityGeneration: UInt64 = 0
     var committedURL: URL?
     /// 切号隔离时记下的恢复地址（隔离那一刻已提交文档的地址；没有文档为 nil）。
     var restoreURL: URL?
@@ -217,7 +219,9 @@ public final class TrustedWebController: NSObject, ObservableObject {
 
     /// 页面可见性变化：下发 page.visible。离开界面（被其他页面盖住、切走）时清除手势资格（三端共性第 5 条）。
     public func pageVisible(_ visible: Bool) {
+        onScreen = visible
         if !visible {
+            visibilityGeneration &+= 1
             tap.reset()
         }
         sendEvent(name: "page.visible", data: ["visible": visible])
@@ -259,6 +263,9 @@ public final class TrustedWebController: NSObject, ObservableObject {
     private func observeAppLifecycle() {
         let center = NotificationCenter.default
         center.addObserver(
+            self, selector: #selector(appResignedActive), name: UIApplication.willResignActiveNotification, object: nil
+        )
+        center.addObserver(
             self, selector: #selector(appWillEnterForeground), name: UIApplication.willEnterForegroundNotification,
             object: nil
         )
@@ -268,11 +275,16 @@ public final class TrustedWebController: NSObject, ObservableObject {
         )
     }
 
+    @objc private func appResignedActive() {
+        visibilityGeneration &+= 1
+    }
+
     @objc private func appWillEnterForeground() {
         sendEvent(name: "app.resume")
     }
 
     @objc private func appDidEnterBackground() {
+        visibilityGeneration &+= 1
         tap.reset()
         sendEvent(name: "app.pause")
     }
@@ -289,5 +301,51 @@ public final class TrustedWebController: NSObject, ObservableObject {
         tap.reset()
         host?.invalidate()
         canGoBack = webView.canGoBack
+    }
+}
+
+public extension TrustedWebController {
+    /// 在收到调用的同一主线程时段捕获当前文档与可见世代。导航、退后台或离页后再回来也不能补做外跳。
+    /// 只给原生外跳使用，不影响普通页面可见性通知或其它在途桥调用。
+    func customerServiceVisibility(origin: String) -> (@MainActor () -> Bool)? {
+        guard let source = BridgeProtocol.normalizeOrigin(origin), let window = webView.window,
+              let host, documentSerial > 0 else { return nil }
+        let visibility = visibilityGeneration
+        let document = documentSerial
+        let active = { @MainActor [weak self, weak window, weak host] in
+            guard let self, let host, let window, host === self.host, window === webView.window,
+                  visibilityGeneration == visibility, documentSerial == document, onScreen,
+                  !isTornDown, !isAuthIsolated, !loadFailed, !methodsSync.navigating,
+                  !isLoadingOverlay, !webView.isHidden, !webView.bounds.isEmpty,
+                  window.isKeyWindow, !window.isHidden, window.windowScene?.activationState == .foregroundActive,
+                  UIApplication.shared.applicationState == .active,
+                  isFrontContent(in: window),
+                  let committed = WebContainerSupport.origin(of: committedURL),
+                  let current = WebContainerSupport.origin(of: webView.url),
+                  BridgeProtocol.normalizeOrigin(committed) == source,
+                  BridgeProtocol.normalizeOrigin(current) == source, host.acceptsOrigin(origin) else { return false }
+            return true
+        }
+        return active() ? active : nil
+    }
+
+    /// 登录流程自身是全屏模态。网页需属于最上层已完成展示的控制器，且整个祖先链可见。
+    private func isFrontContent(in window: UIWindow) -> Bool {
+        guard var front = window.rootViewController else { return false }
+        while let next = front.presentedViewController {
+            guard !next.isBeingPresented, !next.isBeingDismissed else { return false }
+            front = next
+        }
+        guard let surface = front.viewIfLoaded, webView.isDescendant(of: surface),
+              webView.convert(webView.bounds, to: window).intersects(window.bounds) else { return false }
+        var ancestor: UIView? = webView
+        while let view = ancestor {
+            guard !view.isHidden, view.alpha > 0.01 else { return false }
+            if view === window {
+                return true
+            }
+            ancestor = view.superview
+        }
+        return false
     }
 }

@@ -6,6 +6,7 @@ struct PreparedRequest: Sendable {
     let url: URL
     let headers: [String: String]
     let body: Data?
+    var distinguishOffline = false
 }
 
 /// 一次发送的结果（解包之前）。
@@ -26,6 +27,7 @@ enum TransportOutcome: Sendable {
 final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     static let kindTimeout = "timeout"
     static let kindDisconnect = "disconnect"
+    static let kindNoConnection = "no_connection"
     static let kindNoEnvelope = "no_envelope"
     static let kindCancelled = "cancelled"
 
@@ -115,7 +117,8 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
                     lock.withLock { streams[ObjectIdentifier(task)] = reply }
                 } else {
                     task = urlSession.dataTask(with: request) { data, response, error in
-                        continuation.resume(returning: Self.outcome(data: data, response: response, error: error))
+                        let result = Self.outcome(data: data, response: response, error: error, prepared: prepared)
+                        continuation.resume(returning: result)
                     }
                 }
                 lock.withLock {
@@ -199,9 +202,16 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
         }
     }
 
-    private static func outcome(data: Data?, response: URLResponse?, error: Error?) -> TransportOutcome {
+    private static func outcome(data: Data?, response: URLResponse?, error: Error?,
+                                prepared: PreparedRequest? = nil) -> TransportOutcome {
         if let error {
             let code = (error as? URLError)?.code
+            // 并号需区分未建立连接和请求发出后失去响应。超时、已连接后断开仍保留原语义。
+            if prepared?.distinguishOffline == true, response == nil, data?.isEmpty != false, let code,
+               [.notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff,
+                .cannotFindHost, .dnsLookupFailed, .cannotConnectToHost].contains(code) {
+                return .failure(kind: kindNoConnection)
+            }
             switch code {
             case .timedOut?:
                 return .failure(kind: kindTimeout)

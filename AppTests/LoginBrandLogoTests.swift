@@ -1,15 +1,31 @@
+@testable import Couli
 import Foundation
+import Router
+import Session
+import UIKit
 import XCTest
 
-/// FU-IOS-LOGIN-LOGO（D10-2730，D10-2762 改口径）源码守卫：登录页手机号步用组件库应用图标式 Logo
-/// `CouliLogo(.appIcon)`（56×56，Login-v2 手机号页首屏），不再在 Features 里自画「狸橙圆角方块 + 品牌字」，
-/// 登录页也不再用透明底 `.mark` / 横向 `.horizontal`。去掉注释后匹配（工具同 ShellSystemTabBarSourceTests.stripComments）。
+/// FU-IOS-LOGIN-LOGO（D10-2730，D10-2762 改口径；尺寸按 UI-r4 登录稿更新）守卫：登录页手机号步用组件库应用图标式 Logo
+/// `CouliLogo(.appIcon)`，不在 Features 里自画「狸橙圆角方块 + 品牌字」，登录页也不用透明底 `.mark` / 横向 `.horizontal`。
+/// 用哪个组件由源码守卫钉（去掉注释后匹配，工具同 ShellSystemTabBarSourceTests.stripComments）：Logo 对读屏隐藏，
+/// 渲染后 UIKit 层级里也没有图片资源名可查。
+/// 显示多大由真实登录页量像素（宿主与量法同 LoginTopAreaSupport）：尺寸随键盘变化，源码里不再是固定数字。
 /// 资源本身（浅 / 深取图、底色）见 LoginBrandLogoAssetTests。
-///
-/// 不做托管断言的原因：旧 BrandMark 本身 `.accessibilityHidden(true)`，读屏树里本来就没有「凑狸」元素，新旧都绿、钉不住；
-/// SwiftUI 的 `Image(_:bundle:)` 渲染后 UIKit 层级里没有图片资源名可查，只能靠像素取样，且要先定位 Logo 区域，太脆。
-final class LoginBrandLogoTests: XCTestCase {
+@MainActor
+final class LoginBrandLogoTests: MeTestCase {
+    /// UI-r4 唯一现行登录稿 batch4/login/login.css `.hero img`：64×64、水平居中。
+    private static let logoSide: CGFloat = 64
     private static let loginDirectory = "Packages/Features/Sources/Login"
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        UserDefaultsPendingBackend().delete()
+    }
+
+    override func tearDown() {
+        UserDefaultsPendingBackend().delete()
+        super.tearDown()
+    }
 
     /// Features 源码里不得再有自定义品牌方块视图（`struct BrandMark` 之类），也不得用 `LoginKeys.brand` 文案画 Logo。
     func testFeaturesHaveNoHandDrawnBrandMark() throws {
@@ -34,19 +50,27 @@ final class LoginBrandLogoTests: XCTestCase {
         XCTAssertEqual(found, [], "登录页品牌标识改用组件库 CouliLogo，不自画方块写字（D10-2730）")
     }
 
-    /// LoginView.swift 的手机号步（`var phoneStep`）必须用应用图标式 `CouliLogo(.appIcon)`，并按 Login-v2 稿 56×56 摆放（D10-2762）。
-    func testPhoneStepUsesAppIconLogo() throws {
+    /// 手机号步（`var phoneStep`）必须用应用图标式 `CouliLogo(.appIcon)`（D10-2762）；键盘没弹起的首屏，Logo 实际显示
+    /// 64×64、水平居中、完整露出（UI-r4 登录稿，Login-v2 的 56×56 作废），放大字号也不变。
+    /// 键盘弹起时允许缩到 44pt 让内容够得着，不在本条判。
+    func testPhoneStepUsesAppIconLogo() async throws {
         let step = try phoneStepSource()
         XCTAssertFalse(step.isEmpty, "前提：LoginView.swift 里找得到 var phoneStep")
         XCTAssertNotNil(step.range(of: #"(?<![\w.])CouliLogo\(\s*\.appIcon\s*\)"#, options: .regularExpression),
                         "手机号步要用组件库应用图标式 CouliLogo(.appIcon)（D10-2762）")
-        XCTAssertNotNil(
-            step.range(of: #"(?<![\w.])CouliLogo\(\s*\.appIcon\s*\)\s*\.frame\(\s*width:\s*56\s*,\s*height:\s*56\s*\)"#,
-                       options: .regularExpression),
-            "手机号步的 Logo 按 Login-v2 稿 56×56 固定尺寸（D10-2762，旧 72×72 作废）"
-        )
         XCTAssertNil(step.range(of: #"\.frame\(\s*width:\s*72\s*,\s*height:\s*72\s*\)"#, options: .regularExpression),
                      "手机号步不再保留旧 72×72 Logo 框")
+
+        try A11yTree.enable(self)
+        for tier in LoginTopAreaCanvas.tiers {
+            let fixture = make(account: nil)
+            XCTAssertEqual(fixture.router.open(RouteRequest(route: RoutePolicy.login, from: .inApp)).kind, .open)
+            let login = try XCTUnwrap(fixture.router.path.last)
+            let canvas = try LoginTopAreaCanvas(fixture, login: login, size: tier.size)
+            defer { canvas.close() }
+            await canvas.pump()
+            try checkLogo(canvas, tier)
+        }
     }
 
     /// 登录页（Packages/Features/Sources/Login 下全部源码）不得再用透明底主图形 `.mark`（含默认版式 `CouliLogo()`、
@@ -76,6 +100,24 @@ final class LoginBrandLogoTests: XCTestCase {
     }
 
     // MARK: 工具
+
+    /// 量标题上方橙色 Logo 底的外框。像素按 0.5pt 取样，边长与居中各留 1pt 余量（56、72、44 都落在外面）。
+    private func checkLogo(_ canvas: LoginTopAreaCanvas, _ tier: BindPhoneLayoutCanvas.Tier) throws {
+        XCTAssertFalse(BindPhoneLayoutCanvas.all(canvas.window).contains { $0.isFirstResponder && $0 is UITextInput },
+                       "[\(tier)] 前提：首屏没有输入框在编辑，键盘没有弹起")
+        let window = canvas.window.bounds
+        let close = try canvas.closeTarget()
+        let title = try canvas.frame("login.title")
+        let logo = try canvas.pixels().logo(above: title.minY)
+        guard !logo.isNull else { return XCTFail("[\(tier)] 首屏看不到 Logo") }
+        XCTAssertEqual(logo.width, Self.logoSide, accuracy: 1, "[\(tier)] 首屏 Logo 宽应为 64pt（UI-r4）\(logo)")
+        XCTAssertEqual(logo.height, Self.logoSide, accuracy: 1, "[\(tier)] 首屏 Logo 高应为 64pt（UI-r4）\(logo)")
+        XCTAssertEqual(logo.midX, window.midX, accuracy: 1, "[\(tier)] 首屏 Logo 要水平居中 \(logo)")
+        XCTAssertTrue(window.contains(logo), "[\(tier)] 首屏 Logo 要完整在屏内 \(logo)")
+        XCTAssertGreaterThanOrEqual(logo.minY, close.maxY, "[\(tier)] Logo 不能进关闭栏 \(logo) / \(close)")
+        // 量取范围止于标题上沿：Logo 若伸到标题后面，外框会贴住上沿
+        XCTAssertLessThan(logo.maxY, title.minY - 1, "[\(tier)] Logo 与标题之间要留空 \(logo) / \(title)")
+    }
 
     private func repositoryRoot() throws -> URL {
         var directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent()

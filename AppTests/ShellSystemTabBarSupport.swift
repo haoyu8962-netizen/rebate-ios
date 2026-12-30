@@ -181,6 +181,7 @@ struct ShellRGB: Equatable, CustomStringConvertible {
 @MainActor
 final class ShellTabHarness: ObservableObject {
     @Published var root = RouteDestination(route: RoutePolicy.home)
+    @Published var showAgent = true
     var taps: [ShellTab] = []
     var probeFrame: CGRect = .zero
 }
@@ -192,6 +193,7 @@ struct ShellTabHarnessView: View {
         TabShellView(
             root: harness.root,
             onSelect: { harness.taps.append($0) },
+            showAgent: harness.showAgent,
             home: { _ in ShellTabProbePage(harness: harness) }
         )
     }

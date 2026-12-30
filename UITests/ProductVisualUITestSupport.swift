@@ -45,8 +45,15 @@ extension ProductVisualUITest {
 
     /// - Parameter hold: v2（评审 r1 S2-4-3）：经 `COULI_FAKE_PRODUCT_HOLD=<product_key>` 让这张卡的 getProduct 挂住不回答
     ///   （搜索结果照常），进详情后停在加载态。
-    func launchProduct(_ card: [String: Any], extra: [String] = [], hold: Bool = false) throws -> XCUIApplication {
+    func launchProduct(
+        _ card: [String: Any], extra: [String] = [], hold: Bool = false, priceTrend: [String: Any]? = nil,
+        recovery: Bool = false
+    ) throws -> XCUIApplication {
         let app = XCUIApplication()
+        if let priceTrend {
+            let body = try JSONSerialization.data(withJSONObject: priceTrend)
+            app.launchEnvironment["COULI_FAKE_PRODUCT_TREND"] = body.base64EncodedString()
+        }
         let json = try JSONSerialization.data(withJSONObject: [card])
         app.launchEnvironment["COULI_FAKE_PRODUCT_CARDS"] = json.base64EncodedString()
         if hold {
@@ -58,6 +65,11 @@ extension ProductVisualUITest {
         ] + (extra.contains(Self.tipsUnread) ? [] : ["-CouliFakeTipsRead"]) + extra.filter { $0 != Self.tipsUnread }
         app.launch()
         XCTAssertTrue(ShellTabBar.bar(app).waitForExistence(timeout: 30), "没有进入 Tab 外壳")
+        // 下架商品可由旧链接打开。直接进入详情，避免依赖搜索列表是否还会展示该卡。
+        if recovery, #available(iOS 16.4, *) {
+            try openRecoveryLink(app, card: card)
+            return app
+        }
         node(app, "home.search").tap()
         let field = app.textFields["search.field"]
         XCTAssertTrue(field.waitForExistence(timeout: 10), "没有进搜索页")
@@ -82,9 +94,30 @@ extension ProductVisualUITest {
             XCTAssertTrue(node(app, "product.loading").waitForExistence(timeout: 10), "没有停在详情加载态")
             return app
         }
+        if recovery {
+            XCTAssertTrue(node(app, "product.similar").waitForExistence(timeout: 10), "未进入纠错页")
+            return app
+        }
         XCTAssertTrue(node(app, "product.buy").waitForExistence(timeout: 10), "没有进详情")
         _ = node(app, "product.image.loaded").waitForExistence(timeout: 5)
         return app
+    }
+
+    @available(iOS 16.4, *)
+    private func openRecoveryLink(_ app: XCUIApplication, card: [String: Any]) throws {
+        var link = try XCTUnwrap(URLComponents(string: "couli-debug://r/ProductDetail"))
+        link.queryItems = [
+            URLQueryItem(name: "platform", value: try XCTUnwrap(card["platform"] as? String)),
+            URLQueryItem(name: "product_key", value: try XCTUnwrap(card["product_key"] as? String)),
+        ]
+        XCUIDevice.shared.system.open(try XCTUnwrap(link.url))
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let confirm = springboard.buttons.matching(NSPredicate(format: "label IN %@", ["打开", "Open"])).firstMatch
+        if confirm.waitForExistence(timeout: 4) {
+            confirm.tap()
+        }
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15))
+        XCTAssertTrue(node(app, "product.similar").waitForExistence(timeout: 10), "注入详情没有进入纠错页")
     }
 
     func node(_ app: XCUIApplication, _ id: String) -> XCUIElement {

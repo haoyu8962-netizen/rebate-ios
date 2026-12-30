@@ -26,6 +26,7 @@ enum AppTradeRoutes {
 @MainActor
 final class AppTrade {
     let counter = AuthSheetCounter()
+    private let manageConfirmations = AuthManageConfirmations()
     let overrides: PlatformStatusOverrides
     /// 外跳端口：Release 只有系统实现 `AppJumpPorts`；Debug / Staging 在假服务打开时包一层 `DebugJumpPorts`（共性第 42 条）。
     let ports: JumpPorts
@@ -48,6 +49,8 @@ final class AppTrade {
     private struct Page {
         weak var purchase: OpenPurchaseController?
         weak var manage: AuthManageController?
+        weak var shop: ProductShopController?
+        var shopOverlay: AnyCancellable?
         var visible: Bool
     }
 
@@ -148,6 +151,7 @@ final class AppTrade {
         for page in pages.values {
             page.manage?.sessionChanged()
             page.purchase?.sessionChanged()
+            page.shop?.sessionChanged()
         }
     }
 
@@ -195,14 +199,20 @@ final class AppTrade {
     }
 
     /// 授权管理页（routes.json AuthManage；入口只在「我的」与设置页，经 Router 打开，守卫保留）。
-    func authManagePage(_ destination: RouteDestination) -> AuthManagePageConfig {
+    func authManagePage(_ destination: RouteDestination, webCode: WebCodeAuthorizer? = nil) -> AuthManagePageConfig {
         // 页面构造时一次固定请求归属（APP-09 共性第 65 条）：之后换号的旧页面零发送
         // 之后只比较（r3f NEW-04）：会话世代、作废世代仍是构造时的那一份；只读内存世代，不读令牌
         let ownership = requestOwnership()
         let client = client
         let controller = AuthManageController(
-            api: client, executor: executor, ports: ports, webCode: webCode, baichuan: AppTradeStartup.shared.baichuan,
+            api: client, executor: executor, ports: ports, webCode: webCode ?? self.webCode,
+            baichuan: AppTradeStartup.shared.baichuan,
             ownership: ownership,
+            confirmations: manageConfirmations,
+            resultVisible: { [weak self] source in
+                guard let page = self?.pages[destination.id] else { return false }
+                return page.visible && page.manage === source
+            },
             stillOwned: {
                 client.sessionGeneration == ownership.generation && client.invalidationTicket == ownership.epoch
             }
@@ -223,9 +233,24 @@ final class AppTrade {
         return page
     }
 
+    /// 进店与购买共用当前页的前后台信号，不登记购买待办，也不复制购买状态。
+    func registerShop(_ shop: ProductShopController, on id: UUID) {
+        guard let page = pages[id], page.purchase != nil else {
+            shop.leave()
+            return
+        }
+        pages[id]?.shop = shop
+        shop.setForeground(page.visible)
+        pages[id]?.shopOverlay = shop.$state.map(\.blocksPurchase).removeDuplicates().filter(\.self)
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated { self?.onSensitiveOverlay?() }
+            }
+    }
+
     /// 页面真正出栈（AppSearch.lifetimes / 本类的栈观察）：执行器 leave 并注销。
     func pageLeft(_ id: UUID) {
         guard let page = pages.removeValue(forKey: id) else { return }
+        page.shop?.leave()
         page.purchase?.leave()
         page.manage?.leave()
     }
@@ -242,7 +267,9 @@ final class AppTrade {
             alive.insert(router.tabRoot.id)
         }
         let showing = pages.contains { id, page in
-            alive.contains(id) && (page.purchase.map { Self.showsOverlay($0.state) } ?? false)
+            guard alive.contains(id) else { return false }
+            return page.shop?.state
+                .blocksPurchase == true || (page.purchase.map { Self.showsOverlay($0.state) } ?? false)
         }
         return showing ? ClipboardSensitive.overlayAuthSheet : nil
     }
@@ -279,13 +306,20 @@ extension AppTrade {
         let top = path.last?.id ?? agentID
         for (id, page) in pages {
             let visible = sceneActive && id == top
+            // 已在后台时又被登录页等覆盖，visible 仍为 false，授权许可也必须作废。
+            if id != top {
+                page.shop?.cancel()
+                page.manage?.covered()
+            }
             guard visible != page.visible else { continue }
             pages[id]?.visible = visible
             if visible {
                 page.purchase?.onForeground()
+                page.shop?.setForeground(true)
                 page.manage?.onForeground()
                 onPageForeground?(id)
             } else {
+                page.shop?.setForeground(false)
                 page.purchase?.onBackground()
                 page.manage?.onBackground()
             }
@@ -345,42 +379,7 @@ extension AppTrade {
 
     /// /v1/config.help_links.<key>：{route, params}；没有配置为 nil。
     func helpLink(_ key: String) -> (route: String, params: [String: String])? {
-        guard let text = config.store.value(key: "help_links." + key),
-              let object = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any],
-              let route = object["route"] as? String, !route.isEmpty
-        else { return nil }
-        let params = (object["params"] as? [String: Any] ?? [:]).compactMapValues { $0 as? String }
-        return (route, params)
-    }
-}
-
-/// 购买待办（BR-ID-10）：Router 的同一份本地记录（只存 1 条、10 分钟、完成一步重新计时、退出登录 / 切换环境清除），动作名 open_link。
-@MainActor
-final class RouterPurchasePending: PurchasePending {
-    private let router: Router
-
-    init(router: Router) {
-        self.router = router
-    }
-
-    @discardableResult
-    func register(_ params: TradeObject) -> Bool {
-        router.registerAction(PurchasePendingKeys.action, params: params)
-    }
-
-    func peek() -> TradeObject? {
-        router.pendingAction(PurchasePendingKeys.action)
-    }
-
-    var held: Bool {
-        router.pendingHeld
-    }
-
-    func stepDone() {
-        router.markActionStepDone(PurchasePendingKeys.action)
-    }
-
-    func clear() {
-        router.clearAction(PurchasePendingKeys.action)
+        guard let id = config.store.helpArticleID(for: key) else { return nil }
+        return ("Help", ["article_id": id])
     }
 }

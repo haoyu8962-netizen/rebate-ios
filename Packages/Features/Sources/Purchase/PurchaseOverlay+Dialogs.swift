@@ -98,21 +98,26 @@ extension PurchaseOverlay {
                     actions.noRebate()
                 }
                 .accessibilityIdentifier("purchase.auth.noRebate")
+                CouliButton(text.text(PurchaseKeys.notNow), kind: .text, fillsWidth: true) {
+                    actions.dismiss()
+                }
+                .accessibilityIdentifier("purchase.auth.notNow")
             }
             .accessibilityIdentifier(failed ? "purchase.authFailed" : "purchase.authDeclined")
         case let .authCheckFailed(platform, textKey, traceId, _):
-            DialogCard(title: text.withTrace(textKey ?? PurchaseKeys.timeout, platform: platform, traceId: traceId),
-                       icon: .alert) {
-                EmptyView()
+            DialogCard(title: text.text(PurchaseKeys.authCheckTitle), icon: .alert) {
+                bodyText(text.text(PurchaseKeys.authCheckBody, platform: platform))
+                bodyText(text.withTrace(textKey ?? PurchaseKeys.timeout, platform: platform, traceId: traceId))
             } buttons: {
-                // 42901 Retry-After 期间【重试】置灰（共性第 19 条；执行层也拦下）
-                CouliButton(text.text(PurchaseKeys.retry), isEnabled: !state.rateLimited, fillsWidth: true) {
+                // 单独查询授权结果。保留原错误编号和 42901 限流，不能再发起授权。
+                CouliButton(text.text(PurchaseKeys.authCheckRetry), isEnabled: !state.rateLimited, fillsWidth: true) {
                     actions.recheck()
                 }
                 .accessibilityIdentifier("purchase.authCheck.retry")
-                CouliButton(text.text(PurchaseKeys.cancel), kind: .secondary, fillsWidth: true) {
+                CouliButton(text.text(PurchaseKeys.notNow), kind: .secondary, fillsWidth: true) {
                     actions.dismiss()
                 }
+                .accessibilityIdentifier("purchase.authCheck.notNow")
             }
             .accessibilityIdentifier("purchase.authCheckFailed")
         case let .authUnavailable(textKey):

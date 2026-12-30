@@ -142,7 +142,6 @@ final class PrivacyVisualSnapshotTests: PrivacyVisualTestCase {
         try await csShot("CsWechatMissing-v2-light", "cs_wechat_missing", plain)
         try await csShot("CsWechatMissingDark-dark", "cs_wechat_missing", dark)
         try await csShot("cs-help-only-light", "cs_help_only", plain)
-        try await csShot("cs-handoff-GP02-light", "cs_handoff", plain)
         try await csShot("CsOpenFailed-font200-w390-light", "cs_open_failed", Canvas(height: 1400, size: ax3, top: 0))
         try await csShot("CsOpenFailed-font200-w320-light", "cs_open_failed",
                          Canvas(width: 320, height: 1400, size: ax3, top: 0))
@@ -160,5 +159,14 @@ final class PrivacyVisualSnapshotTests: PrivacyVisualTestCase {
         try csActions.copyLink()
         let image = try await frame("cs.toast.text")
         compare(image, "cs-copied-in-sheet-light", canvas)
+    }
+
+    /// 复制失败：错误提示 + 可长按的原网址（新状态，基准由实现者录）。
+    func testCsCopyFailedLink() async throws {
+        let canvas = Canvas(height: 620, top: 0)
+        try await openCs("cs_wechat_missing_copy_failed", canvas: canvas, waitFor: "cs.copyLink.button")
+        try csActions.copyLink()
+        let image = try await frame("cs.link.text")
+        compare(image, "cs-copy-failed-link-light", canvas)
     }
 }

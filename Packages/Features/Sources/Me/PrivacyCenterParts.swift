@@ -9,11 +9,12 @@ struct PrivacyPermissionRow: View {
     let purpose: String?
     let status: String?
     let clickable: Bool
+    var probePrefix = "privacy.permission."
     let action: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var probe: String {
-        "privacy.permission." + type
+        probePrefix + type
     }
 
     var body: some View {

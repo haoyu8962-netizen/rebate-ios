@@ -1,3 +1,4 @@
+import Combine
 import CryptoKit
 import Foundation
 
@@ -103,6 +104,8 @@ public final class OrderCacheStore: OrderCleanupUnit {
     /// 订单 Tab 根恢复记录的落盘文件（与缓存根目录同级；OrderPageRestorer 读写它，清理单元删除并确认，共性第 40 条）。
     public let pageState: OrderPageStateFile
     private var pendingClear = false
+    let unavailable = PassthroughSubject<OrderUnavailable, Never>()
+    let removals = OrderCacheRemovals()
     /// 按持久化登录世代分区（FU-IOS-0712，跨端教训 7、9–11；R1-01）：true 时缓存按「账号 + 登录世代」分区（目录名是两者合起来的哈希），
     /// 世代未知不读不写；同账号重新登录换新世代，旧登录的缓存读不回。**世代一律由调用方传入执行器构造时固定的那一份**（`OrderOwner.loginEpoch`），
     /// 本存储不读当前会话的世代（旧响应迟到写入只会落进它自己那一代的分区）。false = 只按账号分区的旧口径（执行层单测用）；App 在
@@ -132,7 +135,7 @@ public final class OrderCacheStore: OrderCleanupUnit {
     // MARK: - 列表
 
     public func readList(account: String?, loginEpoch: String?, scope: String) -> CachedOrderList? {
-        guard let dir = accountDir(account, loginEpoch) else { return nil }
+        guard let dir = accountDir(account, loginEpoch), let unavailable = pendingRemovals(in: dir) else { return nil }
         let file = dir.appendingPathComponent(listFile(scope))
         guard let object = read(file) else { return nil }
         guard let data = OrderJSON.listData(object["data"]), let at = JSONPick.int64(object["fetched_at"]) else {
@@ -140,6 +143,7 @@ public final class OrderCacheStore: OrderCleanupUnit {
             return nil
         }
         var page = data
+        page.items.removeAll { unavailable.contains($0.orderId) }
         page.nextCursor = nil
         return CachedOrderList(data: page, fetchedAt: at)
     }
@@ -154,10 +158,11 @@ public final class OrderCacheStore: OrderCleanupUnit {
 
     public func readDetail(account: String?, loginEpoch: String?, orderId: String) -> CachedOrderDetail? {
         guard let dir = accountDir(account, loginEpoch) else { return nil }
+        guard let unavailable = pendingRemovals(in: dir), !unavailable.contains(orderId) else { return nil }
         let entries = details(dir)
         guard let entry = entries.first(where: { ($0["order_id"] as? String) == orderId }),
               let object = entry["detail"] as? [String: Any], let detail = OrderJSON.detail(object),
-              let at = JSONPick.int64(entry["fetched_at"])
+              detail.summary.orderId == orderId, let at = JSONPick.int64(entry["fetched_at"])
         else { return nil }
         return CachedOrderDetail(detail: detail, fetchedAt: at)
     }
@@ -243,6 +248,7 @@ public final class OrderCacheStore: OrderCleanupUnit {
     /// 确认全部删除之后：先清缓存目录之外的待清理状态（确认写入），再清内存状态。恢复记录没删掉时保留待清理并报失败。
     private func finishClear(pageStateErased: Bool) throws {
         guard pageStateErased else { throw OrderCacheError.incomplete("order page state not erased") }
+        guard removals.reset(beside: root) else { throw OrderCacheError.incomplete("order removals not erased") }
         guard flag.clear() else { throw OrderCacheError.incomplete("order cache pending flag not cleared") }
         pendingClear = false
     }
@@ -305,6 +311,7 @@ public final class OrderCacheStore: OrderCleanupUnit {
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             excludeFromBackup(root)
+            guard pendingRemovals(in: dir) != nil else { return nil }
             try Data(key.utf8).write(to: root.appendingPathComponent(Self.ownerFile), options: .atomic)
             return dir
         } catch {
@@ -336,12 +343,15 @@ public final class OrderCacheStore: OrderCleanupUnit {
         return object
     }
 
-    private func write(_ file: URL, _ object: [String: Any]) {
-        guard let data = try? JSONSerialization.data(withJSONObject: object) else { return }
+    @discardableResult
+    private func write(_ file: URL, _ object: [String: Any]) -> Bool {
+        guard let data = try? JSONSerialization.data(withJSONObject: object) else { return false }
         do {
             try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            return true
         } catch {
             OrderLog.warn("orders: cache write failed")
+            return false
         }
     }
 
@@ -361,4 +371,24 @@ public final class OrderCacheStore: OrderCleanupUnit {
 
 public enum OrderCacheError: Error, Equatable {
     case incomplete(String)
+}
+
+extension OrderCacheStore {
+    /// 不经 ownedDir 切换归属，只修改原分区已经持有的详情和两个默认视图首页。
+    func removeUnavailable(_ removed: OrderUnavailable) {
+        guard removed.owner.identityKnown, !removed.orderId.isEmpty else { return }
+        defer { unavailable.send(removed) }
+        guard !isPendingClear, let key = partitionKey(
+            account: removed.owner.account,
+            loginEpoch: removed.owner.loginEpoch
+        )
+        else { return }
+        _ = pendingRemovals(in: root.appendingPathComponent(key, isDirectory: true), adding: removed.orderId)
+    }
+
+    private func pendingRemovals(in dir: URL, adding id: String? = nil) -> OrderCacheRemovals.Pending? {
+        let lists = [OrderQuery.selfScope, OrderQuery.shareScope].map { dir.appendingPathComponent(listFile($0)) }
+        return removals.reconcile(adding: id, detail: dir.appendingPathComponent(Self.detailsFile), lists: lists,
+                                  read: read, write: write)
+    }
 }

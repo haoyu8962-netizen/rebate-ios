@@ -13,7 +13,9 @@ public enum ProductShareKeys {
     public static let confirm = "share.confirm"
     public static let retry = "share.retry"
     public static let generateFailed = "share.generate_failed"
-    public static let authRequired = "share.auth_required"
+    public static let backToProduct = "btn.back_to_product"
+    public static let contact = "trade.contact"
+    public static let copiedForShare = "share.system_share.copied"
     public static let goAuthorize = "share.go_auth"
     public static let estPromo = "share.est_promo"
     public static let estPromoNote = "share.est_promo.note"
@@ -30,14 +32,21 @@ public enum ProductShareKeys {
     public static let copyTitle = "share.copy.title"
     public static let edit = "share.copy.edit"
     public static let edited = "share.copy.edited"
-    public static let editing = "share.copy.editing"
+    public static let editor = "share.copy.editor"
+    public static let resume = "share.copy.resume"
+    public static let resumeAction = "share.copy.resume_action"
+    public static let draft = "share.copy.draft"
+    public static let discard = "share.copy.discard"
+    public static let leave = "share.copy.leave"
+    public static let leaveDetail = "share.copy.leave_detail"
+    public static let stay = "share.copy.stay"
+    public static let discardExit = "share.copy.discard_exit"
+    public static let session = "hub.session"
     public static let done = "share.copy.done"
     public static let includeTitle = "share.copy.include_title"
     public static let editedNote = "share.copy.edited_note"
     public static let lockedNote = "share.copy.locked_note"
-    public static let editingTicksNote = "share.copy.editing_ticks_note"
     public static let copyNote = "share.copy.note"
-    public static let editingBarNote = "share.editing_bar_note"
     public static let required = "share.include.required"
     public static let tpwdCaption = "share.tpwd.caption"
     public static let linkCaption = "share.link.caption"
@@ -52,8 +61,6 @@ public enum ProductShareKeys {
     public static let moveDown = "hub.preview.down"
     public static let previewClose = "share.preview.close"
     public static let previewPosition = "share.preview.position"
-    /// 30101 / 30111 以外、只给【知道了】的明确拒绝：重试也只会得到同样的结论（下架、失效、不支持、停用、未成年、不可转链）。
-    static let finalRefusals: Set<Int> = [30121, 30131, 30141, 30143, 30153, 30413]
     /// 勾选名（契约 share.include.*）。有券时价格段叫「券后价」，无券叫「售价」（BR-PRICE-17）。
     static func include(_ part: ShareCopyPart, hasCoupon: Bool) -> String {
         switch part {
@@ -78,8 +85,11 @@ public final class ProductSharePageConfig: ObservableObject {
     @Published public var toast: CouliToastMessage?
     /// 【知道了】【取消】：离开本页（回到详情）。
     public var onBack: () -> Void = {}
-    /// 30101 / 30111【去授权】：打开授权（App 接授权管理页）；回来后本页【重试】是新请求。
+    /// 只有用户主动点击才打开授权管理。回到本页时由 App 验证是否完成同一次授权。
     public var onAuthorize: (_ code: Int) -> Void = { _ in }
+    public var onReturn: () -> Void = {}
+    public var onContact: () -> Void = {}
+    public var canPresent: () -> Bool = { true }
     /// 写剪贴板（App 的唯一写入口）；写成返回 true。
     public var onCopy: (_ text: String) -> Bool = { _ in false }
 
@@ -91,19 +101,33 @@ public final class ProductSharePageConfig: ObservableObject {
 
     /// 复制一段文字：写成功给「已复制」轻提示（复制是本机结果，不代表已发给好友）。
     func copy(_ text: String) {
-        guard !text.isEmpty, onCopy(text) else { return }
+        guard controller.checkEditorOwner(), controller.canAct, controller.handoff == nil, !text.isEmpty,
+              canPresent(), onCopy(text), controller.checkEditorOwner(), canPresent() else { return }
         toast = CouliToastMessage(texts.text(ProductShareKeys.copied))
+    }
+
+    /// D-06：只有点【分享】才复制已确认文案。写板只走本机统一入口，取消系统面板不重做。
+    func share() {
+        guard controller.checkEditorOwner(), canPresent(), controller.handoff == nil,
+              let recipient = controller.recipient, !recipient.text.isEmpty else { return }
+        let copied = onCopy(recipient.text)
+        guard controller.checkEditorOwner(), canPresent(), controller.recipient == recipient else { return }
+        if copied {
+            toast = CouliToastMessage(texts.text(ProductShareKeys.copiedForShare))
+        }
+        guard canPresent(), controller.recipient == recipient else { return }
+        controller.startHandoff()
     }
 }
 
-/// 分享商品页（ProductShare-v2 / Jd / Edit / Edited / EditOverwriteConfirm / NoImage；APP-13s）：系统导航栏（标题 + 系统返回，可侧滑）→
-/// 可滚内容（预估推广收益提示 → 商品摘要 → 商品图网格 → 分享文案 → 口令 / 链接卡）→ 固定底栏（只复制口令 / 链接、复制文案、主按钮【分享】）。
-/// 生成中按本端整页加载（转圈 + 说明 +【取消】）；生成失败用系统弹窗【知道了】【重试】（ProductShareUnavailable-v2 的按钮）。
+/// 分享商品页。已生成时显示商品、推广收益、文案、素材与预览。草稿保留在当前页面，离开前确认。
+/// 生成中按本端整页加载，失败在本页给对应的恢复操作。
 /// 本切片不画：微信好友 / 朋友圈（未接微信 SDK，按本机没有微信处理）、保存图片 / 保存到手机（相册权限另单）、查看分享订单。
 public struct ProductShareScreen: View {
     private let config: ProductSharePageConfig
     @ObservedObject private var controller: ShareController
-    @State private var failure: ShareController.ShareFailure?
+    @State private var authorizationCode: Int?
+    @State private var approvedCode: Int?
 
     public init(config: ProductSharePageConfig) {
         self.config = config
@@ -123,17 +147,24 @@ public struct ProductShareScreen: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("share.page")
             .task { controller.start() }
-            .onChange(of: controller.phase) { phase in
-                if case let .failed(reason) = phase {
-                    failure = reason
-                }
+            .onChange(of: controller.phase) { _ in
+                authorizationCode = nil
+                approvedCode = nil
             }
-            .alert(
-                Text(verbatim: failure.map { message($0) } ?? ""),
-                isPresented: Binding(get: { failure != nil }, set: { _ in }),
-                presenting: failure
-            ) { reason in
-                failureActions(reason)
+            .sheet(isPresented: Binding(
+                get: { authorizationCode != nil },
+                set: {
+                    if !$0 {
+                        authorizationCode = nil
+                    }
+                }
+            ), onDismiss: continueAuthorization) {
+                if let code = authorizationCode {
+                    ShareAuthorizationExplanation(code: code, platform: controller.request.platform, texts: texts) {
+                        approvedCode = code
+                        authorizationCode = nil
+                    }
+                }
             }
             .alert(
                 Text(verbatim: texts.text(ProductShareKeys.overwriteConfirm)),
@@ -161,16 +192,32 @@ public struct ProductShareScreen: View {
                 ProductSharePreview(config: config, controller: controller)
             }
             .background(
-                SystemShareSheetHost(request: controller.handoff) { [controller] id, outcome in
+                SystemShareSheetHost(request: controller.handoff, canPresent: { [weak config] id in
+                    guard let config, config.canPresent(), config.controller.handoff?.id == id else { return false }
+                    return config.controller.checkEditorOwner()
+                }, onFinish: { [controller] id, outcome in
                     controller.finishHandoff(id, outcome: outcome)
-                }
+                })
             )
+    }
+
+    private func continueAuthorization() {
+        guard let code = approvedCode else { return }
+        approvedCode = nil
+        guard controller.acceptsAuthorization(code), config.canPresent() else { return }
+        config.onAuthorize(code)
     }
 
     @ViewBuilder private var content: some View {
         switch controller.phase {
         case .generating:
             generatingView
+        case .sessionChanged:
+            EmptyState(icon: .alert, title: texts.text(ProductShareKeys.session),
+                       actionTitle: texts.text(ProductShareKeys.gotIt), actionKind: .primary) {
+                config.onBack()
+            }
+            .accessibilityIdentifier("share.sessionChanged")
         case let .failed(reason):
             failedView(reason)
         case .ready:
@@ -190,7 +237,7 @@ public struct ProductShareScreen: View {
                 .foregroundColor(CouliColor.textPrimary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-            CouliButton(texts.text(ProductShareKeys.cancel), kind: .text, action: config.onBack)
+            CouliButton(texts.text(ProductShareKeys.cancel), kind: .text) { config.onBack() }
                 .accessibilityIdentifier("share.generating.cancel")
         }
         .padding(CouliSpacing.s6)
@@ -198,68 +245,56 @@ public struct ProductShareScreen: View {
         .accessibilityIdentifier("share.generating")
     }
 
-    /// 失败后的页面底（弹窗关掉之后仍可重试；授权类另给【去授权】）。
     @ViewBuilder private func failedView(_ reason: ShareController.ShareFailure) -> some View {
-        switch reason {
-        case let .authRequired(code):
-            EmptyState(
-                icon: .alert, title: message(reason), actionTitle: texts.text(ProductShareKeys.goAuthorize),
-                actionKind: .primary
-            ) {
-                config.onAuthorize(code)
-            }
-            .overlay(alignment: .bottom) {
-                CouliButton(texts.text(ProductShareKeys.retry), kind: .text) { controller.retry() }
-                    .accessibilityIdentifier("share.retry")
-                    .padding(.bottom, CouliSpacing.s6)
-            }
-            .accessibilityIdentifier("share.error")
-        case let .refused(code, _) where ProductShareKeys.finalRefusals.contains(code):
-            EmptyState(icon: .alert, title: message(reason))
-                .accessibilityIdentifier("share.error")
-        default:
+        if reason.canRetry {
             ErrorState(title: message(reason), retryTitle: texts.text(ProductShareKeys.retry)) {
                 controller.retry()
             }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("share.error")
+        } else {
+            ScrollView {
+                VStack(spacing: CouliSpacing.s3) {
+                    EmptyState(icon: .alert, title: message(reason))
+                    switch reason {
+                    case let .authRequired(code):
+                        CouliButton(texts.text(ProductShareKeys.goAuthorize), fillsWidth: true) {
+                            guard controller.acceptsAuthorization(code) else { return }
+                            authorizationCode = code
+                        }
+                        .accessibilityIdentifier("share.authorize")
+                        backButton
+                    case .refused(30153, _):
+                        CouliButton(texts.text(ProductShareKeys.contact), fillsWidth: true, action: config.onContact)
+                            .accessibilityIdentifier("share.contact")
+                        backButton
+                    default:
+                        CouliButton(texts.text(ProductShareKeys.gotIt)) { config.onBack() }
+                            .accessibilityIdentifier("share.acknowledge")
+                    }
+                }
+                .padding(CouliSpacing.s4)
+                .frame(maxWidth: ProductLayout.maxContentWidth)
+                .frame(maxWidth: .infinity)
+            }
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("share.error")
         }
     }
 
-    @ViewBuilder private func failureActions(_ reason: ShareController.ShareFailure) -> some View {
-        Button(role: .cancel) {
-            failure = nil
-            config.onBack()
-        } label: {
-            Text(verbatim: texts.text(ProductShareKeys.gotIt))
-        }
-        switch reason {
-        case let .authRequired(code):
-            Button {
-                failure = nil
-                config.onAuthorize(code)
-            } label: {
-                Text(verbatim: texts.text(ProductShareKeys.goAuthorize))
-            }
-        case let .refused(code, _) where ProductShareKeys.finalRefusals.contains(code):
-            EmptyView()
-        default:
-            Button {
-                failure = nil
-                controller.retry()
-            } label: {
-                Text(verbatim: texts.text(ProductShareKeys.retry))
-            }
-        }
+    private var backButton: some View {
+        CouliButton(texts.text(ProductShareKeys.backToProduct), kind: .text) { config.onBack() }
+            .accessibilityIdentifier("share.backToProduct")
     }
 
-    /// 失败文案：明确拒绝用契约错误文案（error.<code>）；授权类用分享自己的说法；其余（含结果未明）用「分享链接生成失败，请稍后重试」。
     private func message(_ reason: ShareController.ShareFailure) -> String {
         let platformName = texts.text("platform.tag." + controller.request.platform)
         switch reason {
-        case .authRequired:
-            return texts.format(ProductShareKeys.authRequired, ["platform_name": platformName])
-        case let .refused(code, _):
-            let text = texts.text("error.\(code)")
+        case let .authRequired(code):
+            return texts.text("error.\(code)")
+        case let .refused(code, reason):
+            let unavailable = (code == 30101 || code == 30102) && reason == "auth_unavailable"
+            let text = texts.text("error.\(code)" + (unavailable ? ".auth_unavailable" : ""))
             return text.isEmpty ? texts.text(ProductShareKeys.generateFailed) : text
         case let .unavailable(code, reason):
             if code == 50301, let reason, reason == "not_launched" || reason == "maintenance" {

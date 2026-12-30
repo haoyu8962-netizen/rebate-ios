@@ -173,6 +173,7 @@ struct CouliApp: App {
         // APP-13a-2：换号子页的钱包二次验证依赖与绑手机端口
         me.connect(wallet: wallet)
         web.meReadGate = me.gates.read
+        web.customerService = me.cs
         shop.orders.customerService = open
         shop.search.trade?.customerService = open
         if let tips = shop.search.trade?.tips {

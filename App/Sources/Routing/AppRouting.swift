@@ -33,6 +33,7 @@ final class AppRouting {
     var realnameSource: (@MainActor () -> Bool)?
     /// 会话状态变化（登录、登出、会话被清）后通知（AppLogin 刷新设置页等）。
     var onSessionStateChanged: (@MainActor () -> Void)?
+    @Published private(set) var sessionRevision: UInt64 = 0
     /// 每次启动协调之前（APP-05b 共性第 8 条）：AppLogin 在会话有效、手机号状态未知且有手机号级待办时先查一次当前会话的 getMe。
     var beforeLaunchCoordination: (@MainActor () -> Void)?
     /// Tab 外壳（或基本模式页）已经显示。
@@ -391,6 +392,7 @@ extension AppRouting {
     func sessionStateChanged(resumePending: Bool) {
         syncForceUpdate()
         onSessionStateChanged?()
+        sessionRevision &+= 1
         if resumePending {
             launchConditionsChanged()
         }

@@ -165,9 +165,8 @@ struct PrivacyCenterBody: View {
     }
 
     private func documents(_ actions: PrivacyCenterActions) -> some View {
-        // H03：收集清单 → Agreement {type: privacy}，共享清单 → {type: sdk_list}
         let rows = [
-            DocumentRow(key: "privacy_center.collect_list", type: "privacy", id: "privacy.list.collect"),
+            DocumentRow(key: "privacy_center.collect_list", type: "collect_list", id: "privacy.list.collect"),
             DocumentRow(key: "privacy_center.share_list", type: "sdk_list", id: "privacy.list.share"),
             DocumentRow(key: "privacy_center.privacy_policy", type: "privacy", id: "privacy.policy"),
             DocumentRow(key: "privacy_center.agreement", type: "agreement", id: "privacy.agreement"),

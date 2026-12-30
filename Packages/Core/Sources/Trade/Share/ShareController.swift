@@ -9,49 +9,6 @@ import Foundation
 /// - 选图、文案勾选与编辑、大图预览、系统分享都只改本地状态，复用这一次生成的物料（同一个 link），不再发请求。
 @MainActor
 public final class ShareController: ObservableObject {
-    public enum Phase: Equatable, Sendable {
-        case generating
-        case failed(ShareFailure)
-        case ready
-    }
-
-    /// 生成失败的分类（页面据此选文案与按钮）。
-    public enum ShareFailure: Equatable, Sendable {
-        /// 30101 / 30111：先完成平台授权；之后的重试用新键。
-        case authRequired(code: Int)
-        /// 服务端明确拒绝（3xxxx 等；同键会被原样重放，重试换新键）。
-        case refused(code: Int, reason: String?)
-        /// 暂时失败或结果未明（5xxxx、42901、传输失败、本地拒绝、回包解析不了）：本页重试沿用原键。
-        case unavailable(code: Int?, reason: String?)
-    }
-
-    /// 本页的请求参数（路由参数 + 详情交来的 item_ref；整页固定，同键同体）。
-    public struct Request: Equatable, Sendable {
-        public let platform: String
-        public let productKey: String
-        public let itemRef: String?
-        public let sourceLinkId: String?
-
-        public init(platform: String, productKey: String, itemRef: String? = nil, sourceLinkId: String? = nil) {
-            self.platform = platform
-            self.productKey = productKey
-            self.itemRef = itemRef
-            self.sourceLinkId = sourceLinkId
-        }
-
-        /// 请求体（键排序的稳定字节；同一个键重试发同一份）。
-        var body: String {
-            var fields: TradeObject = ["platform": platform, "product_key": productKey]
-            if let itemRef, !itemRef.isEmpty {
-                fields["item_ref"] = itemRef
-            }
-            if let sourceLinkId, !sourceLinkId.isEmpty {
-                fields["source_link_id"] = sourceLinkId
-            }
-            return TJSON.encode(fields)
-        }
-    }
-
     static let group = "share"
 
     @Published public private(set) var phase: Phase = .generating
@@ -60,8 +17,8 @@ public final class ShareController: ObservableObject {
     @Published public private(set) var copy: ShareCopyDraft?
     /// 正在编辑文案（编辑期间勾选、复制、分享都不可用）。
     @Published public private(set) var editing = false
-    /// 编辑框里的文字（只在编辑期间有意义；【完成】才写入文案）。
-    @Published public var editBuffer = ""
+    /// nil 表示未改动。空串也是有效草稿，不能用空串表示放弃。
+    @Published private var draftHead: String?
     /// 编辑后改勾选、等确认的那一段（ProductShareEditOverwriteConfirm-v2）。
     @Published public private(set) var pendingOverwrite: ShareCopyPart?
     /// 大图预览打开时的当前格（nil = 没打开）。
@@ -79,11 +36,11 @@ public final class ShareController: ObservableObject {
     private let calls: TradeCalls
     private let keyGenerator: () -> String
     private let ownershipNow: @MainActor () -> RequestOwnership?
-    private let fallbackBasis: (Bool) -> String
+    let fallbackBasis: (Bool) -> String
     private let files: ShareHandoffFiles
-    /// 这个键发出时固定的请求归属（换键时重新固定）。
-    private var ownership: RequestOwnership?
-    /// 下一次重试要换新键（上次是服务端会重放的明确拒绝，或归属已变）。
+    /// 页面接收商品、来源链接的同一刻固定归属。重新授权后的新键也沿用它。
+    private let ownership: RequestOwnership?
+    /// 上次是会按原键重放的明确拒绝，下一次允许生成时要换键。
     private var renewKey = false
     public var onMinor: @MainActor () -> Void = {}
     private var attempt = 0
@@ -103,6 +60,7 @@ public final class ShareController: ObservableObject {
         images: ShareImageStore,
         keyGenerator: @escaping () -> String = { UUID().uuidString.lowercased() },
         ownershipNow: @escaping @MainActor () -> RequestOwnership? = { nil },
+        sourceOwner: RequestOwnership? = nil,
         fallbackBasis: @escaping (Bool) -> String = { _ in "" },
         files: ShareHandoffFiles = .cachesDefault()
     ) {
@@ -111,9 +69,12 @@ public final class ShareController: ObservableObject {
         self.images = images
         self.keyGenerator = keyGenerator
         self.ownershipNow = ownershipNow
+        ownership = sourceOwner ?? ownershipNow()
         self.fallbackBasis = fallbackBasis
         self.files = files
         idempotencyKey = keyGenerator()
+        images.isCurrent = { [weak self] in self?.ownerMatches == true }
+        images.validateOwner = { [weak self] in self?.checkPageOwner() == true }
         images.onLoaded = { [weak self] index in
             self?.imageLoaded(index)
         }
@@ -123,25 +84,52 @@ public final class ShareController: ObservableObject {
 
     /// 进页生成（只在第一次调用时发；重复调用合并）。
     public func start() {
-        guard !started, !left else { return }
+        guard checkPageOwner(), !started else { return }
         started = true
         send()
     }
 
     /// 失败后的【重试】（生成中不可重复发）。
     public func retry() {
-        guard !left, case .failed = phase else { return }
-        if renewKey {
-            idempotencyKey = keyGenerator()
-            ownership = nil
-            renewKey = false
-        }
+        guard checkPageOwner(), case let .failed(reason) = phase, reason.canRetry else { return }
         send()
+    }
+
+    /// 页面只接受同一次授权失败对应的操作。原页面被覆盖、换号或已开始生成后，旧回调不能重放。
+    public func acceptsAuthorization(_ code: Int) -> Bool {
+        checkPageOwner() && phase == .failed(.authRequired(code: code))
+    }
+
+    /// App 已核实授权来自本页的主动操作和同一授权管理页的刷新，仍须核实平台与本次归属。
+    public func resumeAfterAuthorization(_ code: Int, confirmed row: AuthManageRow) {
+        guard acceptsAuthorization(code), row.platform == request.platform, row.authorized, !row.blocked else { return }
+        send()
+    }
+
+    /// 明确拒绝会取代旧的授权引导。冲突由原页解释原因，允许用户更换平台账号。
+    public func authorizationRefused(_ code: Int, refusal: AuthorizationRefusal) {
+        guard acceptsAuthorization(code) else { return }
+        switch refusal {
+        case .blocked:
+            fail(.refused(code: 30153, reason: nil), renew: true)
+        case let .unavailable(reasonCode):
+            fail(.refused(code: reasonCode, reason: TradeConstants.authUnavailable), renew: true)
+        case .conflict:
+            break
+        }
     }
 
     /// 页面出栈：作废在途请求与图片加载，删掉本页写过的临时文件；之后的回包一律丢弃。
     public func leave() {
+        guard !left else { return }
         left = true
+        cancelEdit()
+        pendingOverwrite = nil
+        previewIndex = nil
+        handoff = nil
+        selection = ShareSelection(count: 0)
+        copy = nil
+        materials = nil
         calls.cancel()
         images.cancel()
         if let lastBatch {
@@ -151,30 +139,25 @@ public final class ShareController: ObservableObject {
     }
 
     private func send() {
+        if renewKey {
+            idempotencyKey = keyGenerator()
+            renewKey = false
+        }
         attempt += 1
         let mine = attempt
         phase = .generating
-        if ownership == nil {
-            ownership = ownershipNow()
-        }
-        let fixed = ownership
         let call = ApiCall(
             operationId: ShareOperations.createShare, body: request.body, idempotencyKey: idempotencyKey
         )
         Task { @MainActor [weak self] in
-            guard let self else { return }
-            let result = await calls.send(call, group: Self.group, expected: fixed)
-            guard !left, mine == attempt else { return }
-            settle(result, fixed: fixed)
+            guard let self, mine == attempt, checkPageOwner() else { return }
+            let result = await calls.send(call, group: Self.group, expected: ownership)
+            guard mine == attempt, checkPageOwner() else { return }
+            settle(result)
         }
     }
 
-    private func settle(_ result: ApiResult, fixed: RequestOwnership?) {
-        if let fixed, ownershipNow() != fixed {
-            // 回包到达时已换号 / 换会话：丢弃，重试按新归属、新键
-            fail(.unavailable(code: nil, reason: LocalRejectReason.sessionChanged), renew: true)
-            return
-        }
+    private func settle(_ result: ApiResult) {
         switch result {
         case let .success(data, _, _):
             guard let parsed = ShareMaterials.parse(data) else {
@@ -185,12 +168,16 @@ public final class ShareController: ObservableObject {
         case let .failure(code, _, data, _, _, _):
             failServer(code, data: data)
         case let .localReject(reason):
-            let changed = reason == LocalRejectReason.accountMismatch || reason == LocalRejectReason.sessionChanged
-            fail(.unavailable(code: nil, reason: reason), renew: changed)
+            if [LocalRejectReason.accountMismatch, LocalRejectReason.sessionChanged, LocalRejectReason.sessionCleared]
+                .contains(reason) {
+                invalidateOwner()
+            } else {
+                fail(.unavailable(code: nil, reason: reason), renew: false)
+            }
         case let .transportFailure(kind, _, _, _):
             fail(.unavailable(code: nil, reason: kind), renew: false)
         case .sessionCleared:
-            fail(.unavailable(code: nil, reason: LocalRejectReason.sessionCleared), renew: true)
+            invalidateOwner()
         case .abandoned, .sessionNotSaved:
             fail(.unavailable(code: nil, reason: nil), renew: true)
         }
@@ -201,7 +188,7 @@ public final class ShareController: ObservableObject {
         if code == 30413 {
             onMinor()
         }
-        if code == ShareOperations.taobaoAuth || code == ShareOperations.pddAuth {
+        if ShareOperations.requiresAuthorization(code, platform: request.platform), reason != "auth_unavailable" {
             fail(.authRequired(code: code), renew: true)
         } else if (30000..<40000).contains(code) {
             fail(.refused(code: code, reason: reason), renew: true)
@@ -212,7 +199,7 @@ public final class ShareController: ObservableObject {
 
     /// 推荐默认：第 1 格加载成功、用户还没动过选图时默认选中它（ProductShare-v2 默认有选中的图）。
     private func imageLoaded(_ index: Int) {
-        guard index == 0, !selectionTouched, selection.isEmpty, phase == .ready else { return }
+        guard checkEditorOwner(), index == 0, !selectionTouched, selection.isEmpty else { return }
         selection.toggle(0)
     }
 
@@ -228,8 +215,7 @@ public final class ShareController: ObservableObject {
         selection = ShareSelection(count: parsed.materials.count)
         selectionTouched = false
         copy = ShareCopyDraft(materials: parsed)
-        editing = false
-        editBuffer = ""
+        cancelEdit()
         pendingOverwrite = nil
         phase = .ready
         images.load(parsed.materials)
@@ -241,14 +227,14 @@ public final class ShareController: ObservableObject {
 public extension ShareController {
     /// 勾选 / 取消一格（网格与预览共用）。还没加载成功的图不能选（交给系统的必须是本页显示的那份字节）。
     func toggleImage(_ index: Int) {
-        guard phase == .ready, selection.contains(index) || images.isLoaded(index) else { return }
+        guard checkEditorOwner(), selection.contains(index) || images.isLoaded(index) else { return }
         selectionTouched = true
         selection.toggle(index)
     }
 
     /// 【全选】：按网格顺序补上还没选、已加载成功的。
     func selectAll() {
-        guard phase == .ready else { return }
+        guard checkEditorOwner() else { return }
         selectionTouched = true
         selection.selectAll(selectable: images.isLoaded)
     }
@@ -262,9 +248,9 @@ public extension ShareController {
 
     /// 勾选 / 取消一段。编辑过时先等确认（`pendingOverwrite`），确认才丢掉编辑并改勾选。
     func requestToggle(_ part: ShareCopyPart) {
-        guard phase == .ready, !editing, let materials, let copy, !part.isFixed, materials.parts[part] != nil
+        guard checkEditorOwner(), !editing, let materials, let copy, !part.isFixed, materials.parts[part] != nil
         else { return }
-        if copy.isEdited {
+        if copy.isEdited || hasDraft {
             pendingOverwrite = part
         } else {
             self.copy?.toggle(part, in: materials)
@@ -273,8 +259,9 @@ public extension ShareController {
 
     /// 确认覆盖：按勾选重新生成文案（编辑不保留）。
     func confirmOverwrite() {
-        guard let part = pendingOverwrite, let materials else { return }
+        guard checkEditorOwner(), let part = pendingOverwrite, let materials else { return }
         pendingOverwrite = nil
+        cancelEdit()
         copy?.dropEdit()
         copy?.toggle(part, in: materials)
     }
@@ -284,58 +271,80 @@ public extension ShareController {
         pendingOverwrite = nil
     }
 
+    /// 换号或重新登录后立即撤下旧预览，之前的编辑回调也不能再写入。
+    @discardableResult
+    func checkEditorOwner() -> Bool {
+        checkPageOwner() && phase == .ready
+    }
+
+    var ownerMatches: Bool {
+        !left && ownershipNow() == ownership
+    }
+
+    private func checkPageOwner() -> Bool {
+        guard !left else { return false }
+        guard ownerMatches else {
+            invalidateOwner()
+            return false
+        }
+        return true
+    }
+
+    private func invalidateOwner() {
+        leave()
+        phase = .sessionChanged
+    }
+
+    var hasDraft: Bool {
+        draftHead != nil && ownerMatches
+    }
+
+    var editBuffer: String {
+        get {
+            guard editing, ownerMatches, let materials, let copy else { return "" }
+            return draftHead ?? copy.head(materials)
+        }
+        set {
+            guard editing, checkEditorOwner(), let materials, let copy else { return }
+            draftHead = newValue == copy.head(materials) ? nil : newValue
+        }
+    }
+
     func beginEdit() {
-        guard phase == .ready, !editing, let materials, let copy else { return }
-        editBuffer = copy.head(materials)
+        guard checkEditorOwner(), !editing, handoff == nil, pendingOverwrite == nil, previewIndex == nil else { return }
         editing = true
     }
 
-    func finishEdit() {
-        guard editing, let materials else { return }
-        copy?.commitEdit(editBuffer, in: materials)
+    /// 收起编辑窗口只保留相对上次完成的修改，不改对外文案。
+    func pauseEdit() {
+        guard editing, checkEditorOwner() else { return }
         editing = false
-        editBuffer = ""
+    }
+
+    func finishEdit() {
+        guard editing, checkEditorOwner(), let materials else { return }
+        if let draftHead {
+            copy?.commitEdit(draftHead, in: materials)
+        }
+        cancelEdit()
     }
 
     func cancelEdit() {
-        guard editing else { return }
         editing = false
-        editBuffer = ""
-    }
-
-    /// 当前完整文案（复制文案、系统分享用；编辑期间是编辑前的那份）。
-    var text: String {
-        guard let materials, let copy else { return "" }
-        return copy.text(materials, fallbackBasis: fallbackBasis(materials.hasCoupon))
-    }
-
-    /// 末尾固定的几行（编辑时显示在锁定区）。
-    var tailLines: [String] {
-        guard let materials, let copy else { return [] }
-        return copy.tailLines(materials, fallbackBasis: fallbackBasis(materials.hasCoupon))
-    }
-
-    /// 【只复制淘口令 / 只复制链接】与口令卡【复制】的内容：淘宝口令，没有口令时是分享短链。
-    var code: String {
-        materials.map { $0.tpwd ?? $0.shareUrl } ?? ""
-    }
-
-    /// 复制、分享可用（已生成、不在编辑）。
-    var canAct: Bool {
-        !left && phase == .ready && !editing && (ownership == nil || ownershipNow() == ownership)
+        draftHead = nil
     }
 
     // MARK: - 大图预览（F4）
 
     /// 点格子打开预览（只改本地状态，不发请求）。
     func openPreview(_ index: Int) {
-        guard phase == .ready, index >= 0, index < selection.count else { return }
+        guard checkEditorOwner(), !editing, index >= 0, index < selection.count else { return }
         previewIndex = index
     }
 
     /// 预览里左右滑到另一格。
     func showPreview(_ index: Int) {
-        guard previewIndex != nil, index >= 0, index < selection.count else { return }
+        guard checkEditorOwner(), previewIndex != nil, index >= 0, index < selection.count else { return }
         previewIndex = index
     }
 
@@ -343,13 +352,8 @@ public extension ShareController {
         previewIndex = nil
     }
 
-    var recipient: RecipientContent? {
-        guard canAct, materials != nil else { return nil }
-        return RecipientContent(text: text, selection: selection)
-    }
-
     func moveImage(_ index: Int, by offset: Int) {
-        guard canAct, handoff == nil else { return }
+        guard checkEditorOwner(), !editing, handoff == nil else { return }
         selection.move(index, by: offset)
     }
 
@@ -359,7 +363,7 @@ public extension ShareController {
     /// 返回 false = 这次没有交接（不可用、面板已开、写文件失败）。
     @discardableResult
     func startHandoff() -> Bool {
-        guard handoff == nil, let recipient else { return false }
+        guard checkEditorOwner(), handoff == nil, let recipient else { return false }
         let data = recipient.order.compactMap { images.data($0) }
         guard data.count == recipient.order.count else { return false }
         handoffSeq += 1
@@ -381,7 +385,7 @@ public extension ShareController {
 
     /// 系统面板关掉（完成或取消）：只清掉这次交接；选图、文案、预览一概不变，不提示。
     func finishHandoff(_ id: Int, outcome: ShareHandoffOutcome) {
-        guard handoff?.id == id else { return }
+        guard checkEditorOwner(), handoff?.id == id else { return }
         handoff = nil
         lastHandoffOutcome = outcome
     }

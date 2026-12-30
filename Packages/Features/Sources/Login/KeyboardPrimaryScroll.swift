@@ -3,19 +3,27 @@ import SwiftUI
 import UIKit
 
 /// 键盘弹起时主按钮与正在输入的框整块可见（FU-LOGIN-KEYBOARD-AVOID-ios，D10-2458；视觉验收 §2.4）。登录页：主按钮钉底，
-/// 输入框按需滚到底栏上沿以上；绑手机页：【获取验证码】按需滚到钉底提交栏上沿以上。位置一律用全局坐标实测，
+/// 输入框按需滚到底栏上沿以上；绑手机页：手机号与验证码分别避让底栏和浮动工具栏。位置一律用全局坐标实测，
 /// 「挡住的上沿」取钉底栏实测上沿与可视区底边中较高者（r4：可视区底边与栏上沿实测差约 8pt，不能只靠可视区）。
 enum KeyboardPrimary {
     /// 余量：钉底栏按钮下沿到键盘顶、按需滚动时目标下沿到栏上沿都至少留 16pt（≥ 12，给取整留余地；review-r1 S3）。
     static let margin: CGFloat = CouliSpacing.s4
+
+    /// iOS 26 的键盘完成按钮悬浮在键盘上沿，安全区不包含整个浮动按钮。
+    static var toolbarClearance: CGFloat {
+        if #available(iOS 26, *) {
+            return CouliHitTarget.minimum + CouliSpacing.s1 - margin
+        }
+        return 0
+    }
 }
 
 extension View {
     /// 钉底栏外观（留白、限宽、底色照绑手机页 bottomBar；底部留白 16pt），并上报栏的实测上沿。
-    func keyboardPinnedBar() -> some View {
-        padding(.horizontal, CouliSpacing.s4)
+    func keyboardPinnedBar(inset: CGFloat = CouliSpacing.s4, toolbarClearance: CGFloat = 0) -> some View {
+        padding(.horizontal, inset)
             .padding(.top, CouliSpacing.s3)
-            .padding(.bottom, KeyboardPrimary.margin)
+            .padding(.bottom, KeyboardPrimary.margin + toolbarClearance)
             .frame(maxWidth: LoginView.maxContentWidth)
             .frame(maxWidth: .infinity)
             .keyboardBarTop()
@@ -65,9 +73,10 @@ extension View {
     /// 按需滚动（挂在 ScrollView 上）：`active` 且键盘弹起时，目标已整块在可视区内、下沿离「栏上沿 `barTop` 与可视区底边
     /// 较高者」≥ 16pt 就不滚；否则滚到锚点。键盘收起时，若弹起前内容在顶部而现在不在（本修饰器或系统滚过），滚回顶部。
     func keyboardPrimaryScroll(
-        _ proxy: ScrollViewProxy, target: String, top: String, active: Bool, barTop: CGFloat?
+        _ proxy: ScrollViewProxy, target: String, top: String, active: Bool, barTop: CGFloat?, clearance: CGFloat = 0
     ) -> some View {
-        modifier(KeyboardPrimaryScroll(proxy: proxy, target: target, top: top, active: active, barTop: barTop))
+        modifier(KeyboardPrimaryScroll(proxy: proxy, target: target, top: top, active: active,
+                                       barTop: barTop, clearance: clearance))
     }
 }
 
@@ -111,6 +120,7 @@ private struct KeyboardPrimaryScroll: ViewModifier {
     let top: String
     let active: Bool
     let barTop: CGFloat?
+    let clearance: CGFloat
     @State private var keyboardUp = false
     @State private var band: VisibleBand?
     @State private var primary: CGRect?
@@ -139,6 +149,7 @@ private struct KeyboardPrimaryScroll: ViewModifier {
             .onChange(of: band) { _ in bringIntoView() }
             .onChange(of: barTop) { _ in bringIntoView() }
             .onChange(of: active) { _ in bringIntoView() }
+            .onChange(of: target) { _ in bringIntoView() }
             .onChange(of: keyboardUp) { _ in bringIntoView() }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
                 if topBeforeKeyboard == nil, let band, let contentTop {
@@ -157,7 +168,7 @@ private struct KeyboardPrimaryScroll: ViewModifier {
 
     private func bringIntoView() {
         guard active, keyboardUp, let band, let primary else { return }
-        let bottom = min(band.bottom, barTop ?? band.bottom)
+        let bottom = min(band.bottom, barTop ?? band.bottom) - clearance
         let fits = primary.minY >= band.top && primary.maxY <= bottom - KeyboardPrimary.margin
         guard !fits else { return }
         withAnimation { proxy.scrollTo(target, anchor: .bottom) }

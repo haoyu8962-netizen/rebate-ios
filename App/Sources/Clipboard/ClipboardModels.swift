@@ -26,6 +26,7 @@ struct ClipboardResult {
     let id: Int64
     let origin: String
     let kind: Kind
+    var correction: LookupCorrection?
 }
 
 /// 一次 parse 的上传片段（本地抽出的最小候选，不是剪贴板原文）与「」标题：只随网络失败结果留在内存，供【重试】。

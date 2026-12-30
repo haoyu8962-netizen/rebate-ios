@@ -15,9 +15,9 @@ extension WithdrawScreen {
     }
 
     /// 时效条（INFO：浅底 + 信息图标）、「提交后不能自行撤销」（设计稿 Withdraw）。【提现规则】在底部【提交】下方。
-    /// 不能提现时隐藏（W47 / G-W14）：只看 can_withdraw，不看 submitEnabled（空金额时照常显示）；待确认卡、引导框不受影响。
+    /// 本轮收款账号可用且规则允许才展示。待确认卡、引导框不受影响。
     @ViewBuilder func infoCard(_ snapshot: WithdrawSnapshot, _ display: WithdrawRulesDisplay) -> some View {
-        if snapshot.rules?.canWithdraw != false {
+        if snapshot.rules?.canWithdraw != false, snapshot.payout?.bound == true {
             VStack(alignment: .leading, spacing: CouliSpacing.s3) {
                 HStack(alignment: .top, spacing: CouliSpacing.s2) {
                     CouliIconView(.info, size: CouliComponentMetric.iconMedium, relativeTo: .footnote)
@@ -46,7 +46,8 @@ extension WithdrawScreen {
 
     /// 底部【提交】：排在页面内容之后（待确认卡的警告先读）；提交中 loading 不可用；随键盘上移。
     func submitBar(_ snapshot: WithdrawSnapshot, _ flowState: FlowState, _ actions: WithdrawActions) -> some View {
-        let display = snapshot.display(slaDefault: texts)
+        // 未取得本轮收款账号时，金额合法也不能让用户提交新申请。原申请的确认和放弃另走待确认卡。
+        let display = snapshot.payout?.bound == true ? snapshot.display(slaDefault: texts) : nil
         let enabled = (display?.submitEnabled ?? false) && flowState.canSubmit && !snapshot.serverBlocked
             && !snapshot.successPending && !gate.blocked
         let submitting = flowState.phase == .submitting && !flowState.awaitingIdentity

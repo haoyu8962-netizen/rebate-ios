@@ -7,6 +7,7 @@ extension LoginViewModel {
 
     /// 【获取验证码】/【重新获取】。
     public func requestCode() {
+        guard config.isCurrent(), !sending, !submitting, oauthProvider == nil else { return }
         let phone = PhoneNumber.normalize(phoneText)
         guard let normalized = phone.normalized else {
             phoneError = text("error.20001.phone_invalid")
@@ -17,15 +18,11 @@ extension LoginViewModel {
         if step == .phone, service.hasReceivedCode(phoneText), remaining > 0 || sendRateLimited {
             // 共性 5：这个号码成功发码的倒计时还没到（例如从验证码页返回、号码没改）：不再发码，回验证码步继续输入已收到的码。
             // 共性 12：发码处于限流期，但这个号码在有效期内收到过码：照样进验证码步，只是不能再发码。
-            enterCodeStep(normalized)
+            withAgreement(.signIn) { [weak self] in self?.enterCodeStep(normalized) }
             return
         }
-        guard !sendRateLimited else { return }
-        if remaining > 0 {
-            // 这个号码的发码闸门还没过（如另一次进入登录页时 42901）：不发出，LoginService 直接给出闸门结果，不必先同意协议。
-            sendCode()
-            return
-        }
+        // 旧码已失效时，剩余的发码冷却时间不能被当成仍有可用验证码。
+        guard !sendRateLimited, remaining == 0 else { return }
         withAgreement { [weak self] in
             self?.sendCode()
         }
@@ -34,19 +31,30 @@ extension LoginViewModel {
     /// 进验证码步。倒计时读 LoginService 里这个号码的截止时间（共性 21），这里只启动计时。
     func enterCodeStep(_ normalized: String) {
         sentTo = PhoneNumber.masked(normalized)
+        sendError = ""
         codeText = ""
         codeError = ""
+        codeUnavailable = false
         step = .code
         startTicking()
     }
 
     func sendCode() {
-        guard !sending else { return }
+        guard config.isCurrent(), !sending else { return }
+        sendError = ""
         sending = true
+        let requested = phoneText
+        let revision = smsFormRevision
         Task { @MainActor [weak self] in
-            guard let self else { return }
-            let outcome = await service.sendCode(phoneText)
-            sending = false
+            guard let self, smsFormRevision == revision else { return }
+            defer {
+                if smsFormRevision == revision {
+                    sending = false
+                }
+            }
+            guard config.isCurrent(), phoneText == requested else { return }
+            let outcome = await service.sendCode(requested)
+            guard config.isCurrent(), smsFormRevision == revision, phoneText == requested else { return }
             handleSend(outcome)
         }
     }
@@ -54,41 +62,54 @@ extension LoginViewModel {
     func handleSend(_ outcome: SendCodeOutcome) {
         switch outcome.stateRaw {
         case SmsCountdown.stateSent, SendCodeOutcome.countdownActive:
+            guard outcome.hasReceivedCode else { return }
             if step == .code {
                 codeError = ""
+                codeText = ""
+                codeUnavailable = false
                 startTicking()
             } else {
                 enterCodeStep(outcome.phone ?? "")
             }
         case SmsCountdown.stateRateLimited:
-            // 共性 11：只禁用发码入口；登录按钮照常（仍有效的验证码可以提交）。禁用截止已由 LoginService 按号码记下（共性 21）。
-            startTicking()
-            if step == .phone, outcome.hasReceivedCode, let phone = outcome.phone {
-                enterCodeStep(phone)
-            }
-            if step == .phone {
-                // D10-2773：留在手机号步时不弹轻提示，改由框下常驻说明（login.rateLimitNotice）承担；只在真正收到 42901 的
-                // 这一下播报一次常驻说明文字（关页重进、换回仍在限流的号码时不播），不移焦。
-                if sendRateLimited {
-                    announce(text(LoginKeys.rateLimited))
-                }
-            } else {
-                // 验证码步（含有效期内收到过码、从手机号步直接进来的）照旧轻提示。
-                showToast(outcome.textKey, outcome.trace6)
-            }
+            handleSendRateLimit(outcome)
         case LoginOutcome.stale, LoginOutcome.busy:
             break
+        case "risk_blocked":
+            dialog = .sendBlocked(outcome.textKey ?? "error.44001")
         default:
             showToastOrFieldError(outcome)
-            // 共性 16：结果不确定（50401）时号码已记为「可能收到」，照样进验证码步，用户可输入实际收到的码。
-            if step == .phone, outcome.hasReceivedCode, let phone = outcome.phone {
+            if outcome.providerTimedOut, let phone = outcome.phone {
                 enterCodeStep(phone)
             }
         }
     }
 
+    private func handleSendRateLimit(_ outcome: SendCodeOutcome) {
+        // 共性 11：只禁用发码入口；登录按钮照常（仍有效的验证码可以提交）。禁用截止已由 LoginService 按号码记下（共性 21）。
+        startTicking()
+        if step == .phone, outcome.hasReceivedCode, let phone = outcome.phone {
+            enterCodeStep(phone)
+        }
+        if step == .phone {
+            // D10-2773：留在手机号步时不弹轻提示，改由框下常驻说明（login.rateLimitNotice）承担；只在真正收到 42901 的
+            // 这一下播报一次常驻说明文字（关页重进、换回仍在限流的号码时不播），不移焦。
+            if sendRateLimited {
+                announce(text(LoginKeys.rateLimited))
+            }
+        } else {
+            // 验证码步（含有效期内收到过码、从手机号步直接进来的）照旧轻提示。
+            showToast(outcome.textKey, outcome.trace6)
+        }
+    }
+
     private func showToastOrFieldError(_ outcome: SendCodeOutcome) {
         guard outcome.field == "phone" else {
+            if outcome.stateRaw == "network_error" {
+                sendError = text("login.network_retry")
+            } else if outcome.stateRaw == "service_error" {
+                sendError = format(outcome.textKey ?? LoginKeys.generic, "trace6", outcome.trace6)
+            }
             showToast(outcome.textKey, outcome.trace6)
             return
         }
@@ -104,15 +125,16 @@ extension LoginViewModel {
     }
 
     public func continueCode() {
+        guard config.isCurrent(), !sending, !submitting, oauthProvider == nil else { return }
         guard let normalized = PhoneNumber.normalize(phoneText).normalized, canContinueCode else { return }
-        enterCodeStep(normalized)
+        withAgreement(.signIn) { [weak self] in self?.enterCodeStep(normalized) }
     }
 
     // MARK: - 登录
 
     public func submit() {
-        guard canSubmit else { return }
-        withAgreement { [weak self] in
+        guard config.isCurrent(), canSubmit, !codeUnavailable, !sending else { return }
+        withAgreement(.signIn) { [weak self] in
             self?.login()
         }
     }
@@ -120,12 +142,18 @@ extension LoginViewModel {
     func login() {
         submitting = true
         let restricted = config.restricted
+        let revision = smsFormRevision
         Task { @MainActor [weak self] in
-            guard let self else { return }
+            guard let self, smsFormRevision == revision else { return }
+            guard config.isCurrent(), step == .code else {
+                submitting = false
+                return
+            }
             let outcome = await service.login(
                 phone: phoneText, code: codeText, consentAtMillis: agreement.consentAtMillis,
-                invite: restricted ? "" : inviteText, restricted: restricted
+                invite: "", restricted: restricted
             )
+            guard smsFormRevision == revision || outcome.stateRaw == LoginOutcome.loggedIn else { return }
             submitting = false
             handleLogin(outcome)
         }
@@ -141,6 +169,12 @@ extension LoginViewModel {
             break
         case "code_error", "code_expired", "field_error":
             handleFieldError(outcome)
+        case "network_error":
+            codeText = ""
+            codeError = text("login.network_retry")
+        case "service_error":
+            codeText = ""
+            codeError = format(outcome.textKey ?? LoginKeys.generic, "trace6", outcome.trace6)
         case SmsCountdown.stateRateLimited:
             // 共性 11：登录收到 42901 只禁用登录按钮。
             limits.limitLogin(now: service.now, millis: outcome.disableMillis)
@@ -148,7 +182,7 @@ extension LoginViewModel {
             showToast(outcome.textKey, outcome.trace6)
         case "registration_blocked":
             // LoginCodeBlocked：不建号，手机号保留，验证码清空需重新获取（BR-ID-05、BR-TEXT-14 login.risk_blocked.desc）。
-            codeText = ""
+            expireCode(LoginKeys.codeNeeded)
             dialog = .blocked(outcome.textKey ?? "error.44001")
         case "deletion_processing":
             dialog = .deletionProcessing
@@ -166,14 +200,15 @@ extension LoginViewModel {
     func handleFieldError(_ outcome: LoginOutcome) {
         switch (outcome.stateRaw, outcome.field) {
         case ("code_error", _):
+            codeText = ""
             codeError = text(outcome.textKey ?? "error.20002")
         case ("code_expired", _):
-            codeError = text(outcome.textKey ?? "error.20003")
-            codeText = ""
+            expireCode(outcome.textKey ?? "error.20003")
         case (_, "phone"):
             backToPhone()
             phoneError = text(outcome.textKey ?? "error.20001")
         case (_, "code"):
+            codeText = ""
             codeError = text(outcome.textKey ?? "error.20001")
         default:
             showToast(outcome.textKey, outcome.trace6)

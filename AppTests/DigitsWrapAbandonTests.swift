@@ -1,4 +1,5 @@
 @testable import Couli
+import CouliNetwork
 import DesignSystem
 import Foundation
 import SwiftUI
@@ -13,6 +14,8 @@ import XCTest
 final class DigitsWrapAbandonTests: WithdrawVisualTestCase {
     func testAbandonDialogDigitsNeverBreakAllTiers() async throws {
         for tier in DigitsRunJudge.tiers {
+            // 每档都从空白表单发起一笔。上档未确认的记录若沿用，新页会优先让用户处理上一笔。
+            pendingBackend = MemoryPendingKeyBackend()
             let (host, _) = try await openWithdraw(
                 "stress", estimate: "stress",
                 canvas: .init(width: tier.width, height: tier.accessibility ? 3400 : 1600, dark: tier.dark,

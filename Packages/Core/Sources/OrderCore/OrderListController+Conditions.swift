@@ -22,7 +22,19 @@ public extension OrderListController {
 
     @discardableResult
     func setMonth(_ month: String?) -> Bool {
-        change { $0.setMonth(month) }
+        // 系统菜单展开期间，返回的第一页或下一页可能已收窄范围。旧选项不发请求、不改变查询轮次。
+        if let month {
+            guard let env, OrderMonthOptions.months(snapshot.earliestVisibleDate, nowMs: env.now()).contains(month)
+            else { return false }
+        }
+        return change { $0.setMonth(month) }
+    }
+
+    /// 一次清除三个下拉选择，沿用单次筛选的身份核对、限流和第一页加载。
+    @discardableResult
+    func clearFilters() -> Bool {
+        guard snapshot.query.hasFilters else { return false }
+        return change { $0.clearFilters() }
     }
 
     /// 搜索框输入（只改文字，不发请求；超过 40 个码点截掉）。
@@ -38,7 +50,7 @@ public extension OrderListController {
     @discardableResult
     func submitSearch() -> Bool {
         let text = snapshot.searchText
-        return change { $0.setQ(text) }
+        return change(submittingSearch: true) { $0.setQ(text) }
     }
 
     /// 清空搜索框：有搜索词时开新一轮。
@@ -52,7 +64,7 @@ public extension OrderListController {
 
     /// 条件变化（切子 Tab、筛选、提交搜索）。身份暂时未知时照样受理（记为用户接管、条件生效），只是不发请求：记待补取并结算，请 App
     /// 立即核对一次；确认后按这份条件补取（未知期间构造的页面换上身份时由 App 带到新页面，旧恢复记录不再覆盖，RW-01）。
-    internal func change(_ mutate: (inout OrderQuery) -> Void) -> Bool {
+    internal func change(submittingSearch: Bool = false, _ mutate: (inout OrderQuery) -> Void) -> Bool {
         guard !gate.active, !left else { return false }
         let check = ownerCheck
         guard check != .stale else { return false }
@@ -63,7 +75,8 @@ public extension OrderListController {
         if query.scope != before.scope {
             // 切子 Tab：搜索框一并清空（BR-TEXT-02 细则）
             snapshot.searchText = ""
-        } else if query.keyword != before.keyword || query.keyword != nil {
+        } else if submittingSearch || query.keyword != before.keyword {
+            // 筛选沿用已提交的词。尚未提交的输入只留在框内，按搜索后才用规整结果回填。
             snapshot.searchText = query.keyword ?? ""
         }
         userTookOver = true

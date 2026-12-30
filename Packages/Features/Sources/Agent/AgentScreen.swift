@@ -14,6 +14,7 @@ public struct AgentScreen: View {
     @State private var lastBeforeSend: String?
     @FocusState var editing: Bool
     @Environment(\.dynamicTypeSize) var typeSize
+    @Environment(\.couliTabReselection) private var reselected
 
     public init(chat: AgentChatController, actions: AgentActions) {
         self.chat = chat
@@ -159,6 +160,7 @@ public struct AgentScreen: View {
                 .padding(CouliSpacing.s4)
                 .frame(maxWidth: 680)
                 .frame(maxWidth: .infinity)
+                .id("agent.messages.top")
             }
             .scrollDismissesKeyboard(.interactively)
             .simultaneousGesture(DragGesture().onChanged { gesture in
@@ -181,6 +183,10 @@ public struct AgentScreen: View {
                     }
                     .padding(CouliSpacing.s3)
                 }
+            }
+            .onChange(of: reselected) { _ in
+                follow = false
+                proxy.scrollTo("agent.messages.top", anchor: .top)
             }
             .onChange(of: chat.messages.count) { _ in
                 if follow {
@@ -206,6 +212,9 @@ public struct AgentScreen: View {
     }
 
     /// 出错、改去搜索、次数用完：一张说明卡，按钮跟在说明后面。
+}
+
+extension AgentScreen {
     @ViewBuilder private var states: some View {
         let problem = chat.problem
         if problem != nil || chat.offerSearch || chat.quotaAction != nil {

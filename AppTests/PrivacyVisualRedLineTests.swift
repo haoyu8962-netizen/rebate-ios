@@ -117,10 +117,11 @@ final class PrivacyVisualRedLineTests: PrivacyVisualTestCase {
         let actions = try centerActions
         let router = try XCTUnwrap(page).fixture.router
         let before = router.path.count
-        for type in ["privacy", "sdk_list", "agreement"] {
+        for type in ["collect_list", "sdk_list", "privacy", "agreement"] {
             actions.document(type)
             XCTAssertNotEqual(router.path.last?.route, SettingsController.deleteAccount, type)
             XCTAssertEqual(router.path.count, before + 1, type)
+            guard router.path.count == before + 1 else { continue }
             // 栈顶同名路由不重复压栈：用户实际是返回后再点
             router.path.removeLast()
         }
@@ -159,13 +160,33 @@ final class PrivacyVisualRedLineTests: PrivacyVisualTestCase {
         let kf = try PrivacyVisualData.text("cs", "kf")
         try await openCs("cs_open_failed", waitFor: nil)
         let system = try XCTUnwrap(page).fixture.system
-        XCTAssertEqual(system.opened, [kf], "打开微信一次，原串")
+        XCTAssertEqual(system.opened, [kf], "点入口直接打开一次，原串")
         try csActions.openWechat()
         await waitUntil("重试没有发生") { system.opened.count == 2 }
         await settle()
         XCTAssertEqual(system.opened, [kf, kf], "重试原串")
         try csActions.copyLink()
         XCTAssertEqual(try XCTUnwrap(page).fixture.clipboard.last, kf, "复制原串")
+    }
+
+    /// 直接打开成功：两账号、两入口、桥拿去打开的都是同一串 kf.url，全程没有半屏（AC-S1-134 ④）。
+    func testRedLine5DirectOpenUsesTheSameLinkForAccountsEntriesAndBridge() async throws {
+        let kf = try PrivacyVisualData.text("cs", "kf")
+        let fixture = try await openCsDirectly().fixture
+        let system = fixture.system
+        fixture.me.cs.open(from: "RiskNotice")
+        await waitUntil("换入口没有打开") { system.opened.count == 2 }
+        await settle()
+        try fixture.switchAccount(to: "user-b")
+        await waitUntil("没换代") { fixture.me.currentIdentity.account == "user-b" }
+        fixture.me.cs.open(from: "Me")
+        await waitUntil("换账号没有打开") { system.opened.count == 3 }
+        await settle()
+        let opened = await fixture.me.cs.openForBridge(from: "13800000000")
+        XCTAssertTrue(opened, "桥返回 opened=true")
+        XCTAssertEqual(system.opened, [kf, kf, kf, kf], "不带账号、发起页与 entry")
+        XCTAssertNil(fixture.me.cs.sheet, "成功没有半屏")
+        XCTAssertNil(fixture.clipboard.last, "不顺手写剪贴板")
     }
 
     /// 两账号、两入口拿到同一串（AC-S1-134 ④）。

@@ -67,10 +67,10 @@ public struct BindPendingCard: Equatable, Sendable {
 
 /// 绑手机页的执行器（BindPhone / BindPhoneMerge 画板；APP-05b 任务书 §2.3；APP-13a 共性第 6、11、16、23、25、36、38、41 条）：
 /// - 固定身份：构造时一次取得（`owner`），页面所有回调都只用这一份；会话换代由 App 在同步出口作废本实例（`invalidate`），再按新身份建新实例；
-/// - 页面许可：本实例存活、可见（栈顶且前台）、可见世代与发起时相同，才导航、弹窗、播报；不满足时只存结局，回到有效页面再展示；
+/// - 页面许可：本实例存活、可见（栈顶且前台）、可见世代与发起时相同，才导航、弹窗、播报；失效的页面反馈丢弃，仅成功退出可延后；
 /// - 发码 purpose=bind，按规范化号码的倒计时；42901 / 50401 / 10007 / 44001 照共性处理；倒计时结束与发码成功各播报一次；
-/// - 绑定：bindPhone 写请求离页不取消，共享结算在 BindPhoneService；30411 mergeable → 并号确认（锁定契约没有并号接口，确认后不发请求，
-///   提示暂不可用，TODO(N-29) MERGE-SUCCESS）；结果未知 → 待确认卡（G07）。
+/// - bindPhone 离页不取消，由 BindPhoneService 共享结算。30411 mergeable 核销验证码，用户确认后以本次票据调用正式接口
+///   mergeAccount。绑定结果未知时进入待确认卡（G07）。
 @MainActor
 public final class BindPhoneController: ObservableObject {
     public let owner: BindPhoneOwner
@@ -93,6 +93,13 @@ public final class BindPhoneController: ObservableObject {
     @Published public internal(set) var codeError: String?
     /// 字段错误事件（编号 + 目标字段）：每次换新，页面移焦点并播报一次（共性第 6 条）。
     @Published public internal(set) var fieldEvent: BindFieldEvent?
+    /// 同一号码再次发出新码时，使之前的六格输入回调失效。
+    var displayedIssue: UUID?
+    var unconfirmedTrace: String?
+    @Published var focusCodeRequest = 0
+    @Published var showingCode = false
+    @Published var codeExpired = false
+    var mergePermit: MergePermit?
     @Published public internal(set) var sending = false
     @Published public internal(set) var submitting = false
     @Published public internal(set) var notice: BindNotice? {
@@ -133,6 +140,7 @@ public final class BindPhoneController: ObservableObject {
     private var ticker: Task<Void, Never>?
     private var unsubscribe: (() -> Void)?
     private var gateWatch: AnyCancellable?
+    private var smsWatch: AnyCancellable?
 
     public init(owner: BindPhoneOwner, entryId: UUID, service: BindPhoneService, texts: LoginTexts,
                 hooks: BindPhoneHooks) {
@@ -150,6 +158,9 @@ public final class BindPhoneController: ObservableObject {
             if settled.kind == .done, deferredExit == nil, settled.owner == owner, permitted(visibleGen) {
                 exitNow(.resumeOnly)
             }
+        }
+        smsWatch = service.smsChanged.sink { [weak self] event in
+            MainActor.assumeIsolated { self?.syncSms(owner: event.0, phone: event.1) }
         }
         // phoneGate 的开始与结束都驱动页面刷新（R1-03）：限流到期、短信计时器已停时【绑定】也要恢复可点
         gateWatch = service.gate.$blocked.sink { [weak self] _ in
@@ -193,6 +204,9 @@ public final class BindPhoneController: ObservableObject {
     /// 被覆盖、退到后台、场景 inactive：许可作废（写请求照常结算）。
     public func disappeared() {
         guard visible else { return }
+        if case .merge = dialog {
+            discardMerge()
+        }
         visible = false
         visibleGen += 1
     }
@@ -207,6 +221,12 @@ public final class BindPhoneController: ObservableObject {
         gateWatch = nil
         ticker?.cancel()
         ticker = nil
+        smsWatch = nil
+        displayedIssue = nil
+        unconfirmedTrace = nil
+        mergePermit = nil
+        showingCode = false
+        sending = false
         phone = ""
         code = ""
         dialog = nil
@@ -240,12 +260,23 @@ public final class BindPhoneController: ObservableObject {
 
     public func setPhone(_ value: String) {
         guard alive, value != phone else { return }
+        let previous = normalizedPhone
         phone = value
         phoneError = nil
         formGen += 1
+        if previous == nil || previous != normalizedPhone {
+            showingCode = false
+            codeExpired = false
+            code = ""
+            codeError = nil
+            fieldEvent = nil
+            displayedIssue = nil
+            unconfirmedTrace = nil
+            sending = normalizedPhone.map { service.smsSending(owner, phone: $0) } ?? false
+        }
         // 换号：旧号码的并号凭据随弹窗作废（R1-05）
         if case .merge = dialog {
-            dialog = nil
+            discardMerge()
         }
         // 换号：旧号码的倒计时结束不播报（共性第 17 条）；新号码按自己的截止时间显示
         if let armed = armedEnd, armed.phone != normalizedPhone {
@@ -276,12 +307,14 @@ public final class BindPhoneController: ObservableObject {
     }
 
     public var canSendCode: Bool {
-        alive && !sending && resendRemaining == 0 && pending == nil
+        alive && service.isCurrent(owner) && normalizedPhone != nil && !sending && resendRemaining == 0
+            && !submitting && !pendingBusy && pending == nil
     }
 
     /// 【绑定】可点：号码合法、6 位码齐全、没有待确认、不在 phoneGate 禁用期、不在提交中。
     public var canSubmit: Bool {
-        alive && normalizedPhone != nil && CodeInput.accept(code).complete && !submitting && pending == nil
+        alive && service.isCurrent(owner) && usableCode && !sending && normalizedPhone != nil && CodeInput.accept(code)
+            .complete && !submitting && pending == nil
             && !pendingUnreadable && !service.writeGated(owner)
     }
 
@@ -318,43 +351,17 @@ public final class BindPhoneController: ObservableObject {
 
     // MARK: - 许可与计时
 
-    /// 此刻的可见世代（发起异步请求时记下，结果回来时核对）。
-    var visibleTicket: Int {
-        visibleGen
-    }
-
-    var formGenValue: Int {
-        formGen
-    }
-
-    var codeRevValue: Int {
-        codeRev
-    }
-
-    /// 此刻可见（存活、可见、栈顶、前台）。
-    var visibleNow: Bool {
-        permitted(visibleGen)
-    }
-
-    /// 发码成功：记下这个号码与真实截止时刻，倒计时走完时播报一次。
-    func armDeadline(_ phone: String, _ deadline: Int64) {
-        armedEnd = (phone, deadline)
-    }
-
-    func restartTickerIfNeeded() {
-        restartTicker()
-    }
-
     func restartTicker() {
         ticker?.cancel()
         ticker = nil
-        guard alive, resendRemaining > 0 || armedEnd != nil else { return }
+        checkExpiry()
+        guard alive, needsTicker else { return }
         ticker = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 guard let self, !Task.isCancelled else { return }
                 tick()
-                if resendRemaining == 0, armedEnd == nil {
+                if !needsTicker {
                     ticker = nil
                     return
                 }
@@ -365,9 +372,10 @@ public final class BindPhoneController: ObservableObject {
     /// 每秒重算；倒计时真正走完（同一规范化号码、记下的截止时刻已到）播报一次「可以重新获取」（共性第 11、17 条，不逐秒播报）。
     func tick() {
         now = service.clock()
+        checkExpiry()
         guard let armed = armedEnd, armed.phone == normalizedPhone, now >= armed.deadline else { return }
         armedEnd = nil
-        if visible, alive {
+        if visibleNow, service.isCurrent(owner) {
             hooks.announce(text(BindPhoneKeys.canResend))
         }
     }

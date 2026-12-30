@@ -33,6 +33,10 @@ public final class TaobaoAuthFlow {
     public static let credentialInvalid = "credential_invalid"
     public static let methodNotAllowed = "method_not_allowed"
 
+    /// 只有授权管理页接入这两步。购买授权仍由原流程持有自己的请求和生命周期。
+    var manageStage: (@MainActor (AuthManageStage) -> Void)?
+    var manageBind: (@MainActor (ApiCall) async -> ApiResult?)?
+
     private let calls: TradeCalls
     private let group: String
     private let webCode: WebCodeAuthorizer
@@ -120,6 +124,7 @@ public final class TaobaoAuthFlow {
                 if credentialInvalid {
                     invalid.insert(method)
                 }
+                manageStage?(.requestingAddress)
                 let refreshed = await authUrl(platform: platform)
                 guard alive() else { return .abandoned }
                 guard case let .success(next, _, _) = refreshed, let object = TJSON.parse(next) else {
@@ -154,6 +159,7 @@ public final class TaobaoAuthFlow {
               let state = TJSON.string(data["state"])
         else { return .done(.failed) }
         let authUrl = TJSON.string(data["auth_url"]) ?? ""
+        manageStage?(.waitingForCredential)
         let launch = await authorize(method, authUrl: authUrl, state: state, recovering: recovering)
         guard alive() else { return .done(.abandoned) }
         guard case let .step(step) = launch else { return .done(Self.unlaunched(launch, recovering: recovering)) }
@@ -163,8 +169,8 @@ public final class TaobaoAuthFlow {
         case .cancelled: return .done(.cancelled)
         case .failed: return .done(.failed)
         }
-        let result = await bind(platform: platform, state: state, credential: credential)
-        guard alive() else { return .done(.abandoned) }
+        guard let result = await bind(platform: platform, state: state, credential: credential),
+              alive() else { return .done(.abandoned) }
         if case let .success(body, _, _) = result {
             return .done(TJSON.string(TJSON.parse(body)?["status"]) == TradeConstants.active ? .bound : .failed)
         }
@@ -225,11 +231,14 @@ public final class TaobaoAuthFlow {
     }
 
     /// bindings：每次绑定尝试一个新的幂等键（BR-ID-17 细则「幂等键」）。
-    private func bind(platform: String, state: String, credential: AuthCredential) async -> ApiResult {
+    private func bind(platform: String, state: String, credential: AuthCredential) async -> ApiResult? {
         let call = ApiCall(
             operationId: TradeOperations.bindUnion, pathParams: ["platform": platform],
             body: bindBody(state: state, credential: credential), idempotencyKey: keyGenerator()
         )
+        if let manageBind {
+            return await manageBind(call)
+        }
         return await calls.send(call, group: group, expected: expected)
     }
 

@@ -53,7 +53,7 @@ final class MeVisualBehaviorTests: MeVisualTestCase {
         XCTAssertEqual(meReads, reads, "宫格不发 getMe（包一层的页面没有子页返回）")
     }
 
-    /// 铃铛 → Messages {}；【提现】→ Wallet {}（不是 Withdraw，G-M05）；复制走统一写入口恰一次；眼睛不导航不请求。
+    /// 铃铛 → Messages {}；【提现】→ Withdraw {}（test-change R4：不再绕 Wallet）；复制走统一写入口恰一次；眼睛不导航不请求。
     func testHeaderAndHeroActions() async throws {
         let (host, env) = try await member()
         let reads = WalletStubProtocol.requests.count
@@ -62,7 +62,7 @@ final class MeVisualBehaviorTests: MeVisualTestCase {
         host.fixture.router.path = []
         await settle()
         host.actions.withdraw()
-        XCTAssertEqual(env.opened.map(\.route), ["Messages", "Wallet"])
+        XCTAssertEqual(env.opened.map(\.route), ["Messages", "Withdraw"])
         XCTAssertEqual(env.opened.last?.params, [:])
         host.fixture.router.path = []
         await settle()

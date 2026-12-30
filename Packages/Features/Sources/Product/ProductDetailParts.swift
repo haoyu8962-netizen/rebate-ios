@@ -116,33 +116,27 @@ struct ProductBarEntry: View {
     }
 }
 
-/// 底栏组合胶囊左段【分享赚】（商品详情 v3：品牌浅底、品牌深色字，左端圆角；右侧 `overlap` 宽被购买按钮压住，两段读成一个胶囊）。
-/// 命中区是露出的那一段（≥ 44 高）；读屏是独立按钮「分享赚」。
+/// 分享与购买是独立按钮。极窄宽度或大字时由 ProductBottomBarLayout 换成上下两排。
 struct ProductShareSegment: View {
-    /// 被购买按钮压住的宽度（= 购买按钮的半个高度，圆角处衔接）。
-    static let overlap = CouliSpacing.s6
-
     let title: String
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Text(verbatim: title)
-                .couliFont(.body, weight: .couliSemibold)
-                .foregroundColor(CouliColor.brandEmphasis)
-                .lineLimit(1)
-                .fixedSize()
-                .padding(.leading, CouliSpacing.s4)
-                .padding(.trailing, CouliSpacing.s3 + Self.overlap)
-                .frame(minHeight: CouliComponentMetric.buttonMinHeight)
-                .background(Capsule(style: .continuous).fill(CouliColor.brandSubtle))
-                .contentShape(Capsule(style: .continuous))
+            VStack(spacing: CouliSpacing.s1) {
+                Image(systemName: "square.and.arrow.up")
+                    .accessibilityHidden(true)
+                Text(verbatim: title)
+                    .couliFont(.caption)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(CouliColor.textPrimary)
+            .frame(minWidth: CouliHitTarget.minimum, minHeight: CouliHitTarget.minimum)
+            .contentShape(Rectangle())
         }
-        .buttonStyle(CouliPlainButtonStyle(cornerRadius: CouliRadius.pill))
-        // 按自然宽排，不被右侧通栏购买按钮挤窄（否则字落到购买按钮下面看不见）
-        .fixedSize(horizontal: true, vertical: false)
-        .layoutPriority(1)
+        .buttonStyle(CouliPlainButtonStyle())
         .accessibilityLabel(Text(verbatim: title))
+        .couliProbe("product.share", role: "hit")
     }
 }
 

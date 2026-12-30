@@ -2,16 +2,23 @@ import Clipboard
 import Combine
 import CouliNetwork
 import Foundation
+import Generated
+import Router
 
 /// 仅在查返利半屏存活。原文不写入路由、搜索历史、日志或可恢复状态。
 @MainActor
 final class RebateLookup: ObservableObject {
+    /// 从搜索页进入的半屏随搜索开关联动，停搜时不再引导用户按商品名搜索。
+    var allowsNameSearch: @MainActor () -> Bool = { true }
     var selectingShare = false
     var origin: String
     var returningFromDetail = false
     var selectedRow: Int?
     @Published private(set) var input = ""
     @Published var rows: [ParseRow] = []
+    @Published private(set) var sources = LookupSources()
+    var failedHit: ParseRow?
+    private(set) var canUseTitles = false
     @Published var notice: String?
     @Published var retryable = false
     @Published var searchByName = false
@@ -23,15 +30,18 @@ final class RebateLookup: ObservableObject {
     }
 
     func edit(_ value: String) {
-        guard input != value else { return }
+        guard !input.utf16.elementsEqual(value.utf16) else { return }
         input = value
         clearQuote()
     }
 
     func clearQuote() {
         revision += 1
-        let edited = !rows.isEmpty
+        let edited = !rows.isEmpty || !sources.local.isEmpty
         rows = []
+        sources = LookupSources()
+        failedHit = nil
+        canUseTitles = false
         trace = nil
         retryable = false
         searchByName = false
@@ -40,16 +50,23 @@ final class RebateLookup: ObservableObject {
     }
 
     /// 只上传原分类器允许的链接和标题。重复链接按首次出现顺序合并，超限提示编辑，不拆请求。
-    func prepare(rules: ClipboardRules, domains: [String]) -> String? {
+    func prepare(rules: ClipboardRules, domains: [String], admission: LookupAdmission = LookupAdmission()) -> String? {
         clearQuote()
         notice = nil
         guard ClipboardText.length(input) <= rules.maxLength else {
             notice = ClipboardDraftTexts.format("lookup.length", ["count": String(rules.maxLength)])
             return nil
         }
-        let links = ClipboardClassifier.productLinks(input, shareDomains: domains)
+        let candidates = ClipboardClassifier.productLinks(input, shareDomains: domains)
+        var disabled: [String: LookupRejection] = [:]
+        for value in Set(candidates) {
+            disabled[value] = admission.rejection(value)
+        }
+        let links = candidates.filter { disabled[$0] == nil }
+        sources = LookupSources(input, accepted: candidates, domains: domains, disabled: disabled)
         guard ClipboardClassifier.productRejection(input, links: links, rules: rules) == nil else {
-            notice = ClipboardDraftTexts.text(ParseResultAction.key(ParseResultAction.unrecognized))
+            let code = disabled.isEmpty ? ParseResultAction.unrecognized : ParseResultAction.unsupported
+            notice = ClipboardDraftTexts.text(ParseResultAction.key(code))
             searchByName = true
             return nil
         }
@@ -62,7 +79,8 @@ final class RebateLookup: ObservableObject {
         if unique.count < links.count {
             notice = ClipboardDraftTexts.format("lookup.duplicates", ["count": String(links.count - unique.count)])
         }
-        return ClipboardText.uploadText(links: unique, text: input, maxLinks: rules.maxUploadLinks)
+        canUseTitles = true
+        return ClipboardText.manualUpload(unique, input: input, limit: rules.maxUploadLinks)
     }
 }
 
@@ -112,9 +130,13 @@ extension AppClipboard {
 
     func queryLookup(_ draft: RebateLookup) {
         guard lookup === draft, draft.origin == currentOrigin(), pasteEnabled, !blockActive,
-              let upload = draft.prepare(rules: rules(), domains: shareDomains()) else { return }
+              let upload = draft.prepare(
+                  rules: rules(),
+                  domains: shareDomains(),
+                  admission: LookupAdmission(config: config)
+              ) else { return }
         let revision = draft.revision
-        let title = ClipboardText.quotedTitle(draft.input)
+        let title = ClipboardText.singleCandidateName(draft.input)
         manualParse(upload, title: title, origin: draft.origin) { [weak self, weak draft] action in
             guard let self, let draft, lookup === draft, draft.revision == revision else { return }
             receiveLookup(action, draft: draft)
@@ -126,7 +148,7 @@ extension AppClipboard {
         switch action.actionRaw {
         case ParseResultAction.openDetail:
             if let card = action.card {
-                draft.rows = [ParseRow(card: card, errorCode: nil, hitRaw: nil)]
+                draft.rows = [action.rows.first ?? ParseRow(card: card, errorCode: nil, hitRaw: nil)]
             }
         case ParseResultAction.cardList:
             if action.inline, action.errorCode == ParseResultAction.forceUpdateCode {
@@ -143,7 +165,9 @@ extension AppClipboard {
             if action.actionRaw == ParseResultAction.retryAfter {
                 block(action.disableMs ?? ErrorActionMapper.defaultRetryAfterMillis)
             }
+            draft.failedHit = action.failedHit
             draft.searchByName = action.actionRaw == ParseResultAction.searchPrefill
+                || Self.searchableError(action.errorCode)
             draft.retryable = action.retryable
             draft.notice = ClipboardDraftTexts.error(
                 action.textKey,
@@ -155,7 +179,7 @@ extension AppClipboard {
     func lookupDetail(_ draft: RebateLookup, index: Int, revision: Int) {
         guard lookup === draft, !draft.returningFromDetail, draft.origin == currentOrigin(), draft.revision == revision,
               draft.rows.indices.contains(index), let card = draft.rows[index].card,
-              pasteEnabled, !blockActive, card["availability"] as? String != "off_shelf" else { return }
+              pasteEnabled, !blockActive, lookupProblem(card) == nil else { return }
         draft.selectedRow = index
         draft.returningFromDetail = true
         if !openDetail(card) {
@@ -164,15 +188,22 @@ extension AppClipboard {
         }
     }
 
-    func lookupSearch(_ draft: RebateLookup) {
-        guard lookup === draft, draft.origin == currentOrigin(), pasteEnabled, !blockActive else { return }
-        let title = ClipboardText.quotedTitle(draft.input)
-        closeLookup(draft)
-        if let top = path.last, let fill = fills[top.id] {
-            fill(String((title ?? "").prefix(Self.searchQueryMax)))
-        } else {
-            open(Self.searchRoute, [:])
+    func lookupSearch(_ draft: RebateLookup, issue: LookupIssue? = nil) {
+        guard lookup === draft, draft.origin == currentOrigin(), !draft.returningFromDetail,
+              draft.allowsNameSearch(), pasteEnabled, !blockActive,
+              issue == nil || issue?.revision == draft.revision else { return }
+        let source = issue == nil ? draft.sources.source(for: nil, in: draft.input) : issue?.source
+        var title: String?
+        if draft.canUseTitles {
+            title = ClipboardText.productName(issue?.cardTitle)
+            if title == nil, let source, draft.sources.links.contains(source) {
+                title = source.title(in: draft.input)
+            }
         }
+        let correction = LookupCorrection(title: title, platform: issue?.platform,
+                                          fromCard: issue?.productKey != nil, productKey: issue?.productKey)
+        closeLookup(draft)
+        applyCorrection(correction, origin: draft.origin)
     }
 
     /// 先收起半屏再打开帮助中心，与改搜同一顺序。

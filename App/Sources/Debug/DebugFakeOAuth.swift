@@ -92,6 +92,15 @@ final class DebugFakeOAuth: @unchecked Sendable {
             return login()
         case ("POST", "/v1/me/phone"):
             return bindPhone(body)
+        case ("POST", "/v1/auth/merge"):
+            guard body.count == 1, body["merge_ticket"] as? String == "debug-merge-ticket-demo" else {
+                return Answer(code: 30411, data: "{}")
+            }
+            lock.withLock { bound = true }
+            return Answer(code: 0, data: """
+            {"user_id":"debug-phone-target","is_new_user":false,"tokens":{
+            "access_token":"debug-at-phone-target","refresh_token":"debug-rt-phone-target","session_scope":"full"}}
+            """)
         case ("POST", "/v1/idempotency-keys/abandon") where (body["action"] as? String) == "phone_change":
             return Answer(code: 0, data: "{\"outcome\":\"abandoned\",\"original\":null}")
         default:

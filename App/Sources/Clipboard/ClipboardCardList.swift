@@ -20,7 +20,9 @@ struct ClipboardCardList: View {
 
     /// 卡下的价格口径句（显示了价格的卡才算；④ 查不到价格不配「券后价按单件计算…」）。
     private var footer: String? {
-        let priced = rows.compactMap(\.card).filter { !ProductCardMapper.priceUnavailable($0) }
+        let priced = rows.compactMap(\.card).filter {
+            clipboard.lookupProblem($0) == nil && !ProductCardMapper.priceUnavailable($0)
+        }
         guard let key = ProductDisclaimers.footerKeys(priced).first(where: {
             $0.hasPrefix(ProductDisclaimers.priceBasis)
         }) else { return nil }
@@ -37,7 +39,7 @@ struct ClipboardCardList: View {
             onClose: { clipboard.dismissResult(id) },
             content: {
                 ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                    if let card = row.card {
+                    if let card = row.card, clipboard.lookupProblem(card) == nil {
                         let mapping = clipboard.cardMapping(card)
                         ProductCard(
                             mapping.data,
@@ -76,7 +78,8 @@ struct ClipboardCardList: View {
     }
 
     private func errorRow(_ row: ParseRow, index: Int) -> some View {
-        VStack(alignment: .leading, spacing: CouliSpacing.s1) {
+        let problem = row.card.flatMap(clipboard.lookupProblem)
+        return VStack(alignment: .leading, spacing: CouliSpacing.s1) {
             if let raw = row.hitRaw {
                 Text(verbatim: raw)
                     .couliFont(.footnote)
@@ -84,14 +87,15 @@ struct ClipboardCardList: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
-            Text(verbatim: AppClipboard.rowText(row, traceId: traceId))
+            Text(verbatim: problem?.message ?? AppClipboard.rowText(row, traceId: traceId))
                 .couliFont(.footnote)
                 .foregroundColor(CouliColor.textSecondary)
-            if row.errorCode == ParseResultAction.unrecognized {
+            if problem?.canSearch ?? AppClipboard.searchableError(row.errorCode) {
                 Button {
-                    clipboard.searchByName(id, prefill: ClipboardText.searchPrefill(row.hitRaw))
+                    clipboard.searchByName(id, prefill: nil, row: index)
                 } label: {
-                    Text(verbatim: ClipboardDraftTexts.text("clipboard.search_by_name"))
+                    Text(verbatim: LookupCorrection(title: row.card?["title"] as? String, platform: nil, fromCard: true)
+                        .actionTitle)
                         .couliFont(.footnote, weight: .couliSemibold)
                         .foregroundColor(CouliColor.textLink)
                         .frame(minHeight: CouliHitTarget.minimum, alignment: .leading)
@@ -106,7 +110,7 @@ struct ClipboardCardList: View {
             RoundedRectangle(cornerRadius: CouliRadius.card, style: .continuous)
                 .fill(CouliColor.backgroundMuted)
         )
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("clipboard.cardError.\(index)")
     }
 }

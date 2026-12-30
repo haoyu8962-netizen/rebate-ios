@@ -13,18 +13,73 @@ final class PrivacyVisualBehaviorTests: PrivacyVisualTestCase {
         WalletStubProtocol.requests.map { "\($0.method) \($0.path)" }.filter { $0 != "GET /v1/config" }
     }
 
-    /// 四行去向：收集清单、隐私政策同开 privacy（G-P19），共享清单 sdk_list，用户协议 agreement；每点一次恰好一条。
+    /// 收集清单、共享清单、隐私政策、用户协议四行各自的 Agreement type（规划 01 §4.2 `Agreement` 行，CT-26a）。
+    private static let documentTypes = ["collect_list", "sdk_list", "privacy", "agreement"]
+
+    /// 点一次恰好压一层 Agreement、参数只有 type，再退回。没压栈时不退（否则会把发起页弹掉，后面的断言全部失真）。
+    private func assertOpensOnce(_ type: String, readonly: Bool = false, file: StaticString = #filePath,
+                                 line: UInt = #line) throws {
+        let router = try XCTUnwrap(page).fixture.router
+        let before = router.path.count
+        try centerActions.document(type)
+        XCTAssertEqual(router.path.count, before + 1, "\(type)：恰好一条", file: file, line: line)
+        guard router.path.count == before + 1 else { return }
+        XCTAssertEqual(router.path.last?.route, "Agreement", type, file: file, line: line)
+        XCTAssertEqual(router.path.last?.params, ["type": .string(type)], type, file: file, line: line)
+        XCTAssertEqual(router.path.last?.readonly, readonly, type, file: file, line: line)
+        // 栈顶同名路由 Router 不重复压栈（`showOpened`）：用户实际是返回后再点下一行
+        router.path.removeLast()
+    }
+
+    /// 四行去向：收集清单 collect_list（不再借用 privacy），共享清单 sdk_list，隐私政策 privacy，用户协议 agreement；每点一次恰好一条。
     func testDocumentRowsOpenAgreementOnce() async throws {
         try await openPrivacy()
+        for type in Self.documentTypes {
+            try assertOpensOnce(type)
+        }
+    }
+
+    /// 基本模式可读两份清单与两份协议（BR-ID-13）：同样的去向，只读放行。
+    func testBasicModeOpensSameDocumentsReadonly() async throws {
+        try await openPrivacy(Scene(session: "privacy_basic"))
+        for type in Self.documentTypes {
+            try assertOpensOnce(type, readonly: true)
+        }
+    }
+
+    /// 劳务协议不从隐私中心开（它在 Router 枚举里合法，只能由本页拦）；未知、空、大小写不符的类型零动作。
+    func testDocumentRejectsLaborAgreementAndUnknownTypes() async throws {
+        try await openPrivacy()
         let router = try XCTUnwrap(page).fixture.router
-        for type in ["privacy", "sdk_list", "privacy", "agreement"] {
-            let before = router.path.count
+        let before = router.path.map(\.id)
+        for type in ["labor_agreement", "delete_account", "terms", "collect", "COLLECT_LIST", "collect_list ", ""] {
             try centerActions.document(type)
-            XCTAssertEqual(router.path.count, before + 1, type)
-            XCTAssertEqual(router.path.last?.route, "Agreement", type)
-            XCTAssertEqual(router.path.last?.params["type"], JSONValue.string(type), type)
-            // 栈顶同名路由 Router 不重复压栈（`showOpened`）：用户实际是返回后再点下一行
-            router.path.removeLast()
+            XCTAssertEqual(router.path.map(\.id), before, "「\(type)」零动作")
+            guard router.path.map(\.id) == before else { return }
+        }
+        try assertOpensOnce("collect_list")
+    }
+
+    /// 页面状态换版后，换版前渲染的回调作废；离开页面后当前版本的回调也作废。同一时刻的新回调照常打开（证明不是一概不开）。
+    func testDocumentRejectsStaleVersionAndLeftPage() async throws {
+        try await openPrivacy()
+        let router = try XCTUnwrap(page).fixture.router
+        let controller = try center
+        let stale = try centerActions
+        let version = controller.state.version
+        controller.refresh()
+        await waitUntil("状态没有换版") { controller.state.version != version }
+        let before = router.path.map(\.id)
+        for type in Self.documentTypes {
+            stale.document(type)
+            XCTAssertEqual(router.path.map(\.id), before, "\(type)：旧版本零动作")
+            guard router.path.map(\.id) == before else { return }
+        }
+        try assertOpensOnce("collect_list")
+        controller.leave()
+        for type in Self.documentTypes {
+            controller.openDocument(type, version: controller.state.version)
+            XCTAssertEqual(router.path.map(\.id), before, "\(type)：离开后零动作")
         }
     }
 
@@ -121,12 +176,36 @@ final class PrivacyVisualBehaviorTests: PrivacyVisualTestCase {
         XCTAssertNil(try XCTUnwrap(page).fixture.clipboard.last, "旧回调不复制")
     }
 
-    /// 拉起成功：半屏关闭。
-    func testHandoffOpenClosesSheet() async throws {
-        try await openCs("cs_handoff", waitFor: nil)
-        try csActions.openWechat()
+    /// 点入口直接打开：恰好一次，没有半屏、不导航、不复制、不发业务请求。
+    func testDirectOpenSucceedsWithoutSheet() async throws {
+        let host = try await openCsDirectly()
+        let routes = host.fixture.router.path.count
+        let before = nonConfigRequests
+        try cs.open(from: "Me")
+        await waitUntil("第二次点击没有打开") { host.fixture.system.opened.count == 2 }
+        await quietWindow(0.5)
+        XCTAssertEqual(host.fixture.system.opened.count, 2, "每次点击恰好一次")
+        XCTAssertNil(try cs.sheet, "成功没有半屏")
+        XCTAssertNil(try cs.toast)
+        XCTAssertEqual(host.fixture.router.path.count, routes, "不导航")
+        XCTAssertNil(host.fixture.clipboard.last, "不复制")
+        XCTAssertEqual(nonConfigRequests, before, "零业务请求")
+    }
+
+    /// 失败半屏【重试】拉起成功：半屏关闭，旧回调零动作。
+    func testRetrySuccessClosesSheet() async throws {
+        try await openCs("cs_open_failed", waitFor: nil)
+        let fixture = try XCTUnwrap(page).fixture
+        let actions = try csActions
+        fixture.system.openResult = true
+        actions.openWechat()
         await waitUntil("半屏没关") { (try? self.cs.sheet) == nil }
-        XCTAssertEqual(try XCTUnwrap(page).fixture.system.opened.count, 1)
+        XCTAssertEqual(fixture.system.opened.count, 2, "直接打开一次 + 重试一次")
+        actions.openWechat()
+        actions.copyLink()
+        await settle()
+        XCTAssertEqual(fixture.system.opened.count, 2, "关闭后旧重试零动作")
+        XCTAssertNil(fixture.clipboard.last, "关闭后旧复制零动作")
     }
 
     /// 「去帮助中心」（按钮换成链接后）：先关半屏再经 Router 开 Help，一次；再点零动作。

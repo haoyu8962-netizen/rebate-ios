@@ -17,6 +17,11 @@ public final class ShareImageStore: ObservableObject {
     @Published public private(set) var states: [Int: State] = [:]
     /// 某格加载成功（分享页据此给默认选中）。
     public var onLoaded: (@MainActor (Int) -> Void)?
+    /// 下载与解码都可能晚于会话切换。读图和重试也必须只服务最初的分享页。
+    var isCurrent: @MainActor () -> Bool = { true }
+
+    /// 仅在命令和异步回调中核对归属并清理整页。SwiftUI 读取图片时保持只读。
+    var validateOwner: @MainActor () -> Bool = { true }
 
     private var urls: [Int: URL] = [:]
     private var bytes: [Int: Data] = [:]
@@ -51,17 +56,17 @@ public final class ShareImageStore: ObservableObject {
 
     /// 已取到的字节（系统分享写临时文件用）。
     public func data(_ index: Int) -> Data? {
-        bytes[index]
+        isCurrent() ? bytes[index] : nil
     }
 
     /// 已解出的图片（网格、预览显示用）。
     public func image(_ index: Int) -> AnyObject? {
-        decoded[index]
+        isCurrent() ? decoded[index] : nil
     }
 
     /// 失败的一格重新取（加载中、已加载的不动）。
     public func retry(_ index: Int) {
-        guard state(index) == .failed else { return }
+        guard validateOwner(), state(index) == .failed else { return }
         start(index)
     }
 
@@ -71,6 +76,10 @@ public final class ShareImageStore: ObservableObject {
             task.cancel()
         }
         tasks = [:]
+        urls = [:]
+        bytes = [:]
+        decoded = [:]
+        states = [:]
     }
 
     private func start(_ index: Int) {
@@ -82,8 +91,9 @@ public final class ShareImageStore: ObservableObject {
         let gen = generation
         let fetch = fetch
         tasks[index] = Task { @MainActor [weak self] in
+            guard !Task.isCancelled, self?.validateOwner() == true else { return }
             let data = try? await fetch(url)
-            guard let self, !Task.isCancelled, gen == generation else { return }
+            guard let self, !Task.isCancelled, gen == generation, validateOwner() else { return }
             tasks[index] = nil
             guard let data, !data.isEmpty, let image = decode(data) else {
                 states[index] = .failed

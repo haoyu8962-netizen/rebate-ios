@@ -52,7 +52,7 @@ public extension OrderListController {
                 )
                 return
             }
-            let known = Set(snapshot.items.map(\.orderId))
+            let known = Set(snapshot.items.map(\.orderId)).union(unavailableInRound)
             snapshot.items += page.items.filter { !known.contains($0.orderId) }
             snapshot.nextCursor = page.nextCursor
             if let date = page.earliestVisibleDate {
@@ -87,6 +87,23 @@ public extension OrderListController {
         row.actualFen = snapshot.items[index].actualFen
         row.clawbackFen = snapshot.items[index].clawbackFen
         snapshot.items[index] = row
+    }
+
+    /// 同一固定身份的详情确认 30701 后，只移除对应行，筛选、搜索、同页其他订单与分页结果保持原状。
+    internal func removeUnavailable(_ removed: OrderUnavailable) {
+        guard !left, owner == removed.owner,
+              deferral.admit(ownerCheck, slot: "list.removed.\(removed.orderId)", resume: { [weak self] in
+                  self?.removeUnavailable(removed)
+              }) else { return }
+        unavailableInRound.insert(removed.orderId)
+        guard snapshot.items.contains(where: { $0.orderId == removed.orderId }) else { return }
+        var next = snapshot
+        next.items.removeAll { $0.orderId == removed.orderId }
+        if next.items.isEmpty, next.nextCursor == nil {
+            next.staleAt = nil
+            next.phase = .empty
+        }
+        snapshot = next
     }
 
     func consumeToast() {

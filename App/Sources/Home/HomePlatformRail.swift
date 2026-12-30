@@ -36,11 +36,14 @@ struct HomePlatformRail: View {
         if !items.isEmpty || controller.state.homeShortcuts.contains(where: \.isBeginnerGuide) {
             VStack(alignment: .leading, spacing: CouliSpacing.s2) {
                 CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: 0) {
-                    (Text(verbatim: controller.text("home.rail.lead")).foregroundColor(CouliColor.textPrimary)
-                        + Text(verbatim: controller.text("home.rail.action")).foregroundColor(CouliColor.brandEmphasis))
-                        .couliFont(.heading, weight: .couliBold)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityAddTraits(.isHeader)
+                    if !items.isEmpty {
+                        Text(verbatim: controller.text("home.rail.title"))
+                            .couliFont(.heading, weight: .couliBold)
+                            .foregroundColor(CouliColor.textPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityAddTraits(.isHeader)
+                            .accessibilityIdentifier("home.rail.title")
+                    }
                     Button {
                         if let guide = controller.state.homeShortcuts.first(where: \.isBeginnerGuide)?.tap {
                             controller.open(guide)

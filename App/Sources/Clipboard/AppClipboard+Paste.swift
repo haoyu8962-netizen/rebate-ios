@@ -20,13 +20,13 @@ extension AppClipboard {
     /// 首页卡 / SearchTyping 的系统粘贴控件被点了（UIKit 同步调接收方 paste(itemProviders:) 的那一刻）。文本由系统稍后异步交付：
     /// 这里捕获发起页、界面世代、前台轮次、隐私、会话、环境票据，返回交付回调；交付时先复核，失效即丢弃，不用交付时的当前页重新归属
     /// （共性第 28 条）。读取等待期间按忙碌置灰，作废出口同步解除。nil = 这次点击不读。
-    func beginPaste(entry: String) -> PasteDelivery? {
+    func beginPaste(entry: String, fill: SearchPasteFill? = nil) -> PasteDelivery? {
         guard deps.privacy() == .consented, overlayClear(), !busy else { return nil }
         guard !blockActive else {
             notice(origin: currentOrigin(), key: ParseResultAction.key(ParseResultAction.rateLimited), traceId: nil)
             return nil
         }
-        return startRead(entry: entry)
+        return startRead(entry: entry, fill: fill)
     }
 
     /// 点击与交付在同一时刻（测试与同步调用方）。
@@ -34,28 +34,11 @@ extension AppClipboard {
         beginPaste(entry: entry)?(text)
     }
 
-    /// 点击时的票据。
-    struct PasteTicket {
-        let id: Int64
-        let entry: String
-        /// 自动识别出的商品提示条里点的（读到正文后按 hash 排除 App 自写）；首页常驻卡、SearchTyping 的手动粘贴为 false。
-        let autoTask: Bool
-        let origin: String
-        let screen: Int64
-        let manual: Int64
-        let round: Int64
-        let session: UInt64
-        let epoch: UInt64
-        let lookupRevision: Int?
-    }
+    typealias SearchPasteFill = @MainActor (PasteTicket, String) -> Void
 
-    func startRead(entry: String, autoTask: Bool = false) -> PasteDelivery {
+    func startRead(entry: String, autoTask: Bool = false, fill: SearchPasteFill? = nil) -> PasteDelivery {
         counter += 1
-        let ticket = PasteTicket(
-            id: counter, entry: entry, autoTask: autoTask, origin: currentOrigin(), screen: screenGen,
-            manual: manualGen, round: watcher.round, session: deps.sessionGeneration(), epoch: deps.networkEpoch(),
-            lookupRevision: lookup?.revision
-        )
+        let ticket = pasteTicket(entry: entry, autoTask: autoTask)
         reading = ticket.id
         readCount += 1
         busy = true
@@ -72,21 +55,22 @@ extension AppClipboard {
             }
         }
         return { [weak self] text in
-            self?.delivered(ticket, text: text)
+            self?.delivered(ticket, text: text, fill: fill)
         }
     }
 
     /// 系统交付了文本：只认这次点击的那一次读取（作废出口已清掉的、重复交付的都丢弃），再复核点击时的票据。
-    func delivered(_ ticket: PasteTicket, text: String?) {
+    func delivered(_ ticket: PasteTicket, text: String?, fill: SearchPasteFill? = nil) {
         guard reading == ticket.id else { return }
         reading = nil
         busy = !tasks.isEmpty
-        guard ticket.round == watcher.round, ticket.screen == screenGen,
-              ticket.manual == manualGen, currentOrigin() == ticket.origin, overlayClear(),
-              ticket.lookupRevision == lookup?.revision,
-              deps.privacy() == .consented, deps.sessionGeneration() == ticket.session,
-              deps.networkEpoch() == ticket.epoch, !blockActive
-        else { return }
+        guard ownsPaste(ticket), !blockActive else { return }
+        if let fill {
+            guard ticket.entry == ManualPasteAction.entrySearchTyping || ticket.entry == Self.searchLookup,
+                  let text, !text.isEmpty else { return }
+            fill(ticket, text)
+            return
+        }
         if let lookup, lookup.origin == ticket.origin, !ticket.autoTask {
             if let text, !text.isEmpty {
                 history.record(ClipboardText.sha256(text))
@@ -120,12 +104,14 @@ extension AppClipboard {
                 open(Self.searchRoute, [:])
             }
         case ManualPasteAction.searchPrefill:
+            // 本地提示可带唯一的「商品名」。这不是识别结果，不能用整段原文或首行自动发起搜索。
+            let name = text.flatMap(ClipboardText.singleQuotedName)
             show(origin, .unrecognized(ClipboardDraftTexts.text(ParseResultAction.key(ParseResultAction.unrecognized)),
-                                       prefill: decision.prefill))
+                                       prefill: name))
         case ManualPasteAction.parse:
             if let upload = decision.uploadText {
                 // 整体 30132 的预填：请求前本地抽出的「」标题随本次请求绑定，不保存原文（共性第 30 条）
-                manualParse(upload, title: text.flatMap(ClipboardText.quotedTitle), origin: origin)
+                manualParse(upload, title: text.flatMap(ClipboardText.singleCandidateName), origin: origin)
             }
         case ManualPasteAction.invite:
             // 只有邀请内容：不上传 parse（共性第 13、15 条）。游客出确认，确认后记为待绑定码（不跳登录，APP-17c）；已登录按 G01 静默（共性第 19 条）
@@ -140,6 +126,18 @@ extension AppClipboard {
 
     func manualParse(_ upload: String, title: String?, origin: String,
                      receive: (@MainActor (ParseAction) -> Void)? = nil) {
+        let admission = LookupAdmission(config: config)
+        let candidates = ClipboardText.productCandidates(upload).map(\.value)
+        let accepted = candidates.filter { admission.rejection($0) == nil }
+        guard !accepted.isEmpty else {
+            let rejected = candidates.count == 1 ? candidates.first.flatMap(admission.rejection) : nil
+            show(origin, .notice(ClipboardDraftTexts.text("error.30131")),
+                 correction: LookupCorrection(title: nil, platform: rejected?.platform))
+            return
+        }
+        // 只重新组装准入的候选。混合文本中即使只剩一件也不能借走相邻标题。
+        let title = candidates.count == 1 ? ClipboardText.productName(title) : nil
+        let upload = (accepted + [title].compactMap(\.self)).joined(separator: "\n")
         let gen = manualGen
         let screen = screenGen
         let session = deps.sessionGeneration()
@@ -229,14 +227,17 @@ extension AppClipboard {
     func act(_ action: ParseAction, origin: String, retry: ParseRetry? = nil) {
         switch action.actionRaw {
         case ParseResultAction.openDetail:
-            guard let card = action.card else { return }
-            if origin == Self.agentOrigin || !openDetail(card) {
-                show(origin, .cardList([ParseRow(card: card, errorCode: nil, hitRaw: nil)], traceId: action.traceId))
-            }
+            handleSingleProduct(action, origin: origin, retry: retry)
         case ParseResultAction.cardList:
             showCardList(action, origin: origin)
         case ParseResultAction.searchPrefill:
-            show(origin, .unrecognized(ClipboardDraftTexts.text(action.textKey ?? ""), prefill: action.prefill))
+            let correction = failedCorrection(action, retry: retry)
+            show(origin, .unrecognized(ClipboardDraftTexts.text(action.textKey ?? ""), prefill: correction.title),
+                 correction: correction)
+        case ParseResultAction.notice where action.errorCode == ParseResultAction.unsupported
+            || action.errorCode == ParseResultAction.offShelf:
+            show(origin, .notice(ClipboardDraftTexts.text(action.textKey ?? "")),
+                 correction: failedCorrection(action, retry: retry))
         case ParseResultAction.retryAfter:
             block(action.disableMs ?? ErrorActionMapper.defaultRetryAfterMillis)
             notice(origin: origin, key: action.textKey, traceId: nil)
@@ -278,12 +279,18 @@ extension AppClipboard {
             deps.serverForced()
             return
         }
-        show(origin, .cardList(action.rows, traceId: action.traceId))
+        let updates = productUpdates()
+        let rows = action.rows.map { row in
+            guard let card = row.card, let updates else { return row }
+            updates.rememberEntry(card)
+            return ParseRow(card: updates.applyingQuote(to: card), errorCode: row.errorCode, hitRaw: row.hitRaw)
+        }
+        show(origin, .cardList(rows, traceId: action.traceId))
     }
 
-    func show(_ origin: String, _ kind: ClipboardResult.Kind) {
+    func show(_ origin: String, _ kind: ClipboardResult.Kind, correction: LookupCorrection? = nil) {
         counter += 1
-        result = ClipboardResult(id: counter, origin: origin, kind: kind)
+        result = ClipboardResult(id: counter, origin: origin, kind: kind, correction: correction)
     }
 
     func notice(origin: String, key: String?, traceId: String?) {
@@ -315,18 +322,6 @@ extension AppClipboard {
         manualParse(retry.upload, title: retry.title, origin: result.origin)
     }
 
-    /// 30132 的【用商品名搜索】：发起页是 SearchTyping 时填进本页搜索框；否则经 Router 打开 Search（q 预填，提取不到留空）。
-    func searchByName(_ id: Int64, prefill: String?) {
-        guard let result = current(id), overlayClear(), !blockActive else { return }
-        self.result = nil
-        let query = prefill.map { String($0.prefix(Self.searchQueryMax)) } ?? ""
-        if let top = path.last, top.id.uuidString == result.origin, let fill = fills[top.id] {
-            fill(query)
-            return
-        }
-        open(Self.searchRoute, query.isEmpty ? [:] : ["q": .string(query)])
-    }
-
     /// 邀请确认（游客）：发起页仍是当前页才记为待绑定码（替换旧的）；不跳登录页、不发请求（APP-17c：F-CLIP-06、AC-S1-63 ①、G19）。
     func confirmInvite(_ id: Int64) {
         guard let result = current(id), case let .inviteConfirm(code) = result.kind, overlayClear(), !blockActive
@@ -341,7 +336,7 @@ extension AppClipboard {
 
     /// 多卡弹层点一张卡或它的购买按钮：以这张卡为种子打开详情。共享限流禁用期内执行层拦下（不导航、不关弹层，共性第 31 条）。
     func openCard(_ id: Int64, card: [String: Any]) {
-        guard current(id) != nil, overlayClear(), !blockActive else { return }
+        guard current(id) != nil, overlayClear(), !blockActive, lookupProblem(card) == nil else { return }
         result = nil
         openDetail(card)
     }

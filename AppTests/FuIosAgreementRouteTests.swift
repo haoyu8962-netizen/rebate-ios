@@ -52,6 +52,24 @@ final class FuIosAgreementRouteTests: MeTestCase {
         )
     }
 
+    /// 协议页的完整地址文本。
+    private func address(_ params: [String: JSONValue]) -> String? {
+        H5RouteURL.make(route: Self.agreement, params: params, configJson: Self.config)?.absoluteString
+    }
+
+    /// 经 Router 打开后落点上的参数（H5 容器生成地址用的就是它）。
+    private func routedParams(
+        _ values: [String: JSONValue], route: String = FuIosAgreementRouteTests.agreement,
+        file: StaticString = #filePath, line: UInt = #line
+    ) throws -> [String: JSONValue] {
+        let router = makeRouter()
+        let decision = router.open(RouteRequest(route: route, values: values, from: .inApp))
+        XCTAssertEqual(decision.kind, .open, route, file: file, line: line)
+        let destination = try XCTUnwrap(router.path.last, route, file: file, line: line)
+        XCTAssertEqual(destination.route, route, file: file, line: line)
+        return destination.params
+    }
+
     /// 登记的页面视图的类型描述（AnyView 内的具体视图类型名）。
     private func registeredViewDump(_ destination: RouteDestination) -> String? {
         guard let builder = RouteViewRegistry.builders[Self.agreement] else { return nil }
@@ -117,19 +135,51 @@ final class FuIosAgreementRouteTests: MeTestCase {
         XCTAssertEqual(decision.kind, .open)
         let destination = try XCTUnwrap(router.path.last)
         XCTAssertEqual(destination.params["version"], .integer(3), "Router 落点保留整数 version")
-        // 已知缺口：H5RouteURL 只把字符串参数放进查询串，整数 version 被丢（三端同，FU-3END-H5-ROUTE-INT-PARAMS，D10-3558）。
-        // strict：三端修好后这里转绿会报红，届时去掉标记。
-        XCTExpectFailure("FU-3END-H5-ROUTE-INT-PARAMS（D10-3558）：H5 路由地址丢整数参数", strict: true) {
+        XCTAssertEqual(address(destination.params), Self.base + "?type=privacy&version=3", "type + version")
+        XCTAssertEqual(address(["version": .integer(1)]), Self.base + "?version=1", "只带 version")
+    }
+
+    /// 经 Router 放行的整数 version 按十进制数字进地址：不带千分位、小数点或引号（H5 协议页只认纯数字，上限 2147483647）。
+    func testRoutedIntegerVersionIsPlainDecimalInAddress() throws {
+        for version: Int64 in [1, 12, 1_234_567, 2_147_483_647] {
+            let params = try routedParams(["type": .string("agreement"), "version": .integer(version)])
+            XCTAssertEqual(address(params), Self.base + "?type=agreement&version=\(version)", "version \(version)")
+        }
+    }
+
+    /// JSON 里写成 3.0 的整数，Router 按契约 integer 放行；放行了就不能在地址里丢掉，也不能写成 3.0（H5 协议页会判无效版本）。
+    func testRoutedWholeNumberVersionIsWrittenAsInteger() throws {
+        let params = try routedParams(["type": .string("privacy"), "version": .number(3)])
+        XCTAssertEqual(address(params), Self.base + "?type=privacy&version=3")
+    }
+
+    /// 没带 version 就不出现 version（H5 按「当前版本」读）；字符串参数原样传，像数字的也不改写。
+    func testStringParamsUnchangedAndVersionNeverInvented() throws {
+        let params = try routedParams(["type": .string("sdk_list")])
+        XCTAssertEqual(address(params), Self.base + "?type=sdk_list", "不补 version")
+        for (article, encoded) in [("007", "007"), ("3.0", "3.0"), ("true", "true"), ("a b", "a%20b")] {
+            let help = try routedParams(["article_id": .string(article)], route: "Help")
             XCTAssertEqual(
-                H5RouteURL.make(route: Self.agreement, params: destination.params, configJson: Self.config)?
-                    .absoluteString,
-                Self.base + "?type=privacy&version=3", "type + version"
+                H5RouteURL.make(route: "Help", params: help, configJson: Self.config)?.absoluteString,
+                "https://h5.example.invalid/app/help?article_id=" + encoded, article
             )
-            XCTAssertEqual(
-                H5RouteURL.make(route: Self.agreement, params: ["version": .integer(1)], configJson: Self.config)?
-                    .absoluteString,
-                Self.base + "?version=1", "只带 version"
-            )
+        }
+    }
+
+    /// 只补整数：version 是布尔、小数、对象、数组或 null 时 Router 拒绝；即使直接交给地址生成，也不写进查询串。
+    func testNonIntegerVersionIsRejectedAndNeverSerialized() {
+        let router = makeRouter()
+        let cases: [(String, JSONValue)] = [
+            ("布尔", .bool(true)), ("小数", .number(1.5)), ("对象", .object(["value": .integer(3)])),
+            ("数组", .array([.integer(3)])), ("null", .null),
+        ]
+        for (label, version) in cases {
+            let values: [String: JSONValue] = ["type": .string("privacy"), "version": version]
+            let decision = router.open(agreementRequest(values))
+            XCTAssertEqual(decision.kind, .reject, label)
+            XCTAssertEqual(decision.reason, GuardReason.paramsInvalid, label)
+            XCTAssertTrue(router.path.isEmpty, "\(label)：不落栈")
+            XCTAssertEqual(address(values), Self.base + "?type=privacy", label)
         }
     }
 

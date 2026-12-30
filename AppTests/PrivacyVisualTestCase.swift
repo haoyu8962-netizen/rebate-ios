@@ -158,36 +158,63 @@ class PrivacyVisualTestCase: SettingsVisualTestCase {
         }
     }
 
-    /// 按 fixture 的 `cs.cases` 组装并打开半屏：`cs_open_failed` 走真实路径（HANDOFF → 拉不起 → 换 OPEN_FAILED）。
+    /// fixture 这一例配置的客服链接原串；没有配置为 nil。
+    private func csLink(_ setup: [String: Any]) throws -> String? {
+        switch setup["kf"] as? String {
+        case "https": try PrivacyVisualData.text("cs", "kf")
+        case "http": try PrivacyVisualData.text("cs", "kfInsecure")
+        default: nil
+        }
+    }
+
+    /// 按 fixture 的 `cs.cases` 组装（配置、微信已装、拉起结果、能否写剪贴板），还没点【联系客服】。
+    private func prepareCs(_ setup: [String: Any], canvas: Canvas, file: StaticString, line: UInt) async throws
+        -> SettingsVisualHost {
+        let host = try await prepare(Scene(canvas: canvas, kf: csLink(setup)), file: file, line: line)
+        host.fixture.system.wechat = setup["wechat"] as? String ?? "unknown"
+        host.fixture.system.openResult = setup["opens"] as? Bool ?? false
+        host.fixture.ledgerStore.failWrites = (setup["copies"] as? Bool) == false
+        return host
+    }
+
+    /// 打开半屏：`cs_open_failed` 走真实路径（点一次直接尝试 → 拉不起 → OPEN_FAILED），其余不尝试。
+    /// fixture 的 `cs_handoff` 只是决策层「可以直接尝试」的标记（R4 起没有这张半屏），拿它开半屏直接判失败，用 `openCsDirectly`。
     @discardableResult
     func openCs(_ name: String, canvas: Canvas = Canvas(height: 620, top: 0), waitFor: String? = "cs.panel",
                 file: StaticString = #filePath, line: UInt = #line) async throws -> UIImage {
         let setup = try PrivacyVisualData.csCase(name)
-        let group = try XCTUnwrap(PrivacyVisualData.root()["cs"] as? [String: Any])
-        let kf: String? = switch setup["kf"] as? String {
-        case "https": group["kf"] as? String
-        case "http": group["kfInsecure"] as? String
-        default: nil
-        }
-        let host = try await prepare(Scene(canvas: canvas, kf: kf), file: file, line: line)
-        host.fixture.system.wechat = setup["wechat"] as? String ?? "unknown"
-        host.fixture.system.openResult = setup["opens"] as? Bool ?? false
-        host.fixture.ledgerStore.failWrites = (setup["copies"] as? Bool) == false
+        let host = try await prepareCs(setup, canvas: canvas, file: file, line: line)
+        let want = try XCTUnwrap(setup["sheet"] as? String, file: file, line: line)
+        XCTAssertNotEqual(want, CsEntryDecision.handoff, "打开前没有确认半屏", file: file, line: line)
         let entry: CustomerServiceEntry = host.fixture.me.cs
         entry.open(from: "Me")
-        if setup["sheet"] as? String == CsEntryDecision.openFailed {
-            try csActions.openWechat()
-            await waitUntil("没有换成打不开", file: file, line: line) {
-                entry.sheet?.decision.sheetRaw == CsEntryDecision.openFailed
-            }
+        let fails = want == CsEntryDecision.openFailed
+        if fails {
+            await waitUntil("拉不起后没有出打不开半屏", file: file, line: line) { entry.sheet != nil }
         }
-        let want = setup["sheet"] as? String
+        XCTAssertEqual(host.fixture.system.opened, try fails ? [XCTUnwrap(csLink(setup))] : [], "只在可尝试时直接打开一次",
+                       file: file, line: line)
         XCTAssertEqual(entry.sheet?.decision.sheetRaw, want, "fixture 与决策不一致", file: file, line: line)
         XCTAssertEqual(entry.sheet?.decision.buttons, setup["buttons"] as? [String], "按钮序列（动作映射）",
                        file: file, line: line)
-        let texts = host.fixture.me.deps.texts
-        mount(host, AnyView(CsSheetHarness(entry: entry, texts: texts)), canvas)
+        mountCs(host, canvas)
         return try await frame(waitFor, file: file, line: line)
+    }
+
+    /// 直接打开成功：先挂好半屏外壳再点一次，等拉起结束；此时不该有半屏。
+    func openCsDirectly(file: StaticString = #filePath, line: UInt = #line) async throws -> SettingsVisualHost {
+        let canvas = Canvas(height: 620, top: 0)
+        let setup = try PrivacyVisualData.csCase("cs_handoff")
+        let host = try await prepareCs(setup, canvas: canvas, file: file, line: line)
+        mountCs(host, canvas)
+        host.fixture.me.cs.open(from: "Me")
+        await waitUntil("没有直接打开", file: file, line: line) { host.fixture.system.opened.count == 1 }
+        await settle()
+        return host
+    }
+
+    private func mountCs(_ host: SettingsVisualHost, _ canvas: Canvas) {
+        mount(host, AnyView(CsSheetHarness(entry: host.fixture.me.cs, texts: host.fixture.me.deps.texts)), canvas)
     }
 
     // MARK: - 像素小件

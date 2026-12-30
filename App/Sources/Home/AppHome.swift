@@ -21,6 +21,8 @@ import UIKit
     let storage: HomeStorage
     let port: HomeContractPort?
     let api: HomeArticlesApi
+    let inbox: HomeInboxUnread
+    weak var inboxHost: AppMe?
     let timers: HomeTimers
     let clock: @Sendable () -> Int64
     let images: HomeImageLoader
@@ -84,6 +86,7 @@ import UIKit
         self.storage = storage
         self.port = port
         self.api = api ?? network.client
+        inbox = HomeInboxUnread(clock: clock)
         self.timers = timers
         self.clock = clock
         self.images = images
@@ -186,9 +189,11 @@ import UIKit
         let basic = privacy.state.decision == .basicMode
         let boundaryChanged = controller.identity.env != environmentId || (controller.identity.level == .basic) != basic
         if !boundaryChanged, outcome == .deferred {
+            updateInbox()
             return
         }
         if !boundaryChanged, outcome == .same, controller.identity.known {
+            updateInbox()
             controller.resumeAfterIdentityConfirmed()
             #if DEBUG
             for model in previews.values {
@@ -234,6 +239,8 @@ extension AppHome {
 
     func connect(me: AppMe) {
         me.homeVersion = { [weak self] in self?.currentVersionText }
+        inboxHost = me
+        updateInbox()
     }
 
     var currentVersionText: String? {
@@ -269,6 +276,7 @@ extension AppHome {
             reader: UIAccessibility.isVoiceOverRunning,
             blockers: blockers
         )
+        updateInbox()
         #if DEBUG
         for (id, model) in previews {
             model.signals.set(

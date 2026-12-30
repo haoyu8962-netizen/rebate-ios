@@ -42,6 +42,9 @@ enum OrderCardSpeech {
             parts.append(texts.text(cell.labelKey) + " " + value)
         }
         parts.append(OrderStatusLine.label(item, texts: texts, hidden: hidden))
+        if item.isPriceCompare == true {
+            parts.append(texts.text(OrderKeys.compareTag))
+        }
         return parts.joined(separator: PriceTerms.spokenPause)
     }
 }

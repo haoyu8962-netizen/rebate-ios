@@ -28,9 +28,9 @@ public struct CsSheet: Equatable, Sendable, Identifiable {
 }
 
 /// 统一客服出口（brief §2.9，G20，BR-ID-04 细则「未安装微信时」、BR-ID-33 细则、AC-S1-88 ④ / AC-S1-134 ④）。三端 Core 一个入口 `open`，
-/// App 层给界面（CsHandoff / CsWechatMissing / CsOpenFailed 三张半屏）：
+/// 能直接打开就交给微信。只有未装、打开失败、无可用链接时才显示半屏。
 /// - 决策只看 kf.url 与微信是否已装（`CsEntryDecision`）；链接原样 kf.url（`CsLink`），不拼任何账号标识与发起页路由名；
-/// - 已装或未知 → CsHandoff，【打开微信】经系统打开链接，拉不起 → CsOpenFailed（【重试】【复制客服链接】【去帮助中心】）；
+/// - 已装或未知时尝试通用链接；打不开则提供重试、复制和帮助。
 /// - 未装 → CsWechatMissing（不直接打开链接）；kf 缺失或不是 https → 只有【去帮助中心】的降级半屏；
 /// - 复制客服链接只走统一写入口，成功提示 cs.copy_link.done（半屏里 polite 播报一次，A17）；
 /// - 桥 cs.open（APP-14）复用 `openForBridge`（返回 opened）。
@@ -44,7 +44,7 @@ public final class CustomerServiceEntry: ObservableObject {
     @Published public private(set) var toast: MeNotice?
     private weak var ports: CustomerServicePorts?
     private var serials = 0
-    private var opening = false
+    private var opening: Task<Bool, Never>?
 
     public init(ports: CustomerServicePorts) {
         self.ports = ports
@@ -60,57 +60,62 @@ public final class CustomerServiceEntry: ObservableObject {
         ports?.kfUrl().map { CsLink.build(kfUrl: $0, fromRoute: fromRoute, account: [:]) }
     }
 
-    /// 打开客服出口（「我的」宫格、RiskNotice、申诉页、登录页、授权管理、订单、钱包等），显示对应半屏。
+    /// 已装或状态未知时直接尝试。未装和没有可用链接时立即给出当前可做的操作。
     public func open(from route: String) {
-        guard let ports else { return }
-        let decision = CsEntryDecision.model(kfUrl: link(route), wechat: ports.wechatInstalled(), openResult: nil)
-        toast = nil
-        sheet = CsSheet(serial: nextSerial(), decision: decision, fromRoute: route)
+        _ = begin(from: route, isCurrent: { true })
     }
 
-    /// 桥 cs.open 的入口（APP-14 复用）：能直接打开就打开并返回 true；不能（未装、拉不起、没有链接）返回 false，并显示对应半屏。
-    public func openForBridge(from route: String) async -> Bool {
-        guard let ports else { return false }
-        let url = link(route)
-        let decision = CsEntryDecision.model(kfUrl: url, wechat: ports.wechatInstalled(), openResult: nil)
-        if decision.sheetRaw == CsEntryDecision.handoff, let target = decision.openUrl,
-           await ports.openExternal(target) {
-            return true
-        }
-        let shown = decision.sheetRaw == CsEntryDecision.handoff
-            ? CsEntryDecision.model(kfUrl: url, wechat: ports.wechatInstalled(), openResult: Self.failed) : decision
-        sheet = CsSheet(serial: nextSerial(), decision: shown, fromRoute: route)
-        return false
+    /// 自有 H5 和原生入口复用同一次系统调用。失去页面归属后不再展示失败半屏。
+    public func openForBridge(
+        from route: String, isCurrent: @escaping @MainActor () -> Bool = { true }
+    ) async -> Bool {
+        guard isCurrent(), let attempt = begin(from: route, isCurrent: isCurrent) else { return false }
+        return await attempt.value
     }
 
     private func current(_ serial: Int) -> CsSheet? {
         sheet?.serial == serial ? sheet : nil
     }
 
-    /// 【打开微信】/【重试】：拉起成功关闭半屏，拉不起换成 CsOpenFailed。
     public func openWechat(_ serial: Int) {
-        guard let sheet = current(serial), let url = sheet.decision.openUrl, !opening, let ports else { return }
-        opening = true
-        Task { @MainActor [weak self, weak ports] in
-            guard let ports else { return }
-            let opened = await ports.openExternal(url)
-            guard let self else { return }
-            opening = false
-            guard current(serial) != nil else { return }
-            if opened {
-                self.sheet = nil
-            } else {
-                self.sheet = CsSheet(
-                    serial: nextSerial(),
-                    decision: CsEntryDecision.model(
-                        kfUrl: url,
-                        wechat: ports.wechatInstalled(),
-                        openResult: Self.failed
-                    ),
-                    fromRoute: sheet.fromRoute
-                )
-            }
+        guard let sheet = current(serial), sheet.decision.openUrl != nil else { return }
+        _ = begin(from: sheet.fromRoute, isCurrent: { [weak self] in self?.current(serial) != nil })
+    }
+
+    private func begin(
+        from route: String, isCurrent: @escaping @MainActor () -> Bool
+    ) -> Task<Bool, Never>? {
+        if let opening {
+            return opening
         }
+        guard let ports, isCurrent() else { return nil }
+        let decision = CsEntryDecision.model(kfUrl: link(route), wechat: ports.wechatInstalled(), openResult: nil)
+        toast = nil
+        guard let target = decision.openUrl, decision.sheetRaw == CsEntryDecision.handoff else {
+            sheet = CsSheet(serial: nextSerial(), decision: decision, fromRoute: route)
+            return nil
+        }
+        let attempt = Task { @MainActor [weak self, weak ports] in
+            defer {
+                // invalidate 已经释放旧任务。它的异步回调不能清除下一次尝试。
+                if !Task.isCancelled {
+                    self?.opening = nil
+                }
+            }
+            guard let ports, !Task.isCancelled, isCurrent(), self?.link(route) == target else { return false }
+            let opened = await ports.openExternal(target)
+            guard let self, !Task.isCancelled, isCurrent(), link(route) == target else { return opened }
+            if opened {
+                sheet = nil
+            } else {
+                let failed = CsEntryDecision.model(kfUrl: target, wechat: ports.wechatInstalled(),
+                                                   openResult: Self.failed)
+                sheet = CsSheet(serial: nextSerial(), decision: failed, fromRoute: route)
+            }
+            return opened
+        }
+        opening = attempt
+        return attempt
     }
 
     /// 【复制客服链接】：复制的是 kf.url 原串（同一入口），成功提示 cs.copy_link.done，写不进提示复制失败。
@@ -123,13 +128,13 @@ public final class CustomerServiceEntry: ObservableObject {
     /// 【去帮助中心】：关闭半屏后经 Router 打开 Help。
     public func goHelp(_ serial: Int) {
         guard current(serial) != nil else { return }
-        sheet = nil
+        invalidate()
         ports?.openHelp()
     }
 
     public func dismiss(_ serial: Int) {
         if current(serial) != nil {
-            sheet = nil
+            invalidate()
         }
     }
 
@@ -141,6 +146,8 @@ public final class CustomerServiceEntry: ObservableObject {
 
     /// 撤回同意、切换环境、会话换代：收起半屏与提示。
     public func invalidate() {
+        opening?.cancel()
+        opening = nil
         sheet = nil
         toast = nil
     }

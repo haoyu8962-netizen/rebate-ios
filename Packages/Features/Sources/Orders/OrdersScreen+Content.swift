@@ -69,12 +69,20 @@ extension OrdersScreen {
     }
 
     @ViewBuilder var filteredEmpty: some View {
-        let share = snapshot.query.scope == OrderQuery.shareScope
-        EmptyState(
-            icon: .search, title: texts.text(OrderKeys.searchNone),
-            message: share && snapshot.query.keyword != nil ? texts.text(OrderKeys.shareNote) : nil
-        )
+        let query = snapshot.query
+        let shareNote = query.scope == OrderQuery.shareScope && query.keyword != nil
+        let details = [filterSummary, shareNote ? texts.text(OrderKeys.shareNote) : nil].compactMap(\.self)
+        VStack(spacing: CouliSpacing.s2) {
+            EmptyState(
+                icon: .search,
+                title: query.hasFilters ? texts.pick(OrderKeys.emptyFiltered, or: OrderKeys.searchNone)
+                    : texts.text(OrderKeys.searchNone),
+                message: details.isEmpty ? nil : details.joined(separator: "\n")
+            )
+            emptyFilterActions
+        }
         .couliProbe("orders.empty", role: "empty")
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("orders.searchEmpty")
         historyHint.padding(.top, CouliSpacing.s3)
     }
@@ -143,7 +151,7 @@ extension OrdersScreen {
         }
     }
 
-    /// 列表尾的展示内容（惰性列表之外）：断网缓存态的网络错误 +【重试】、翻页失败 + trace6 +【重试】、翻页加载中、搜索条数，
+    /// 列表尾的展示内容（惰性列表之外）：断网缓存态的网络提示、翻页失败 + trace6 +【重试】、翻页加载中、搜索条数，
     /// 以及查询范围提示。各分支的条件与顺序同原页脚；空态里的查询范围提示由空态自己排。
     @ViewBuilder var listTail: some View {
         if [.content, .stale].contains(snapshot.phase), tailStatus != nil || snapshot.earliestVisibleDate != nil {
@@ -183,11 +191,18 @@ extension OrdersScreen {
     @ViewBuilder var tailStatusView: some View {
         switch tailStatus {
         case .stale:
-            // 缓存态不能翻页：显示同一错误与【重试】（整页刷新，G10）
-            pageErrorRow(OrderErrorText.text(
+            // 缓存态的重试跟随页首缓存时间。列表末尾保留断网提示，不再次将焦点拉到页尾。
+            let message = OrderErrorText.text(
                 OrderErrorView(actionRaw: OrderErrorKind.networkError, textKey: OrderErrorAction.networkKey),
                 texts: texts
-            ))
+            )
+            Text(verbatim: message)
+                .couliFont(.footnote)
+                .foregroundColor(CouliColor.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .multilineTextAlignment(.center)
+                .couliProbe("orders.pageError", role: "text")
+                .accessibilityIdentifier("orders.pageError")
         case let .pageError(error):
             pageErrorRow(OrderErrorText.text(error, texts: texts))
         case .loadingMore:

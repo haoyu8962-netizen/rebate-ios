@@ -37,7 +37,7 @@ public extension Router {
         switch decision.kind {
         case .open, .openReadonly, .requireLogin:
             guard let route = decision.route else { break }
-            path.append(RouteDestination(
+            appendPage(RouteDestination(
                 route: route,
                 params: route == request.route ? EntryGuard.effectiveParams(request) : [:],
                 readonly: decision.kind == .openReadonly,

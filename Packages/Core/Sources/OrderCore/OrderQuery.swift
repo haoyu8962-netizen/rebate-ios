@@ -86,6 +86,18 @@ public struct OrderQuery: Equatable, Sendable {
         newRound()
     }
 
+    /// 状态、平台和付款月份与订单类型、搜索词独立。
+    public var hasFilters: Bool {
+        group != Self.all || platform != nil || month != nil
+    }
+
+    mutating func clearFilters() {
+        group = Self.all
+        platform = nil
+        month = nil
+        newRound()
+    }
+
     public mutating func setGroup(_ value: String?) {
         group = value.flatMap { Self.groups.contains($0) ? $0 : nil } ?? Self.all
         newRound()
@@ -160,7 +172,7 @@ public struct OrderQuery: Equatable, Sendable {
 
     /// 默认视图（全部分组、没有平台 / 月份 / 搜索词）：只有它的第一页可以落盘缓存（G10）。
     public var isDefaultView: Bool {
-        group == Self.all && platform == nil && month == nil && keyword == nil
+        !hasFilters && keyword == nil
     }
 
     /// 有筛选或搜索词（传输失败时不用缓存，G10）。

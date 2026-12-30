@@ -29,6 +29,15 @@ public enum ConfigResolver {
         linkPatterns(layers: [current, lkg, bundled].map(ConfigDocument.parse)).flatMap { ConfigDocument.encode($0) }
     }
 
+    /// HelpLinkTarget 只允许 Help 和一个非空的 article_id，不能丢掉多余参数后继续跳转。
+    static func helpArticleID(in value: Any?) -> String? {
+        guard let target = value as? [String: Any], target.count == 2, target["route"] as? String == "Help",
+              let params = target["params"] as? [String: Any], params.count == 1,
+              let id = params["article_id"] as? String, !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { return nil }
+        return id
+    }
+
     static func searchStatus(layers: [ConfigDocument?], platformKey: String) -> String? {
         for layer in layers {
             if let value = layer?.value(at: "features.search_status") as? [String: Any],

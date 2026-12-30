@@ -32,6 +32,7 @@ import Generated
     var continuationCursors: [String: String] = [:]
     var loadingSections: Set<String> = []
     var failedImages: Set<HomeImageTicket> = []
+    var loadedActivityImages: Set<HomeImageTicket> = []
     var memoryClosed: Set<String> = []
     var candidate: HomeSection?
     var popupReady = false

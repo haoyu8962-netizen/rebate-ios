@@ -158,7 +158,7 @@ public final class Router: ObservableObject {
             path = []
             tabRoot = destination
         } else {
-            path.append(destination)
+            appendPage(destination)
         }
     }
 

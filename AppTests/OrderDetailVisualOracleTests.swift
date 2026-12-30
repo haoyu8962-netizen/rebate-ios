@@ -30,8 +30,7 @@ final class OrderDetailVisualOracleTests: OrderVisualTestCase {
     func testPrepareStaleReachesDetailStaleCache() async throws {
         let detail = try OrderVisualData.detail("detail_estimated")
         let page = try fresh(OrderVisualStub.Script(details: ["C": .data(detail)]))
-        try await page.showDetail("C")
-        try await page.prepareStale()
+        try await page.prepareStale(detailID: "C")
         _ = await page.stable { host, _ in
             host.orders.details.values.contains { $0.controller?.snapshot.phase == .stale }
         }

@@ -60,9 +60,10 @@ private struct ProductPromptBar: View {
     }
 }
 
-/// SearchTyping「粘贴查返利」：上方说明文字 12，下方整行系统粘贴控件（图标 + 系统文字，品牌浅底）。
+/// 平台搜索关闭时，保留一个系统粘贴入口。手动点击后才读取并在「查返利」半屏核对。
 struct SearchPasteEntry: View {
     @ObservedObject var clipboard: AppClipboard
+    let begin: @MainActor () -> PasteDelivery?
 
     var body: some View {
         VStack(alignment: .leading, spacing: CouliSpacing.s2) {
@@ -71,16 +72,10 @@ struct SearchPasteEntry: View {
                 .foregroundColor(CouliColor.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("clipboard.searchPaste.hint")
-            CouliFlowLayout(horizontalSpacing: CouliSpacing.s3, verticalSpacing: CouliSpacing.s1) {
-                SystemPasteControl(
-                    style: .tinted,
-                    isEnabled: clipboard.pasteEnabled,
-                    identifier: "clipboard.searchPaste"
-                ) {
-                    clipboard.beginPaste(entry: ManualPasteAction.entrySearchTyping)
-                }
-                RebateLookupEntry(clipboard: clipboard)
-            }
+            SystemPasteControl(
+                style: .tinted, isEnabled: clipboard.pasteEnabled, identifier: "clipboard.searchPaste",
+                accessibilityHint: ClipboardDraftTexts.text("clipboard.paste_entry"), onBegin: begin
+            )
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(CouliSpacing.s3)
@@ -140,12 +135,24 @@ struct ClipboardResultView: View {
     @ViewBuilder private var content: some View {
         switch result.kind {
         case let .notice(text):
-            ErrorNoticeRow(
-                text: text,
-                closeId: "clipboard.notice.close",
-                onClose: { clipboard.dismissResult(result.id) }
-            )
-            .accessibilityIdentifier("clipboard.notice")
+            if let correction = result.correction {
+                InlineResultCard(
+                    icon: .info, text: text,
+                    action: NoticeAction(title: correction.actionTitle,
+                                         identifier: "clipboard.searchByName") {
+                        clipboard.searchByName(result.id, prefill: correction.title)
+                    },
+                    enabled: !clipboard.blocked && !clipboard.busy
+                )
+                .accessibilityIdentifier("clipboard.notice")
+            } else {
+                ErrorNoticeRow(
+                    text: text,
+                    closeId: "clipboard.notice.close",
+                    onClose: { clipboard.dismissResult(result.id) }
+                )
+                .accessibilityIdentifier("clipboard.notice")
+            }
         case let .unrecognized(text, prefill):
             // ① 识别不了（HomeClipboardResults-v3）：白卡 + 信息图标 + 文案 + 描边次按钮【用商品名搜索】
             InlineResultCard(

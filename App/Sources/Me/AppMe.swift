@@ -239,10 +239,8 @@ final class AppMe: ObservableObject {
                 || next.level != previous.level
             if sessionChanged {
                 inviteBindGate.reset()
-                favoriteReadGate.reset()
-                rankReadGate.reset()
                 promotionBlocked = false
-                gates.reset()
+                resetSessionActions()
                 deps.repo.reset(next)
                 if previous.member {
                     closeLoginOnlyPages()
@@ -258,12 +256,6 @@ final class AppMe: ObservableObject {
             tabHost.controller.resumeAfterIdentityConfirmed()
         }
         pushTracker.sync()
-    }
-
-    /// 会话换代（会话失效、登出、换账号）：只能登录访问的页面移出导航栈（APP-09 共性第 13 条的「移出导航栈」做法）。
-    private func closeLoginOnlyPages() {
-        guard let index = router.path.firstIndex(where: { Self.loginOnly.contains($0.route ?? "") }) else { return }
-        navigateInternally { router.path.removeSubrange(index...) }
     }
 
     /// 本类自己做的导航（清栈、10006 落点）：不算用户导航。
@@ -331,16 +323,33 @@ final class AppMe: ObservableObject {
 
     private func clearSessionMemory() {
         clearedCount += 1
-        cs.invalidate()
-        favoriteReadGate.reset()
-        rankReadGate.reset()
-        gates.reset()
+        resetSessionActions()
         deps.repo.reset()
         scroll.reset()
     }
 }
 
 extension AppMe {
+    /// 移除旧账号页面及其子页。失效后可能已打开登录，保留这个实例和它上面的公开页面。
+    private func closeLoginOnlyPages() {
+        let path = router.path
+        guard let index = path.firstIndex(where: { Self.loginOnly.contains($0.route ?? "") }) else { return }
+        var remaining = Array(path[..<index])
+        if currentIdentity.level == MeLevel.guest,
+           let login = path[index...].firstIndex(where: { $0.route == RoutePolicy.login }) {
+            remaining.append(contentsOf: path[login...].prefix { !Self.loginOnly.contains($0.route ?? "") })
+        }
+        navigateInternally { router.path = remaining }
+    }
+
+    /// 客服打开结果和请求冷却期只属于发起时的账号与会话。
+    private func resetSessionActions() {
+        cs.invalidate()
+        favoriteReadGate.reset()
+        rankReadGate.reset()
+        gates.reset()
+    }
+
     // MARK: - 推送
 
     /// 推送令牌来源变化后（Debug 假来源）重新同步一次（测试用）。

@@ -28,7 +28,7 @@ protocol MeSystemPorts: AnyObject {
 /// - 权限状态经 PermissionRequester 同一套映射（`AppPermissions.status`，只查不申请）；
 /// - 通知设置：`UIApplication.openNotificationSettingsURLString`（iOS 16+，系统里本 App 的通知设置页）；
 /// - 微信已装检测：只查生成物登记的查询项。生成的 Info.plist 没有 LSApplicationQueriesSchemes（apps.json 没有微信条目），一律 unknown
-///   （走 CsHandoff，拉不起再 CsOpenFailed），不调 canOpenURL、不读应用列表、不手写清单。TODO(N-33)：生成物补查询项后按 canOpenURL 判断；
+///   （直接尝试通用链接，未打开走 CsOpenFailed），不调 canOpenURL、不读应用列表、不手写清单。TODO(N-33)：生成物补查询项后按 canOpenURL 判断；
 /// - 清除缓存：只清 URLCache（系统图片加载 AsyncImage 走 URLSession.shared）与 WKWebsiteDataStore 的磁盘 / 内存 / fetch / 离线缓存；
 ///   不清 Cookie、Web Storage、钥匙串（会话、设备注册）、Application Support（配置 LKG、订单 / 钱包缓存）、UserDefaults（pending_action、本机偏好）。
 ///   成功口径（R3-01 裁定）：清理动作都完成且没有抛错即成功；系统缓存的磁盘占用不保证同步缩小，不拿清后的占用当成功条件。
@@ -79,8 +79,9 @@ final class IOSMeSystem: MeSystemPorts {
     }
 
     func openExternal(_ url: String) async -> Bool {
-        guard let target = URL(string: url) else { return false }
-        return await UIApplication.shared.open(target)
+        guard let target = URL(string: url), target.scheme?.lowercased() == "https" else { return false }
+        // 客服链接只能交给已关联的应用。Safari 接收了网页不代表微信已打开。
+        return await UIApplication.shared.open(target, options: [.universalLinksOnly: true])
     }
 
     func wechatInstalled() -> String {

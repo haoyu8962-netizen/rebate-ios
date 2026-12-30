@@ -39,18 +39,21 @@ public extension BindPhoneController {
 
     /// 【获取验证码】（purpose=bind）。号码不合法本地给 20001 同一文案、不发出（BR-ID-05）。
     func sendCode() {
-        guard alive, !sending, pending == nil else { return }
+        guard alive, service.isCurrent(owner), !sending, !submitting, !pendingBusy, pending == nil,
+              dialog == nil else { return }
         guard let normalized = normalizedPhone else {
             fieldError("phone", "error.20001.phone_invalid", clearCode: false)
             return
         }
-        guard resendRemaining == 0 else { return }
+        guard resendRemaining == 0, !service.smsSending(owner, phone: normalized) else { return }
         sending = true
         let form = formGenValue
         let ticket = visibleTicket
         service.sendCode(owner, phone: normalized) { [weak self] result in
             guard let self else { return }
-            sending = false
+            if normalizedPhone == normalized {
+                sending = false
+            }
             smsArrived(result, phone: normalized, form: form, ticket: ticket)
         }
     }
@@ -59,7 +62,7 @@ public extension BindPhoneController {
         // 共享倒计时 / 限流已在服务里按固定归属结算；页面只在同一实例、同一表单世代时更新（换号、离页后的旧结果不播报，共性第 11 条）。
         // 字段错误、提示、弹窗、导航与发码成功播报还要**发起时**的页面许可 `ticket`（iOS R2-02，共性第 22、27 条）：隐藏过、场景
         // inactive、被覆盖后到达的只丢弃，回到页面也不补；倒计时的显示与「可以重新获取」的截止时刻照常按共享状态记下
-        guard alive else { return }
+        guard alive, service.isCurrent(owner) else { return }
         now = service.clock()
         guard form == formGenValue else {
             // R3-02：发码在途时编辑过号码（清空再粘回、等价格式）——旧表单的提示、字段错误、发送对象播报都丢弃；但共享倒计时 / 限流
@@ -71,6 +74,8 @@ public extension BindPhoneController {
         switch result {
         case .sent:
             codeSent(normalized, announce: allowed)
+        case let .deliveryUnknown(trace6):
+            codeSent(normalized, announce: allowed, trace6: trace6)
         case let .risk(titleKey):
             present(.risk(titleKey: titleKey, id: nextId()), ticket: ticket)
         case .silent:
@@ -110,20 +115,36 @@ public extension BindPhoneController {
         }
     }
 
-    /// 发码成功：记下这个号码与截止时刻（倒计时走完播报一次），持有发起时的页面许可才播报一次脱敏的发送对象（共性第 11、27 条）。
-    private func codeSent(_ normalized: String, announce: Bool) {
-        if let deadline = service.smsDeadline(owner, phone: normalized) {
-            armDeadline(normalized, deadline)
-        }
-        if announce {
-            hooks.announce(texts.format(LoginKeys.codeSentTo, ["phone": PhoneNumber.masked(normalized)]))
-        }
-    }
-
     // MARK: - 绑定
 
     /// 【绑定】：号码合法、6 位码齐全才发；写请求离页不取消。
     func submit() {
+        submit(fromCodeField: false)
+    }
+
+    /// 输入组件已经区分整码替换和局部编辑。整段校验后再写入，绝不截取七位中的前六位。
+    internal func editEnteredCode(_ value: String, form: Int) {
+        guard visibleNow, service.isCurrent(owner), form == formGenValue, usableCode, !submitting, !sending,
+              !pendingBusy,
+              pending == nil, dialog == nil else { return }
+        guard let entered = CodeInput.edited(value) else {
+            fieldError("code", LoginKeys.codeFormat, clearCode: true)
+            return
+        }
+        guard entered != code else { return }
+        setCode(entered)
+        if canSubmit {
+            submitEnteredCode()
+        }
+    }
+
+    /// UI 的六格输入和手动重试沿用原写请求与页面许可。程序填入 setCode 不触发绑定。
+    internal func submitEnteredCode() {
+        guard visibleNow, service.isCurrent(owner), dialog == nil, !pendingBusy, !sending else { return }
+        submit(fromCodeField: true)
+    }
+
+    private func submit(fromCodeField: Bool) {
         guard alive, canSubmit, let normalized = normalizedPhone else {
             if alive, service.writeGated(owner) {
                 notice = show("error.42901", trace6: "")
@@ -135,11 +156,14 @@ public extension BindPhoneController {
         let ticket = visibleTicket
         // 发起时的表单世代与提交号码（R1-05）、验证码修订号（R2-03）：在途允许改号改码；回来时号码已换的，旧字段错误与并号结果丢弃；
         // 验证码已改的，旧验证码字段错误（20002 / 20003 及清码）丢弃
-        let form = FormStamp(gen: formGenValue, phone: normalized, codeRev: codeRevValue)
+        let form = FormStamp(gen: formGenValue, phone: normalized, codeRev: codeRevValue, fromCodeField: fromCodeField)
         service.submit(owner, phone: normalized, code: code) { [weak self] action in
             guard let self else { return }
             submitting = false
             apply(action, ticket: ticket, phone: normalized, form: form)
+            if formCurrent(form), codeCurrent(form), action != .done {
+                checkExpiry()
+            }
         }
     }
 
@@ -148,6 +172,7 @@ public extension BindPhoneController {
         let gen: Int
         let phone: String
         let codeRev: Int
+        var fromCodeField = false
     }
 
     /// 此刻的表单仍是 `form` 那一份（同一世代、同一号码）；nil（确认 / 放弃，与表单无关）恒为是。
@@ -177,7 +202,7 @@ public extension BindPhoneController {
             // 换号后的旧并号结果丢弃（不在新号码的表单上弹旧号码的并号）
             if sameForm {
                 let masked = phone.map(PhoneNumber.masked) ?? pending?.maskedPhone ?? ""
-                present(.merge(ticket: mergeTicket, phone: masked, id: nextId()), ticket: ticket)
+                offerMerge(ticket: mergeTicket, masked: masked, page: ticket)
             }
             refreshPending()
         case let .risk(titleKey):
@@ -185,7 +210,8 @@ public extension BindPhoneController {
         case let .field(field, textKey, clearCode):
             // 换号后的旧字段错误丢弃（20003 不清掉新号码的验证码）；同号换码后，旧码的验证码错误不显示在新码上、不清新码（R2-03）
             if sameForm, field != "code" || codeCurrent(form), permitted(ticket) {
-                fieldError(field, textKey, clearCode: clearCode)
+                let wrongEntry = form?.fromCodeField == true && field == "code" && textKey == "error.20002"
+                fieldError(field, textKey, clearCode: clearCode || wrongEntry)
             }
         default:
             applyOther(action, ticket: ticket)
@@ -232,10 +258,14 @@ public extension BindPhoneController {
     internal func fieldError(_ field: String, _ key: String, clearCode: Bool) {
         if field == "code" {
             codeError = text(key)
+            if key == "error.20003" {
+                codeExpired = true
+            }
             if clearCode {
                 code = ""
             }
         } else {
+            showingCode = false
             phoneError = text(key)
         }
         fieldEvent = BindFieldEvent(id: nextId(), field: field)
@@ -324,28 +354,16 @@ public extension BindPhoneController {
         }
     }
 
-    // MARK: - 并号确认（BindPhoneMerge）
-
-    /// 【并入】：锁定契约没有 POST /v1/auth/merge（TODO(N-29) MERGE-SUCCESS）——不发请求、不并号、不保存会话，提示暂不可用；凭据作废。
-    func confirmMerge(dialogId: Int) {
-        guard alive, case let .merge(_, _, id) = dialog, id == dialogId else { return }
-        dialog = nil
-        let result = MergeDecision.apply(decision: MergeDecision.confirm, response: nil)
-        if result.resultRaw == MergeDecision.unavailable {
-            toast = CouliToastMessage(text(BindPhoneKeys.mergeUnavailable))
-        }
-    }
-
-    /// 【取消】：不并号、不保存会话，留在本页，手机号与验证码保留。
-    func cancelMerge(dialogId: Int) {
-        guard alive, case let .merge(_, _, id) = dialog, id == dialogId else { return }
-        dialog = nil
-    }
+    // MARK: - 弹窗与返回
 
     /// 关闭其他弹窗（风控【知道了】、放弃确认【再想想】）。
     func dismissDialog(dialogId: Int) {
         guard dialog?.id == dialogId else { return }
-        dialog = nil
+        if case .merge = dialog {
+            discardMerge()
+        } else {
+            dialog = nil
+        }
     }
 
     /// 风控弹窗【联系客服申诉】（统一客服出口）。
@@ -353,12 +371,6 @@ public extension BindPhoneController {
         guard alive, dialog?.id == dialogId else { return }
         dialog = nil
         hooks.contactService()
-    }
-
-    /// 并号正文（{provider_name}：本会话最近一次第三方登录的方式；不知道时用契约 fallback）。
-    func mergeBody() -> String {
-        let name = hooks.providerName(owner.request.generation) ?? ""
-        return texts.format(BindPhoneKeys.mergeBody, ["provider_name": name])
     }
 
     /// 左上角返回。

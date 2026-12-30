@@ -84,7 +84,7 @@ final class OrderVisualHost {
         let content = if let destination {
             switch page {
             case .list: AnyView(OrderListRouteView(destination: destination))
-            case .detail: AnyView(OrderDetailRouteView(destination: destination))
+            case .detail: AnyView(OrderVisualDetailNavigation(router: fixture.routing.router))
             }
         } else {
             AnyView(EmptyView())
@@ -101,7 +101,7 @@ final class OrderVisualHost {
             host.safeAreaRegions = []
         }
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-        let frame = scene.map { UIWindow(windowScene: $0) } ?? UIWindow()
+        let frame = scene.map { ArtboardWindow(windowScene: $0) } ?? ArtboardWindow()
         frame.frame = CGRect(x: 0, y: 0, width: canvas.width, height: canvas.height)
         frame.overrideUserInterfaceStyle = canvas.dark ? .dark : .light
         frame.rootViewController = host
@@ -174,7 +174,12 @@ final class OrderVisualHost {
 
     /// 断网 + 缓存（OrdersStale / 详情 stale）：先在 09:30 用当前脚本取一次成功（写入断网缓存），再改成断网、作废显示后重开页面，
     /// 时钟回到 10:30——页面显示「今天 09:30」的提示条与缓存数据（生产缓存与读取路径，不另造快照）。
-    func prepareStale(_ canvas: Canvas = Canvas(), file: StaticString = #filePath, line: UInt = #line) async throws {
+    func prepareStale(_ canvas: Canvas = Canvas(), detailID: String? = nil,
+                      file: StaticString = #filePath, line: UInt = #line) async throws {
+        // 先指定目标，再打开一次在线页写缓存。重复压入同一详情会导致导航动画和测量记录一直变化。
+        if let detailID {
+            page = .detail(detailID)
+        }
         let now = try OrderVisualData.nowMillis()
         let staleAt = try OrderVisualData.staleAtMillis()
         fixture.orders.clock = { staleAt }
@@ -199,6 +204,26 @@ final class OrderVisualHost {
         case let .detail(id):
             fixture.routing.router.path.removeAll()
             try await showDetail(id, canvas)
+        }
+    }
+}
+
+/// 详情使用系统导航栏，必须和正式 App 一样挂在由 Router 驱动的栈里。
+/// 其他目的地只模拟页面覆盖，不在视觉测试中加载远程帮助内容。
+private struct OrderVisualDetailNavigation: View {
+    @ObservedObject var router: Router
+
+    var body: some View {
+        NavigationStack(path: router.primaryNavigation) {
+            Color.clear
+                .toolbar(.hidden, for: .navigationBar)
+                .navigationDestination(for: RouteDestination.self) { destination in
+                    if destination.route == "OrderDetail" {
+                        OrderDetailRouteView(destination: destination)
+                    } else {
+                        Color.clear
+                    }
+                }
         }
     }
 }

@@ -127,38 +127,39 @@ final class BindPhoneControllerTests: XCTestCase {
         XCTAssertEqual(harness.phone.bound(generation: generation), true, "旧查询不覆盖")
     }
 
-    /// 30411 mergeable → 并号确认弹窗（凭据只在内存）；【并入】锁定契约没有并号接口：不发任何请求、提示暂不可用；【取消】保留输入。
-    func testMergeConfirmUnavailableAndCancelKeepsInputs() async throws {
-        LoginStubProtocol.install { request in
-            request.path == Paths.bindPhone
-                ? failReply(30411, data: "{\"reason\":\"mergeable\",\"merge_ticket\":\"ticket-demo\"}") : okReply()
-        }
+    /// BR-ID-06：30411 后【取消】只留手机号、清已核销的码；裸宿主没有并号完成回调，【并入】零请求。已接回调的见 BindPhoneMergeGuardTests。
+    func testBareHostRejectsMergeAndCancelKeepsOnlyPhone() async throws {
+        let offer = failReply(30411, data: #"{"reason":"mergeable","merge_ticket":"ticket-demo"}"#)
+        LoginStubProtocol.install { $0.path == Paths.bindPhone ? offer : okReply() }
         let fixture = try make()
-        let log = fixture.log
-        let controller = fixture.controller
+        let (harness, log, controller) = (fixture.harness, fixture.log, fixture.controller)
+        XCTAssertNil(harness.bind.onMerged, "前提：裸宿主")
+        let session = try XCTUnwrap(harness.tokens.readSession())
         log.provider = "WeChat"
         fill(controller, phone: "13800005678")
         controller.submit()
         await waitUntil { controller.dialog != nil }
-        guard case let .merge(ticket, phone, id) = controller.dialog else { return XCTFail("应弹并号确认") }
-        XCTAssertEqual(ticket, "ticket-demo")
-        XCTAssertEqual(phone, "138****5678")
+        guard case let .merge("ticket-demo", "138****5678", id) = controller.dialog else { return XCTFail("应弹并号确认") }
         XCTAssertEqual(controller.mergeBody(), "error.30411.mergeable|provider_name=WeChat")
-        let before = LoginStubProtocol.requests(path: Paths.bindPhone).count
         controller.cancelMerge(dialogId: id)
         XCTAssertNil(controller.dialog)
-        XCTAssertEqual(controller.phone, "13800005678", "取消：输入保留")
-        XCTAssertEqual(controller.code, "123456")
-
+        XCTAssertEqual([controller.phone, controller.code], ["13800005678", ""], "取消：留手机号、清已核销的码")
+        controller.submit()
+        controller.setCode("654321")
         controller.submit()
         await waitUntil { controller.dialog != nil }
         let second = try XCTUnwrap(controller.dialog?.id)
+        controller.confirmMerge(dialogId: id)
+        XCTAssertEqual(controller.dialog?.id, second, "旧弹窗编号无效")
+        controller.confirmMerge(dialogId: second)
         controller.confirmMerge(dialogId: second)
         XCTAssertEqual(controller.toast?.text, BindPhoneKeys.mergeUnavailable)
-        XCTAssertEqual(LoginStubProtocol.requests(path: Paths.bindPhone).count, before + 1, "确认后不另发请求")
-        XCTAssertTrue(LoginStubProtocol.requests(path: "/v1/auth/merge").isEmpty, "不伪造并号请求")
-        controller.confirmMerge(dialogId: second)
-        XCTAssertEqual(LoginStubProtocol.requests(path: Paths.bindPhone).count, before + 1, "旧弹窗编号无效")
+        try await Task.sleep(nanoseconds: 300_000_000)
+        let codes = LoginStubProtocol.requests(path: Paths.bindPhone).map { bodyObject($0.body)["code"] as? String }
+        XCTAssertEqual(codes, ["123456", "654321"], "取消后没有新码不能重交；确认、重复确认不另发绑定请求")
+        XCTAssertTrue(LoginStubProtocol.requests(path: "/v1/auth/merge").isEmpty, "不发并号请求")
+        XCTAssertEqual(try harness.tokens.readSession(), session, "会话不变")
+        XCTAssertTrue(log.completed.isEmpty, "不算绑定完成")
     }
 
     /// 30411 无 reason 只提示；44001 风控弹窗带申诉入口（统一客服出口）。

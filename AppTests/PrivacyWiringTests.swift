@@ -1,5 +1,6 @@
 @testable import Couli
 import DesignSystem
+import Generated
 import Privacy
 import Router
 import SwiftUI
@@ -55,8 +56,20 @@ final class PrivacyWiringTests: XCTestCase {
         }
     }
 
-    func testAgreementLinksMatchRouteEnum() {
-        XCTAssertEqual(AgreementLink.allCases.compactMap(\.agreementType), ["privacy", "agreement", "sdk_list"])
+    /// 首启弹窗四项各是一篇独立文章，都在锁定契约 Agreement.type 的取值里；收集清单不缺、不借用隐私政策。
+    func testAgreementLinksMatchRouteEnum() throws {
+        let links: [(AgreementLink, String)] = [
+            (.privacyPolicy, "privacy"), (.userAgreement, "agreement"),
+            (.collectionList, "collect_list"), (.sdkList, "sdk_list"),
+        ]
+        XCTAssertEqual(AgreementLink.allCases, links.map(\.0))
+        let spec = try XCTUnwrap(AppRouting.routeTable["Agreement"])
+        let allowed = try XCTUnwrap(spec.param("type")?.enumValues)
+        for (link, type) in links {
+            XCTAssertEqual(link.agreementType, type, link.identifier)
+            XCTAssertTrue(allowed.contains(type), "契约没有这个协议类型：\(type)")
+        }
+        XCTAssertEqual(Set(AgreementLink.allCases.compactMap(\.agreementType)).count, 4, "四项不得指向同一篇")
     }
 
     func testLaunchScreenColorMatchesCanvasToken() throws {

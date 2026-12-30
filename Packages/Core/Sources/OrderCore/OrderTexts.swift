@@ -130,6 +130,10 @@ public struct OrderDraftTexts: OrderTexts {
         "order_detail.back": "返回",
         "order_detail.why_no_rebate": "为什么没返利？",
         "order_detail.view_help": "查看说明",
+        // BR-TEXT-14 表 C，比价说明（BR-TEXT-03）。
+        "order_detail.price_compare.summary_title": "什么是比价订单",
+        "order_detail.price_compare.summary_body": "当平台判定这笔订单属于比价订单时，返利会按平台规则降低或不予返利，是否构成比价以平台判定为准。",
+        "order_detail.price_compare.view_article": "查看完整说明",
         "order_detail.timeline": "时间线",
         // 原因说明与「已从余额扣除」之间的分隔（设计稿 OrderDetailClawedBack）
         "order_detail.desc_join": "；",

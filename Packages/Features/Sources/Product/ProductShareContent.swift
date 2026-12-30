@@ -4,19 +4,69 @@ import SwiftUI
 import Trade
 import UIKit
 
-/// 分享页已生成时的内容（ProductShare-v2）：可滚内容列 + 固定底栏。
+/// 分享页已生成时的内容。编辑器被动关闭时保留同一页草稿。
 struct ProductShareContent: View {
     let config: ProductSharePageConfig
     @ObservedObject var controller: ShareController
     let materials: ShareMaterials
-    /// 键盘弹起（编辑文案）时收起底栏：编辑期间底栏的按钮本来都不可用，让出高度给编辑框（键盘弹起时编辑区可见，规格 §6）。
-    @State private var keyboardShown = false
+    @State private var resumedFromBar = false
+    @AccessibilityFocusState private var editFocused: Bool
+    @AccessibilityFocusState private var resumeFocused: Bool
+    @State private var confirmLeave = false
 
     private var texts: SearchTexts {
         config.texts
     }
 
     var body: some View {
+        ScrollViewReader { proxy in
+            page
+                .sheet(isPresented: editorPresented, onDismiss: { restoreFocus(proxy) }, content: {
+                    ShareCopyEditorSheet(texts: texts, controller: controller, materials: materials)
+                })
+        }
+        .background {
+            if controller.hasDraft, !controller.editing {
+                ShareDraftBackHandler { confirmLeave = true }
+            }
+        }
+        .alert(Text(verbatim: texts.text(ProductShareKeys.leave)), isPresented: $confirmLeave) {
+            Button(role: .cancel) {} label: {
+                Text(verbatim: texts.text(ProductShareKeys.stay))
+            }
+            Button(role: .destructive) {
+                controller.cancelEdit()
+                config.onBack()
+            } label: {
+                Text(verbatim: texts.text(ProductShareKeys.discardExit))
+            }
+        } message: {
+            Text(verbatim: texts.text(ProductShareKeys.leaveDetail))
+        }
+    }
+
+    private var editorPresented: Binding<Bool> {
+        Binding(get: { controller.editing }, set: { presented in
+            if !presented {
+                controller.pauseEdit()
+            }
+        })
+    }
+
+    private func restoreFocus(_ proxy: ScrollViewProxy) {
+        guard controller.phase == .ready, controller.materials != nil else { return }
+        if resumedFromBar, controller.hasDraft {
+            resumeFocused = true
+        } else {
+            if resumedFromBar {
+                proxy.scrollTo("share.copy", anchor: .top)
+            }
+            editFocused = true
+        }
+        resumedFromBar = false
+    }
+
+    private var page: some View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: CouliSpacing.s3) {
@@ -28,12 +78,17 @@ struct ProductShareContent: View {
                     }
                     .clipShape(RoundedRectangle(cornerRadius: CouliRadius.card, style: .continuous))
                     .couliShadow(.card)
-                    ShareCopySection(config: config, controller: controller, materials: materials)
+                    ShareCopySection(
+                        config: config,
+                        controller: controller,
+                        materials: materials,
+                        editFocus: $editFocused
+                    )
+                    .id("share.copy")
                     if !materials.materials.isEmpty {
                         ShareImagesSection(config: config, controller: controller, store: controller.images)
                     }
-                    codeCard
-                    if let content = controller.recipient {
+                    if let content = controller.recipientPreview {
                         ShareRecipientPreview(texts: texts, content: content, images: controller.images,
                                               move: controller.moveImage)
                     }
@@ -44,17 +99,8 @@ struct ProductShareContent: View {
                 .padding(.bottom, CouliSpacing.s4)
                 .frame(maxWidth: .infinity)
             }
-            .scrollDismissesKeyboard(.interactively)
             .accessibilityIdentifier("share.scroll")
-            if !keyboardShown {
-                bottomBar
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-            keyboardShown = true
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-            keyboardShown = false
+            bottomBar
         }
     }
 
@@ -86,46 +132,29 @@ struct ProductShareContent: View {
         }
     }
 
-    /// 口令 / 链接卡（淘宝口令；没有口令时是分享短链）：只展示。复制口令 / 链接只在底栏一处（界面规则 L2「每个动作只有一个入口」）。
-    private var codeCard: some View {
-        VStack(alignment: .leading, spacing: CouliSpacing.s1) {
-            Text(verbatim: texts.text(materials.tpwd != nil ? ProductShareKeys.tpwdCaption
-                    : ProductShareKeys.linkCaption))
-                .couliFont(.caption)
-                .foregroundColor(CouliColor.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Text(verbatim: controller.code)
-                .couliFont(.body, weight: .couliSemibold, monospacedDigits: true)
-                .foregroundColor(CouliColor.textPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-                .accessibilityIdentifier("share.code")
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .couliCard()
-    }
-
-    /// 底栏：编辑中说明 → 两个次按钮（只复制口令 / 链接、复制文案）→ 主按钮【分享】。大字号放不下时次按钮上下排。
+    /// 有未应用草稿时，底栏只有继续编辑。选图和上一次确认的预览仍然可用。
     private var bottomBar: some View {
         VStack(alignment: .leading, spacing: CouliSpacing.s3) {
-            if controller.editing {
-                Text(verbatim: texts.text(ProductShareKeys.editingBarNote))
-                    .couliFont(.caption)
-                    .foregroundColor(CouliColor.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("share.editingNote")
+            if controller.hasDraft {
+                CouliButton(texts.text(ProductShareKeys.resumeAction), fillsWidth: true) {
+                    resumedFromBar = true
+                    controller.beginEdit()
+                }
+                .accessibilityIdentifier("share.copy.resume")
+                .accessibilityFocused($resumeFocused)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: CouliSpacing.s2) { secondaryButtons }
+                    VStack(spacing: CouliSpacing.s2) { secondaryButtons }
+                }
+                CouliButton(
+                    texts.text(ProductShareKeys.systemShare), isEnabled: controller.canAct && controller.handoff == nil,
+                    fillsWidth: true, leadingIcon: .share
+                ) {
+                    config.share()
+                }
+                .accessibilityIdentifier("share.share")
             }
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: CouliSpacing.s2) { secondaryButtons }
-                VStack(spacing: CouliSpacing.s2) { secondaryButtons }
-            }
-            CouliButton(
-                texts.text(ProductShareKeys.systemShare), isEnabled: controller.canAct && controller.handoff == nil,
-                fillsWidth: true, leadingIcon: .link
-            ) {
-                controller.startHandoff()
-            }
-            .accessibilityIdentifier("share.share")
         }
         .frame(maxWidth: ProductLayout.maxContentWidth)
         .padding(.top, CouliSpacing.s3)
@@ -144,13 +173,14 @@ struct ProductShareContent: View {
     @ViewBuilder private var secondaryButtons: some View {
         CouliButton(
             texts.text(materials.tpwd != nil ? ProductShareKeys.copyTpwdOnly : ProductShareKeys.copyLinkOnly),
-            kind: .secondary, isEnabled: controller.canAct, fillsWidth: true, mutedWhenDisabled: true
+            kind: .secondary, isEnabled: controller.canAct, fillsWidth: true, mutedWhenDisabled: true,
+            leadingIcon: .link
         ) {
             config.copy(controller.code)
         }
         .accessibilityIdentifier("share.copyCode")
         CouliButton(texts.text(ProductShareKeys.copyText), kind: .secondary, isEnabled: controller.canAct,
-                    fillsWidth: true, mutedWhenDisabled: true) {
+                    fillsWidth: true, mutedWhenDisabled: true, leadingIcon: .copy) {
             config.copy(controller.text)
         }
         .accessibilityIdentifier("share.copyText")

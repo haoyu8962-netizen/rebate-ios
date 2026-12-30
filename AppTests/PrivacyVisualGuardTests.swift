@@ -44,7 +44,7 @@ final class PrivacyVisualGuardTests: XCTestCase {
     func testRedLineFilesByteIdentical() throws {
         let pinned: [String: String] = [
             "Packages/Core/Sources/MeCore/PrivacyCenterController.swift":
-                "04b7e2ce1bdf876adcc540b161270f35c5d0975d3c904ae61bd554b98ceee17e",
+                "b30da8b679c00a48b9d64a3ded4d5ee276e35ae14178533440cfc4d4a0b79b62",
             "Packages/Core/Sources/MeCore/PrivacyCenterView.swift":
                 "3ca4c944c2124cc61183e81709ed26f067b98a4519a680c2696fbc2aa1554dd8",
             "Packages/Core/Sources/MeCore/AboutController.swift":
@@ -54,13 +54,13 @@ final class PrivacyVisualGuardTests: XCTestCase {
             "Packages/Core/Sources/MeCore/CsRules.swift":
                 "94bb0bf72a41dd03230ae4fc40b20b29a22c9209374f8527e1dbd091b83159e9",
             "Packages/Core/Sources/MeCore/CustomerServiceEntry.swift":
-                "7596cfc8831a223a9732acfc2e7adc817c580b399da60b73095ad03e38d17132",
+                "745edc5c50e6eb76e183e1f77d1d3211ddd8c7c0d0f9d72ad1ec381b9970fe29",
             "Packages/Core/Sources/Privacy/PrivacyGate.swift":
                 "b0d6a7e2efc675ac3ed7e671ba2c9a20fef77724fbe48c184248a96db19f5d4f",
             "App/Sources/Privacy/PrivacyController.swift":
                 "ac0d9d6853b0ce16beeb74a080d8f8e2e704a7517e5a6bb9df920d95f3a94c4f",
             "App/Sources/Me/MeRouteViews.swift":
-                "3a32258056218f8c4b0f97f86ed93f02c1302a14740bd5de27d3990b11da9a72",
+                "ebeb11196b3b3cfe5626bbfa486a6cb8c9196aa63c3a1219df50edff2baaf141",
             "App/Sources/Me/AppMe+Flows.swift":
                 "5fb08371a46e880a1e7eb20b0471bbb76f85eb192e3a9ba0074c3ede352f0af6",
             "contract.lock":
@@ -119,7 +119,7 @@ final class PrivacyVisualGuardTests: XCTestCase {
             "enabled: !withdraw.busy",
             "actions.document(row.type)",
             "actions.permission(row.type)",
-            "DocumentRow(key: \"privacy_center.collect_list\", type: \"privacy\", id: \"privacy.list.collect\")",
+            "DocumentRow(key: \"privacy_center.collect_list\", type: \"collect_list\", id: \"privacy.list.collect\")",
             "DocumentRow(key: \"privacy_center.share_list\", type: \"sdk_list\", id: \"privacy.list.share\")",
             "DocumentRow(key: \"privacy_center.privacy_policy\", type: \"privacy\", id: \"privacy.policy\")",
             "DocumentRow(key: \"privacy_center.agreement\", type: \"agreement\", id: \"privacy.agreement\")",
@@ -128,6 +128,7 @@ final class PrivacyVisualGuardTests: XCTestCase {
         ] {
             XCTAssertTrue(source.contains(literal), "接线被改：\(literal)")
         }
+        XCTAssertFalse(source.contains("labor_agreement"), "劳务协议不从隐私中心打开")
     }
 
     /// 关于、客服接线。
@@ -141,7 +142,6 @@ final class PrivacyVisualGuardTests: XCTestCase {
         for literal in [
             "let actions = CsActions.make(entry, sheet)",
             "ForEach(sheet.decision.buttons, id: \\.self)",
-            "case CsEntryDecision.openWechat:",
             "case CsEntryDecision.retry:",
             "case CsEntryDecision.copyLink:",
             "action: actions.openWechat",
@@ -153,10 +153,16 @@ final class PrivacyVisualGuardTests: XCTestCase {
             "MeAnnounce.post(toast.message(texts), assertive: false)",
             ".accessibilityFocused($titleFocused)",
             "titleFocused = true",
+            // 复制失败时原网址可长按选中
+            ".textSelection(.enabled)",
         ] {
             XCTAssertTrue(sheet.contains(literal), "客服接线被改：\(literal)")
         }
-        XCTAssertEqual(sheet.components(separatedBy: "action: actions.openWechat").count - 1, 2, "打开微信、重试两处")
+        XCTAssertEqual(sheet.components(separatedBy: "action: actions.openWechat").count - 1, 1, "只有重试一处")
+        // R4：没有打开前的确认半屏
+        for literal in ["CsEntryDecision.openWechat", "CsEntryDecision.handoff", "cs.open_wechat", "cs.handoff"] {
+            XCTAssertFalse(sheet.contains(literal), "已废弃的确认半屏还在：\(literal)")
+        }
     }
 
     /// 遮罩不关闭：`couliDialog` 恒走 `dismissOnScrim: nil`。
