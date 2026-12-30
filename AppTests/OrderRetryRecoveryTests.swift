@@ -103,6 +103,8 @@ final class OrderRetryRecoveryTests: OrderAmountRetryCase {
         let list = try await mountList(order)
         let detail = try await mountDetail(order)
         let before = list.snapshot
+        XCTAssertEqual(before.items.first?.orderId, order.id)
+        XCTAssertNil(before.items.first?.actualFen)
         let tap = try await begin(order, detail: true)
         // 详情请求未结束时，以公开的 G17 入口模拟该行另一次已成功的回填，不刷新、不切轮。
         var newer = order.complete
@@ -117,7 +119,7 @@ final class OrderRetryRecoveryTests: OrderAmountRetryCase {
         XCTAssertEqual(changed.items.first?.displayStatusRaw, "CREDITED")
         XCTAssertEqual(changed.items.first?.payAmountFen, 5680)
         XCTAssertEqual(changed.items.first?.estRebateFen, 591)
-        XCTAssertNil(changed.items.first?.actualFen)
+        XCTAssertEqual(changed.items.first?.actualFen, 391)
         XCTAssertEqual(changed.items.last, before.items.last)
         finish(tap, with: try order.repair())
         await waitForAmount(rebate, value: OrderVisualData.money(450), in: area)
@@ -125,6 +127,19 @@ final class OrderRetryRecoveryTests: OrderAmountRetryCase {
         XCTAssertEqual(detail.snapshot.detail, order.wanted)
         XCTAssertEqual(list.snapshot.query, changed.query)
         XCTAssertEqual(list.snapshot.items, changed.items)
+        XCTAssertEqual(list.snapshot.items.first?.orderId, order.id)
+        XCTAssertEqual(list.snapshot.items.first?.actualFen, 391)
+        // 只把实际金额改为缺失，再走一次 G17 替换：该行保留，旧的 391 必须清空，其余不变。
+        newer["actual_fen"] = NSNull()
+        list.replaceRow(with: try XCTUnwrap(OrderJSON.detail(newer)))
+        var expected = changed.items
+        let index = try XCTUnwrap(expected.firstIndex { $0.orderId == order.id })
+        expected[index].actualFen = nil
+        let cleared = try XCTUnwrap(list.snapshot.items.first { $0.orderId == order.id })
+        XCTAssertNil(cleared.actualFen)
+        XCTAssertEqual(list.snapshot.items, expected)
+        XCTAssertEqual(list.snapshot.query, before.query)
+        XCTAssertEqual(list.snapshot.items.last, before.items.last)
     }
 
     private func cardSpeech(_ order: RetryOrder) throws -> String {
