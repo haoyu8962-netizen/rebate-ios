@@ -3,7 +3,7 @@ import Foundation
 import TradeJump
 
 /// 一次淘宝授权（含 30104 恢复）的结局。
-public enum TaobaoAuthOutcome {
+public enum TaobaoAuthOutcome: Sendable {
     /// bindings 返回 active。
     case bound
     /// 用户在授权页 / SDK 里取消。
@@ -20,7 +20,7 @@ public enum TaobaoAuthOutcome {
 
 /// 淘宝授权的执行与 30104 恢复（BR-ID-17 细则「凭证无效」「幂等键」、契约 30104 action；共性第 18 条）。购买流程的 AuthSheet 与授权管理页
 /// 共用：
-/// - 按下发的 auth_methods 取本端能执行的第一种（web_code 要有 auth_url；sdk_token 要百川支持换令牌），执行后用 state + 凭证调 bindings，
+/// - 按下发的 auth_methods 取本端能执行的第一种（web_code 要有 auth_url；sdk_token 还要本次 state 的 sdk_app_key），执行后用 state + 凭证调 bindings，
 ///   每次绑定尝试一个新的幂等键；
 /// - bindings 返回 30104：重新调 auth-url 取新的 state 与方式列表，这是一次新的绑定尝试（新 state、新凭证、新幂等键）：
 ///   reason=credential_invalid → 这种方式记为失效，改用新列表里下一种本端可执行、没失效过的方式；reason=method_not_allowed → 只按新下发的
@@ -48,8 +48,10 @@ public final class TaobaoAuthFlow {
     /// 流程开始时固定的请求归属（APP-08 iOS 第五次修复 RC-06 残余）：bindings 与 30104 恢复的 auth-url 都带着它交网络层比较；
     /// `alive` 检查之后才换号的，网络层按不一致零发送。nil = 不比较。
     private let expected: RequestOwnership?
-    /// 在途的 web_code 授权步骤（只包授权器那一步，不含 bindings / auth-url；D10-3931 ③）。
+    /// 在途的淘宝授权步骤（只包授权器那一步，不含 bindings / auth-url；D10-3931 ③）。
     private var sessionTask: Task<Launch, Never>?
+    private(set) var bindingInFlight = false
+    private let mayRefresh: @MainActor () -> Bool
 
     public init(
         calls: TradeCalls,
@@ -61,8 +63,10 @@ public final class TaobaoAuthFlow {
         alive: @escaping @MainActor () -> Bool,
         installed: @escaping @MainActor (String) -> String,
         launchAllowed: @escaping @MainActor () -> Bool,
-        relaunchAllowed: @escaping @MainActor () -> Bool = { true }
+        relaunchAllowed: @escaping @MainActor () -> Bool = { true },
+        mayRefresh: @escaping @MainActor () -> Bool = { true }
     ) {
+        self.mayRefresh = mayRefresh
         self.launchAllowed = launchAllowed
         self.relaunchAllowed = relaunchAllowed
         self.expected = expected
@@ -75,12 +79,12 @@ public final class TaobaoAuthFlow {
         self.installed = installed
     }
 
-    /// web_code 授权会话此刻在途（等回跳；不含 bindings / auth-url）。
+    /// 淘宝授权会话此刻在途（等回跳；不含 bindings / auth-url）。
     public var sessionOpen: Bool {
         sessionTask != nil
     }
 
-    /// 收掉本流程在途的 web_code 授权会话（离页、作废；D10-3931 ③）：只取消自己那一步的任务，授权器据此只收这一次；在途 bindings /
+    /// 收掉本流程在途的淘宝授权会话（离页、作废；D10-3931 ③）：只取消自己那一步的任务，授权器据此只收这一次；在途 bindings /
     /// auth-url 不动。没有在途会话时什么都不做。调用方先作废归属（`alive` 变假）再调，流程随后按 `.abandoned` 结束。
     public func cancelSession() {
         sessionTask?.cancel()
@@ -88,19 +92,26 @@ public final class TaobaoAuthFlow {
     }
 
     /// 本端能执行的方式（按本端能力，不看下发顺序）。
-    private var supported: [String] {
-        (webCode.available ? [AuthMethodPicker.webCode] : []) +
-            (baichuan.supportsSdkToken ? [AuthMethodPicker.sdkToken] : [])
+    /// CT-28：本次 state 与联盟 appKey 必须成对，不能跨重试复用。只检查形态，不改写服务端原值。
+    private static func identifier(_ value: Any?) -> String? {
+        guard let value = TJSON.string(value), !value.isEmpty,
+              value.rangeOfCharacter(from: .whitespacesAndNewlines.union(.controlCharacters)) == nil
+        else { return nil }
+        return value
     }
 
-    /// `data` 里本端此刻能执行的第一种方式（排除 `excluded`）；state、auth_url 不全也算不能执行。
+    /// 先排除缺少必需参数、设备不支持和本次已失败的方式，保持服务器指定的次序。
     public func pick(platform: String, data: TradeObject, excluded: Set<String> = []) -> String? {
+        guard let state = Self.identifier(data["state"]), state.unicodeScalars.count <= 128 else { return nil }
+        var supported: [String] = []
+        if webCode.available, Self.identifier(data["auth_url"]) != nil {
+            supported.append(AuthMethodPicker.webCode)
+        }
+        if baichuan.supportsSdkToken, Self.identifier(data["sdk_app_key"]) != nil {
+            supported.append(AuthMethodPicker.sdkToken)
+        }
         let methods = TJSON.strings(data["auth_methods"]).filter { !excluded.contains($0) }
-        guard let method = AuthMethodPicker.pick(platform: platform, authMethods: methods, supported: supported),
-              TJSON.string(data["state"]) != nil,
-              method != AuthMethodPicker.webCode || TJSON.string(data["auth_url"]) != nil
-        else { return nil }
-        return method
+        return AuthMethodPicker.pick(platform: platform, authMethods: methods, supported: supported)
     }
 
     public func run(platform: String, initial: TradeObject) async -> TaobaoAuthOutcome {
@@ -120,6 +131,8 @@ public final class TaobaoAuthFlow {
                 if credentialInvalid {
                     invalid.insert(method)
                 }
+                // 已送达的凭证仍可完成本次绑定。旧购买失效后不再申请下一次授权。
+                guard mayRefresh() else { return .abandoned }
                 let refreshed = await authUrl(platform: platform)
                 guard alive() else { return .abandoned }
                 guard case let .success(next, _, _) = refreshed, let object = TJSON.parse(next) else {
@@ -153,9 +166,10 @@ public final class TaobaoAuthFlow {
         guard let method = pick(platform: platform, data: data, excluded: invalid),
               let state = TJSON.string(data["state"])
         else { return .done(.failed) }
-        let authUrl = TJSON.string(data["auth_url"]) ?? ""
-        let launch = await authorize(method, authUrl: authUrl, state: state, recovering: recovering)
-        guard alive() else { return .done(.abandoned) }
+        let key = method == AuthMethodPicker.sdkToken ? "sdk_app_key" : "auth_url"
+        guard let input = Self.identifier(data[key]) else { return .done(.failed) }
+        let launch = await authorize(method, input: input, state: state, recovering: recovering)
+        guard !Task.isCancelled, alive() else { return .done(.abandoned) }
         guard case let .step(step) = launch else { return .done(Self.unlaunched(launch, recovering: recovering)) }
         let credential: AuthCredential
         switch step {
@@ -164,7 +178,11 @@ public final class TaobaoAuthFlow {
         case .failed: return .done(.failed)
         }
         let result = await bind(platform: platform, state: state, credential: credential)
-        guard alive() else { return .done(.abandoned) }
+        guard !Task.isCancelled, alive() else { return .done(.abandoned) }
+        return Self.boundResult(result, method: method)
+    }
+
+    private static func boundResult(_ result: ApiResult, method: String) -> Attempt {
         if case let .success(body, _, _) = result {
             return .done(TJSON.string(TJSON.parse(body)?["status"]) == TradeConstants.active ? .bound : .failed)
         }
@@ -189,28 +207,18 @@ public final class TaobaoAuthFlow {
         recovering ? relaunchAllowed() : launchAllowed()
     }
 
-    /// 按方式授权。每种方式只在真正拉起前核一次许可（D10-4007）：web_code 在 `openSession` 的任务里，sdk_token 在这里。
-    private func authorize(_ method: String, authUrl: String, state: String, recovering: Bool) async -> Launch {
-        if method == AuthMethodPicker.webCode {
-            return await openSession(authUrl: authUrl, state: state, recovering: recovering)
-        }
-        guard permitted(recovering: recovering) else { return .notPermitted }
-        switch await baichuan.authorize() {
-        case let .token(token, expiresIn):
-            return .step(.credential(.sdkToken(accessToken: token, expiresIn: expiresIn)))
-        case .cancelled: return .step(.cancelled)
-        case .failed: return .step(.failed)
-        }
-    }
-
-    /// web_code 授权步骤单独放进一个任务，`cancelSession` 只取消它；调用方任务被取消时照旧传到授权器。任务排到执行时归属与许可可能已变，
-    /// 所以在任务里、真正拉起前核（此后到授权器之间没有等待）。
-    private func openSession(authUrl: String, state: String, recovering: Bool) async -> Launch {
+    /// 两种授权都在自己的会话任务中复核拉起许可。离页、撤回或换号只取消自己的那一次。
+    private func authorize(_ method: String, input: String, state: String, recovering: Bool) async -> Launch {
         let task = Task { @MainActor () -> Launch in
             guard !Task.isCancelled else { return .step(.cancelled) }
             guard alive() else { return .gone }
             guard permitted(recovering: recovering) else { return .notPermitted }
-            return await .step(webCode.authorize(authUrl: authUrl, state: state))
+            let step: AuthStepResult = if method == AuthMethodPicker.webCode {
+                await webCode.authorize(authUrl: input, state: state)
+            } else {
+                await authorizeSDK(appKey: input)
+            }
+            return .step(Task.isCancelled ? .cancelled : step)
         }
         sessionTask = task
         let result = await withTaskCancellationHandler {
@@ -224,8 +232,22 @@ public final class TaobaoAuthFlow {
         return result
     }
 
+    private func authorizeSDK(appKey: String) async -> AuthStepResult {
+        guard baichuan.supportsSdkToken else { return .failed }
+        switch await baichuan.authorize(appKey: appKey) {
+        case let .token(token, expiresIn):
+            guard Self.identifier(token) != nil, token.unicodeScalars.count <= 4096,
+                  expiresIn > 0 else { return .failed }
+            return .credential(.sdkToken(accessToken: token, expiresIn: expiresIn))
+        case .cancelled: return .cancelled
+        case .failed: return .failed
+        }
+    }
+
     /// bindings：每次绑定尝试一个新的幂等键（BR-ID-17 细则「幂等键」）。
     private func bind(platform: String, state: String, credential: AuthCredential) async -> ApiResult {
+        bindingInFlight = true
+        defer { bindingInFlight = false }
         let call = ApiCall(
             operationId: TradeOperations.bindUnion, pathParams: ["platform": platform],
             body: bindBody(state: state, credential: credential), idempotencyKey: keyGenerator()

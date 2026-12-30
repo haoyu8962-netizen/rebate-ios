@@ -295,6 +295,53 @@ final class UpdateReviewR1Tests: XCTestCase {
     }
 }
 
+extension UpdateReviewR1Tests {
+    func testOldAlertCannotDismissOrOpenNewVersionOrForcedUpdate() throws {
+        let clock = TestClock(5_000_000)
+        let checker = StubUpdateChecker(.success(recommend(latest: "99.1.0")))
+        let store = MemoryUpdateStore()
+        let stores = StubStoreAccess(openable: ["huawei"])
+        let update = UpdateFixtures.makeUpdate(checker: checker, stores: stores, store: store, clock: { clock.now })
+        _ = makeRouting(consentedStore(), update: update)
+        let old = try XCTUnwrap(update.promptRequest)
+        checker.outcome = .success(recommend(latest: "99.2.0"))
+        clock.now += Int64(UpdateGate.defaultRecheckIntervalSec + 1) * 1000
+        update.enteredForeground()
+        let current = try XCTUnwrap(update.promptRequest)
+        XCTAssertNotEqual(old, current)
+        update.answerPrompt(old, goToStore: false)
+        update.answerPrompt(old, goToStore: true)
+        XCTAssertEqual(current, update.promptRequest)
+        XCTAssertNil(store.record.dismissedLatest)
+        XCTAssertNil(update.promptGoneToStoreFor)
+        XCTAssertTrue(stores.opened.isEmpty)
+        update.on10405(minSupported: "100.0.0")
+        XCTAssertNil(update.promptRequest)
+        update.answerPrompt(current, goToStore: false)
+        update.answerPrompt(current, goToStore: true)
+        XCTAssertNil(store.record.dismissedLatest)
+        XCTAssertNil(update.promptGoneToStoreFor)
+        XCTAssertTrue(stores.opened.isEmpty)
+    }
+
+    func testOnlyAnEligiblePromptCanOpenStoreAndOnlyOnce() throws {
+        let checker = StubUpdateChecker(.success(recommend(latest: "99.1.0")))
+        let stores = StubStoreAccess(openable: ["huawei"])
+        let update = UpdateFixtures.makeUpdate(checker: checker, stores: stores)
+        _ = makeRouting(consentedStore(), update: update)
+        let request = try XCTUnwrap(update.promptRequest)
+        update.conditionsChanged(environmentSettled: true, consented: false, basicMode: true)
+        update.answerPrompt(request, goToStore: true)
+        XCTAssertTrue(stores.opened.isEmpty)
+        update.conditionsChanged(environmentSettled: true, consented: true, basicMode: false)
+        let fresh = try XCTUnwrap(update.promptRequest)
+        update.answerPrompt(fresh, goToStore: true)
+        update.answerPrompt(fresh, goToStore: true)
+        XCTAssertEqual(stores.opened, ["huawei"])
+        XCTAssertNil(update.promptRequest)
+    }
+}
+
 /// 可拨动的测试时钟。
 private final class TestClock {
     var now: Int64

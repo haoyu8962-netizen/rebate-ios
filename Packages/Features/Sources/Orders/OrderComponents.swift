@@ -14,6 +14,11 @@ enum OrderKeys {
     static let searchPlaceholderShare = "order_list.search.placeholder_share"
     static let searchLabel = "order_list.search.label"
     static let searchClear = "order_list.search.clear"
+    static let stateRetry = "state.retry"
+    static let refreshed = "order_list.refreshed.a11y"
+    static let emptyFiltered = "order_list.empty_filtered"
+    static let currentFilters = "filter.current"
+    static let clearFilters = "filter.clear"
     static let filterPlatform = "order_list.filter.platform"
     static let filterMonth = "order_list.filter.month"
     static let allPlatforms = "order_list.filter.all_platforms"
@@ -30,13 +35,12 @@ enum OrderKeys {
     static let emptyShareTitle = "order_list.empty.share.title"
     static let emptyShareMessage = "order_list.empty.share.message"
     static let emptyAction = "order_list.empty.action"
-    static let searchFound = "order_list.search.found"
+    static let searchFound = "order_list.search.result_count"
     static let searchNone = "order_list.search.none"
-    static let shareNote = "order_list.search.share_note"
+    static let shareNote = "order_list.search.share_hint"
     static let historyHint = "order_list.history_hint"
-    static let loadMore = "order_list.load_more"
-    static let loading = "order_list.loading"
-    static let end = "order_list.end"
+    static let loading = "state.loading"
+    static let end = "list.no_more"
     static let quantity = "order_list.quantity"
     static let orderNo = "order_list.order_no"
     static let copy = "order_list.copy"
@@ -111,8 +115,9 @@ enum OrderPrimaryAmount {
     }
 
     /// 金额色：返利类格有金额（或已隐藏）时取状态色调；「返利 ¥0」、扣回、0 与实付格不上强调色（与原两列金额格同一判法）。
-    static func color(_ cell: AmountCellView, rebate: Bool, hidden: Bool, status: DisplayStatus) -> Color {
-        let text = OrderListAmountText.display(cell, hidden: hidden && rebate)
+    static func color(_ cell: AmountCellView, rebate: Bool, hidden: Bool, status: DisplayStatus,
+                      expected: Bool) -> Color {
+        let text = OrderListAmountText.display(cell, hidden: hidden && rebate, expected: expected)
         if rebate, status == .clawedBack, text != nil {
             return CouliColor.statusErrorText
         }
@@ -126,8 +131,6 @@ enum OrderLayout {
     /// 大屏（最小宽度 ≥ 600）内容限宽居中（APP-05a 第 17 条）。
     static let maxContentWidth: CGFloat = 600
     static let imageSize: CGFloat = 64
-    /// 半屏选项区高度上限：屏高的 45%（一次定下的常量）。
-    @MainActor static let sheetOptionsMaxHeight = (UIScreen.main.bounds.height * 0.45).rounded()
 }
 
 /// 商品图：image_url 加载中、为 null 或失败时露出占位底（APP-06a 第 22 条）；装饰，读屏不读。无图时占位写「商品图」；
@@ -156,7 +159,7 @@ struct OrderImage: View {
                     .padding(CouliSpacing.s1)
                     .modifier(OrderPlaceholderProbe(probe: probe, text: texts.text(OrderKeys.imagePlaceholder)))
             }
-            ProductRemoteImage(url: ProductImageSource.url(url))
+            ProductImage(url: ProductImageSource.url(url))
                 .clipShape(RoundedRectangle(cornerRadius: CouliRadius.small, style: .continuous))
         }
         .frame(width: OrderLayout.imageSize, height: OrderLayout.imageSize)
@@ -239,6 +242,6 @@ enum OrderErrorText {
 extension OrderToast {
     /// 转成页顶轻提示（经统一的错误消息生成，带 trace6）。
     func couli(_ texts: OrderTexts) -> CouliToastMessage {
-        CouliToastMessage(message(texts))
+        CouliToastMessage(message(texts), icon: key == "order_detail.copy.done" && error == nil ? .copy : .warning)
     }
 }

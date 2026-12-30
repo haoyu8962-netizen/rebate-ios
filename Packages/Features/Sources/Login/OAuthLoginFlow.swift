@@ -320,15 +320,14 @@ public enum BindPhoneAction {
     }
 }
 
-/// 并号确认的结果。`resultRaw`：cancelled（请求发出前取消确认：不并号、不保存会话）/ rejected（确认后收到 30411：票据过期、已用或
-/// 条件改变）/ unavailable（锁定契约没有并号接口，TODO(N-29) MERGE-SUCCESS：不发请求）/ unsupported（收到成功外壳但没有契约
-/// schema，不拿 LoginResponse 冒充，不保存）/ failed（其他错误）。
+/// 早期跨端向量只提供未验证的响应外壳，不能凭它保存令牌。真实请求由 BindPhoneService.merge
+/// 处理，ApiClient 在固定归属和令牌写入的同一把锁下完成会话切换。
 public struct MergeResult: Equatable, Sendable {
     public let resultRaw: String
     public let saveSession: Bool
 }
 
-/// 并号确认 / 取消（BR-ID-06 OPS-04；规划/04 §6.1 30411）。任何结果都不保存会话（并号成功响应的形状未定）。
+/// 兼容旧向量的纯判断。没有经过真实 ApiClient 验证的外壳一律不保存。
 public enum MergeDecision {
     public static let cancel = "cancel"
     public static let confirm = "confirm"

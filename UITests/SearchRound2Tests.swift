@@ -4,7 +4,7 @@ import XCTest
 /// 商品图（共性 22）。设置环境变量 TEST_RUNNER_COULI_SHOT_DIR 时另跑截图用例（窄屏 / 200% 缓存降级详情、常驻说明区、
 /// 无可搜索平台、图片占位）。
 @MainActor
-final class SearchRound2Tests: XCTestCase {
+final class SearchRound2Tests: XCTestCase, SearchResultsScrolling {
     override func setUp() async throws {
         continueAfterFailure = false
     }
@@ -24,19 +24,19 @@ final class SearchRound2Tests: XCTestCase {
         return app
     }
 
-    private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {
+    func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {
         app.descendants(matching: .any)[id].firstMatch
     }
 
     private func search(_ app: XCUIApplication, _ keyword: String, waitFor id: String = "search.card.0") {
-        if !app.textFields["search.field"].exists {
+        if !app.searchFields.firstMatch.exists {
             element(app, "home.search").tap()
         }
-        let field = app.textFields["search.field"]
+        let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10), "没有进搜索页")
         field.tap()
         if let value = field.value as? String, !value.isEmpty, value != "搜商品名，或粘贴商品链接" {
-            element(app, "search.clear").tap()
+            app.searchFields.firstMatch.buttons.firstMatch.tap()
         }
         field.typeText(keyword)
         app.buttons["search.submit"].tap()
@@ -59,6 +59,10 @@ final class SearchRound2Tests: XCTestCase {
 
     /// 选中态：平台 `search.tab.<平台>` 已换系统分段，读系统段按钮的 isSelected（SegmentedTab）；其余按标识读。
     private func isSelected(_ app: XCUIApplication, _ id: String) -> Bool {
+        if id == "search.sort.final_price_asc" {
+            let menu = SearchSortMenu.control(app)
+            return menu.exists && menu.label == SearchSortMenu.currentPrice
+        }
         let prefix = "search.tab."
         guard id.hasPrefix(prefix) else { return element(app, id).isSelected }
         return SegmentedTab.searchPlatformSelected(app, String(id.dropFirst(prefix.count)))
@@ -94,7 +98,7 @@ final class SearchRound2Tests: XCTestCase {
         SegmentedTab.searchPlatform(app, "jd").tap()
         waitForResults(app, selected: "search.tab.jd")
         XCTAssertTrue(element(app, "search.card.0").exists)
-        element(app, "search.sort.final_price_asc").tap()
+        SearchSortMenu.selectPriceAscending(in: app)
         waitForResults(app, selected: "search.sort.final_price_asc")
         XCTAssertTrue(element(app, "search.card.0").exists)
         for _ in 0..<3 {
@@ -122,21 +126,22 @@ final class SearchRound2Tests: XCTestCase {
         save(restored, "Restore-3-after-relaunch-draft")
         element(restored, "search.price.reset").tap()
         restored.buttons["关闭"].firstMatch.tap()
-        XCTAssertEqual(restored.textFields["search.field"].value as? String, "milk")
+        XCTAssertEqual(restored.searchFields.firstMatch.value as? String, "milk")
         XCTAssertTrue(isSelected(restored, "search.tab.jd"), "平台恢复")
-        XCTAssertTrue(element(restored, "search.sort.final_price_asc").isSelected, "排序恢复")
+        // #24 test-change：恢复后检查系统菜单正在展示的实际排序名称。
+        XCTAssertEqual(SearchSortMenu.control(restored).label, SearchSortMenu.currentPrice, "排序恢复")
         XCTAssertTrue(element(restored, "search.card.3").waitForExistence(timeout: 30), "结果按条件重新加载到锚点")
         // 等锚点对齐完成（首卡移出可点区域）再断言，替代固定 1 秒
         UIWait.until("回到锚点") { !element(restored, "search.card.0").isHittable }
         XCTAssertFalse(element(restored, "search.card.0").isHittable, "回到原来的滚动位置，不是列表顶部")
         save(restored, "Restore-4-after-relaunch-list")
         // 返回首页（出栈）后保存内容删除：再次在后台结束也不会恢复。
-        restored.buttons["search.back"].firstMatch.tap()
+        restored.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(element(restored, "home.search").waitForExistence(timeout: 30))
         UIWait.pressHomeAndWaitForBackgroundSave(restored)
         restored.terminate()
         let fresh = launch()
-        XCTAssertFalse(fresh.textFields["search.field"].waitForExistence(timeout: 3), "出栈后不再恢复")
+        XCTAssertFalse(fresh.searchFields.firstMatch.waitForExistence(timeout: 3), "出栈后不再恢复")
         fresh.terminate()
     }
 
@@ -151,6 +156,8 @@ final class SearchRound2Tests: XCTestCase {
         XCTAssertTrue(ShellTabBar.bar(app).waitForExistence(timeout: 5), "回到 Tab 外壳（AgentChat 是 Tab 根）")
         XCTAssertFalse(element(app, "product.askAI").exists, "离开详情页")
         XCTAssertFalse(element(app, "home.search").exists, "切到了 AI 助手 Tab，不在首页")
+        XCTAssertTrue(ShellTabBar.button(app, "AI 助手").isSelected)
+        XCTAssertFalse(app.searchFields.firstMatch.exists, "没有留下上一页的搜索输入框")
         pause()
         save(app, "Product-ask-ai-agentchat")
         app.terminate()
@@ -163,10 +170,15 @@ final class SearchRound2Tests: XCTestCase {
         search(app, "milk")
         element(app, "search.card.0").tapCardBody()
         XCTAssertTrue(element(app, "product.image.loaded").waitForExistence(timeout: 10), "详情头图按 image 加载")
-        app.buttons["返回"].firstMatch.tap()
+        app.productBack.tap()
         search(app, "states")
+        // #24 test-change BR-PRICE-08：过滤无返利对照卡后，首张可打开的正常报价卡命中图片 404。
         element(app, "search.card.0").tapCardBody()
-        XCTAssertTrue(element(app, "product.image.failed").waitForExistence(timeout: 10), "图片 404：占位")
+        let image = element(app, "product.image.failed")
+        XCTAssertTrue(image.waitForExistence(timeout: 10), "图片 404：占位")
+        XCTAssertEqual(image.elementType, .image)
+        XCTAssertEqual(image.label, "商品图片，家用保温杯 500ml")
+        XCTAssertFalse(element(app, "product.image.loaded").exists)
         app.terminate()
     }
 
@@ -190,7 +202,7 @@ final class SearchRound2Tests: XCTestCase {
         XCTAssertTrue(element(app, "product.image.loaded").waitForExistence(timeout: 10))
         pause()
         save(app, "Product-image")
-        app.buttons["返回"].firstMatch.tap()
+        app.productBack.tap()
         search(app, "states")
         pause(1.5)
         save(app, "Search-states-image-placeholders")
@@ -219,11 +231,11 @@ final class SearchRound2Tests: XCTestCase {
             pause()
             save(app, prefix + "Search-footer")
             let card = element(app, "search.card.3")
-            for _ in 0..<8 where !(card.exists && card.isHittable) {
-                app.swipeUp()
-            }
+            // #24 test-change：可点的一角可能在常驻说明区上方，正文落点仍被挡住。先校验实际落点。
+            reveal(app, card, relativeY: 0.1)
             card.tapCardBody()
             XCTAssertTrue(element(app, "product.header").waitForExistence(timeout: 10), "没有进详情")
+            XCTAssertTrue(element(app, "product.title").label.contains("洗衣凝珠"), "缓存降级报价对应的商品")
             let fetched = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "以下单页为准")).firstMatch
             XCTAssertTrue(fetched.waitForExistence(timeout: 10), "缓存降级提示")
             for _ in 0..<6 where !fetched.isHittable {
@@ -234,5 +246,51 @@ final class SearchRound2Tests: XCTestCase {
             XCTAssertLessThanOrEqual(fetched.frame.maxX, app.windows.firstMatch.frame.maxX + 0.5, "提示不越界")
             app.terminate()
         }
+    }
+}
+
+extension SearchRound2Tests {
+    /// 真实导航和流解析，全部请求由本地服务回答。点入口和同意都不得自动发送内容。
+    func testAskAIFromProductWaitsForConsentAndExplicitMessage() {
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        app.launchArguments += baseArguments + ["-CouliHomeTestReset", "1"]
+        app.launchEnvironment["COULI_TEST_AGENT_ENTRY"] = "enabled"
+        app.launchEnvironment["COULI_TEST_AGENT_CONVERSATION"] = "product"
+        app.launch()
+        XCTAssertTrue(element(app, "home.search").waitForExistence(timeout: 20))
+        search(app, "milk")
+        element(app, "search.card.0").tapCardBody()
+        let ask = element(app, "product.askAI")
+        XCTAssertTrue(ask.waitForExistence(timeout: 8))
+        ask.tap()
+        let check = element(app, "agent.consent.checked")
+        XCTAssertTrue(check.waitForExistence(timeout: 10))
+        let accept = element(app, "agent.consent.accept")
+        XCTAssertFalse(accept.isEnabled)
+        XCTAssertFalse(element(app, "agent.message.user").exists)
+        for _ in 0..<3 where !check.isHittable {
+            app.swipeUp()
+        }
+        check.tap()
+        for _ in 0..<3 where !accept.isHittable {
+            app.swipeUp()
+        }
+        XCTAssertTrue(accept.isEnabled)
+        accept.tap()
+        let input = element(app, "agent.input")
+        UIWait.until("同意登记后保留商品上下文") {
+            input.isHittable && input.isEnabled && app.buttons["关于这个商品"].firstMatch.isEnabled
+        }
+        XCTAssertFalse(element(app, "agent.message.user").exists)
+        XCTAssertFalse(element(app, "agent.message.assistant").exists)
+        save(app, "Product-chat-ready")
+        input.tap()
+        input.typeText("order status")
+        element(app, "agent.send").tap()
+        XCTAssertTrue(app.staticTexts["你可以在订单页查看订单进度。"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["内容由 AI 生成"].exists)
+        XCTAssertTrue(ShellTabBar.button(app, "AI 助手").isSelected)
+        save(app, "Product-chat-reply")
     }
 }

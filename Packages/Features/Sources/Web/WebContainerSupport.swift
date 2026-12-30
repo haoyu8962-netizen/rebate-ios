@@ -6,6 +6,7 @@ import WebKit
 enum WebContainerSupport {
     /// UA：完整保留系统默认 UA，只在末尾追加 ` Couli/<版本号>`（03 §5.1）。`applicationNameForUserAgent` 会替换 UA 末尾的
     /// 默认应用名（iOS 上是 `Mobile/…`），所以先取出默认值再追加，不删不改原有内容。
+    @MainActor
     static func applyUserAgent(_ configuration: WKWebViewConfiguration, appVersion: String) {
         let base = WKWebViewConfiguration().applicationNameForUserAgent ?? ""
         let suffix = "Couli/" + appVersion
@@ -13,6 +14,7 @@ enum WebContainerSupport {
     }
 
     /// 两类容器共同的设置：不自动开窗、不识别电话 / 地址链接、只升级已知 HSTS 主机，不允许内嵌的 Web 检查器之外的任何放宽。
+    @MainActor
     static func applyCommonSettings(_ configuration: WKWebViewConfiguration) {
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.dataDetectorTypes = []
@@ -40,6 +42,7 @@ enum WebContainerSupport {
     }
 
     /// 响应是附件、或容器无法渲染：一律不在 App 内下载（03 §5.1）。
+    @MainActor
     static func isDownload(_ response: WKNavigationResponse) -> Bool {
         if !response.canShowMIMEType {
             return true
@@ -49,6 +52,7 @@ enum WebContainerSupport {
     }
 
     /// 主框架文档的 4xx / 5xx（图片、脚本、接口与子框架由页面自己处理）。只用于可信容器：第三方页的错误页照常显示（03 §5.1）。
+    @MainActor
     static func isErrorDocument(_ response: WKNavigationResponse) -> Bool {
         response.isForMainFrame && ((response.response as? HTTPURLResponse)?.statusCode ?? 200) >= 400
     }
@@ -77,6 +81,7 @@ enum WebContainerSupport {
     }
 
     /// 调用方框架的 origin（WKSecurityOrigin；不透明 origin 的 protocol / host 为空 → "null"）。
+    @MainActor
     static func origin(of security: WKSecurityOrigin) -> String {
         let scheme = security.protocol.lowercased()
         let host = security.host.lowercased()

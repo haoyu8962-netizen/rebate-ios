@@ -22,7 +22,7 @@ final class FuLoginKeyboardAvoidTests: XCTestCase {
     ]
     private static let minMargin: CGFloat = 12
     /// 栏上沿 = 底栏最上面按钮 minY − 12（D10-2472：两页底栏顶部留白都是 s3 = 12）。底栏按钮：登录页 login.getCode /
-    /// login.submit（钉底时；不钉底时在内容里、排在输入框之下，仍是输入框下界），绑手机 bindPhone.submit。
+    /// 绑手机的获取验证码与暂不绑定。验证码步只检查验证码行与求助、重发入口。
     private static let barTopAllowance: CGFloat = 12
     private static let sameTolerance: CGFloat = 1 // 「位置不变」的容差（S2-1）
     private static let narrowTopSlack: CGFloat = 20 // 仅绑手机 320+AXXXL：目标 18，断言含 2pt 容差（D10-2496）
@@ -57,9 +57,8 @@ final class FuLoginKeyboardAvoidTests: XCTestCase {
         }
     }
 
-    /// 登录验证码步：发码进验证码步（验证码框自动聚焦），在 login.code 输入验证码，主按钮【登录】login.submit 不滚动即在键盘
-    /// 以上、可点、余量 ≥ 12；验证码框整块可见；键盘收起后【登录】只有一个、不在底栏、在协议行与【登录遇到问题】之间。
-    func testLoginCodeStepSubmitAboveKeyboard() {
+    /// APP-17：验证码步没有提交按钮与重复协议。输五位时键盘不收起，六格仍在顶栏和键盘之间。
+    func testLoginCodeStepVisibleAboveKeyboard() {
         for (tier, extra) in Self.tiers {
             let app = launch(extra)
             defer { app.terminate() }
@@ -67,19 +66,22 @@ final class FuLoginKeyboardAvoidTests: XCTestCase {
             guard openLogin(app, page, tier), openCodeStep(app, page, tier) else { continue }
             let code = app.textFields["login.code"]
             guard need(code, 5, "\(page)/\(tier)：缺验证码框 login.code") else { continue }
-            let button = app.buttons["login.submit"]
-            type(code, "482913")
-            if check(app, page, tier, button) {
-                checkFieldVisible(app, page, tier, code, within: (loginTopBarBottom(app), barTop([button])))
-            }
-            let scene = KeyboardScene(page: "login.page", field: code, bar: [button])
-            if checkRestored(app, "\(page)/\(tier)", "login.submit", scene) {
-                checkSubmitBackInPlace(app, page, tier)
+            type(code, "48291")
+            let keyboard = app.keyboards.firstMatch
+            let context = "\(page)/\(tier)"
+            guard need(keyboard, 5, "\(context)：键盘未出现"), settle(context, [code, keyboard]) else { continue }
+            checkFieldVisible(app, page, tier, code, within: (loginTopBarBottom(app), keyboard.frame.minY))
+            XCTAssertFalse(element(app, "login.submit").exists)
+            XCTAssertFalse(element(app, "login.agreeCheckbox").exists)
+            if dismissKeyboard(app, context, avoid: code, bar: []) {
+                XCTAssertTrue(reveal(app, "login.codeHelp", context))
+                XCTAssertTrue(element(app, "login.countdown").exists)
+                XCTAssertFalse(element(app, "login.submit").exists)
             }
         }
     }
 
-    /// 绑手机手机号步：微信登录 →【去绑定】进绑手机页，聚焦 bindPhone.phone 输入手机号后，主按钮【获取验证码】bindPhone.getCode
+    /// 绑手机手机号步：新号微信登录直接进绑手机页，聚焦 bindPhone.phone 输入手机号后，主按钮【获取验证码】bindPhone.getCode
     /// 不滚动即在键盘以上、可点、余量 ≥ 12，且离钉底提交栏上沿 ≥ 12（按钮始终在滚动内容里）；手机号框整块在顶栏之下、栏上沿
     /// 之上；默认档手机号框不动；键盘收起后【获取验证码】只有一个、不在底栏、在手机号框之下或同一行右侧。
     func testBindPhonePhoneStepGetCodeAboveKeyboard() {
@@ -91,26 +93,26 @@ final class FuLoginKeyboardAvoidTests: XCTestCase {
             let field = app.textFields["bindPhone.phone"]
             guard need(field, 5, "\(page)/\(tier)：缺手机号框 bindPhone.phone") else { continue }
             let button = app.buttons["bindPhone.getCode"]
-            let submit = app.buttons["bindPhone.submit"]
+            let skip = app.buttons["bindPhone.skip"]
             let ctx = "\(page)/\(tier)"
             _ = settle("\(ctx)：聚焦前手机号框位置停稳", [field])
             let fieldBefore = field.frame
             geometry = Self.narrowBind(page, tier) ? { [unowned self] in
                 "field=\(text(field.frame))|getCode=\(text(button.frame))|topBar=\(bindPhoneTopBarBottom(app))|"
-                    + "barTop=\(barTop([submit]))|kbd=\(text(app.keyboards.firstMatch.frame))"
+                    + "barTop=\(barTop([button, skip]))|kbd=\(text(app.keyboards.firstMatch.frame))"
             } : nil
             type(field, Self.phone)
-            if check(app, page, tier, button), need(submit, 5, "\(ctx)：缺钉底提交栏 bindPhone.submit") {
+            if check(app, page, tier, button), need(skip, 5, "\(ctx)：缺暂不绑定按钮") {
                 if let geometry {
                     print("KBDGEOM|bind|w320-AXXXL|\(geometry())")
                 }
-                checkAboveBar(ctx, button, barTop: barTop([submit]), floor: Self.margin(page, tier))
-                checkFieldVisible(app, page, tier, field, within: (bindPhoneTopBarBottom(app), barTop([submit])))
+                checkAboveBar(ctx, field, barTop: barTop([button, skip]), floor: Self.margin(page, tier))
+                checkFieldVisible(app, page, tier, field, within: (bindPhoneTopBarBottom(app), barTop([button, skip])))
                 if tier == "normal" {
                     checkFieldUnmoved(page, tier, field, fieldBefore)
                 }
             }
-            let scene = KeyboardScene(page: "bindPhone.page", field: field, bar: [submit])
+            let scene = KeyboardScene(page: "bindPhone.page", field: field, bar: [button, skip])
             if checkRestored(app, ctx, "bindPhone.getCode", scene) {
                 checkOrderBelow(ctx, upper: field, lower: button, sameRowRight: true)
             }
@@ -144,13 +146,13 @@ extension FuLoginKeyboardAvoidTests {
         return need(element(app, "login.page"), 10, "\(page)/\(tier)：游客点订单没有进登录页")
     }
 
-    /// 手机号步输入号码 → 未勾选点【获取验证码】→【同意并继续】→ 进验证码步。
+    /// 手机号步输入号码 → 未勾选点【获取验证码】→【同意并获取验证码】→ 进验证码步。
     func openCodeStep(_ app: XCUIApplication, _ page: String, _ tier: String) -> Bool {
         type(app.textFields["login.phone"], Self.phone)
         let getCode = app.buttons["login.getCode"]
         makeHittable(app, getCode)
         getCode.tap()
-        let agree = app.buttons["同意并继续"]
+        let agree = app.buttons["同意并获取验证码"]
         guard need(agree, 5, "\(page)/\(tier)：未勾选点【获取验证码】没有弹确认框") else { return false }
         agree.tap()
         return need(element(app, "login.codeTitle"), 10, "\(page)/\(tier)：没有进验证码步")
@@ -159,15 +161,10 @@ extension FuLoginKeyboardAvoidTests {
     func openBindPhone(_ app: XCUIApplication, _ page: String, _ tier: String) -> Bool {
         guard openLogin(app, page, tier), reveal(app, "login.wechat", "\(page)/\(tier)") else { return false }
         element(app, "login.wechat").tap()
-        let agree = app.buttons["同意并继续"]
+        let agree = app.buttons["同意并登录"]
         guard need(agree, 5, "\(page)/\(tier)：没有协议确认框") else { return false }
         agree.tap()
-        let bind = app.buttons["去绑定"]
-        guard need(bind, 10, "\(page)/\(tier)：没有【去绑定】") else { return false }
-        if !bind.isHittable {
-            app.swipeUp()
-        }
-        bind.tap()
+        guard need(app.buttons["bindPhone.skip"], 10, "\(page)/\(tier)：没有整页引导") else { return false }
         return need(element(app, "bindPhone.page"), 10, "\(page)/\(tier)：没有进绑手机页")
     }
 
@@ -196,7 +193,7 @@ extension FuLoginKeyboardAvoidTests {
         for _ in 0..<3 where !target.exists || !target.isHittable {
             let win = app.windows.firstMatch.frame
             let keyboard = app.keyboards.firstMatch
-            let bottom = keyboard.exists ? keyboard.frame.minY : win.maxY
+            let bottom = keyboard.exists ? keyboardEdge(app, keyboard) : win.maxY
             let startY = min(bottom - 40, 420)
             let endY = max(win.minY + 100, startY - 300)
             let origin = app.coordinate(withNormalizedOffset: .zero)
@@ -211,7 +208,13 @@ extension FuLoginKeyboardAvoidTests {
         field.typeText(text)
     }
 
-    /// 收起键盘（r3，ScrollView 是 `.scrollDismissesKeyboard(.interactively)`）：起点 = min(栏上沿, 键盘顶) − 60、水平居中，落在
+    /// #24 test-change：数字键盘新增「完成」工具栏，它覆盖在系统键盘框上方。判断输入框可见及手指起点都扣掉工具栏。
+    private func keyboardEdge(_ app: XCUIApplication, _ keyboard: XCUIElement) -> CGFloat {
+        let done = app.buttons["input.keyboard.done"].firstMatch
+        return done.exists ? min(done.frame.minY, keyboard.frame.minY) : keyboard.frame.minY
+    }
+
+    /// 收起键盘：起点 = min(栏上沿, 含工具栏的键盘顶) − 60、水平居中，落在
     /// 输入框上时挪到框上方 20（不低于顶栏下沿 + 10）；按 0.1 秒慢拖到键盘顶下 150，最多 3 次，再等键盘消失（上限 3 秒）。
     func dismissKeyboard(_ app: XCUIApplication, _ what: String, avoid field: XCUIElement, bar: [XCUIElement]) -> Bool {
         let keyboard = app.keyboards.firstMatch
@@ -219,7 +222,7 @@ extension FuLoginKeyboardAvoidTests {
             let win = app.windows.firstMatch.frame
             let kbdTop = keyboard.frame.minY
             let floor = max(loginTopBarBottom(app), bindPhoneTopBarBottom(app), win.minY) + 10
-            var startY = min(barTop(bar), kbdTop) - 60
+            var startY = min(barTop(bar), keyboardEdge(app, keyboard)) - 60
             if field.exists, field.frame.insetBy(dx: 0, dy: -8).minY <= startY,
                startY <= field.frame.insetBy(dx: 0, dy: -8).maxY {
                 startY = max(field.frame.minY - 20, floor)
@@ -241,9 +244,9 @@ extension FuLoginKeyboardAvoidTests {
         return top - Self.barTopAllowance
     }
 
-    /// 登录页顶栏下沿：顶栏只有关闭 / 返回与【设置】两个 44pt 命中区，无上下留白，取二者 maxY 的较大者。
+    /// 登录页顶栏下沿：顶栏只有关闭或返回按钮。
     func loginTopBarBottom(_ app: XCUIApplication) -> CGFloat {
-        bottomEdge([element(app, "login.close"), element(app, "login.settings")])
+        bottomEdge([element(app, "login.close")])
     }
 
     /// 绑手机顶栏下沿：标题（最多两行）与返回键（minHeight 44）叠放，取二者 maxY 的较大者。
@@ -305,7 +308,7 @@ extension FuLoginKeyboardAvoidTests {
         let win = app.windows.firstMatch.frame
         let frame = field.frame
         let upper = max(bounds.top, win.minY)
-        let lower = min(bounds.bottom, keyboard.frame.minY)
+        let lower = min(bounds.bottom, keyboardEdge(app, keyboard))
         let facts = "输入框 frame=\(text(frame)) 上界=\(String(format: "%.1f", upper)) 下界=\(String(format: "%.1f", lower))"
             + " 键盘 frame=\(text(keyboard.frame))\(geometryNote)"
         let narrow = Self.narrowBind(page, tier)
@@ -362,10 +365,14 @@ extension FuLoginKeyboardAvoidTests {
             XCTFail("\(ctx)：页面 \(layout.page) 里找不到滚动区，无法判定主按钮是否在底栏")
             return true
         }
-        XCTAssertTrue(
-            main.descendants(matching: .button)[id].exists,
-            "\(ctx)：键盘收起后 \(id) 仍在底栏（不在滚动内容里）；按钮 frame=\(text(button.frame)) 滚动区=\(text(main.frame))"
-        )
+        if layout.page == "bindPhone.page" {
+            // APP-17 整页引导的两个动作固定在底部，登录页的主动作仍在滚动内容里。
+            XCTAssertTrue(button.isHittable)
+            XCTAssertTrue(layout.bar.allSatisfy { $0.exists && $0.isHittable })
+            XCTAssertLessThanOrEqual(layout.field.frame.maxY, barTop(layout.bar))
+        } else {
+            XCTAssertTrue(main.descendants(matching: .button)[id].exists, "\(ctx)：主按钮应在滚动内容里")
+        }
         return true
     }
 
@@ -378,20 +385,6 @@ extension FuLoginKeyboardAvoidTests {
         let rightSameRow = sameRowRight && bottom.minX >= top.maxX && bottom.minY < top.maxY && bottom.maxY > top.minY
         XCTAssertTrue(below || rightSameRow,
                       "\(ctx)：键盘收起后主按钮不在输入框之下（或同行右侧）；输入框=\(text(top)) 主按钮=\(text(bottom))")
-    }
-
-    /// S2-4（验证码步）：键盘收起后【登录】只有一个，且回到协议行之下、【登录遇到问题】之上（不再钉底）。
-    func checkSubmitBackInPlace(_ app: XCUIApplication, _ page: String, _ tier: String) {
-        let submits = app.buttons.matching(identifier: "login.submit")
-        XCTAssertEqual(submits.count, 1, "\(page)/\(tier)：键盘收起后【登录】应只有一个")
-        let submit = submits.firstMatch
-        let agree = element(app, "login.agreeCheckbox")
-        let help = element(app, "login.help")
-        guard submit.exists, need(agree, 2, "\(page)/\(tier)：缺协议勾选 login.agreeCheckbox"),
-              need(help, 2, "\(page)/\(tier)：缺【登录遇到问题】login.help") else { return }
-        let facts = "登录 frame=\(text(submit.frame)) 协议 frame=\(text(agree.frame)) 帮助 frame=\(text(help.frame))"
-        XCTAssertLessThanOrEqual(agree.frame.maxY, submit.frame.minY, "\(page)/\(tier)：【登录】不在协议行之下；\(facts)")
-        XCTAssertLessThanOrEqual(submit.frame.maxY, help.frame.minY, "\(page)/\(tier)：【登录】仍在钉底位置；\(facts)")
     }
 
     func text(_ rect: CGRect) -> String {

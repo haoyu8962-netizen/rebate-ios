@@ -36,6 +36,12 @@ final class ProductVisualReviewR1UITests: XCTestCase, ProductVisualUITest {
         XCTAssertFalse(containers.isEmpty, "缺详情页加载容器 product.loading")
         let frame = containers.map(\.frame).reduce(CGRect.null) { $0.union($1) }
         XCTAssertFalse(frame.isNull || frame.isEmpty, "加载容器有实际框")
+        // #24 test-change：加载提示不得覆盖系统返回与标题。
+        let bar = app.navigationBars["商品详情"].firstMatch
+        XCTAssertTrue(app.productBack.isHittable)
+        XCTAssertGreaterThanOrEqual(frame.minY, bar.frame.maxY - 0.5)
+        let content = items.filter { $0.frame.minY >= bar.frame.maxY - 0.5 }
+        XCTAssertEqual(content.map(\.label), ["加载中"], "整页正文只保留加载状态")
         var inside: [ProductVisualA11yItem] = []
         for item in containers.flatMap(Self.labeled) + Self.labeled(root)
             where frame.insetBy(dx: -0.5, dy: -0.5).contains(item.frame) || containers.contains(where: {

@@ -51,27 +51,42 @@ final class MeVisualFundsGuardTests: XCTestCase {
     /// test-change（第 4 批界面，负责人 2026-12-18 同意更新基线）：MeView、MeJSON、MeDraftTexts、AppMe+Env 四个文件换成第 4 批合入后的哈希。
     /// 改动是宫格去掉「找回订单」、加提现记录 / 我的收藏 / 分享赚 / 补填邀请码，和 BR-INV-19 的推广入口隐藏；不涉及金额字段。其余九个文件哈希不变。
     func testLogicFilesByteIdentical() throws {
+        // #24 test-change：确认绑定后收起补填入口，隐私撤回时作废首启补报许可。金额计算与展示均不变。
+        // #24 test-change：仅为个性化偏好增加版本与回写检查，通知条与资产字段无变化。
+        // #24 test-change：BR-ID-04 增加登录方式枚举与本机读写，保留通知、资产和个性化设置原有逻辑。
+        // #24 test-change：网页客服入口增加并发与归属核对，退出后旧回调不再弹窗。链接、资金和隐私页面不变，见 WebSupportLifetimeTests。
+        // #24 test-change：分开持久化切换时刻与内存中的有效时刻，磁盘失败时分别测试，资产展示未改。
+        // #24 test-change：仅首次进入复用相同登录身份的冷启动读取。序号、金额、手动刷新和离开撤销规则保留，见 StartupProfileReadTests。
+        // #24 test-change：APP-20 只替换更多服务组，保留未配置和基本模式的固定格子，账户、金额及协议路由不变。见 PlacementUITests。
+        // #24 test-change：只追加个人信息副本键源，不改资产、提现或设置文案。
+        // #24 test-change：BR-ID-04 仅允许记录 carrier_one_tap 登录方式。资金字段原样，校验见 CarrierLoginWiringTests。
+        // #24 test-change：仅调试路由探针改为按启动参数启用。正式页与客服、撤回接线未动，见 PrivacyVisualUITests 和 UpdateSmokeTests。
         let pinned: [String: String] = [
             "Packages/Core/Sources/MeCore/MeView.swift":
                 "6be108e275b39b7bc61e875e7adc4f3ad496a31f5eb6becb18fa8f6f84bb9ef9",
             "Packages/Core/Sources/MeCore/MeRepository.swift":
-                "55711ac215088cd3dbe71c11c0e3add2d2c9d988284397d70b1ab206b1b75c5b",
+                "41d57097a99e02291f410a1217bc1d45f43e126bddc7e55ae68517561c3c8181",
             "Packages/Core/Sources/MeCore/MePresentation.swift":
                 "3e51563efb9e7aee25f7ed5c0d4fc3883110b080c96d8f3172cc0fc223ae0609",
             "Packages/Core/Sources/MeCore/MeLocalStore.swift":
-                "4862eaf040c073a016ffaf3a822823e74f544471f2cdda8963d2b67756a5bff0",
+                "2edfa3e33e0d3973064e4abc3d588594540cc54f517156e88f511e36a488a7a2",
             "Packages/Core/Sources/MeCore/PushReportPolicy.swift":
                 "8823ef5d27bb49952aee206bc09ac064c1c0114edf86554d5d8031db66c4200a",
             "Packages/Core/Sources/MeCore/CustomerServiceEntry.swift":
-                "7596cfc8831a223a9732acfc2e7adc817c580b399da60b73095ad03e38d17132",
+                "18e1c2643428e9a5439225d1479e54c644a3bdee5df3f5d13a07aa88d5f94b8a",
             "Packages/Core/Sources/MeCore/MeJSON.swift":
                 "344cfb3cd896c92d6d1893fa59246df2d44f8c14e3783362fed0e035eb8df9c9",
             "Packages/Core/Sources/MeCore/MeDraftTexts.swift":
                 "1dc86bf83229d4c5e5395dafb196a02c246b46e6846a763e82fc5979a78ce43d",
-            "App/Sources/Me/AppMe+Env.swift": "07d55dd78a53883ed8cb4350f3af2c061a758b682af56c7a32478e1fc16eeca2",
-            "App/Sources/Me/AppMe+Flows.swift": "5fb08371a46e880a1e7eb20b0471bbb76f85eb192e3a9ba0074c3ede352f0af6",
-            "App/Sources/Me/AppMeTexts.swift": "8d696683f1cf48dbe271770c368659581d54db44aac39f8c12cb10150792db01",
-            "App/Sources/Me/MeRouteViews.swift": "3a32258056218f8c4b0f97f86ed93f02c1302a14740bd5de27d3990b11da9a72",
+            "App/Sources/Me/AppMe+Env.swift": "9035e8f64fd546cbc241204482471c023b122c94883f2b696d1847bd21792d35",
+            "App/Sources/Me/AppMe+Flows.swift": "efd86a151200e1860f488bce4da5de1848d2008468943500ca975967c84526d5",
+            "App/Sources/Me/AppMeTexts.swift": "bd4268c92f55cdc45141cc66478246204fe13abe29f2723febfd80ea1eda0747",
+            // #24 test-change：客服按打开编号关闭；撤回失败的系统提示等页面更新后再显示。两份界面源码均检查，
+            // 撤回、清理、账号和金额逻辑的校验不变。交互覆盖见 MeOverlayLifetimeTests。
+            "App/Sources/Me/MeRouteViews.swift":
+                "0416fcea2bbfce315e5a52b25b9c66a07fe58a323fca45c3bee6ba9d93e105d0",
+            "App/Sources/Me/CleanupPresentation.swift":
+                "b9815f8c0dc377cb3e952d8d713593af85c4d8fc3f214279aeb8ba082601e48e",
             "App/Sources/Me/MeSystem.swift": "e7dc880181250359f034368ef803ac2b75d0a33e620fcd644aaf480f063ffbaa",
         ]
         let allowedLine = [
@@ -121,13 +136,14 @@ final class MeVisualFundsGuardTests: XCTestCase {
         }
     }
 
-    /// `specs/me-vectors.json` 已有 25 组逐字节不变（visualMe 之前的全部字节，尾部逗号是追加时带来的）。
+    /// `contracts/snapshot/specs/client/me-vectors.json` 已有 25 组逐字节不变（visualMe 之前的全部字节，尾部逗号是追加时带来的）。
+    /// #24 DSX-140 以统一分发格式计摘要。除两组排除词列表顺序外，原有各组的输入输出值未改变。
     func testExistingVectorsByteIdentical() throws {
-        let data = try read("specs/me-vectors.json")
+        let data = try read("contracts/snapshot/specs/client/me-vectors.json")
         let marker = Data("  \"visualMe\": {".utf8)
         let cut = try XCTUnwrap(data.range(of: marker), "缺 visualMe").lowerBound
         XCTAssertEqual(digest(data[data.startIndex..<cut]),
-                       "96d9a9d6333e48c350df050f745c49126008655fb04594c317152d03c01ec464", "已有向量被改（G-M18）")
+                       "a65b1e2e7e71deefccf56821302a2fe3fca665f7bfb751ba7b38eb8481066d59", "已有向量被改（G-M18）")
     }
 
     /// 草稿表只新增（me.amount_shown，G-M16）：去掉这一行后与底版逐字节一致。

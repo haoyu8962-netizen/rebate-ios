@@ -26,6 +26,7 @@ public struct ProductCard<ImageContent: View>: View {
     /// 整卡读屏名（nil = `ProductCardSpeech.list(data)`）；调用方要在前后加卡外的状态（下架、比价原因）时传。
     private let spokenLabel: String?
     /// false（APP-11v-b 识别卡单张，HomeClipboardCard-v3）：不画卡底与内边距，直接排在半屏里；默认 true，其余调用方不变。
+    private let opensContent: Bool
     private let framed: Bool
     @State private var disclaimerExpanded = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -33,7 +34,8 @@ public struct ProductCard<ImageContent: View>: View {
     /// - Parameters:
     ///   - onDisclaimer: 给了就由调用方打开口径说明弹层（SearchDisclaimerNote），i 按钮不在卡内展开。
     ///   - disclaimerFocus: i 按钮的读屏焦点绑定（弹层关闭后焦点回到这里，`couliDialog(restoreFocusTo:)`）。
-    ///   - onOpen: 整卡打开详情（缺省 nil：读屏结构不变，各段文字各自一项）。点卡的手势仍由调用方挂（与以前一样），这里只给读屏。
+    ///   - onOpen: 整卡打开详情（缺省 nil：读屏结构不变，各段文字各自一项）。默认只给读屏。
+    ///   - opensContent: 在图片、标题和价格上分别启用详情按钮，购买和说明按钮仍可单独操作。
     ///   - spokenLabel: 整卡读屏名（只在 `onOpen` 给了时用；nil 按 `ProductCardSpeech.list`）。
     public init(
         _ data: ProductCardData,
@@ -44,6 +46,7 @@ public struct ProductCard<ImageContent: View>: View {
         disclaimerFocus: AccessibilityFocusState<Bool>.Binding? = nil,
         onOpen: (() -> Void)? = nil,
         spokenLabel: String? = nil,
+        opensContent: Bool = false,
         framed: Bool = true,
         search: SearchCardPresentation? = nil,
         @ViewBuilder image: () -> ImageContent
@@ -57,6 +60,7 @@ public struct ProductCard<ImageContent: View>: View {
         self.disclaimerFocus = disclaimerFocus
         self.onOpen = onOpen
         self.spokenLabel = spokenLabel
+        self.opensContent = opensContent
         self.framed = framed
         self.search = search
         self.image = image()
@@ -81,10 +85,12 @@ public struct ProductCard<ImageContent: View>: View {
         VStack(alignment: .leading, spacing: CouliSpacing.s2) {
             if search?.grid == true {
                 ProductImageFrame(side: nil) { image }
+                    .modifier(ProductCardOpenAction(open: opensContent ? onOpen : nil))
                 productTitle
             } else {
                 ImageLeadingLayout(spacing: CouliSpacing.s3) {
                     ProductImageFrame(side: CouliComponentMetric.listImage) { image }
+                        .modifier(ProductCardOpenAction(open: opensContent ? onOpen : nil))
                     VStack(alignment: .leading, spacing: CouliSpacing.s1) {
                         productTitle
                         if !priceAreaFullWidth {
@@ -123,8 +129,8 @@ public struct ProductCard<ImageContent: View>: View {
 
     private var productTitle: some View {
         BadgedTitle(
-            platform: agent?.platform ?? data.platformName, platformCode: agent?.code ?? data.platformCode,
-            title: data.title, style: .footnote, lineLimit: 2, solidBadge: agent != nil
+            platform: agent?.platform ?? data.platformName, platformCode: agent?.code ?? data.titleCode,
+            title: data.title, style: .footnote, lineLimit: 2, solidBadge: agent != nil || search != nil
         )
         .accessibilityHidden(summarized)
         .padding(
@@ -132,6 +138,7 @@ public struct ProductCard<ImageContent: View>: View {
             layout == .agent && ProductCardData.showsDisclaimerButton(data)
                 ? CouliSpacing.s6 + CouliSpacing.s1 : 0
         )
+        .modifier(ProductCardOpenAction(open: opensContent ? onOpen : nil))
     }
 
     private var visibleLines: [(text: String, spoken: String)] {
@@ -176,6 +183,7 @@ public struct ProductCard<ImageContent: View>: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityHidden(summarized)
+        .modifier(ProductCardOpenAction(open: opensContent ? onOpen : nil))
     }
 
     private var bottomRow: some View {
@@ -198,11 +206,11 @@ public struct ProductCard<ImageContent: View>: View {
                                 accessibilityLabel: data.disclaimerButtonLabel
                             )
                             .couliOptionalFocus(disclaimerFocus)
-                            // 视觉上贴近说明文字（设计稿 margin-left: -6），命中区不变。
-                            .padding(.leading, -(CouliSpacing.s2 - CouliSpacing.s1 / 2))
+                            // 只有旁边有结算说明才收紧图文间距。独立图标不能同时叠加两层负边距。
+                            .padding(.leading, note == nil ? 0 : -(CouliSpacing.s2 - CouliSpacing.s1 / 2))
                         }
                     }
-                    // 让 44 高的按钮不撑开左侧视觉（设计稿 margin: -11px 0）。
+                    // 独立图标靠近内容左沿，命中区仍完整留在安全区内。
                     .padding(.leading, note == nil ? -CouliSpacing.s3 : 0)
                 }
             }

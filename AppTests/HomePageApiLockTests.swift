@@ -4,31 +4,25 @@ import Foundation
 import Generated
 import XCTest
 
-/// FU-X-HOME-PAGE-API-ios 升锁组（D10-607 D1，CT-LOCK-02 口径；brief §2.1、§6 第 2 条推荐 A）与升锁连带适配：
-/// - contract.lock 锁 rebate-platform 00deded0ef6f（与鸿蒙 dc9f4b7、安卓 84b4dde 同一提交），design_tokens 不动（DS-02-iOS 另升）；
-/// - iOS 的 23 个快照文件与两端 contract.lock 里同名项逐字节相同（两端多出的 15 个 agent-streams 样例 iOS 不拷，整文件 sha256 不同属预期）；
-/// - 文案占位符：草稿表里与契约同名的键，占位符名必须与契约一致（鸿蒙 FU-HM-LOCK-PLACEHOLDERS 同口径）；login.code.countdown 代入 n；
-/// - 包内 withdraw.sla_text 随新锁为 BR-TEXT-07 原文；
-/// - 刷新失败的轻提示改用 DS 的 couliToast（D10-643），不再自绘。
-/// 升锁前（锁 a7c9f1f）本文件多数用例红属预期，由实现者的提交 1（升锁）转绿。
-@MainActor
+/// #24 test-change：iOS 1.0.0 升锁 170d8faec（CT-02ze 等），DSX-140 增锁 10 份共享向量并升级设计令牌至 07d8543。
+/// 保留全部 35 个文件的独立逐字节校验。同步工具还从对应的 git 提交重建一次，避免只校验本地文件。
+/// 本组另核对草稿占位符与契约同名键、倒计时插值和提现到账说明。
 final class HomePageApiLockTests: XCTestCase {
-    static let lockedCommit = "6c97062570dadce304821b905e5a31a5c40acbe2"
+    static let lockedCommit = "170d8faec424d338cf1a80ce7b037ff9048eb417"
     /// DS-02-iOS-1 按 #24 换值：令牌锁升到 couli f088f04（v0.5.1，D10-665 ①）；安卓、鸿蒙 TOKENS-PIPE 升到同一提交；
     /// FU-IOS-TOKENS-V053（#24，D10-3258）再升到 couli c404003（v0.5.3）。
-    static let designLockCommit = "c404003bbecdff2c67f3e744d81a5ee92e5043ce"
+    static let designLockCommit = "07d85430b3e07ea1419ec2e6f3e26eae97b6507a"
 
-    /// 与 iOS 同名的 23 项。FU-IOS-CONTRACT-LOCK-6c97062（#24）：换成 sync 到 6c97062 后实算的 sha256（改 7 项），与安卓升锁分支
-    /// task/FU-AND-CONTRACT-LOCK-6c97062（3fd6a5c）contract.lock 的同名项逐项相同、与安卓 CtaKeyVectorTest.SAME_NAME_SHA256 对上。
+    /// 从锁定提交按 YAML 1.2 的 off 语义转写。重新计算后另外核过 LoginPersonalization.required 与 iOS 权限。
     static let sameNameHashes: [String: String] = [
         "contracts/agent-stream.schema.json":
             "c7c6960cd0d606ef3b07757f44aad653681788d5ed1338d9ec4ea4d728c7a38d",
         "contracts/apps.json":
             "921470f2784b2eb41496e3ee890a51a454ddc27ae7e869587062a9e063a0e167",
         "contracts/bridge.schema.json":
-            "65605d08e15edda6a49036413b534a77f89202cedae7398d145e47b81833a874",
+            "ed2d736b1e8c967ed0427b03b262ab411d8faf8607f94e65ad8af52375bd06d5",
         "contracts/enums/admin.json":
-            "0c77839beff58843dde1d2b73e152a9daa041ec97d521d9ba550d1ab35cf0bd9",
+            "e847a624da0d707344dad6be30dbcfaafe238cf3f68586c5d650a728aa700675",
         "contracts/enums/fund.json":
             "fbdfbe6f4698b6e55d4ce613774a6d7dd1477b042fe33b30988f05b0549439ac",
         "contracts/enums/identity.json":
@@ -42,31 +36,56 @@ final class HomePageApiLockTests: XCTestCase {
         "contracts/enums/platform.json":
             "cc4043466111363f8273dc48164f90d489b7e0e14fec5769d8a1e43af2b36a98",
         "contracts/enums/trade.json":
-            "2baee49aac11b903b942fedf65835f6528baed8ba99c33aaad6afbcfc0f15fd8",
+            "c1a93c5990aaacc7864d63917fb24cd16c34335ee899d76aae4223e9b1590aa4",
         "contracts/error-codes.json":
-            "a312384e185aefcc1db7f0538ac98b63082b064a3c9fe77f19a0a889b6a398db",
+            "6a7a05065362073151b3668b1ec277042e9385ec1ef0872c0772e5ad079ca69b",
         "contracts/openapi.json":
-            "7be6e8303ebd7531fbe70138d9f1f6768321f9e42115a46f24a99e3aefc11863",
+            "abd79b190519a27b74cef9d1d959c648fbeabe5d65652e7e8cd45a1e6014c078",
         "contracts/routes.json":
             "4e578baef05df6ae9da7eb4576a2c00ef5b9b7e34f802f33ec6eabfbd5c7e2d8",
         "contracts/texts.default.json":
-            "78530d1abc70e17b771e4bde9a627f01d5032856c7ed3ad8eee9f94daadb269b",
+            "276513680901108c114bf34b27d50a0c896621216741711cc447e9c6abe9dea7",
         "design/design-tokens.json":
-            "58b5e1ff8a0481381cf428b284d38b2a96b5128641912acf37d54e7e6cf63c93",
+            "2b01a9da691021ede617de57ab9ab0bd030fe7028ae3954a977ad9fd8d42b8ea",
         "specs/app-stores.json":
             "19ad122d9cf7b92044819edd30c615f4f111668a0388eea28814394e130822cf",
+        "specs/client/clipboard-candidates-vectors.json":
+            "a97c2f124ff6196676f92bbd66f096f6cbd5500950a0af197a47464321966e74",
+        "specs/client/clipboard-vectors.json":
+            "01b01f0172c25954ea397402f5a9cdef742a5f024bae1e150a01b07ed4d113d7",
+        "specs/client/format-vectors.json":
+            "69e1fbd9bf6044ae4ec844686d0afcbb2c6526d682de2143404c8d8205021a98",
+        "specs/client/home-sdui-vectors.json":
+            "ad1668e89b8f1e4d32773ae7adabfec5ee206dfeb5b1880e720e22352c69bf5d",
+        "specs/client/login-vectors.json":
+            "1c400c92741824cbb6890e161b95cebb90ff0e8c7e9c1b66af9e8b2da1eeb2e1",
+        "specs/client/me-vectors.json":
+            "d63b7360d7fc1ff421929ec622ea82063ad095a60ac3a8b6bfa756e15d2cba3b",
+        "specs/client/oauth-login-vectors.json":
+            "9c7611b341a843fe1a97cd45913ca3796d4a50f9ca3832cc643b0caca78aa85f",
+        "specs/client/order-vectors.json":
+            "8bf935d528a1d1cf447a9ac9371a18a5b01285da6d8052549f3c8746798bc74d",
+        "specs/client/privacy-visual-vectors.json":
+            "ba1cc1bee7b92d2dabddc742f72532fdb909e6ea380d361d0e99547a5016be5b",
+        "specs/client/risk-appeal-visual-vectors.json":
+            "28cf2d63714c368304bd06fe6d7cb7634eb3fc9a50a05675b594205d9df07ac5",
         "specs/client-public-ids.json":
             "1ef9e57a1a77dc849899ec72f53d7911ff57b6583cb3eaf78527a3bc6fb9f7b3",
         "specs/client-security-baseline.json":
-            "25c48e505e0dee4afd7279ae9b7cbb029dbacb2585e68a7c52d3ad7e2738ff90",
+            "0a5399fd8be85c108daacc56e0897e8c3c3ce5af338ec435f2211f1112da2719",
         "specs/device-hash.vectors.json":
             "9c679ba2d4a7a0c5723602dd8879f251ae5250663702b3ef6e3ad0ba359065aa",
         "specs/events.json":
-            "87f144bee6ce0f3d7025b9ab56ac0193ea61f9be26fe0ba2adde2bae0bec15a5",
+            "015106231d21ba8e569fc0300c209b847000df98f011653131e32baa2ebd3831",
+        // #24 test-change：从同一提交原样转写联盟域名表与三端共用导航用例，旧摘要全部保留。
+        "specs/external-navigation.vectors.json":
+            "af4261950bc0f7d6bbdfc23f26d17746742b0b09f3f7362c6f779a379ae38f1a",
+        "specs/link-patterns.json":
+            "cae5a55e1dc17d1570142a9c6b66017d07580727f91b8049e5c5f621c1caa502",
         "specs/request-sign.vectors.json":
             "42512225bf4ada0642b761176d5cf5010c44c0d168f99b087166459518c1cbf9",
         "specs/system-permissions.json":
-            "e5040ac178dc76fe2be510351827425a54d65b1a4cd616683237241a38a479b5",
+            "4abcef2e8c00bc12922650daecc0f1d72cba87480b45e102a80be3dad92f191e",
     ]
 
     private func lock() throws -> [String: Any] {
@@ -78,13 +97,13 @@ final class HomePageApiLockTests: XCTestCase {
         let lock = try lock()
         XCTAssertEqual((lock["rebate_platform"] as? [String: Any])?["commit"] as? String, Self.lockedCommit)
         XCTAssertEqual((lock["design_tokens"] as? [String: Any])?["commit"] as? String, Self.designLockCommit,
-                       "design_tokens 锁在 c404003（D10-3148）")
+                       "design_tokens 锁在 07d8543（DSX-140）")
     }
 
-    /// 23 个同名快照：lock 的 files 与两端逐项相同，快照文件实算的 sha256 也相同（三端逐字节一致的 iOS 口径）。
-    func testSnapshotFilesMatchTheOtherPlatformsByteForByte() throws {
+    /// 35 个快照先比对锁定摘要，再从文件重算摘要。
+    func testSnapshotFilesMatchThePinnedContractByteForByte() throws {
         let files = try XCTUnwrap(try lock()["files"] as? [String: String])
-        XCTAssertEqual(files, Self.sameNameHashes, "contract.lock files 与两端同名项不一致")
+        XCTAssertEqual(files, Self.sameNameHashes, "contract.lock files 与已审核的摘要不一致")
         let root = try SourceScan.root().appendingPathComponent("contracts/snapshot")
         for (path, expected) in Self.sameNameHashes {
             let data = try Data(contentsOf: root.appendingPathComponent(path))
@@ -105,8 +124,11 @@ final class HomePageApiLockTests: XCTestCase {
         }
         XCTAssertEqual(try digest("network-vectors.json"),
                        "ac5220c17cc31ee0660eeed80e90cedec87d091261cd35116bb958ff1bf4f160")
-        XCTAssertEqual(try digest("home-sdui-vectors.json"),
-                       "53f478fb6473d2d5d985df703c4820ab2d72b5735b2ea5d5a552bb6762efce74")
+        // DSX-140：原 53f478fb 与共享版 JSON 内容完全一致，改以三端共同分发的字节为准。
+        let home = try SourceScan.root()
+            .appendingPathComponent("contracts/snapshot/specs/client/home-sdui-vectors.json")
+        let homeHash = SHA256.hash(data: try Data(contentsOf: home)).map { String(format: "%02x", $0) }.joined()
+        XCTAssertEqual(homeHash, Self.sameNameHashes["specs/client/home-sdui-vectors.json"])
         let wallet = try String(contentsOf: root.appendingPathComponent("wallet-vectors.json"), encoding: .utf8)
             .components(separatedBy: "\n")
         XCTAssertTrue(wallet[242].hasPrefix(#"    {"name":"G03_G07_payee_daily_count","blockCode":30303,"#))
@@ -173,15 +195,25 @@ final class HomePageApiLockTests: XCTestCase {
     func testCodeCountdownSubstitutesN() throws {
         XCTAssertEqual(DefaultTexts.text("login.code.countdown"), "{n} 秒后可重新获取", "前提：新锁的契约文案")
         XCTAssertEqual(LoginDraftTexts.format("login.code.countdown", ["n": "59"]), "59 秒后可重新获取")
-        for path in [
-            "Packages/Features/Sources/Login/LoginView+Code.swift",
-            "Packages/Features/Sources/Login/BindPhoneView+Fields.swift",
-            "Packages/Features/Sources/Wallet/StepUpSheet.swift",
-        ] {
-            let text = try SourceScan.read(path)
-            XCTAssertNil(text.range(of: "\"sec\""), "\(path) 仍按 sec 代入倒计时")
-            XCTAssertNotNil(text.range(of: "\"n\""), "\(path) 没有按 n 代入倒计时")
+        // #24 test-change：APP-17 两个入口共用 LoginWaitCopy，逐一检查接线，再检查实际插值点。
+        let login = "Packages/Features/Sources/Login/"
+        let callers = [
+            ("LoginView+Code.swift", "LoginWaitCopy.format(seconds: remaining, first: model.step == .phone"),
+            // #24 test-change：新版绑定页直接使用共享控制器的 resendRemaining，保留对实际入参、模板和插值键的检查。
+            ("BindPhoneView+Fields.swift", "LoginWaitCopy.format(seconds: controller.resendRemaining, first: false"),
+        ]
+        for (path, invocation) in callers {
+            let text = try SourceScan.read(login + path)
+            XCTAssertFalse(text.contains("\"sec\""))
+            XCTAssertTrue(text.contains(invocation), path)
         }
+        let formatter = try SourceScan.read(login + "LoginPieces.swift")
+        XCTAssertTrue(formatter.contains("LoginKeys.codeCountdown"))
+        XCTAssertTrue(formatter.contains(#"texts.format(key, ["n": String(max(0, seconds))])"#))
+        XCTAssertFalse(formatter.contains("\"sec\""))
+        let stepUp = try SourceScan.read("Packages/Features/Sources/Wallet/StepUpSheet.swift")
+        XCTAssertTrue(stepUp.contains("\"n\""))
+        XCTAssertFalse(stepUp.contains("\"sec\""))
     }
 
     /// 包内 withdraw.sla_text 随新锁为 BR-TEXT-07 原文（服务端不下发时资金页显示的时效句）。

@@ -10,13 +10,16 @@ import WalletCore
 
 /// APP-13a-2 换手机号的 App 接线（D10-2203）：
 /// - 入口闸（⑤）：Release 判据 `PhoneChangeEntry.sinceIOS` 非 nil 且本端版本不低于它（与 `availableRoutes` 同一个 `versionAtLeast`）；
-///   B1-20b 部署前 since 为 nil，Release 恒关。Debug / Staging 有覆盖（启动参数或测试赋值）用覆盖，缺省同 Release（关）；
+///   Debug / Staging 可用启动参数或测试赋值覆盖；默认和 Release 一样，配置显式关闭时只提示联系客服。
 /// - 依赖（①②）：换号子页经 `AppPhoneChangePorts` 拿钱包二次验证依赖（与提现 / 收款 / 注销面板同一份 WalletDeps）与绑手机端口
 ///   （BindPhoneService 适配：phoneGate、bind 截止时间、未决通知、成功结算与 BindPhone 页同一份）。
 extension AppMe {
     /// 换号子页要的钱包二次验证依赖与绑手机端口。CouliApp.makeAccount 在 `login.connect(wallet:)` 之后调。
     func connect(wallet: AppWallet) {
         guard let login else { return }
+        wallet.onDeletionCompleted = { [weak self] in
+            self?.local.rememberLoginMethod(nil)
+        }
         phoneChangeLink = AppPhoneChangePorts(wallet: wallet, login: login)
         #if DEBUG
         if DebugFakeMe.shared.options["phone_change"] == "on" {
@@ -213,7 +216,7 @@ struct SettingsRouteContent: View {
 
     /// 换号第 2 步的新号输入框：Login 的共用手机号组件（同 BindPhone 页用法：「+86」前缀、读屏标签、清除按钮、错误描边与说明，
     /// 电话键盘全 App 只写一处，BindPhoneLayoutTests）。
-    static let numberField: @MainActor @Sendable (PhoneChangeNumberInput) -> AnyView = { input in
+    static let numberField = PhoneChangeNumberRenderer { input in
         var config = PhoneNumberInput<PhoneChangeField?>.Config()
         config.prefix = LoginDraftTexts.text(LoginKeys.phonePrefix)
         config.placeholder = input.placeholder

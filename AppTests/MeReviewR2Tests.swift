@@ -152,7 +152,8 @@ final class MeReviewR2Tests: MeTestCase {
             MeAnnounceProbe.observe = nil
             MeAnnounceProbe.focused = nil
         }
-        let host = HostedPage(entry.screen())
+        // #24 test-change：昵称改由系统导航目标承载。宿主和正式设置页一样提供导航栈。
+        let host = HostedPage(AnyView(NavigationStack { entry.screen() }))
         defer { host.close() }
         await host.pump()
         XCTAssertTrue(spoken.lines.isEmpty)

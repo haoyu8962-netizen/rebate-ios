@@ -12,11 +12,17 @@ struct WebViewHost: UIViewRepresentable {
         webView
     }
 
-    func updateUIView(_: WKWebView, context _: Context) {}
+    func updateUIView(_ view: WKWebView, context: Context) {
+        // WKWebView 自己维护网页的读屏节点。原生交易、错误页盖住内容时，同步关闭原生视图的交互。
+        // 保持原实例，关闭后才能把结果交还给同一个 JS 调用。
+        let enabled = context.environment.isEnabled
+        view.isUserInteractionEnabled = enabled
+        view.accessibilityElementsHidden = !enabled
+    }
 }
 
-/// 返回按钮的读屏名称。TODO(N-21)：文案字典还没有通用「返回」键，先用英文占位。
-private let backLabel = "Back"
+/// 两个容器共用文案键，返回浏览历史与直接关闭当前容器分别播报。
+private let backLabel = text("web_page.back")
 
 private func text(_ key: String) -> String {
     DefaultTexts.text(key) ?? ""
@@ -28,42 +34,57 @@ struct WebErrorView: View {
     let onClose: () -> Void
 
     var body: some View {
-        VStack(spacing: CouliSpacing.s4) {
-            Text(verbatim: text("external_page.load_failed"))
-                .couliFont(.body)
-                .foregroundColor(CouliColor.textPrimary)
-                .multilineTextAlignment(.center)
-                .accessibilityIdentifier("web.error.message")
-            HStack(spacing: CouliSpacing.s4) {
-                Button(action: onRetry) {
-                    Text(verbatim: text("external_page.retry"))
-                        .frame(minWidth: CouliHitTarget.minimum, minHeight: CouliHitTarget.minimum)
-                }
-                .accessibilityIdentifier("web.error.retry")
-                Button(action: onClose) {
-                    Text(verbatim: text("external_page.close"))
-                        .frame(minWidth: CouliHitTarget.minimum, minHeight: CouliHitTarget.minimum)
-                }
-                .accessibilityIdentifier("web.error.close")
+        ViewThatFits(in: .vertical) {
+            message.fixedSize(horizontal: false, vertical: true)
+            ScrollView {
+                message.frame(maxWidth: .infinity)
             }
         }
-        .padding(CouliSpacing.s6)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(CouliColor.backgroundCanvas.ignoresSafeArea())
+    }
+
+    private var message: some View {
+        VStack(spacing: CouliSpacing.s4) {
+            Text(verbatim: text("external_page.load_failed"))
+                .couliFont(.body, weight: .couliBold)
+                .foregroundColor(CouliColor.textPrimary)
+                .multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("web.error.message")
+            VStack(spacing: CouliSpacing.s3) {
+                CouliButton(text("external_page.retry"), fillsWidth: true, action: onRetry)
+                    .accessibilityIdentifier("web.error.retry")
+                CouliButton(text("external_page.close"), kind: .secondary, fillsWidth: true, action: onClose)
+                    .accessibilityIdentifier("web.error.close")
+            }
+            .frame(maxWidth: CouliPendingTokenMetric.webErrorActionWidth)
+        }
+        .padding(CouliSpacing.s6)
     }
 }
 
 /// WebPage（可信容器）页面：原生标题栏（03 §8.3）+ WebView + 桥的界面能力（toast、loading、ui.setNavBar 的全部样式）。
 public struct TrustedWebScreen: View {
     @ObservedObject private var controller: TrustedWebController
+    @Environment(\.colorScheme) private var colorScheme
+    @ScaledMetric(relativeTo: .body) private var bodyScale: CGFloat = 1
     @State private var toastMessage: CouliToastMessage?
+    private let fallbackTitle: String?
 
-    public init(controller: TrustedWebController) {
+    public init(controller: TrustedWebController, fallbackTitle: String? = nil) {
         self.controller = controller
+        self.fallbackTitle = fallbackTitle
+    }
+
+    /// 白名单 H5 页面可在加载前提供契约标题。页面主动传空串时按桥契约清空。
+    var navigationTitle: String {
+        controller.navTitle ?? fallbackTitle ?? ""
     }
 
     public var body: some View {
         let style = controller.navStyle
+        let display = TrustedWebDisplay(dark: colorScheme == .dark, scaledBodyPercent: bodyScale * 100)
         // WebView 始终在同一个组合位置（VStack 的第二项）：切换 immersive 只改布局与覆盖层，不重建承载 WebView 的视图
         // （三端共性第 36 条）。沉浸式时页面延伸到标题栏与状态栏下面，标题栏作为覆盖层浮在页面上（背景只用页面给的，缺省透明）。
         VStack(spacing: 0) {
@@ -85,7 +106,11 @@ public struct TrustedWebScreen: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)
+        .onChange(of: display) { current in
+            controller.setDisplay(current)
+        }
         .onAppear {
+            controller.setDisplay(display)
             controller.pageVisible(true)
         }
         .onDisappear {
@@ -97,7 +122,7 @@ public struct TrustedWebScreen: View {
         if controller.navBarVisible {
             let foreground = style.text.map(Color.init(bridge:)) ?? CouliColor.textPrimary
             NavBar(
-                title: controller.navTitle ?? "", backLabel: backLabel, foreground: foreground,
+                title: navigationTitle, backLabel: backLabel, foreground: foreground,
                 onBack: controller.goBack
             ) {
                 if !controller.hideClose {
@@ -105,6 +130,7 @@ public struct TrustedWebScreen: View {
                         Text(verbatim: text("external_page.close"))
                             .couliFont(.footnote)
                             .foregroundColor(foreground)
+                            .couliHitTarget()
                     }
                     .accessibilityIdentifier("web.trusted.close")
                 }
@@ -119,6 +145,9 @@ public struct TrustedWebScreen: View {
             WebViewHost(webView: controller.webView)
                 .id(ObjectIdentifier(controller.webView))
                 .accessibilityIdentifier("web.trusted.webview")
+                .disabled(controller.loadFailed)
+                .allowsHitTesting(!controller.loadFailed)
+                .accessibilityHidden(controller.loadFailed)
             if controller.loadFailed {
                 WebErrorView(onRetry: controller.retry, onClose: controller.close)
             }
@@ -156,12 +185,7 @@ private struct NavBackground: View {
                 Color.clear
             }
             if let image = style.image {
-                AsyncImage(url: image) { picture in
-                    picture.resizable().scaledToFill()
-                } placeholder: {
-                    Color.clear
-                }
-                .clipped()
+                ProductImage(url: image).clipped()
             }
         }
     }
@@ -179,7 +203,10 @@ public enum ExternalNavStyle: String, Sendable {
     case dark
 
     var background: Color {
-        self == .dark ? CouliColor.textPrimary : CouliColor.backgroundSurface
+        // nav_style=dark 明确要求深底白字。动态 textPrimary 在深色外观下会变为浅色，
+        // 因此仅在这个反色背景上固定使用原来的深色取值。普通标题栏继续随系统切换。
+        guard self == .dark else { return CouliColor.backgroundSurface }
+        return TokenRGB(token: "text.primary")?.color ?? CouliColor.backgroundSurface
     }
 
     var foreground: Color {
@@ -210,13 +237,14 @@ public struct ExternalWebScreen: View {
             if !controller.isFullscreen {
                 VStack(spacing: 0) {
                     NavBar(
-                        title: controller.host ?? "", backLabel: backLabel, foreground: navStyle.foreground,
+                        title: controller.displayHost, backLabel: backLabel, foreground: navStyle.foreground,
                         onBack: controller.goBack
                     ) {
                         Button(action: controller.close) {
                             Text(verbatim: text("external_page.close"))
                                 .couliFont(.footnote)
                                 .foregroundColor(navStyle.foreground)
+                                .couliHitTarget()
                         }
                         .accessibilityIdentifier("web.external.close")
                     }
@@ -230,12 +258,20 @@ public struct ExternalWebScreen: View {
                     }
                 }
                 .background(navStyle.background.ignoresSafeArea(edges: .top))
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("web.external.navbar")
             }
             ZStack(alignment: .bottom) {
                 WebViewHost(webView: controller.webView)
                     .accessibilityIdentifier("web.external.webview")
-                if controller.loadFailed || controller.unavailable {
+                    .disabled(controller.loadFailed || controller.unavailable)
+                    .allowsHitTesting(!(controller.loadFailed || controller.unavailable))
+                    .accessibilityHidden(controller.loadFailed || controller.unavailable)
+                if controller.productTask != nil {
+                    ProgressView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .allowsHitTesting(false)
+                } else if controller.loadFailed || controller.unavailable {
                     WebErrorView(onRetry: controller.retry, onClose: controller.close)
                 }
                 if let notice = controller.notice, !controller.isFullscreen {

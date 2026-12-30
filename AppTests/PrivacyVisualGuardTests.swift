@@ -42,9 +42,18 @@ final class PrivacyVisualGuardTests: XCTestCase {
 
     /// 执行器、纯规则、撤回协调器、向量、契约逐字节不变。
     func testRedLineFilesByteIdentical() throws {
+        // #24 test-change：注册后补报首启同意，撤回前作废补报，收集清单改用契约的 collect_list。
+        // #24 test-change：网页客服入口增加并发与归属核对，退出后旧回调不再弹窗。链接、资金和隐私页面不变，见 WebSupportLifetimeTests。
+        // #24 test-change：同意记录按送审稿次与正式文档隔离，送审稿不触发正式同意补报。见 PrivacyDocumentContextTests。
+        // #24 test-change：失败回滚使用上次生效的偏好时刻，保留原有的界面和业务顺序。
+        // #24 test-change：同一提交增加 specs/link-patterns 与 external-navigation.vectors 两个快照，另 23 个文件及权限表逐字节未变。
+        // #24 test-change：BR-ID-11/12 增加双协议版本、10004 补同意、拒绝返回基本模式与会话暂停。PrivacyRenewalTests 与集成测试覆盖保留记录、撤回和匿名请求。
+        // #24 test-change：APP-20 只替换更多服务组，保留未配置和基本模式的固定格子，账户、金额及协议路由不变。见 PlacementUITests。
+        // #24 test-change：BR-ID-11 号码认证登记在微信之后，退出同意时取消。原有初始化顺序、同意决策和清理规则不变，见 CarrierLoginWiringTests。
+        // #24 test-change：仅调试路由探针改为按启动参数启用。正式页与客服、撤回接线未动，见 PrivacyVisualUITests 和 UpdateSmokeTests。
         let pinned: [String: String] = [
             "Packages/Core/Sources/MeCore/PrivacyCenterController.swift":
-                "04b7e2ce1bdf876adcc540b161270f35c5d0975d3c904ae61bd554b98ceee17e",
+                "7d0c084646a4d47ddd6579d78aef19f6882ae64505b30edda4a4b645172ab7d2",
             "Packages/Core/Sources/MeCore/PrivacyCenterView.swift":
                 "3ca4c944c2124cc61183e81709ed26f067b98a4519a680c2696fbc2aa1554dd8",
             "Packages/Core/Sources/MeCore/AboutController.swift":
@@ -54,21 +63,31 @@ final class PrivacyVisualGuardTests: XCTestCase {
             "Packages/Core/Sources/MeCore/CsRules.swift":
                 "94bb0bf72a41dd03230ae4fc40b20b29a22c9209374f8527e1dbd091b83159e9",
             "Packages/Core/Sources/MeCore/CustomerServiceEntry.swift":
-                "7596cfc8831a223a9732acfc2e7adc817c580b399da60b73095ad03e38d17132",
+                "18e1c2643428e9a5439225d1479e54c644a3bdee5df3f5d13a07aa88d5f94b8a",
+            "Packages/Core/Sources/Privacy/PrivacyStore.swift":
+                "211aa9785ddb5e80a9db76a46cdb166d8538319b8a5858832dc2f309a472a372",
+            "App/Sources/Privacy/FirstLaunchConsent.swift":
+                "b6766cb43c8bbe9670833fb0dca0ea321a5e3d821086c92fb55e05e9d4abab97",
             "Packages/Core/Sources/Privacy/PrivacyGate.swift":
-                "b0d6a7e2efc675ac3ed7e671ba2c9a20fef77724fbe48c184248a96db19f5d4f",
+                "de0354c6dbc6010fd4cea71c1173275cb4682d0defebfe7e7fabe700e81be65d",
             "App/Sources/Privacy/PrivacyController.swift":
-                "ac0d9d6853b0ce16beeb74a080d8f8e2e704a7517e5a6bb9df920d95f3a94c4f",
+                "fc32afe131dc81d52a2002d143cd0957603e18d7e30ea0d9c86ef6b90f1210f0",
+            // #24 test-change：客服按打开编号关闭；撤回失败的系统提示等页面更新后再显示。两份界面源码均检查，
+            // 撤回、清理、账号和金额逻辑的校验不变。交互覆盖见 MeOverlayLifetimeTests。
             "App/Sources/Me/MeRouteViews.swift":
-                "3a32258056218f8c4b0f97f86ed93f02c1302a14740bd5de27d3990b11da9a72",
+                "0416fcea2bbfce315e5a52b25b9c66a07fe58a323fca45c3bee6ba9d93e105d0",
+            "App/Sources/Me/CleanupPresentation.swift":
+                "b9815f8c0dc377cb3e952d8d713593af85c4d8fc3f214279aeb8ba082601e48e",
             "App/Sources/Me/AppMe+Flows.swift":
-                "5fb08371a46e880a1e7eb20b0471bbb76f85eb192e3a9ba0074c3ede352f0af6",
+                "efd86a151200e1860f488bce4da5de1848d2008468943500ca975967c84526d5",
+            // #24 test-change：170d8faec 增加 Android 和鸿蒙网络状态权限，iOS 对应权限表逐项未变。
+            // #24 DSX-140 锁定共享样例和设计配色。me 仅格式与两组诊断排除词的排列变化，权限条目未改。
             "contract.lock":
-                "c176979590341817bfb6c4a99adaeaf047a227e90fb3cd643fb66fda7b6121ca",
+                "b1116bebfefeeb566fc0df47703e9b13d85c5ee9067cade7f4da2ef08a8239f0",
             "contracts/snapshot/specs/system-permissions.json":
-                "e5040ac178dc76fe2be510351827425a54d65b1a4cd616683237241a38a479b5",
-            "specs/me-vectors.json":
-                "c40b21e1e9da5a12c0ba5b2401f593c3fb258d4e8a46d028b4c8485b64dff05d",
+                "4abcef2e8c00bc12922650daecc0f1d72cba87480b45e102a80be3dad92f191e",
+            "contracts/snapshot/specs/client/me-vectors.json":
+                "d63b7360d7fc1ff421929ec622ea82063ad095a60ac3a8b6bfa756e15d2cba3b",
         ]
         for (path, expected) in pinned.sorted(by: { $0.key < $1.key }) {
             XCTAssertEqual(digest(try read(path)), expected, "\(path) 被改（brief §0.1）")
@@ -91,16 +110,15 @@ final class PrivacyVisualGuardTests: XCTestCase {
     func testPrivacyWiringKept() throws {
         let source = folded(try pageSource("Privacy"))
         for literal in [
-            // 换身份整页重建；撤回 / 确认框显示时藏系统返回；回前台只查
+            // #24 test-change：确认及提交期间仍锁返回，系统模态隔离背景。
             ".id(host.serial)",
             ".navigationBarBackButtonHidden(state.dialog != nil || withdraw.busy)",
             "controller.refresh()",
-            // 确认框：一次性编号、【取消】主、【确认撤回】次、关闭后焦点回按钮
-            ".couliDialog(isPresented: state.dialog != nil, restoreFocusTo: $withdrawFocused)",
-            "primary: CouliDialogAction(texts.text(\"privacy.withdraw.confirm.cancel\")) { "
-                + "actions.cancelWithdraw(dialog)",
-            "secondary: CouliDialogAction(texts.text(\"privacy.withdraw.confirm.ok\")) { "
-                + "actions.confirmWithdraw(dialog) }",
+            ".modifier(CouliConfirmation(",
+            "request: state.dialog",
+            "cancel: texts.text(\"privacy.withdraw.confirm.cancel\")",
+            "confirm: texts.text(\"privacy.withdraw.confirm.ok\")",
+            "restore: $withdrawFocused, cancel: actions.cancelWithdraw, confirm: actions.confirmWithdraw",
             // 【撤回同意】 loading / 禁用条件、去向
             "isLoading: withdraw.busy",
             "isEnabled: !withdraw.busy",
@@ -119,7 +137,7 @@ final class PrivacyVisualGuardTests: XCTestCase {
             "enabled: !withdraw.busy",
             "actions.document(row.type)",
             "actions.permission(row.type)",
-            "DocumentRow(key: \"privacy_center.collect_list\", type: \"privacy\", id: \"privacy.list.collect\")",
+            "DocumentRow(key: \"privacy_center.collect_list\", type: \"collect_list\", id: \"privacy.list.collect\")",
             "DocumentRow(key: \"privacy_center.share_list\", type: \"sdk_list\", id: \"privacy.list.share\")",
             "DocumentRow(key: \"privacy_center.privacy_policy\", type: \"privacy\", id: \"privacy.policy\")",
             "DocumentRow(key: \"privacy_center.agreement\", type: \"agreement\", id: \"privacy.agreement\")",
@@ -159,12 +177,26 @@ final class PrivacyVisualGuardTests: XCTestCase {
         XCTAssertEqual(sheet.components(separatedBy: "action: actions.openWechat").count - 1, 2, "打开微信、重试两处")
     }
 
-    /// 遮罩不关闭：`couliDialog` 恒走 `dismissOnScrim: nil`。
+    /// #24 test-change：核对系统确认框和编号传递，界面自动化另验证点背景不撤回。
     func testDialogScrimStaysInert() throws {
-        let path = "Packages/DesignSystem/Sources/DesignSystem/Components/Modals.swift"
+        let path = "Packages/DesignSystem/Sources/DesignSystem/Components/CouliConfirmation.swift"
         let source = folded(try XCTUnwrap(String(bytes: read(path), encoding: .utf8)))
-        XCTAssertTrue(source.contains("modifier(ModalOverlayModifier(isPresented: isPresented, alignment: .center, "
-                + "dismissOnScrim: nil, restoreFocus: restoreFocusTo, panel: dialog))"), "couliDialog 遮罩语义被改")
+        for literal in [".allowsHitTesting(request == nil)", ".accessibilityHidden(request != nil)",
+                        #".alert(Text(verbatim: text?.title ?? ""), isPresented: presentation, presenting: request)"#,
+                        "Button(role: .cancel) { cancel(current) }", "destructive: Bool = true",
+                        "Button(role: text.destructive ? .destructive : nil) { confirm(current) }",
+                        "restore?.wrappedValue = true"] {
+            XCTAssertTrue(source.contains(literal), "确认框隔离、按钮或焦点被改：\(literal)")
+        }
+        XCTAssertFalse(source.contains(".onTapGesture"))
+        // #24 test-change：登录可选普通操作，隐私撤回仍使用破坏性按钮。角色实测见 PrivacyVisualLayoutTests。
+        XCTAssertFalse(try pageSource("Privacy").contains("destructive: false"))
+        let overlay = folded(try XCTUnwrap(String(bytes: read("App/Sources/Me/CleanupPresentation.swift"),
+                                                  encoding: .utf8)))
+        for literal in ["preferredStyle: .alert", "me?.dismissWithdrawFailed(request)",
+                        "me?.retryWithdrawCleanup(request)", "me.deps.withdraw.failed == request"] {
+            XCTAssertTrue(overlay.contains(literal), "清理提示必须传递显示时的失败编号")
+        }
     }
 
     /// 本组页面不发请求、不申请权限、不直接开外链 / 剪贴板；隐私中心没有注销入口（§0.1 红线 ③）；说明句不是链接；不写色值。

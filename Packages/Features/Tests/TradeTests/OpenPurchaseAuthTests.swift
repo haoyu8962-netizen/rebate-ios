@@ -89,8 +89,12 @@ final class OpenPurchaseAuthTests: XCTestCase {
             0,
             TradeFixtures.ok(TradeFixtures.open(extra: ["new_rebate_min_fen": 0, "new_rebate_max_fen": 0]))
         )
-        await eventually { rig.controller.state.dialog != nil }
-        XCTAssertEqual(rig.controller.state.dialog, .confirmRebateGone(priceFen: 4678, oldFen: 4678), "以原报价为基准，返利归零先确认")
+        // #24 test-change：D-30，核对同意前点击的原报价和原链接，返利归零不再弹确认。
+        await eventually { rig.ports.launched.count == 1 }
+        XCTAssertNil(rig.controller.state.dialog)
+        XCTAssertEqual(TJSON.fen(rig.controller.cardBeforeResponse["rebate_max_fen"]), 234)
+        XCTAssertEqual(TJSON.string(rig.controller.cardBeforeResponse["link_id"]), "L1")
+        XCTAssertEqual(rig.opens().count, 1)
     }
 
     // MARK: - 禁用状态按对象绑定（共性第 5、6、27、28 条）

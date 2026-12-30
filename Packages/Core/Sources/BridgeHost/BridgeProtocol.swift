@@ -11,6 +11,8 @@ public enum BridgeCode {
     public static let notLoggedIn = 90401
     public static let notAllowed = 90403
     public static let gestureMissing = 90404
+    /// 03 §4.5、04 §9。桥字典尚无此码，不向网页披露进行中的交易内容。
+    public static let tradeBusy = 90409
     public static let nativeError = 90500
 }
 
@@ -66,10 +68,12 @@ public struct BridgeDecision: Sendable, Equatable {
     public let allow: Bool
     public let errorCode: Int?
 
-    public static let allowed = BridgeDecision(allow: true, errorCode: nil)
+    public let reason: String?
+
+    public static let allowed = BridgeDecision(allow: true, errorCode: nil, reason: nil)
 
     public static func deny(_ code: Int) -> BridgeDecision {
-        BridgeDecision(allow: false, errorCode: code)
+        BridgeDecision(allow: false, errorCode: code, reason: nil)
     }
 }
 
@@ -130,6 +134,10 @@ public struct BridgeProtocol: Sendable {
         }
         if method.needsGesture, !ctx.userGesture {
             return .deny(BridgeCode.gestureMissing)
+        }
+        // 03 §5.3：按序列化后的 UTF-8 字节数计，net.signedRequest 的 body 也计入。
+        guard Self.fitsPayload(ctx.params) else {
+            return BridgeDecision(allow: false, errorCode: BridgeCode.invalidParams, reason: "payload_too_large")
         }
         if !Self.paramsValid(method, ctx.params) {
             return .deny(BridgeCode.invalidParams)
@@ -203,7 +211,8 @@ public struct BridgeProtocol: Sendable {
     public static func parseEnvelope(raw: String) -> EnvelopeParse {
         let structure = parseStructure(raw: raw)
         guard structure.structureValid, let name = structure.method else { return structure }
-        if let method = BridgeContract.shared.methods[name], !paramsValid(method, structure.params ?? [:]) {
+        if let method = BridgeContract.shared.methods[name],
+           !fitsPayload(structure.params ?? [:]) || !paramsValid(method, structure.params ?? [:]) {
             return EnvelopeParse(
                 valid: false, errorCode: BridgeCode.invalidParams, method: structure.method, id: structure.id,
                 params: structure.params, structureValid: true
@@ -275,6 +284,13 @@ public struct BridgeProtocol: Sendable {
     public static func event(name: String, data: [String: Any] = [:]) -> String? {
         guard eventAllowed(name: name) else { return nil }
         return JSONKind.encode(["event": name, "data": data])
+    }
+
+    static func fitsPayload(_ params: [String: Any]) -> Bool {
+        guard JSONSerialization.isValidJSONObject(params),
+              let bytes = try? JSONSerialization.data(withJSONObject: params, options: [.withoutEscapingSlashes])
+        else { return false }
+        return bytes.count <= 64 * 1024
     }
 
     static func paramsValid(_ method: BridgeMethodContract, _ params: Any) -> Bool {

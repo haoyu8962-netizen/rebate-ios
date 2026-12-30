@@ -154,6 +154,7 @@ struct Envelope {
     let msg: String
     let data: Any?
     let traceId: String?
+    let containsData: Bool
 
     static func parse(_ body: Data) -> Envelope? {
         guard let root = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
@@ -163,7 +164,55 @@ struct Envelope {
             return nil
         }
         let data = root["data"].flatMap { $0 is NSNull ? nil : $0 }
-        return Envelope(code: code, msg: msg, data: data, traceId: JSONFields.string(root, "trace_id"))
+        return Envelope(code: code, msg: msg, data: data, traceId: JSONFields.string(root, "trace_id"),
+                        containsData: root["data"] != nil)
+    }
+}
+
+/// APP-04 桥代发需要的响应元数据。只在实际收到统一外壳时产生，不传响应头或原始报文。
+public struct ApiEnvelopeInfo: Sendable {
+    public let status: Int
+    public let message: String
+    public let containsData: Bool
+}
+
+/// 仅观察本次操作。并发调用各自独立，恢复过程中其他操作的响应不能覆盖原请求。
+final class EnvelopeInfoSink: @unchecked Sendable {
+    private let operationId: String
+    private let lock = NSLock()
+    private var info: ApiEnvelopeInfo?
+
+    init(_ operationId: String) {
+        self.operationId = operationId
+    }
+
+    func record(_ operation: String, status: Int, envelope: Envelope) {
+        guard operationId == operation else { return }
+        lock.withLock {
+            info = ApiEnvelopeInfo(status: status, message: envelope.msg, containsData: envelope.containsData)
+        }
+    }
+
+    var last: ApiEnvelopeInfo? {
+        lock.withLock { info }
+    }
+}
+
+extension ApiClient {
+    @TaskLocal static var envelopeSink: EnvelopeInfoSink?
+
+    /// 沿用原有的撤销、重试和会话检查。只有正常结算的成功或业务错误能向调用者提供元数据。
+    public func sendWithEnvelopeInfo(
+        _ call: ApiCall, isValid: @escaping @Sendable () -> Bool
+    ) async -> (ApiResult, ApiEnvelopeInfo?) {
+        let sink = EnvelopeInfoSink(call.operationId)
+        let result = await Self.$envelopeSink.withValue(sink) {
+            await send(call, isValid: isValid)
+        }
+        switch result {
+        case .success, .failure: return (result, sink.last)
+        default: return (result, nil)
+        }
     }
 }
 
@@ -206,16 +255,30 @@ public struct ApiResponseMeta: Sendable, Equatable {
 public extension ApiClient {
     /// 发一次调用，并带回最后一次 HTTP 响应的状态与头（ConfigStore 读 ETag、判 304 用）。管线与 `send` 完全相同。
     func sendWithResponseHeaders(_ call: ApiCall) async -> (ApiResult, ApiResponseMeta) {
-        let sink = ResponseHeaderSink()
-        let result = await Self.$responseSink.withValue(sink) {
-            await send(call)
+        await capturingResponse { await send(call) }
+    }
+
+    /// 只采用本次受归属及发送闸门保护的响应时间。不改设备校时或签名时钟。
+    func sendWithResponseDate(
+        _ call: ApiCall, isValid: @escaping @Sendable () -> Bool, sendAllowed: @escaping @Sendable () -> Bool,
+        expected: RequestOwnership?
+    ) async -> (ApiResult, Int64?) {
+        let (result, meta) = await capturingResponse {
+            await send(call, isValid: isValid, sendAllowed: sendAllowed, expected: expected)
         }
+        let date = meta.header(HeaderNames.date).flatMap(Self.parseHTTPDate)
+        return (result, date.map { Int64($0.timeIntervalSince1970 * 1000) })
+    }
+
+    private func capturingResponse(_ operation: () async -> ApiResult) async -> (ApiResult, ApiResponseMeta) {
+        let sink = ResponseHeaderSink()
+        let result = await Self.$responseSink.withValue(sink, operation: operation)
         let last = sink.last
         return (result, ApiResponseMeta(httpStatus: last.status, headers: last.headers))
     }
 }
 
 extension ApiClient {
-    /// 当前逻辑调用的响应头收集器（任务局部，只有 `sendWithResponseHeaders` 设置）。
+    /// 当前逻辑调用的响应头收集器（任务局部，仅在读取本次响应元数据时设置）。
     @TaskLocal static var responseSink: ResponseHeaderSink?
 }

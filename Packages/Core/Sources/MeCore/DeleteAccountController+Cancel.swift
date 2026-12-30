@@ -42,9 +42,11 @@ extension DeleteAccountController {
         let identity = identity
         let deps = deps
         let portsRef = ports
+        let scopeStill = scopeStill
         Task { @MainActor [weak self] in
             let result = await api.send(
-                ApiCall(operationId: Self.cancelOperation), isValid: { true }, sendAllowed: probe.allowed,
+                ApiCall(operationId: Self.cancelOperation), isValid: { scopeStill?() ?? true },
+                sendAllowed: probe.allowed,
                 expected: identity.owner.request
             )
             // 会话级结算：发起时的完整身份（含作用域）仍是此刻的才写共享禁用期、通知强更页标签（共性第 49 条）

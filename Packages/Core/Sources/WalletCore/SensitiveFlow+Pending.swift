@@ -22,7 +22,7 @@ final class PendingIntent {
 public extension SensitiveFlow {
     /// 【确认上一笔】：原键、原请求体重发（二次验证照常）。`key` 与 `owner` 是渲染这张待确认卡时取出的不可变值（共性第 4、63 条）。
     func confirm(key: String, owner: WalletOwner) {
-        guard let intent = intentFor(key: key, owner: owner) else { return }
+        guard state.abandonPrompt == nil, let intent = intentFor(key: key, owner: owner) else { return }
         clearGuide()
         if !sharedSettled() || gate.active {
             state.pendingNotice = notice(SensitiveOutcome.retryLaterKey)
@@ -48,24 +48,25 @@ public extension SensitiveFlow {
 
     /// 【放弃上一笔】：先弹二次确认（绑定点击时的键）。
     func askAbandon(key: String, owner: WalletOwner) {
-        guard let pending = state.pending, pending.key == key, !pending.inFlight, !state.awaitingIdentity, owns(owner)
-        else { return }
+        guard state.abandonPrompt == nil, alive(), let pending = state.pending, pending.key == key,
+              !pending.inFlight, !state.awaitingIdentity, owns(owner) else { return }
         if gate.active {
             state.pendingNotice = notice(SensitiveOutcome.retryLaterKey)
             return
         }
-        state.abandonConfirmKey = key
+        state.abandonPrompt = PendingAbandonPrompt(key: key)
     }
 
-    func cancelAbandon() {
-        state.abandonConfirmKey = nil
+    func cancelAbandon(_ prompt: PendingAbandonPrompt?) {
+        guard let prompt, state.abandonPrompt == prompt else { return }
+        state.abandonPrompt = nil
     }
 
-    /// 二次确认里点【确定放弃】：调作废接口。`key`、`owner` 是渲染这个确认框时取出的值。
-    func abandon(key: String, owner: WalletOwner) {
-        guard state.abandonConfirmKey == key else { return }
-        state.abandonConfirmKey = nil
-        guard let intent = intentFor(key: key, owner: owner) else { return }
+    /// 二次确认仅接受当前实例。消费先于异步调用，重试沿用业务原键。
+    func abandon(_ prompt: PendingAbandonPrompt?, owner: WalletOwner) {
+        guard let prompt, state.abandonPrompt == prompt, owner == state.owner else { return }
+        state.abandonPrompt = nil
+        guard let intent = intentFor(key: prompt.key, owner: owner) else { return }
         clearGuide()
         if !sharedSettled() || gate.active {
             state.pendingNotice = notice(SensitiveOutcome.retryLaterKey)
@@ -276,7 +277,7 @@ extension SensitiveFlow {
                 next.pending = nil
                 next.pendingVersion += 1
                 next.pendingNotice = nil
-                next.abandonConfirmKey = nil
+                next.abandonPrompt = nil
             }
             if next.phase == .pending {
                 next.phase = .editing
@@ -292,6 +293,10 @@ extension SensitiveFlow {
         var shown = view
         shown.inFlight = view.inFlight || (!fresh && localBusy)
         next.phase = .pending
+        // 记录被替换或由其他页面开始处理时，旧的展示内容不再能用于放弃。
+        if next.pending != shown {
+            next.abandonPrompt = nil
+        }
         next.pending = shown
         if fresh {
             next.pendingVersion += 1
@@ -313,7 +318,7 @@ extension SensitiveFlow {
         state.pending = nil
         state.pendingVersion += 1
         state.pendingNotice = nil
-        state.abandonConfirmKey = nil
+        state.abandonPrompt = nil
     }
 
     func clearGuide() {

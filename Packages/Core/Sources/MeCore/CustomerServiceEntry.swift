@@ -69,14 +69,18 @@ public final class CustomerServiceEntry: ObservableObject {
     }
 
     /// 桥 cs.open 的入口（APP-14 复用）：能直接打开就打开并返回 true；不能（未装、拉不起、没有链接）返回 false，并显示对应半屏。
-    public func openForBridge(from route: String) async -> Bool {
-        guard let ports else { return false }
+    public func openForBridge(from route: String, isCurrent: @escaping @MainActor () -> Bool = { true }) async -> Bool {
+        guard !opening, sheet == nil, let ports, !Task.isCancelled, isCurrent() else { return false }
+        opening = true
+        defer { opening = false }
+        let ticket = nextSerial()
         let url = link(route)
         let decision = CsEntryDecision.model(kfUrl: url, wechat: ports.wechatInstalled(), openResult: nil)
         if decision.sheetRaw == CsEntryDecision.handoff, let target = decision.openUrl,
            await ports.openExternal(target) {
             return true
         }
+        guard !Task.isCancelled, ticket == serials, isCurrent(), link(route) == url else { return false }
         let shown = decision.sheetRaw == CsEntryDecision.handoff
             ? CsEntryDecision.model(kfUrl: url, wechat: ports.wechatInstalled(), openResult: Self.failed) : decision
         sheet = CsSheet(serial: nextSerial(), decision: shown, fromRoute: route)
@@ -141,6 +145,7 @@ public final class CustomerServiceEntry: ObservableObject {
 
     /// 撤回同意、切换环境、会话换代：收起半屏与提示。
     public func invalidate() {
+        serials += 1
         sheet = nil
         toast = nil
     }

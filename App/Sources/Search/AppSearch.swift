@@ -1,3 +1,5 @@
+import Clipboard
+import Combine
 import CouliNetwork
 import DesignSystem
 import Foundation
@@ -20,8 +22,15 @@ enum AppSearchRoutes {
 
 /// 购买按钮的 spm（03 §4.7 page.module.slot；三端命名待统一，H10 同口径，TODO(N-28)）。
 enum AppSearchSpm {
-    static let productBottom = "ProductDetail.bottom.buy"
-    static let searchList = "Search.list.buy"
+    static let productBottom = LoginPurchasePage.productSpm
+    static let searchList = LoginPurchasePage.searchSpm
+
+    // BR-ATTR-29：第三方页只能经原生识别到达商品页。来源在 App 内确定，不从外部参数读取。
+    static func detail(_ destination: RouteDestination, path: [RouteDestination]) -> String {
+        guard let index = path.firstIndex(where: { $0.id == destination.id }), index > 0,
+              path[index - 1].route == RoutePolicy.externalPage else { return productBottom }
+        return "external_page.bottom.buy"
+    }
 }
 
 /// App 侧的搜索与商品详情（APP-06a）：组合 SearchController / ProductDetailController（ApiClient、AppConfig），给页面配置，
@@ -32,10 +41,13 @@ final class AppSearch: ObservableObject {
     @Published var toast: CouliToastMessage?
 
     let history = SearchHistory()
+    let products: ProductSession
+    let favorites = FavoriteUpdates()
     let texts = AppSearchTexts()
     private let client: ApiClient
     private let config: AppConfig
     private let privacy: PrivacyController
+    private let update: AppUpdate
     private let router: Router
     /// 撤回清理已完成（凭据可读；测试可换）。
     private let readable: @MainActor () -> Bool
@@ -53,6 +65,7 @@ final class AppSearch: ObservableObject {
     weak var orders: AppOrders?
     weak var clipboard: AppClipboard? {
         didSet {
+            clipboard?.products = products
             clipboard?.purchaseSource = purchaseStatus
             share.clipboard = clipboard
         }
@@ -71,17 +84,20 @@ final class AppSearch: ObservableObject {
         self.config = config
         self.privacy = privacy
         self.trade = trade
+        products = trade?.products ?? ProductSession()
         purchaseStatus = trade.map { TradePurchaseStatusSource(config: config, overrides: $0.overrides) } ?? config
         router = routing.router
+        update = routing.update
         lifetimes = WebRouteLifetimes(router: router)
         share = AppShare(network: network, router: router, lifetimes: lifetimes)
         restoration = SearchRouteRestoration(router: router, defaults: restorationDefaults)
         // 页面恢复接在启动协调上（R2-03）：等本轮强更检查有结果或等满 5 秒、外壳就绪后才执行。
+        restoration.purchases.attach(client: client, routing: routing, readable: readable)
         restoration.attach(to: routing)
     }
 
     func searchPage(_ destination: RouteDestination) -> SearchPageConfig {
-        let controller = SearchController(api: client, config: config)
+        let controller = SearchController(api: client, config: config, products: products)
         let page = SearchPageConfig(
             controller: controller, history: history, texts: texts,
             initialQuery: destination.params["q"]?.stringValue,
@@ -91,10 +107,7 @@ final class AppSearch: ObservableObject {
         )
         let router = router
         let id = destination.id
-        page.loadHotWords = { [weak self, weak controller] in
-            guard let controller else { return nil }
-            return await self?.loadHotWords(id: id, controller: controller)
-        }
+        wireSuggestions(page, id: id, controller: controller)
         page.onStateChange = { [restoration] state in restoration.save(state.encoded(), for: id) }
         // 出栈：作废请求、恢复目标与延迟保存（购买执行器一并 leave）。进后台：先同步保存本页最新状态（R3F-03）。
         let trade = trade
@@ -104,13 +117,10 @@ final class AppSearch: ObservableObject {
             trade?.pageLeft(id)
         }
         restoration.registerFlush(for: id) { [weak page] in page?.flushState() }
-        page.onBack = { router.close(destination) }
-        if let clipboard {
-            // SearchTyping「粘贴查返利」与粘贴结果（APP-07）；30132【用商品名搜索】填进本页搜索框（A15）
-            page.pasteEntry = AnyView(SearchPasteEntry(clipboard: clipboard))
-            page.pasteResult = AnyView(SearchPasteResult(clipboard: clipboard, origin: id.uuidString))
-            clipboard.bindSearchFill(id) { [weak page] query in page?.searchByName(query) }
-        }
+        privacy.$state.map { $0.decision != .consented }.removeDuplicates().assign(to: &page.$basicMode)
+        page.requestFullFunction = { [weak privacy] in privacy?.requestFullFunction() }
+        page.allowsKeyword = SearchInput.isKeyword
+        clipboard?.connectSearch(page, id: id)
         page.onOpenProduct = { platform, key, ref in
             var values: [String: JSONValue] = ["platform": .string(platform), "product_key": .string(key)]
             if let ref, !ref.isEmpty {
@@ -122,18 +132,32 @@ final class AppSearch: ObservableObject {
         if let trade {
             let purchase = trade.makePurchase(
                 for: destination,
+                stopped: { [weak page] stop, _ in page?.stopped = stop },
                 updateCard: { [weak controller] target, transform in
                     guard let key = target["product_key"] as? String else { return }
-                    controller?.updateItem(productKey: key, transform)
+                    controller?.updateItem(productKey: key, platform: target["platform"] as? String, transform)
                 },
                 refetchCard: { [weak controller] in Self.refetch(controller, $0, $1, $2) }
             )
             page.purchaseController = purchase
+            controller.onResultSourceChanged = { [weak purchase] in purchase?.purchaseSourceChanged() }
             page.pendingTrack = orders?.pendingSlot(for: destination, purchase: purchase, trade: trade)
+            bindLoginPurchase(purchase, destination: destination)
             page.onBuy = { [weak purchase] item in purchase?.buy(item, spm: AppSearchSpm.searchList) }
             page.onSimilar = { [weak purchase] item in purchase?.similar(item) }
         }
         return page
+    }
+
+    private func wireSuggestions(_ page: SearchPageConfig, id: UUID, controller: SearchController) {
+        page.topContent = AnyView(PlacementView(destination: id, slot: .search))
+        page.openShortcut = { [weak self] target in
+            self?.openShortcut(target, origin: id) == true
+        }
+        page.loadHotWords = { [weak self, weak controller] in
+            guard let controller else { return nil }
+            return await self?.loadHotWords(id: id, controller: controller)
+        }
     }
 
     /// 当前匿名白名单不含此操作。仅在完整隐私模式读取，归属比较不额外读取令牌。
@@ -141,7 +165,7 @@ final class AppSearch: ObservableObject {
         let owner = client.currentOwnership(credentialsReadable: false).sessionOnly
         return await SearchHotWords.load(api: client, expected: owner) { [weak self, weak controller] in
             guard let self, let controller, router.path.last?.id == id,
-                  controller.snapshot.phase == .idle, !controller.snapshot.blocked,
+                  !controller.snapshot.blocked,
                   !controller.snapshot.tabs.isEmpty, privacy.state.decision == .consented,
                   readable() else { return false }
             return client.currentOwnership(credentialsReadable: false).sessionOnly == owner
@@ -155,7 +179,8 @@ final class AppSearch: ObservableObject {
     ) {
         guard let key = target["product_key"] as? String else { return }
         let ref = target["item_ref"] as? String
-        controller?.refetchItem(productKey: key, itemRef: ref, expected: request, merge: merge)
+        controller?.refetchItem(productKey: key, itemRef: ref, platform: target["platform"] as? String,
+                                expected: request, merge: merge)
     }
 
     /// 商品卡映射的上下文（是否登录、隐私模式）。基本模式或撤回清理未完成（凭据不可读）时按未登录，**不读令牌**
@@ -179,7 +204,7 @@ final class AppSearch: ObservableObject {
             platform: destination.params["platform"]?.stringValue ?? "",
             productKey: destination.params["product_key"]?.stringValue ?? "",
             itemRef: destination.params["item_ref"]?.stringValue,
-            purchase: purchaseStatus
+            purchase: purchaseStatus, products: products
         ) {
             Self.productContext(client: client, privacy: privacy, readable: readable)
         }
@@ -190,36 +215,64 @@ final class AppSearch: ObservableObject {
         )
         let trade = trade
         let destinationId = destination.id
-        lifetimes.register(destination) { [weak controller] in
+        // 待跟单卡归属在创建其他可选能力前固定。反馈入口检查会读取此刻会话，不能反过来决定卡片归属。
+        let pending = orders?.pendingSlot(for: destination, purchase: purchase, trade: trade)
+        wireShop(purchase, product: controller, id: destinationId)
+        let trend = priceTrend(controller)
+        let feedback = productFeedback(controller, id: destinationId)
+        let favorite = favoriteAction(controller, destination: destination)
+        lifetimes.register(destination) { [weak controller, weak trend, weak feedback, weak favorite] in
+            favorite?.leave()
+            feedback?.leave()
             controller?.leave()
+            trend?.leave()
             trade?.pageLeft(destinationId)
         }
         // 剪贴板 parse 只有 1 张卡时的进程内种子（APP-07 G09）：沿用 parse 卡的 link_id，不重取
         if let key = destination.params["product_key"]?.stringValue,
-           let seed = clipboard?.seeds.claim(destination.id, productKey: key) {
+           let seed = clipboard?.seeds.claim(destination.id, productKey: key, platform: controller.platform) {
             controller.startSeeded(seed)
         }
         let page = ProductPageConfig(controller: controller, texts: texts)
+        page.showJDPlus = Self.detailFlag("jd_plus_note", features: config.store.value(key: "features"))
+        page.priceTrend = trend
+        page.feedback = feedback
+        page.gallery = ProductGallerySource(texts: AppShareTexts(), fetch: { try await ShareImageDownload.fetch($0) })
+        page.favoriteEntry = favorite?.entry
         page.purchase = purchase
-        page.pendingTrack = orders?.pendingSlot(for: destination, purchase: purchase, trade: trade)
+        page.pendingTrack = pending
+        wireProductActions(page, destination: destination)
+        // 购买（APP-06b）：open 流程、TradeJump、JumpTip、AuthSheet、link_jump 上报都在 OpenPurchaseController。
+        let spm = AppSearchSpm.detail(destination, path: router.path)
+        bindLoginPurchase(purchase, destination: destination)
+        page.onBuyIntent = { [weak purchase] product in purchase?.buy(product, spm: spm) }
+        return page
+    }
+
+    private func bindLoginPurchase(_ purchase: OpenPurchaseController?, destination: RouteDestination) {
+        guard let purchase else { return }
+        let id = destination.id
+        restoration.purchases.bind(
+            purchase, destination: destination, config: config, update: update
+        ) { [weak restoration, weak trade, weak update] in
+            restoration?.canContinueLoginPurchase == true && trade?.canBeginOnPage(id) == true &&
+                update?.ui.showPrompt == false && trade?.isPageVisible(id) == true
+        }
+    }
+
+    /// 详情页的问 AI（带商品上下文）与【分享赚】入口。
+    private func wireProductActions(_ page: ProductPageConfig, destination: RouteDestination) {
         let router = router
-        page.onBack = { router.close(destination) }
+        page.onSimilar = { [weak router] product in
+            let params = OpenPurchaseController.similarParams(product).mapValues { JSONValue.string($0) }
+            router?.open(RouteRequest(route: AppSearchRoutes.search, values: params, from: .inApp))
+        }
         page.onResearch = {
             router.close(destination)
             if router.path.last?.route != AppSearchRoutes.search {
                 router.open(RouteRequest(route: AppSearchRoutes.search, from: .inApp))
             }
         }
-        wireAgentAndShare(page, destination: destination)
-        // 购买（APP-06b）：open 流程、TradeJump、JumpTip、AuthSheet、link_jump 上报都在 OpenPurchaseController。
-        page.onBuyIntent = { [weak purchase] product in purchase?.buy(product, spm: AppSearchSpm.productBottom) }
-        page.onSimilar = { [weak purchase] product in purchase?.similar(product) }
-        return page
-    }
-
-    /// 详情页的问 AI（带商品上下文）与【分享赚】入口。
-    private func wireAgentAndShare(_ page: ProductPageConfig, destination: RouteDestination) {
-        let router = router
         page.showAgent = config.agentAccess.available
         page.onAskAI = {
             let values: [String: JSONValue] = destination.params["product_key"].map {
@@ -233,6 +286,105 @@ final class AppSearch: ObservableObject {
             let destinationId = destination.id
             page.canShare = share.shareable
             page.onShare = { product in share.open(from: product, origin: destinationId) }
+        }
+    }
+}
+
+extension AppSearch {
+    private func priceTrend(_ controller: ProductDetailController) -> PriceTrendController {
+        PriceTrendController(api: client, platform: controller.platform,
+                             productKey: controller.productKey) { [client, privacy, readable] in
+            guard privacy.state.decision == .consented, readable() else { return nil }
+            return client.currentOwnership(credentialsReadable: false).sessionOnly
+        }
+    }
+
+    /// 缺省开启，服务端明确关停时隐藏入口并作废打开的反馈。
+    static func feedbackEnabled(features: String?) -> Bool {
+        detailFlag("product_feedback", features: features)
+    }
+
+    static func detailFlag(_ name: String, features: String?) -> Bool {
+        guard let features else { return true }
+        guard let raw = try? JSONSerialization.jsonObject(with: Data(features.utf8)) as? [String: Any] else {
+            return false
+        }
+        guard let values = raw["flags"] else { return true }
+        guard let flags = values as? [String: Any] else { return false }
+        guard let value = flags[name] else { return true }
+        guard let flag = value as? NSNumber, CFGetTypeID(flag) == CFBooleanGetTypeID() else { return false }
+        return flag.boolValue
+    }
+
+    private func productFeedback(_ detail: ProductDetailController, id: UUID) -> ProductFeedbackController {
+        let feedback = ProductFeedbackController(
+            api: client, config: config,
+            currentOwner: { [weak self] in
+                guard let self, privacy.state.decision == .consented, readable(),
+                      Self.feedbackEnabled(features: config.store.value(key: "features")) else { return nil }
+                return client.currentOwnership(credentialsReadable: true)
+            },
+            currentQuote: { [weak detail, texts] in
+                guard let detail, let product = detail.snapshot.product,
+                      product["platform"] as? String == detail.platform,
+                      product["product_key"] as? String == detail.productKey else { return nil }
+                let card = ProductCardMapper.map(product, texts: texts.text, buyEnabled: detail.canBuy)
+                let data = ProductCardMapper.applyPurchaseStatus(
+                    card.data, statusRaw: detail.snapshot.purchase.rawValue, texts: texts.text
+                )
+                return ProductFeedbackQuote(
+                    product: product, showingSingleRebate: data.rebate.kind == .amount && !data.rebateNotLaunched
+                )
+            }
+        )
+        feedback.applyRefresh = { [weak detail] fresh, quote in
+            detail?.updateProduct { current in
+                guard current["link_id"] as? String == quote.linkId else { return current }
+                return fresh
+            }
+        }
+        feedback.onSent = { [weak self] in
+            guard let self, router.path.last?.id == id else { return }
+            toast = CouliToastMessage(texts.text("feedback.sent"))
+        }
+        return feedback
+    }
+}
+
+extension AppSearch {
+    private func favoriteAction(_ controller: ProductDetailController,
+                                destination: RouteDestination) -> DetailFavorite? {
+        guard DetailFavorite.canOffer(on: destination, basic: privacy.state.decision == .basicMode),
+              DetailFavorite.available(router),
+              let target = FavoriteTarget(platform: controller.platform, key: controller.productKey) else { return nil }
+        return DetailFavorite(
+            target: target, origin: destination.id, client: client, privacy: privacy,
+            router: router, updates: favorites, readable: readable,
+            canWrite: { [update] in
+                !destination.readonly || AppNetwork.networkUpdate(update.routerStatus) == UpdateRaw.supported
+            }, notify: { [weak self] key in
+                let label = DiscoveryTexts.text(key)
+                let success = key == "favorite.added" || key == "favorite.removed"
+                self?.toast = CouliToastMessage(label.isEmpty ? DiscoveryTexts.text("favorite.failed") : label,
+                                                icon: success ? .success : .info)
+            }
+        )
+    }
+}
+
+extension AppSearch {
+    private func wireShop(
+        _ purchase: OpenPurchaseController?,
+        product controller: ProductDetailController,
+        id destinationId: UUID
+    ) {
+        purchase?.shopCurrent = { [weak controller, weak trade] entry in
+            guard let controller, let product = controller.snapshot.product, let trade,
+                  controller.snapshot.phase == .content,
+                  controller.productKey == entry.productKey, controller.platform == entry.platform,
+                  controller.snapshot.purchase.allowsBuy, trade.canBeginOnPage(destinationId)
+            else { return false }
+            return ProductShop(product)?.entry == entry
         }
     }
 }

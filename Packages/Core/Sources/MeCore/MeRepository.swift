@@ -50,6 +50,13 @@ public final class MeRepository: ObservableObject {
     private var owners: [Int: ObjectIdentifier] = [:]
     /// 最近一次读取的发起页面（只收最新一次）。
     private weak var latest: MeReader?
+    /// 仅用于冷启动进入时的一次性读取交接，nil 表示直接作废。
+    public var takeStartupRead: ((RequestOwnership?) -> Task<ApiResult, Never>?)?
+
+    private func sharedRead(_ identity: MeIdentity, eligible: Bool) -> Task<ApiResult, Never>? {
+        let first = eligible && state.phase == .idle && state.me == nil && deps.env.sessionScope() == "full"
+        return takeStartupRead?(first ? identity.request : nil)
+    }
 
     init(deps: MeDeps) {
         self.deps = deps
@@ -63,8 +70,10 @@ public final class MeRepository: ObservableObject {
     /// 取一次 Me。`identity` 是发起页面固定的身份：与快照的身份不同时先同步清空（换代）；已不是当前身份时不发。`page` 是发起页面（R1-03）：
     /// 读取许可绑定身份与发起页面，从实际写出一直到结果结算都核对。返回是否发出。
     @discardableResult
-    public func refresh(_ identity: MeIdentity, page: MeReader, pull: Bool = false) -> Bool {
+    public func refresh(_ identity: MeIdentity, page: MeReader, pull: Bool = false,
+                        startupEligible: Bool = false) -> Bool {
         guard page.reading else { return false }
+        let shared = sharedRead(identity, eligible: !pull && (startupEligible || page is MeTabController))
         if state.identity != identity {
             reset(identity)
         }
@@ -86,7 +95,7 @@ public final class MeRepository: ObservableObject {
         latest = page
         let pageId = ObjectIdentifier(page)
         let id = requests.send(
-            deps.api, ApiCall(operationId: Self.operation), probe: probe, expected: identity.request
+            deps.api, ApiCall(operationId: Self.operation), probe: probe, expected: identity.request, joined: shared
         ) { [weak self, weak page] result in
             guard let self else { return }
             // 被更新的读取、昵称保存、换代、发起页面离开取代：这次结果不改任何状态（含快照与限流，共性第 19、21、34、43 条）
@@ -189,6 +198,7 @@ public final class MeRepository: ObservableObject {
 
     /// 换代（会话失效、登出、换账号、撤回同意、切换环境）：同步清空快照并作废在途。
     public func reset(_ identity: MeIdentity? = nil) {
+        _ = takeStartupRead?(nil)
         seq += 1
         generation += 1
         cancelAll()

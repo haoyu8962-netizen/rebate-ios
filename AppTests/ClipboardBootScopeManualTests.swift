@@ -219,6 +219,9 @@ final class ClipboardBootScopeManualTests: XCTestCase {
 /// 只让 `_boot` 键写入失败的存储（模拟「值写成功、标识写失败」）。
 final class AppBootKeyFailingStore: ClipboardHashStore, @unchecked Sendable {
     private let inner = MemoryClipboardHashStore()
+    var clipboardSalt: any ClipboardSaltStore {
+        inner.clipboardSalt
+    }
 
     func read(_ key: String) -> String? {
         inner.read(key)

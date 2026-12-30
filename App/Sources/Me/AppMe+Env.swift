@@ -10,6 +10,23 @@ import WalletCore
 
 /// 「我的」类页面要的环境（MeEnv）、统一客服出口的系统能力与推送上报读的状态。
 extension AppMe: MeEnv, CustomerServicePorts, PushReportState {
+    /// 此刻的身份（现算，一次读取）。
+    func computeIdentity() -> MeIdentity {
+        identity(from: client.identitySnapshot(credentialsReadable: credentialsReadable()))
+    }
+
+    func identity(from snapshot: IdentitySnapshot) -> MeIdentity {
+        // 未知时继续保留上一次已确认的身份档；是否可执行必须另走 check 三态。
+        if !snapshot.known, snapshot.readable, privacy.routerPrivacy == .consented {
+            return currentIdentity
+        }
+        let level = privacy.routerPrivacy != .consented || !snapshot.readable
+            ? MeLevel.basic : (snapshot.member ? MeLevel.member : MeLevel.guest)
+        let account = level == MeLevel.member ? snapshot.account : nil
+        let key = "\(level)|\(account ?? "-")|\(snapshot.generation)|\(snapshot.epoch)|\(clearedCount)"
+        return MeIdentity(level: level, account: account, request: snapshot.request, key: key)
+    }
+
     func identity() -> MeIdentity {
         computeIdentity()
     }
@@ -77,7 +94,7 @@ extension AppMe: MeEnv, CustomerServicePorts, PushReportState {
         let profile = deps.repo.me(of: currentIdentity)
         let inviteNotice = profile?.inviteBlock == .unavailable && profile?.riskState == "normal"
             && currentIdentity.member && sessionScope() == "full"
-        let backfill = InviteBinding.eligible(profile?.raw, now: clock())
+        let backfill = !inviteBound && InviteBinding.eligible(profile?.raw, now: clock())
         return PromotionEntry.filtered(names, hidden: hidesPromotion, active: canPromote,
                                        inviteNotice: inviteNotice, backfill: backfill)
     }

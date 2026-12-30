@@ -83,19 +83,16 @@ public struct AppealScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(CouliColor.backgroundCanvas.ignoresSafeArea())
         .meNavigation(texts.text(controller.layout == AppealView.progress ? "appeal.progress.title" : "appeal.title"))
-        .navigationBarBackButtonHidden(state.logoutDialog != nil)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("appeal.page")
-        .couliDialog(isPresented: state.logoutDialog != nil, restoreFocusTo: $logoutFocused) {
-            let dialog = state.logoutDialog ?? 0
-            return CouliDialog(
+        .navigationBarBackButtonHidden(state.logoutDialog != nil)
+        .modifier(CouliConfirmation(
+            request: state.logoutDialog, text: .init(
                 title: texts.text("settings.logout.confirm"),
-                primary: CouliDialogAction(texts.text("settings.logout.confirm_ok")) { actions.confirmLogout(dialog) },
-                secondary: CouliDialogAction(texts.text("settings.logout.confirm_cancel")) {
-                    actions.cancelLogout(dialog)
-                }
-            )
-        }
+                cancel: texts.text("settings.logout.confirm_cancel"),
+                confirm: texts.text("settings.logout.confirm_ok")
+            ), restore: $logoutFocused, cancel: actions.cancelLogout, confirm: actions.confirmLogout
+        ))
         .onChange(of: state.errorEvent) { event in
             // 读执行器此刻的状态（iOS 16 的 onChange 闭包捕获上一次渲染的 `state`，R2-04 同一处理）
             guard event != announced, let error = controller.state.error else { return }

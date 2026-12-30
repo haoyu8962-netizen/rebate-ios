@@ -1,10 +1,10 @@
+import Config
 import Foundation
 
 /// 从生效配置（/v1/config 的 data：current → LKG → 包内）里取两类容器与桥要用的取值。纯函数，缺字段一律按最保守的取值。
 public enum WebConfigReader {
-    /// app.getConfig 可以给 H5 的键（TODO(N-22)：契约没有登记 H5 白名单；保守地只给不含地址、规则表、客服、文案与法务版本的
-    /// 展示类配置，与 Android 相同）。
-    public static let h5ConfigKeys: Set<String> = ["features", "h5_release", "display", "claim", "help_links"]
+    /// app.getConfig 的展示字段白名单。invite 只返回活动展示的子集，不转发整个邀请配置。
+    public static let h5ConfigKeys: Set<String> = ["features", "h5_release", "display", "claim", "help_links", "invite"]
 
     // 可信 H5 源不在这里读（N-22，D10-2539）：旧的「只读 bridge_origins 字符串数组」读法没有验签，已删除。白名单改为
     // ConfigStore 持有的验签通过的上次可用值（`ConfigStore.trustedOrigins`，验签见 `BridgeOriginsVerifier`）；h5_base_url 仍不当白名单。
@@ -37,10 +37,27 @@ public enum WebConfigReader {
         let config = JSONKind.object(configJson) ?? [:]
         var values: [String: Any] = [:]
         for key in keys where h5ConfigKeys.contains(key) {
-            if let value = config[key] {
+            if key == "invite" {
+                values[key] = inviteValues(config[key])
+            } else if let value = config[key] {
                 values[key] = value
             }
         }
         return values
+    }
+
+    private static func inviteValues(_ value: Any?) -> [String: Any]? {
+        switch InviteRewardDisplay(value) {
+        case .disabled:
+            return ["reward_enabled": false]
+        case let .active(amountFen, days):
+            var fields: [String: Any] = ["reward_enabled": true, "reward_amount_fen": amountFen]
+            if let days {
+                fields["eligibility_days"] = days
+            }
+            return fields
+        case nil:
+            return nil
+        }
     }
 }

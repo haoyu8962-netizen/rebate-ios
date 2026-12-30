@@ -6,7 +6,7 @@ final class HomeVisualBehaviorTests: HomeVisualUITestCase {
     func testSearchPinnedAndNativeHeaderSharesSduiScroll() throws {
         try launch()
         let search = element("home.search")
-        let paste = element("clipboard.homeCard.paste")
+        let lookup = element("lookup.open")
         let icons = element("home.section.icons")
         assertHit(search)
         XCTAssertEqual(search.elementType, .button)
@@ -14,15 +14,15 @@ final class HomeVisualBehaviorTests: HomeVisualUITestCase {
         XCTAssertEqual(search.label, "搜商品名或粘贴链接")
         XCTAssertFalse(app.textFields["home.search"].exists)
         XCTAssertTrue(element("home.list").descendants(matching: .any)["home.guest.value"].exists)
-        XCTAssertTrue(element("home.list").descendants(matching: .any)["clipboard.homeCard.paste"].exists)
-        let before = (search.frame, paste.frame, icons.frame)
+        XCTAssertTrue(element("home.list").descendants(matching: .any)["lookup.open"].exists)
+        let before = (search.frame, lookup.frame, icons.frame)
         // 从原生区内开始真实手势；旧的两个独立滚动容器会使 icons 不动或 delta 不一致。
-        paste.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)).press(
+        lookup.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)).press(
             forDuration: 0.05, thenDragTo: search.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1.1))
         )
         XCTAssertEqual(search.frame.minY, before.0.minY, accuracy: 1)
-        XCTAssertLessThan(paste.frame.minY, before.1.minY - 20)
-        XCTAssertEqual(paste.frame.minY - before.1.minY, icons.frame.minY - before.2.minY, accuracy: 3)
+        XCTAssertLessThan(lookup.frame.minY, before.1.minY - 20)
+        XCTAssertEqual(lookup.frame.minY - before.1.minY, icons.frame.minY - before.2.minY, accuracy: 3)
         XCTAssertTrue(try reveal("home.footer").exists, "同一列表能到口径页脚")
         XCTAssertEqual(search.frame.minY, before.0.minY, accuracy: 1)
     }
@@ -64,15 +64,27 @@ final class HomeVisualBehaviorTests: HomeVisualUITestCase {
         XCTAssertTrue(element("login.page").waitForExistence(timeout: 10), "游客价值卡真实经 Router 到 Login")
     }
 
-    func testPasteIsOneSystemControlAndAccessibleDecorationsAreHidden() throws {
+    func testSystemPasteIsOnlyOfferedInsideLookup() throws {
         try launch()
+        let button = element("lookup.open")
+        assertHit(button)
+        button.tap()
+        XCTAssertTrue(element("lookup.paste").waitForExistence(timeout: 8))
         XCTAssertEqual(try diagnostics().pasteControlClass, "UIPasteControl")
-        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "clipboard.homeCard.paste").count, 1)
-        assertHit(element("clipboard.homeCard.paste"))
-        // 第 4 批新稿：粘贴控件在互动卡第一张（查返利卡）里，卡上插图是装饰，读屏跳过
-        // 第 4 批新稿：卡内还有系统粘贴控件（UIPasteControl 自带图标）与「查返利」按钮，只看不落在这两个控件里的图片（即装饰插图）
-        // XCUI 树会列出已隐藏的装饰图，这里验的是它「不带可读内容」（label / identifier / value 都空）；读屏是否跳过要真机旁白确认
-        let controls = ["clipboard.homeCard.paste", "lookup.open"].map { element($0).frame.insetBy(dx: -1, dy: -1) }
+        XCTAssertFalse(element("lookup.submit").isEnabled)
+        element("lookup.close").tap()
+        XCTAssertTrue(element("lookup.open").waitForExistence(timeout: 8))
+        XCTAssertFalse(element("lookup.paste").exists)
+    }
+
+    func testHomeOpensLookupWithoutReadingPasteboardAndDecorationsStayHidden() throws {
+        try launch()
+        XCTAssertFalse(element("clipboard.homeCard.paste").exists)
+        XCTAssertFalse(element("lookup.paste").exists)
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "lookup.open").count, 1)
+        assertHit(element("lookup.open"))
+        // 只读互动卡文案和查返利按钮，装饰插图不给读屏内容。
+        let controls = [element("lookup.open").frame.insetBy(dx: -1, dy: -1)]
         let readable = element("clipboard.homeCard").images.allElementsBoundByIndex.filter { image in
             let value = image.value.map { "\($0)" } ?? ""
             return !controls.contains { $0.contains(image.frame) } &&
@@ -117,9 +129,24 @@ final class HomeVisualBehaviorTests: HomeVisualUITestCase {
         keepTree("main-native-and-scroll")
     }
 
+    // #24 test-change BR-PRICE-08。三处普通无返利商品必须收起，其他两处仍可展示。
+    func testOrdinaryNoRebateCardsAreRemovedOnAllThreeSurfaces() throws {
+        let counts = ["scroll": 3, "grid": 2, "feed": 4]
+        for kind in counts.keys.sorted() {
+            try launch(.standard(scene: "no_rebate_" + kind))
+            let state = try diagnostics()
+            XCTAssertEqual(state.sectionCounts[kind] ?? 0, 0)
+            XCTAssertFalse(element("home.product.\(kind).0").exists)
+            XCTAssertFalse(element("home.info.\(kind).0").exists)
+            for (other, count) in counts where other != kind {
+                XCTAssertEqual(state.sectionCounts[other], count)
+            }
+        }
+    }
+
     func testNoRebateInfoActuallyOpensOnAllThreeCardKinds() throws {
         for kind in ["scroll", "grid", "feed"] {
-            try launch(.standard(scene: "no_rebate_" + kind))
+            try launch(.standard(scene: "no_rebate_tlj_" + kind))
             let info = try reveal("home.info.\(kind).0")
             assertHit(info)
             // 诊断（整套跑 feed 偶发点进详情页）：点按前留整屏截图与 i / 父卡 / 窗口 / 底栏的位置，判断是点偏还是被父卡抢点
@@ -158,7 +185,7 @@ final class HomeVisualBehaviorTests: HomeVisualUITestCase {
         let more = try reveal("home.more.scroll")
         assertHit(more)
         more.tap()
-        XCTAssertTrue(element("search.field").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 10))
     }
 
     func testWidthChangePreservesTheVisibleProductAnchor() throws {

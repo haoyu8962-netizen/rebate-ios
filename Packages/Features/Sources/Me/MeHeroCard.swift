@@ -76,6 +76,8 @@ struct MeHeroCard: View {
             .dynamicTypeSize(...DynamicTypeSize.accessibility2)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: titleText + PriceTerms.spokenPause + spoken(view.withdrawableFen)))
+            // 余额卡内先读余额，再读显示或隐藏按钮。视觉布局保持不变。
+            .accessibilitySortPriority(1)
     }
 
     /// 首行：标签 + 眼睛。标签不单读：大数一项读「可提现余额，金额」，否则读两遍、眼睛夹在中间。

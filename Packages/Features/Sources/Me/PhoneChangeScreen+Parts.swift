@@ -107,32 +107,25 @@ extension PhoneChangeView {
 
     // MARK: - 弹窗
 
-    func dialog(_ dialog: PhoneChangeDialog, _ actions: PhoneChangeActions) -> CouliDialog {
+    func dialogText(_ dialog: PhoneChangeDialog) -> CouliConfirmationText {
         switch dialog {
         case let .risk(titleKey, _):
-            CouliDialog(
+            CouliConfirmationText(
                 title: texts.text(titleKey), message: texts.text("phone_change.risk_blocked.desc"),
-                probeID: "phoneChange.dialog.risk",
-                primary: CouliDialogAction(texts.text("phone_change.ok")) { actions.dismissDialog(dialog) },
-                secondary: CouliDialogAction(texts.text("cs.appeal_entry")) { actions.contactService(dialog) }
+                cancel: texts.text("phone_change.ok"), confirm: texts.text("cs.appeal_entry"), destructive: false
             )
         case .unavailable:
-            CouliDialog(
-                title: texts.text("error.30414"), centeredTitle: true, probeID: "phoneChange.dialog.unavailable",
-                primary: CouliDialogAction(texts.text("phone_change.ok")) { actions.dismissDialog(dialog) },
-                secondary: CouliDialogAction(texts.text("phone_change.contact_cs")) { actions.contactService(dialog) }
+            CouliConfirmationText(
+                title: texts.text("error.30414"), cancel: texts.text("phone_change.ok"),
+                confirm: texts.text("phone_change.contact_cs"), destructive: false
             )
         case .abandon:
-            CouliDialog(
+            CouliConfirmationText(
                 title: texts.text("pending_confirm.abandon"),
                 message: texts.text("pending_confirm.abandon.confirm") + "\n"
                     + texts.text("phone_change.pending.abandon_note"),
-                probeID: "phoneChange.dialog.abandon",
-                onEscape: { actions.dismissDialog(dialog) },
-                primary: CouliDialogAction(texts.text("pending_confirm.abandon.ok")) { actions.confirmAbandon(dialog) },
-                secondary: CouliDialogAction(texts.text("pending_confirm.abandon.cancel")) {
-                    actions.dismissDialog(dialog)
-                }
+                cancel: texts.text("pending_confirm.abandon.cancel"),
+                confirm: texts.text("pending_confirm.abandon.ok")
             )
         }
     }

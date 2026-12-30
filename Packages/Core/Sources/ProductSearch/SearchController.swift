@@ -42,6 +42,8 @@ public struct SearchSnapshot {
     public var blocked = false
     /// 第几轮新查询（首屏请求开始时 +1；翻页不变）。页面只在它变化时回到列表顶部（共性 17）。
     public var queryRound = 0
+    /// 同一查询下连续翻页可能得到完全相同的错误，重试操作和读屏等待按请求区分。
+    public internal(set) var pagingAttempt = 0
 
     public init() {}
 
@@ -91,6 +93,9 @@ public struct SearchConditions: Codable, Equatable, Sendable {
 public final class SearchController: ObservableObject {
     @Published public internal(set) var snapshot = SearchSnapshot()
 
+    /// 用户成功换了关键词或平台，原商品列表的操作不应随新结果恢复。首屏还原、配置回落、翻页不触发。
+    public var onResultSourceChanged: (@MainActor () -> Void)?
+
     let api: SearchApi
     let config: SearchConfigSource?
     let staticLayers: (() -> [String: Any])?
@@ -103,6 +108,9 @@ public final class SearchController: ObservableObject {
     var patchSeq: Int64 = 0
     var left = false
     var observation: SearchObservation?
+    let products: ProductSession
+    var productObservation: SearchObservation?
+    var filteredCursors: Set<String> = []
     /// 本页收到 search_disabled 的平台 → 收到时配置拉取的分界（issuedFetchId）。只有分界之后发出并被服务端确认的配置
     /// （appliedFetchId > 分界）里该平台明确为 on 时才恢复（共性 8、10）；之前或同一次在途拉取的旧配置不能提前恢复。
     var disabled: [String: UInt64] = [:]
@@ -118,13 +126,18 @@ public final class SearchController: ObservableObject {
     public init(
         api: SearchApi,
         config: SearchConfigSource?,
+        products: ProductSession = ProductSession(),
         layers: (() -> [String: Any])? = nil,
         clock: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
     ) {
         self.api = api
         self.config = config
+        self.products = products
         staticLayers = layers
         block = RetryBlock(clock: clock)
+        productObservation = products.observe { [weak self] key in
+            self?.refreshVisibleProducts(key)
+        }
     }
 
     public var blocked: Bool {
@@ -197,29 +210,22 @@ public final class SearchController: ObservableObject {
     @discardableResult
     public func submit(_ keyword: String) -> Bool {
         guard !block.active, !left else { return false }
-        userAction()
         let normalized = SearchQuery.normalizeKeyword(keyword)
+        guard !normalized.isEmpty, normalized.unicodeScalars.count <= SearchQuery.keywordMax else { return false }
+        userAction()
         refreshTabs(wanted: snapshot.platform)
-        let previous = snapshot.keyword
-        snapshot.keyword = normalized
+        let previous = snapshot
+        snapshot = previous.submitting(normalized)
         guard run(auto: false) else {
-            snapshot.keyword = previous
+            snapshot = previous
             publish()
             return false
         }
+        if previous.keyword != normalized {
+            onResultSourceChanged?()
+        }
         snapshot.notice = nil
         publish()
-        return true
-    }
-
-    /// 换 Tab；限流中、Tab 不可用、已选中时返回 false。
-    @discardableResult
-    public func selectTab(_ platform: String) -> Bool {
-        guard !block.active, snapshot.tabs.contains(platform), platform != snapshot.platform else { return false }
-        userAction()
-        snapshot.platform = platform
-        snapshot.notice = nil
-        rerun()
         return true
     }
 
@@ -284,6 +290,7 @@ public final class SearchController: ObservableObject {
         let query = SearchQuery.build(input(cursor: cursor))
         guard let text = query.queryString else { return false }
         let seq = beginRequest("loadMore")
+        snapshot.pagingAttempt += 1
         snapshot.loadingMore = true
         snapshot.loadMoreError = nil
         publish()
@@ -296,6 +303,7 @@ public final class SearchController: ObservableObject {
     /// 页面真正出栈（Router 的导航栈里已没有这一页）：作废当前请求并取消传输；之后迟到的响应一律丢弃。
     public func leave() {
         left = true
+        onResultSourceChanged = nil
         restoreTarget = nil
         session.leave()
         requests.cancelAll()
@@ -304,21 +312,30 @@ public final class SearchController: ObservableObject {
         deferredAutoRun = false
         observation?.cancel()
         observation = nil
+        productObservation?.cancel()
+        productObservation = nil
     }
 
     /// 用购买结果更新列表里的那张卡（APP-06b，BR-PRICE-12：只换这一张；结果与推荐卡都找）。按 product_key 认卡（换了 link_id 也认得出）。
-    public func updateItem(productKey: String, _ transform: ([String: Any]) -> [String: Any]) {
+    public func updateItem(productKey: String, platform: String? = nil, _ transform: ([String: Any]) -> [String: Any]) {
         guard !left, !productKey.isEmpty else { return }
         var changed = false
         func patch(_ items: inout [[String: Any]]) {
             for index in items.indices where items[index]["product_key"] as? String == productKey {
+                guard platform == nil || items[index]["platform"] as? String == platform else { continue }
                 items[index] = transform(items[index])
                 changed = true
             }
         }
-        patch(&snapshot.items)
-        patch(&snapshot.fallbackItems)
+        // 补齐报价时 transform 可能同步通知另一个页面，不能在通知期间独占 @Published 内部数组。
+        var items = snapshot.items
+        var fallback = snapshot.fallbackItems
+        patch(&items)
+        patch(&fallback)
         if changed {
+            pager.retainUpdates(key: productKey, matches: items, fallback: fallback)
+            snapshot.items = items.compactMap { products.visible($0) }
+            snapshot.fallbackItems = fallback.compactMap { products.visible($0) }
             publish()
         }
     }
@@ -329,6 +346,7 @@ public final class SearchController: ObservableObject {
     public func refetchItem(
         productKey: String,
         itemRef: String?,
+        platform: String? = nil,
         expected: RequestOwnership? = nil,
         merge: @escaping ([String: Any], [String: Any]) -> [String: Any]
     ) {
@@ -338,7 +356,9 @@ public final class SearchController: ObservableObject {
         let call = ApiCall(operationId: "getProduct", pathParams: ["product_key": productKey], query: query)
         patchRequests.send(api, call, seq: patchSeq, expected: expected) { [weak self] result in
             guard let self, !left, case let .success(data, _, _) = result, let fresh = JSON.parse(data) else { return }
-            updateItem(productKey: productKey) { merge($0, fresh) }
+            guard platform == nil || fresh["platform"] as? String == platform,
+                  (fresh["product_key"] as? String ?? productKey) == productKey else { return }
+            updateItem(productKey: productKey, platform: platform) { merge($0, fresh) }
         }
     }
 

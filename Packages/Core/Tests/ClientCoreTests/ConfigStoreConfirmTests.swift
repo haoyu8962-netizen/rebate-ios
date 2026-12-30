@@ -10,11 +10,15 @@ final class ConfigStoreConfirmTests: XCTestCase {
         var calls: [(etag: String?, done: (ConfigReply) -> Void)] = []
     }
 
-    private func makeStore(_ fetcher: ManualFetcher, file: MemoryFile = MemoryFile()) -> ConfigStore {
+    private func makeStore(
+        _ fetcher: ManualFetcher,
+        file: MemoryFile = MemoryFile(),
+        bundled: String = DefaultConfig.json
+    ) -> ConfigStore {
         ConfigStore(
             readFile: file.read, writeFile: file.write,
             fetcher: { etag, done in fetcher.calls.append((etag, done)) },
-            clock: { 1 }, bundled: DefaultConfig.json
+            clock: { 1 }, bundled: bundled
         )
     }
 
@@ -22,7 +26,7 @@ final class ConfigStoreConfirmTests: XCTestCase {
 
     func testOkAdvancesAppliedIdAndExposesLayers() {
         let fetcher = ManualFetcher()
-        let store = makeStore(fetcher)
+        let store = makeStore(fetcher, bundled: #"{"features":{"search_status":{"jd":"off"}}}"#)
         store.onColdStart()
         XCTAssertEqual(store.issuedFetchId, 1)
         XCTAssertEqual(store.appliedFetchId, 0)
@@ -31,7 +35,7 @@ final class ConfigStoreConfirmTests: XCTestCase {
         XCTAssertEqual(store.confirmedSearchStatus?["jd"] as? String, "on")
         let layers = store.searchStatusLayers()
         XCTAssertEqual((layers["current"] as? [String: Any])?["jd"] as? String, "on")
-        XCTAssertNotNil(layers["bundled"])
+        XCTAssertEqual((layers["bundled"] as? [String: Any])?["jd"] as? String, "off")
     }
 
     func testValid304ConfirmsAndNotifies() {

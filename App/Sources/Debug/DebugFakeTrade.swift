@@ -98,7 +98,13 @@ enum DebugFakeTrade {
     // MARK: - 回答
 
     static func answer(path: String, query: [String: String], request: URLRequest, body: [String: Any]) -> Answer? {
-        if path.hasPrefix("/v1/products/"), path.contains(":t-") {
+        if let page = DebugLinkLanding.answer(path: path, request: request) {
+            return page
+        }
+        if path.hasPrefix("/v1/products/"), path.hasSuffix("/shop/open") {
+            return shop(request, body: body)
+        }
+        if path.hasPrefix("/v1/products/"), path.contains(":t-"), !path.hasSuffix("/price-trend") {
             let key = String(path.dropFirst("/v1/products/".count)).removingPercentEncoding ?? ""
             return product(key).map { Answer(code: 0, data: DebugFakeSearch.json($0)) }
         }
@@ -112,6 +118,11 @@ enum DebugFakeTrade {
                 "items": items, "next_cursor": NSNull(), "has_more": false, "fallback_items": [],
             ]))
         }
+        #if !STAGING
+        if path == "/v1/links/convert", DebugWebTradeFixture.enabled {
+            return webPurchase(request, body)
+        }
+        #endif
         if path.hasPrefix("/v1/links/"), path.hasSuffix("/open") {
             let link = String(path.dropFirst("/v1/links/".count).dropLast("/open".count))
             guard request.value(forHTTPHeaderField: "Authorization") != nil else {
@@ -183,6 +194,22 @@ enum DebugFakeTrade {
 
     // MARK: - open
 
+    #if !STAGING
+    private static func webPurchase(_ request: URLRequest, _ body: [String: Any]) -> Answer {
+        guard request.value(forHTTPHeaderField: "Authorization") != nil,
+              let key = request.value(forHTTPHeaderField: "Idempotency-Key"),
+              body["scene"] as? String == "h5", body["installed"] as? String == "unknown",
+              let product = body["product_key"] as? String, ["tb:t-price", "tb:t-slow"].contains(product)
+        else { return Answer(code: 20001, data: "{}") }
+        let scenario = String(product.dropFirst(3))
+        let result = open(link: scenario, key: key)
+        guard var fields = try? JSONSerialization.jsonObject(with: Data(result.data.utf8)) as? [String: Any]
+        else { return Answer(code: 50001, data: "{}") }
+        fields["link_id"] = scenario
+        return Answer(code: result.code, data: DebugFakeSearch.json(fields), delay: result.delay)
+    }
+    #endif
+
     private static func open(link: String, key: String) -> Answer {
         let replaced = link.hasSuffix("-r1")
         let scenario = replaced ? String(link.dropLast(3)) : link
@@ -208,7 +235,7 @@ enum DebugFakeTrade {
         var delay: TimeInterval = 0.6
         if !replaced {
             data.merge(overrides[scenario] ?? [:]) { $1 }
-            if ["t-price", "t-pricegone", "t-coupon"].contains(scenario) {
+            if ["t-price", "t-pricegone", "t-coupon", "t-couponzero"].contains(scenario) {
                 lock.withLock { _ = repriced.insert(scenario) }
             }
             if scenario == "t-slow" {
@@ -226,6 +253,8 @@ enum DebugFakeTrade {
             "t-pricegone": ["price_changed": true, "new_final_price_fen": 4990, "new_link_id": "t-pricegone-r1",
                             "new_rebate_min_fen": 0, "new_rebate_max_fen": 0],
             "t-gone": ["new_rebate_min_fen": 0, "new_rebate_max_fen": 0],
+            "t-couponzero": ["availability": "coupon_gone", "new_final_price_fen": 5678,
+                             "new_link_id": "t-couponzero-r1", "new_rebate_min_fen": 0, "new_rebate_max_fen": 0],
             "t-coupon": ["availability": "coupon_gone", "new_final_price_fen": 5678, "new_link_id": "t-coupon-r1"],
             "t-compare": ["old_final_price_fen": 1234, "new_final_price_fen": 1234, "new_rebate_min_fen": 0,
                           "new_rebate_max_fen": 0, "no_rebate_cause": "price_compare"],
@@ -238,6 +267,7 @@ enum DebugFakeTrade {
         "t-unavail": (30101, "{\"reason\":\"auth_unavailable\"}"),
         "t-maint": (50301, "{\"reason\":\"maintenance\",\"platform\":\"taobao\"}"),
         "t-notlaunched": (50301, "{\"reason\":\"not_launched\",\"platform\":\"taobao\"}"),
+        "t-jd-denied": (30121, "{}"), "t-unpromoted": (30148, "{}"),
         "t-blocked": (30153, "{}"), "t-503": (50303, "{}"), "t-offshelf": (30141, "{}"), "t-expired": (30144, "{}"),
         "t-norebate": (30103, "{}"), "t-rebind": (30151, "{}"),
     ]
@@ -263,7 +293,7 @@ enum DebugFakeTrade {
         let steps: [[String: Any]] = switch scenario {
         case "t-sdk": [["type": "sdk", "value": promo]]
         case "t-noinst": [["type": "scheme", "value": "taobao-demo://item?id=demo"]]
-        case "t-browser", "t-compare": [["type": "h5", "value": "https://u.example.invalid/demo"]]
+        case "t-browser", "t-compare", "t-gone": [["type": "h5", "value": "https://u.example.invalid/demo"]]
         default:
             [
                 ["type": "sdk", "value": promo], ["type": "universal_link", "value": promo],
@@ -277,7 +307,7 @@ enum DebugFakeTrade {
 // MARK: - 商品
 
 extension DebugFakeTrade {
-    private static func product(_ key: String) -> [String: Any]? {
+    static func product(_ key: String) -> [String: Any]? {
         let parts = key.split(separator: ":", maxSplits: 1).map(String.init)
         guard parts.count == 2 else { return nil }
         let scenario = parts[1]
@@ -296,7 +326,12 @@ extension DebugFakeTrade {
         // 改价之后的权威报价（补齐券前价、券额用；与 open 响应的新券后价一致）
         if lock.withLock({ repriced.contains(scenario) }) {
             let fresh: [String: Any] = switch scenario {
-            case "t-coupon": ["price_fen": 5678, "coupon_fen": 0, "final_price_fen": 5678, "est_net_price_fen": 5444]
+            case "t-couponzero", "t-coupon": [
+                    "price_fen": 5678,
+                    "coupon_fen": 0,
+                    "final_price_fen": 5678,
+                    "est_net_price_fen": 5444,
+                ]
             default: ["price_fen": 5990, "coupon_fen": 1000, "final_price_fen": 4990, "est_net_price_fen": 4859,
                       "rebate_min_fen": 131, "rebate_max_fen": 250]
             }
@@ -321,6 +356,28 @@ extension DebugFakeTrade {
             "stale": false, "age_sec": 12, "source": "\(platform)_union",
             "disclaimer_keys": ["price_basis", "rebate_estimate"], "availability": "ok", "shop_name": shop,
         ]
+    }
+}
+
+extension DebugFakeTrade {
+    private static func shop(_ request: URLRequest, body: [String: Any]) -> Answer {
+        guard request.value(forHTTPHeaderField: "Authorization") != nil else {
+            return Answer(code: 10001, data: "{}")
+        }
+        guard request.httpMethod == "POST",
+              request.value(forHTTPHeaderField: "Idempotency-Key")?.isEmpty == false,
+              body["platform"] != nil, body["installed"] != nil, body["no_rebate"] == nil else {
+            return Answer(code: 20001, data: "{}")
+        }
+        let args = ProcessInfo.processInfo.arguments
+        let outcome = args.firstIndex(of: "-CouliFakeShopOutcome").flatMap { args.dropFirst($0 + 1).first }
+        switch outcome {
+        case "auth" where lock.withLock { taobaoBinding } != "active":
+            return Answer(code: 30101, data: authUrl)
+        case "blocked": return Answer(code: 30153, data: "{}")
+        case "success", "auth": return Answer(code: 0, data: DebugFakeSearch.json(["jump": plan("t-browser")]))
+        default: return Answer(code: 30146, data: "{\"reason\":\"shop_unavailable\"}")
+        }
     }
 }
 #endif

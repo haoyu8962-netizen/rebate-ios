@@ -4,7 +4,6 @@ import Config
 import CouliNetwork
 import DesignSystem
 import Foundation
-import Login
 import Privacy
 import Router
 
@@ -49,7 +48,10 @@ extension AppClipboard {
         let lookupRevision: Int?
     }
 
-    func startRead(entry: String, autoTask: Bool = false) -> PasteDelivery {
+    func startRead(entry: String, autoTask: Bool = false, fill: PasteDelivery? = nil) -> PasteDelivery {
+        if !autoTask {
+            cancelAutomatic(hideResult: true)
+        }
         counter += 1
         let ticket = PasteTicket(
             id: counter, entry: entry, autoTask: autoTask, origin: currentOrigin(), screen: screenGen,
@@ -72,12 +74,12 @@ extension AppClipboard {
             }
         }
         return { [weak self] text in
-            self?.delivered(ticket, text: text)
+            self?.delivered(ticket, text: text, fill: fill)
         }
     }
 
     /// 系统交付了文本：只认这次点击的那一次读取（作废出口已清掉的、重复交付的都丢弃），再复核点击时的票据。
-    func delivered(_ ticket: PasteTicket, text: String?) {
+    func delivered(_ ticket: PasteTicket, text: String?, fill: PasteDelivery? = nil) {
         guard reading == ticket.id else { return }
         reading = nil
         busy = !tasks.isEmpty
@@ -87,11 +89,23 @@ extension AppClipboard {
               deps.privacy() == .consented, deps.sessionGeneration() == ticket.session,
               deps.networkEpoch() == ticket.epoch, !blockActive
         else { return }
+        if let fill {
+            fill(text)
+            return
+        }
         if let lookup, lookup.origin == ticket.origin, !ticket.autoTask {
             if let text, !text.isEmpty {
-                history.record(ClipboardText.sha256(text))
                 lookup.edit(text)
             }
+            return
+        }
+        if ticket.entry == Self.searchDisabledLookup {
+            submitSearchText(text ?? "", origin: ticket.origin, source: .disabledSearch)
+            return
+        }
+        if ticket.entry == Self.agentLookup, let text,
+           SearchInput.disabledCandidate(text, rules: rules(), shareDomains: shareDomains()) {
+            notice(origin: ticket.origin, key: ParseResultAction.key(ParseResultAction.unsupported), traceId: nil)
             return
         }
         handlePaste(entry: ticket.entry, text: text, origin: ticket.origin, autoTask: ticket.autoTask)
@@ -101,10 +115,6 @@ extension AppClipboard {
     ///   自写内容照常识别（BR-ID-16 细则「去重与自写排除只对自动任务……手动任务不读不写这两项缓存」，D10-420 / D10-593 J1）。
     func handlePaste(entry: String, text: String?, origin: String, autoTask: Bool = false) {
         let selfWritten = autoTask ? (text.map(ledger.contains) ?? false) : false
-        if let text, !text.isEmpty {
-            // 用户主动粘贴不套 24 小时去重，但同样记下（H02 同口径）
-            history.record(ClipboardText.sha256(text))
-        }
         let decision = ManualPasteAction.decide(
             entry: entry, text: text, rules: rules(), shareDomains: shareDomains(), selfWritten: selfWritten
         )
@@ -121,24 +131,22 @@ extension AppClipboard {
             }
         case ManualPasteAction.searchPrefill:
             show(origin, .unrecognized(ClipboardDraftTexts.text(ParseResultAction.key(ParseResultAction.unrecognized)),
-                                       prefill: decision.prefill))
+                                       prefill: ClipboardText.productTitleHint(text)))
         case ManualPasteAction.parse:
             if let upload = decision.uploadText {
-                // 整体 30132 的预填：请求前本地抽出的「」标题随本次请求绑定，不保存原文（共性第 30 条）
-                manualParse(upload, title: text.flatMap(ClipboardText.quotedTitle), origin: origin)
+                // 预填仅绑定本次请求前本地抽出的标题，链接和口令不进搜索（共性第 30 条）。
+                manualParse(upload, title: ClipboardText.productTitleHint(text), origin: origin)
             }
         case ManualPasteAction.invite:
-            // 只有邀请内容：不上传 parse（共性第 13、15 条）。游客出确认，确认后记为待绑定码（不跳登录，APP-17c）；已登录按 G01 静默（共性第 19 条）
-            // TODO(N-30) G01：契约补 POST /v1/me/inviter 与 InviteBackfill 路由后接已登录用户的补填
-            if let code = decision.code, deps.guest() {
-                show(origin, .inviteConfirm(code: code))
+            if let code = decision.code, let text {
+                offerInvite(code, text: text, origin: origin, autoTask: autoTask)
             }
         default:
             break
         }
     }
 
-    func manualParse(_ upload: String, title: String?, origin: String,
+    func manualParse(_ upload: String, title: String?, origin: String, source: ParseSource = .normal,
                      receive: (@MainActor (ParseAction) -> Void)? = nil) {
         let gen = manualGen
         let screen = screenGen
@@ -154,89 +162,67 @@ extension AppClipboard {
         }
         counter += 1
         let key = counter
-        parseCount += 1
         busy = true
         let parser = parser
         tasks[key] = Task { @MainActor [weak self] in
-            // 网络线程的核对只读快照（共性第 12 条）
-            let outcome = await parser.parse(upload, title: title) {
-                box.owns(manual: gen, screen: screen, origin: origin)
+            let action: ParseAction?
+            if !Task.isCancelled, stillOwned(), self?.allowsUpload(upload) == true {
+                self?.parseCount += 1
+                // 网络线程的核对只读快照（共性第 12 条）
+                let outcome = await parser.parse(upload, title: title) {
+                    box.owns(manual: gen, screen: screen, origin: origin)
+                }
+                action = outcome.dropped ? nil : outcome.action
+            } else {
+                action = Self.disabledAction
             }
             guard let self else { return }
             tasks[key] = nil
             if tasks.isEmpty, reading == nil {
                 busy = false
             }
-            guard !Task.isCancelled, !outcome.dropped, stillOwned(), let action = outcome.action else { return }
+            guard !Task.isCancelled, stillOwned(), let action else { return }
+            // 强更与限流仍须执行。配置变化后不得展示被停用的平台结果或继续提供旧请求的重试。
+            let control = action.errorCode == ParseResultAction.forceUpdateCode ||
+                action.errorCode == ParseResultAction.rateLimited
+            let delivered = control || allowsUpload(upload) ? action : Self.disabledAction
             if let receive {
-                receive(action)
+                receive(delivered)
             } else {
-                act(action, origin: origin, retry: ParseRetry(upload: upload, title: title))
+                completeManualParse(
+                    delivered,
+                    origin: origin,
+                    retry: ParseRetry(upload: upload, title: title, source: source)
+                )
             }
         }
     }
 
-    /// 登录页的邀请码【粘贴】（每个登录页一份；限流时置灰）。点击时绑定这个登录页实例与前台轮次，交付时复核（共性第 28 条）。
-    func makeLoginInvitePaste() -> LoginInvitePaste {
-        let paste = LoginInvitePaste { [weak self] in
-            self?.beginLoginInvitePaste()
-        }
-        paste.enabled = !blocked
-        invitePastes.add(paste)
-        return paste
+    private static var disabledAction: ParseAction {
+        ParseResultAction.map(response: nil, errorCode: ParseResultAction.unsupported, retryAfter: nil, traceId: nil)
     }
 
-    /// 登录页邀请码【粘贴】被点了：捕获此刻的登录页实例、界面世代、前台轮次、会话、环境票据（共性第 2、28 条）；交付时全部复核，
-    /// 页面被覆盖过（即使返回同一登录页实例，界面世代已推进）、经过后台、隐私 / 会话 / 环境变化、出现敏感浮层都丢弃（.ignored），
-    /// 不覆盖返回后填写的邀请码，也不弹迟到的「未识别到邀请码」（R2-01）。
-    func beginLoginInvitePaste() -> ((String?) -> LoginInvitePasteOutcome)? {
-        guard let page = path.last, page.route == Self.loginRoute, deps.privacy() == .consented, overlayClear()
-        else { return nil }
-        counter += 1
-        let id = counter
-        let screen = screenGen
-        let round = watcher.round
-        let session = deps.sessionGeneration()
-        let epoch = deps.networkEpoch()
-        loginReading = id
-        return { [weak self] text in
-            guard let self, loginReading == id else { return .ignored }
-            loginReading = nil
-            guard path.last?.id == page.id, screenGen == screen, watcher.round == round,
-                  overlayClear(), deps.privacy() == .consented, deps.sessionGeneration() == session,
-                  deps.networkEpoch() == epoch
-            else { return .ignored }
-            return loginInvitePasted(text)
-        }
-    }
-
-    /// 登录验证码页邀请码行【粘贴】：只抽码（BR-INV-04）。42901 禁用期内执行层也拦（共性第 6 条），给限流提示，不误报「未识别到邀请码」。
-    func loginInvitePasted(_ text: String?) -> LoginInvitePasteOutcome {
-        guard deps.privacy() == .consented, path.last?.route == Self.loginRoute else { return .ignored }
-        guard !blockActive else {
-            return .message(ClipboardDraftTexts.text(ParseResultAction.key(ParseResultAction.rateLimited)))
-        }
-        let decision = ManualPasteAction.decide(entry: ManualPasteAction.entryLoginInvite, text: text, rules: rules())
-        guard let code = decision.code else {
-            return .message(ClipboardDraftTexts.text("clipboard.login_invite.not_found"))
-        }
-        return .code(code)
+    private func allowsUpload(_ upload: String) -> Bool {
+        ClipboardCandidate.allowsUpload(upload, rules: rules(), shareDomains: shareDomains())
     }
 
     // MARK: - 结果
 
     /// - Parameter retry: 本次已提取的上传片段与标题（网络失败时供【重试】原样再发一次，不再读剪贴板；只在结果里保存，结果作废即丢）。
-    func act(_ action: ParseAction, origin: String, retry: ParseRetry? = nil) {
-        switch action.actionRaw {
-        case ParseResultAction.openDetail:
-            guard let card = action.card else { return }
-            if origin == Self.agentOrigin || !openDetail(card) {
-                show(origin, .cardList([ParseRow(card: card, errorCode: nil, hitRaw: nil)], traceId: action.traceId))
+    func act(_ action: ParseAction, origin: String, retry: ParseRetry? = nil, preferSheet: Bool = false) {
+        if let row = resultRow(action, title: retry?.title) {
+            if !preferSheet, let card = availableCard(row), origin != Self.agentOrigin, openDetail(card) {
+                return
             }
+            show(origin, .cardList([row], traceId: action.traceId))
+            return
+        }
+        switch action.actionRaw {
         case ParseResultAction.cardList:
             showCardList(action, origin: origin)
         case ParseResultAction.searchPrefill:
-            show(origin, .unrecognized(ClipboardDraftTexts.text(action.textKey ?? ""), prefill: action.prefill))
+            let title = ClipboardText.productTitleHint(retry?.title, extracted: true) ?? action.searchHint
+            show(origin, .unrecognized(ClipboardDraftTexts.text(action.textKey ?? ""), prefill: title))
         case ParseResultAction.retryAfter:
             block(action.disableMs ?? ErrorActionMapper.defaultRetryAfterMillis)
             notice(origin: origin, key: action.textKey, traceId: nil)
@@ -278,7 +264,7 @@ extension AppClipboard {
             deps.serverForced()
             return
         }
-        show(origin, .cardList(action.rows, traceId: action.traceId))
+        show(origin, .cardList(receiveProducts(action.rows), traceId: action.traceId))
     }
 
     func show(_ origin: String, _ kind: ClipboardResult.Kind) {
@@ -312,7 +298,7 @@ extension AppClipboard {
               !blockActive, !busy
         else { return }
         self.result = nil
-        manualParse(retry.upload, title: retry.title, origin: result.origin)
+        manualParse(retry.upload, title: retry.title, origin: result.origin, source: retry.source)
     }
 
     /// 30132 的【用商品名搜索】：发起页是 SearchTyping 时填进本页搜索框；否则经 Router 打开 Search（q 预填，提取不到留空）。
@@ -327,23 +313,16 @@ extension AppClipboard {
         open(Self.searchRoute, query.isEmpty ? [:] : ["q": .string(query)])
     }
 
-    /// 邀请确认（游客）：发起页仍是当前页才记为待绑定码（替换旧的）；不跳登录页、不发请求（APP-17c：F-CLIP-06、AC-S1-63 ①、G19）。
-    func confirmInvite(_ id: Int64) {
-        guard let result = current(id), case let .inviteConfirm(code) = result.kind, overlayClear(), !blockActive
-        else { return }
-        self.result = nil
-        let session = deps.guest() ? InviteConfirmAction.sessionGuest : InviteConfirmAction.sessionPhone
-        // 已登录用户 me 一律按拿不到（G01：界面不出已登录用户的邀请提示）
-        guard InviteConfirmAction.decide(session: session, me: nil).actionRaw == InviteConfirmAction.prefillLogin
-        else { return }
-        pendingInvite.set(code)
-    }
-
     /// 多卡弹层点一张卡或它的购买按钮：以这张卡为种子打开详情。共享限流禁用期内执行层拦下（不导航、不关弹层，共性第 31 条）。
     func openCard(_ id: Int64, card: [String: Any]) {
-        guard current(id) != nil, overlayClear(), !blockActive else { return }
-        result = nil
-        openDetail(card)
+        guard let result = current(id), case let .cardList(rows, _) = result.kind,
+              overlayClear(), !blockActive, let key = card["product_key"] as? String,
+              let platform = card["platform"] as? String, let match = rows.compactMap(availableCard).first(where: {
+                  $0["product_key"] as? String == key && $0["platform"] as? String == platform &&
+                      $0["link_id"] as? String == card["link_id"] as? String
+              }) else { return }
+        self.result = nil
+        openDetail(match)
     }
 
     /// 多卡弹层里一条错误行的文案（共性第 5、9 条，按码）：5xxxx 带本次 trace_id 末 6 位，其余 error.<码>。
@@ -356,15 +335,20 @@ extension AppClipboard {
 
     @discardableResult
     func openDetail(_ card: [String: Any]) -> Bool {
-        guard let platform = card["platform"] as? String, !platform.isEmpty,
+        guard let card = products.visible(card),
+              let platform = card["platform"] as? String, !platform.isEmpty,
               let key = card["product_key"] as? String, !key.isEmpty
         else { return false }
-        seeds.put(key, card: card)
         var params: [String: JSONValue] = ["platform": .string(platform), "product_key": .string(key)]
         if let ref = card["item_ref"] as? String, !ref.isEmpty {
             params["item_ref"] = .string(ref)
         }
-        return open(Self.productDetailRoute, params)
+        let previous = router.path.last?.id
+        guard open(Self.productDetailRoute, params), let opened = router.path.last, previous != opened.id,
+              opened.route == Self.productDetailRoute, opened.params["product_key"]?.stringValue == key,
+              opened.params["platform"]?.stringValue == platform else { return false }
+        seeds.put(opened.id, card: card)
+        return true
     }
 
     @discardableResult

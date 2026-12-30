@@ -26,9 +26,8 @@ public final class OpenPurchaseController: ObservableObject {
     /// 「将通过浏览器打开」的提示停留时长（可取消；TODO(N-28) 未规定，A09 同口径 1.2 秒）。
     public static let browserNoticeMillis: Int64 = 1200
     static let spmMax = 128
-    static let titleMax = 60
+    static let titleMax = 100
     static let openGroup = "open"
-    static let authGroup = "auth"
     static let pageGroup = "page"
 
     @Published public internal(set) var state = PurchaseState()
@@ -45,6 +44,17 @@ public final class OpenPurchaseController: ObservableObject {
     /// 固定的请求归属仍是当前的（持有者给；只比内存里的会话世代与作废世代，不读令牌，D10-4007）：会话变化通知时用它判授权上下文，
     /// 凭据瞬时读失败不误判。nil = 没接，退回比较来源。
     public var requestCurrent: (@MainActor (RequestOwnership) -> Bool)?
+    /// 03 §4.5。只判断新点击，确认、原键重试和授权完成继续属于正在进行的操作。
+    public var canStartPurchase: (@MainActor () -> Bool)?
+    public var loginPurchasePermission: (@MainActor () -> LoginPurchasePermission)?
+    /// 原生各入口共享的本次使用结论。只传原商品与确认的业务错误，不传转链方案。
+    public var productCurrent: (@MainActor (TradeObject) -> Bool)?
+    public var onProductStop: (@MainActor (TradeObject, Int) -> Void)?
+    public var onRecheck: (@MainActor (TradeObject) -> Void)?
+    /// 只在链接落地页设置。失效链接不重新转链，分享者授权失效不要求买家代办。
+    public var onLinkInvalid: (@MainActor (LinkLanding.InvalidReason) -> Void)?
+    /// 进入店铺需仍在原详情，且最新报价仍允许该店铺转链。默认不可用。
+    public var shopCurrent: (@MainActor (ProductShop.Entry) -> Bool)?
 
     let calls: TradeCalls
     let executor: TradeJumpExecutor
@@ -65,6 +75,7 @@ public final class OpenPurchaseController: ObservableObject {
     /// 本页执行器的标识：购买待办按它归属（所有页面共用同一份待办记录，共性第 44 条）。
     let pageToken = UUID().uuidString.lowercased()
     /// 点击编号：每次新的点击（含授权后、登录后的自动执行）加 1。
+    var loginRecovery: LoginPurchaseRecovery?
     var click = 0
     /// 请求编号：超时【重试】是同一尝试的重发，旧请求的响应丢弃（新请求同键，结果相同）。
     var request = 0
@@ -86,6 +97,8 @@ public final class OpenPurchaseController: ObservableObject {
     var permit: Permit?
     /// 最近一次成功响应（确认后外跳、比价弹窗用）。
     var ready: ReadyJump?
+    var executingJump: ReadyJump?
+    var conversion: PageConversionCall?
     /// 当前弹窗的固定来源（APP-08 iOS NEW-02）：产生它的购买尝试与那次尝试的固定来源 / 请求归属、无返利原因。弹窗上的【重试】
     /// 【仍去购买（无返利）】先与它核对，来源或尝试变了即作废弹窗，零请求。
     var dialogOrigin: DialogOrigin?
@@ -108,6 +121,7 @@ public final class OpenPurchaseController: ObservableObject {
     var browserDecision: OneShot?
     /// 基本模式下点购买、等补同意的那张卡与 spm（原点击的报价基准，共性第 24 条）。
     var consentCard: (card: TradeObject, spm: String?)?
+    var consentGranted = false
     /// 最近一次 open 响应对应尝试的原卡（确认框「之前」一行的价格口径词用）。
     public internal(set) var cardBeforeResponse: TradeObject = [:]
 
@@ -129,7 +143,7 @@ public final class OpenPurchaseController: ObservableObject {
 
     final class ReadyJump {
         let plan: TradeObject
-        let identity: PurchaseIdentity
+        let identity: PurchaseIdentity?
         let attempt: PurchaseAttempt
         /// 获取这份方案时固定的来源（会话、环境与持有者世代；iOS RC-06）。
         let origin: String?
@@ -137,7 +151,7 @@ public final class OpenPurchaseController: ObservableObject {
         let request: RequestOwnership?
 
         init(
-            plan: TradeObject, identity: PurchaseIdentity, attempt: PurchaseAttempt, origin: String?,
+            plan: TradeObject, identity: PurchaseIdentity?, attempt: PurchaseAttempt, origin: String?,
             request: RequestOwnership? = nil
         ) {
             self.plan = plan
@@ -149,8 +163,11 @@ public final class OpenPurchaseController: ObservableObject {
     }
 
     final class AuthContext {
+        /// 旧授权已经交给服务端时可继续收尾，不与下一张商品卡共用取消组。
+        let group = UUID().uuidString
+        var purchaseAbandoned = false
         let code: Int
-        let linkId: String
+        let linkId: String?
         let data: TradeObject
         let attempt: PurchaseAttempt
         /// 拿到授权码的那次获取方案时固定的来源（iOS RC-06）：授权的每一步（去授权、重查、自动执行）都先与它比较。
@@ -160,7 +177,7 @@ public final class OpenPurchaseController: ObservableObject {
         let request: RequestOwnership?
 
         init(
-            code: Int, linkId: String, data: TradeObject, attempt: PurchaseAttempt, origin: String? = nil,
+            code: Int, linkId: String?, data: TradeObject, attempt: PurchaseAttempt, origin: String? = nil,
             request: RequestOwnership? = nil
         ) {
             self.code = code

@@ -141,3 +141,14 @@ extension LoginService {
         legal
     }
 }
+
+extension LoginService {
+    /// 老用户、强更中、受限会话、随登录已绑定的账号不出可选步骤。
+    func offerInvite(_ login: SavedGeneration, result: String?, code: Int?) {
+        guard let generation = login.value, client.sessionGeneration == generation,
+              host.updateState() == AfterLoginUpdate.supported,
+              result == nil || result == "failed" else { return }
+        let reason = result == "failed" ? code ?? 50001 : nil
+        onNewPhoneAccount?(generation, reason, login.inviteDelay)
+    }
+}

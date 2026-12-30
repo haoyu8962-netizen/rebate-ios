@@ -3,7 +3,7 @@ import Generated
 @testable import OrderCore
 import XCTest
 
-/// APP-08v 三端共用视觉 fixture（`specs/order-vectors.json` 的 `visualOrders`，G-O11，与 Android 逐字节相同）：
+/// APP-08v 三端共用视觉 fixture（`contracts/snapshot/specs/client/order-vectors.json` 的 `visualOrders`，G-O11，与 Android 逐字节相同）：
 /// 每份列表报文经生产严格解析零丢行；列表不带锁定契约没有的字段（G-O02：不臆造 actual / clawback / 区间 / 预计月份）；
 /// 非零 est 哨兵在位（防「没数据所以没泄露」的空断言）。
 final class OrderVisualFixtureTests: XCTestCase {
@@ -14,7 +14,8 @@ final class OrderVisualFixtureTests: XCTestCase {
         while !FileManager.default.fileExists(atPath: directory.appendingPathComponent("contract.lock").path) {
             directory = directory.deletingLastPathComponent()
         }
-        let data = try Data(contentsOf: directory.appendingPathComponent("specs/order-vectors.json"))
+        let data = try Data(contentsOf: directory
+            .appendingPathComponent("contracts/snapshot/specs/client/order-vectors.json"))
         let root = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? JSONObject)
         return try XCTUnwrap(root["visualOrders"] as? JSONObject, "缺 visualOrders 组")
     }

@@ -56,7 +56,22 @@ final class PrivacyWiringTests: XCTestCase {
     }
 
     func testAgreementLinksMatchRouteEnum() {
-        XCTAssertEqual(AgreementLink.allCases.compactMap(\.agreementType), ["privacy", "agreement", "sdk_list"])
+        // #24 test-change：四份文档都在契约表里，不能忽略清单或误入默认的用户协议。
+        XCTAssertEqual(
+            AgreementLink.allCases.map(\.agreementType),
+            ["privacy", "agreement", "collect_list", "sdk_list"]
+        )
+    }
+
+    func testLaunchBackdropRendersCenteredAppIconUnderPrivacyDialog() throws {
+        let actual = LaunchBackdropView().frame(width: 320, height: 480)
+        let reference = ZStack {
+            CouliColor.backgroundCanvas
+            CouliLogo(.appIcon).frame(width: 88, height: 88)
+        }.frame(width: 320, height: 480)
+        let rendered = try XCTUnwrap(ImageRenderer(content: actual).cgImage?.dataProvider?.data)
+        let expected = try XCTUnwrap(ImageRenderer(content: reference).cgImage?.dataProvider?.data)
+        XCTAssertEqual(rendered as Data, expected as Data)
     }
 
     func testLaunchScreenColorMatchesCanvasToken() throws {
@@ -118,6 +133,61 @@ final class AppRoutingPrivacyTests: XCTestCase {
         routing.privacy.requestFullFunction()
         routing.privacy.agree()
         XCTAssertTrue(routing.router.path.isEmpty, "之后同意不自动打开被拒的目标")
+    }
+
+    func testFullAccessFromSettingsAndCenterYieldsOnlyToOpenedPolicy() {
+        let routing = makeRouting(basicStore())
+        routing.shellAppeared()
+        for page in ["Settings", "PrivacyCenter"] {
+            routing.router.open(RouteRequest(route: page, from: .inApp))
+            XCTAssertEqual(routing.router.path.last?.route, page)
+        }
+        let origin = routing.router.path
+        XCTAssertFalse(routing.showsPrivacyDialog)
+        routing.privacy.requestFullFunction()
+        XCTAssertTrue(routing.showsPrivacyDialog)
+        XCTAssertEqual(routing.router.path, origin)
+        routing.openAgreementFromPrivacyDialog(type: "privacy")
+        XCTAssertEqual(routing.router.path.last?.route, "Agreement")
+        XCTAssertFalse(routing.showsPrivacyDialog)
+        guard routing.router.path.last?.route == "Agreement" else { return }
+        routing.router.path.removeLast()
+        XCTAssertTrue(routing.showsPrivacyDialog)
+        routing.privacy.disagree()
+        XCTAssertTrue(routing.showsPrivacyDialog, "仍须能看到第二次说明")
+        XCTAssertEqual(routing.router.path, origin)
+        routing.privacy.stillDisagree()
+        XCTAssertEqual(routing.privacy.state.decision, .basicMode)
+        XCTAssertFalse(routing.showsPrivacyDialog)
+        XCTAssertTrue(routing.router.path.isEmpty)
+        XCTAssertNil(UserDefaultsPendingBackend().read())
+    }
+
+    func testBasicModeCanRequestConsentFromEachEligiblePage() {
+        let routing = makeRouting(basicStore())
+        let destinations = ["Settings", "PrivacyCenter", "Search", "ProductDetail", "Help", "About"]
+        routing.privacy.requestFullFunction()
+        for route in destinations {
+            routing.router.path = [RouteDestination(route: route, readonly: true)]
+            XCTAssertTrue(routing.showsPrivacyDialog, route)
+        }
+        for route in ["Agreement", "Login", "Withdraw"] {
+            routing.router.path = [RouteDestination(route: route)]
+            XCTAssertFalse(routing.showsPrivacyDialog, route)
+        }
+    }
+
+    func testFullAccessFromSettingsDoesNotStartLoginByItself() {
+        let routing = makeRouting(basicStore())
+        routing.shellAppeared()
+        routing.router.open(RouteRequest(route: "Settings", from: .inApp))
+        routing.privacy.requestFullFunction()
+        XCTAssertTrue(routing.showsPrivacyDialog)
+        routing.privacy.agree()
+        XCTAssertFalse(routing.showsPrivacyDialog)
+        XCTAssertEqual(routing.privacy.state.decision, .consented)
+        XCTAssertFalse(routing.router.path.contains { $0.route == RoutePolicy.login })
+        XCTAssertNil(UserDefaultsPendingBackend().read())
     }
 
     func testBasicModeHomeTabIsReadonly() {
@@ -244,5 +314,70 @@ final class AppRoutingPrivacyTests: XCTestCase {
         XCTAssertEqual(ShellTab(rootRoute: routing.router.tabRoot.route), .home)
         routing.privacy.withdraw()
         XCTAssertEqual(routing.router.tabRoot.route, "Home")
+    }
+}
+
+/// 补同意不重建原页面，也不能把已推入的协议正文和它的原生返回键一起隐藏。
+@MainActor
+final class PrivacyNavigationShieldTests: XCTestCase {
+    private typealias Host = PrivacyNavigationShield.Host
+
+    private func install(_ host: Host, in page: UIViewController) {
+        page.addChild(host)
+        page.view.addSubview(host.view)
+        host.didMove(toParent: page)
+    }
+
+    func testSecondUpdateAndRepeatedDismissalRestoreOriginalState() {
+        let page = UIViewController()
+        let nav = UINavigationController(rootViewController: page)
+        nav.loadViewIfNeeded()
+        let shield = Host()
+        install(shield, in: page)
+        let bar = nav.navigationBar
+        XCTAssertFalse(page.view.accessibilityElementsHidden)
+        XCTAssertTrue(page.view.isUserInteractionEnabled)
+        XCTAssertFalse(bar.accessibilityElementsHidden)
+        shield.cover()
+        shield.cover()
+        XCTAssertTrue(page.view.accessibilityElementsHidden)
+        XCTAssertFalse(page.view.isUserInteractionEnabled)
+        XCTAssertTrue(bar.accessibilityElementsHidden)
+        shield.restore()
+        shield.restore()
+        XCTAssertFalse(page.view.accessibilityElementsHidden)
+        XCTAssertTrue(page.view.isUserInteractionEnabled)
+        XCTAssertFalse(bar.accessibilityElementsHidden)
+    }
+
+    func testRestorePreservesRestrictionsFromOtherSources() {
+        let page = UIViewController()
+        let nav = UINavigationController(rootViewController: page)
+        nav.loadViewIfNeeded()
+        page.view.accessibilityElementsHidden = true
+        page.view.isUserInteractionEnabled = false
+        nav.navigationBar.accessibilityElementsHidden = true
+        let shield = Host()
+        install(shield, in: page)
+        shield.cover()
+        PrivacyNavigationShield.dismantleUIViewController(shield, coordinator: ())
+        XCTAssertTrue(page.view.accessibilityElementsHidden)
+        XCTAssertFalse(page.view.isUserInteractionEnabled)
+        XCTAssertTrue(nav.navigationBar.accessibilityElementsHidden)
+    }
+
+    func testLateShowCannotInterfereWithAChildRoute() {
+        let page = UIViewController()
+        let nav = UINavigationController(rootViewController: page)
+        nav.loadViewIfNeeded()
+        let shield = Host()
+        install(shield, in: page)
+        let policy = UIViewController()
+        nav.pushViewController(policy, animated: false)
+        policy.loadViewIfNeeded()
+        shield.cover()
+        XCTAssertFalse(policy.view.accessibilityElementsHidden)
+        XCTAssertTrue(policy.view.isUserInteractionEnabled)
+        XCTAssertFalse(nav.navigationBar.accessibilityElementsHidden)
     }
 }

@@ -99,8 +99,8 @@ final class LoginIntegrationTests: XCTestCase {
         XCTAssertEqual(body["phone"] as? String, phone)
         XCTAssertEqual(body["invite_code"] as? String, "K7M2QX")
         let legal = try XCTUnwrap(body["legal_versions"] as? [String: Any])
-        XCTAssertEqual(legal["privacy"] as? Int, LegalVersions.bundled.privacy)
-        XCTAssertEqual(legal["agreement"] as? Int, LegalVersions.bundled.agreement)
+        XCTAssertEqual(legal["privacy"] as? Int, 7)
+        XCTAssertEqual(legal["agreement"] as? Int, 11)
         XCTAssertEqual(body["consent_at"] as? String, "2023-11-14T22:13:20.000Z")
     }
 

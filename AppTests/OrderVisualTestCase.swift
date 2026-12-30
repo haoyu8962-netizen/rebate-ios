@@ -37,6 +37,8 @@ class OrderVisualTestCase: XCTestCase {
         host?.close()
         host = nil
         clean()
+        // #24 test-change：每次独立截图要同时清请求记录和解码缓存，确保原有真实请求断言仍有效。
+        ProductImageLoader.shared.clear()
         OrderVisualImages.reset()
         suiteName = "order-visual-\(UUID().uuidString)"
         defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))

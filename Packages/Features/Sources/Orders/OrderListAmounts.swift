@@ -3,18 +3,28 @@ import Generated
 import OrderCore
 import SwiftUI
 
-/// 金额格显示的字（只走 DesignSystem 的格式化，AGENTS 硬规则 3）。金额为 null 返回 nil（只显示标签）。
+/// 仅适用的缺失金额显示一字线。隐藏优先于缺失，在读屏中也不可泄漏隐藏的值是否存在。
 enum OrderListAmountText {
-    static func display(_ cell: AmountCellView, hidden: Bool) -> String? {
-        guard let fen = cell.fen else { return nil }
+    static func display(_ cell: AmountCellView, hidden: Bool, expected: Bool = false) -> String? {
+        guard expected || cell.fen != nil else { return nil }
         if hidden, cell.maskable {
             return OrderAmountCells.mask
         }
+        guard let fen = cell.fen, !cell.minus || fen != Int64.min else { return "—" }
         return CouliFormat.money(fen: cell.minus ? -fen : fen)
+    }
+
+    static func spoken(_ cell: AmountCellView, hidden: Bool, expected: Bool, texts: OrderTexts) -> String? {
+        guard expected else { return nil }
+        if hidden, cell.maskable {
+            return texts.text(OrderKeys.hiddenSpoken)
+        }
+        guard cell.fen != nil else { return texts.text("state.value_missing.a11y") }
+        return display(cell, hidden: false)
     }
 }
 
-/// 整卡读屏一项的读名（brief §4.2）：平台、商品名、件数、单号、金额（返利隐藏时读「金额已隐藏」；null 的格不读）、状态。
+/// 整卡摘要。全部缺失时由独立的金额错误区负责朗读，不能把缺值或掩码重复拼入卡名。
 @MainActor
 enum OrderCardSpeech {
     static func label(_ item: OrderSummary, texts: OrderTexts, hidden: Bool) -> String {
@@ -35,11 +45,13 @@ enum OrderCardSpeech {
             parts.append(texts.format(OrderKeys.orderNo, ["no": spoken]))
         }
         let cells = OrderAmountCells.view(item)
-        for (cell, rebate) in [(cells.left, false)] + (cells.right.map { [($0, true)] } ?? []) {
-            guard cell.fen != nil else { continue }
-            let value = rebate && hidden && cell.maskable ? texts.text(OrderKeys.hiddenSpoken)
-                : OrderListAmountText.display(cell, hidden: false) ?? ""
-            parts.append(texts.text(cell.labelKey) + " " + value)
+        let fields = OrderAmountProjection(item, surface: .list)
+        if !fields.failed {
+            for (cell, applicable) in [(cells.left, fields.paid)] + (cells.right.map { [($0, fields.rebate)] } ?? []) {
+                if let value = OrderListAmountText.spoken(cell, hidden: hidden, expected: applicable, texts: texts) {
+                    parts.append(texts.text(cell.labelKey) + " " + value)
+                }
+            }
         }
         parts.append(OrderStatusLine.label(item, texts: texts, hidden: hidden))
         return parts.joined(separator: PriceTerms.spokenPause)

@@ -37,7 +37,7 @@ final class OrderListVisualReviewR1Tests: OrderVisualTestCase {
 
     /// 身份暂时未知时切到「分享」：分享页（整页错误态）不画置顶行。
     func testIdentityUnknownSwitchToShareDrawsNoPinnedRow() async throws {
-        let (page, _) = try await openList(listScript(self: "list_self_pinned"), waitFor: "orders.findPinned")
+        let page = try await openPinnedViewport()
         XCTAssertNotNil(host?.probes["orders.findPinned"], "前提：自购置顶")
         let controller = try XCTUnwrap(page.orders.listConfig?.controller)
 

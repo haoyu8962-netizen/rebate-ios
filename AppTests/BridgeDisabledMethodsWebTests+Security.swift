@@ -118,7 +118,7 @@ extension BridgeDisabledMethodsWebTests {
     ) async throws {
         let app = makeSigned()
         try await setConfig(app, disabled: ["clipboard.read"])
-        let web = makeWeb(app)
+        let web = await readyWeb(app)
         let controller = web.makeTrustedController(url: nil, fromForceUpdatePage: false, onClose: {})
         defer {
             controller.teardown()

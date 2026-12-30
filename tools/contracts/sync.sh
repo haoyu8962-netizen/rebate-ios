@@ -10,7 +10,7 @@
 # 仓库路径取 lock 里的相对路径（相对仓库根）；可用环境变量覆盖：
 #   REBATE_PLATFORM_DIR=/path/to/rebate-platform COULI_DIR=/path/to/couli tools/contracts/sync.sh
 # YAML 用系统自带 Ruby 的 YAML.safe_load 转 JSON；契约按 YAML 1.2 写，Ruby 按 1.1 解析，
-# 所以转换后出现布尔或非字符串的映射键（如未加引号的 on/off/yes/no）就报错退出。
+# 对 on/off/yes/no 采用 1.2 的字符串语义，转换后出现布尔或其他非字符串映射键仍报错。
 # 兼容 macOS 自带 bash 3.2。
 set -euo pipefail
 
@@ -111,17 +111,30 @@ with open(dst, "w", encoding="utf-8", newline="\n") as f:
 
 yaml_to_json() {
     "$RUBY" -ryaml -rjson -e '
+# Ruby 自带 Psych 3 将未加引号的 off 等值转成布尔，包括 OpenAPI required 里的属性名。
+# 仅改变本次 safe_load 对这四个单词的解释。保留 true / false 布尔、禁别名和类型白名单。
+module ContractWords
+  def tokenize(value)
+    return value if /\A(?:on|off|yes|no)\z/i.match?(value)
+    super
+  end
+end
+Psych::ScalarScanner.prepend(ContractWords)
 def check(node, path)
   case node
   when Hash
     node.each do |k, v|
       unless k.is_a?(String)
-        STDERR.puts "#{ARGV[0]}: #{path} 下出现非字符串映射键 #{k.inspect}（#{k.class}）；YAML 1.1 会把未加引号的 on/off/yes/no 当布尔，请在契约里给键加引号"
+        STDERR.puts "#{ARGV[0]}: #{path} 下出现非字符串映射键 #{k.inspect}（#{k.class}），请在契约里给键加引号"
         exit 2
       end
       check(v, "#{path}.#{k}")
     end
   when Array
+    if path.end_with?(".required") && !node.all? { |x| x.is_a?(String) }
+      STDERR.puts "#{ARGV[0]}: #{path} 的元素必须是字符串"
+      exit 2
+    end
     node.each_with_index { |v, i| check(v, "#{path}[#{i}]") }
   end
 end
@@ -177,7 +190,10 @@ IFS="$OLDIFS"
 # APP-03a 加入 specs/request-sign.vectors.json（BR-ID-09 服务端与三端共用的签名测试向量）。
 # APP-03b 加入 specs/device-hash.vectors.json（BR-ID-09 设备哈希向量与无效哈希种子）；events、system-permissions、
 # client-security-baseline 早已在列（APP-03b 任务书 §0 第一步核对）。
+# BR-ATTR-29：联盟平台形态表和三端共用的第三方页面判定向量。
 for f in \
+    specs/link-patterns.yaml \
+    specs/external-navigation.vectors.json \
     contracts/error-codes.yaml \
     contracts/routes.json \
     contracts/bridge.schema.json \
@@ -194,6 +210,9 @@ for f in \
     specs/device-hash.vectors.json; do
     take "$RP_REPO" "$RP_COMMIT" "$f" "$(json_name "$f")"
 done
+
+# DSX-140 的分发清单按原文件的字节数与摘要核对，不能通过 normalize_json 重排。
+python3 -I -B "$ROOT/tools/contracts/client_vectors.py" "$RP_REPO" "$RP_COMMIT" "$OUT/specs/client"
 
 echo "design tokens $DT_COMMIT"
 take "$DT_REPO" "$DT_COMMIT" "$DT_PATH" "design/design-tokens.json"

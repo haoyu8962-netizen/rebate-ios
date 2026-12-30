@@ -56,14 +56,18 @@ final class MeSettingsTests: MeTestCase {
         XCTAssertTrue(fixture.me.privacy.isPrompting, "点【开启完整功能】重新展示首启弹窗")
     }
 
-    /// 已登录三组；手机号行按 phone_bound（G07）；注销不显示（G30）。
+    /// 已登录三组；手机号行按 phone_bound（G07）；首发可从账号与安全进入注销流程。
     func testMemberGroups() async throws {
         let fixture = make()
         let controller = try settings(fixture)
         await waitUntil("Me 没到") { fixture.me.deps.repo.state.me != nil }
         let model = controller.model()
         XCTAssertEqual(model.groups.map(\.name), ["账号与安全", "隐私", "通用"])
-        XCTAssertFalse(ids(controller).contains("注销账号"))
+        // #24 test-change：1.0.0 已开放注销。检查入口数量、位置、可用性和真实路由，游客与基本模式仍无入口。
+        let deletion = try XCTUnwrap(model.groups[0].rows.first { $0.id == SettingsItems.idDelete })
+        XCTAssertEqual(ids(controller).filter { $0 == SettingsItems.idDelete }.count, 1)
+        XCTAssertTrue(deletion.clickable)
+        XCTAssertEqual(deletion.route, "DeleteAccount")
         // FU-X-CLIP-DEFAULT-ON（test-change）：原「剪贴板开关只在 Android」随 BR-ID-16 2026-10-17 / 10-30 作废，三端都显示
         XCTAssertEqual(
             model.groups.first { $0.name == SettingsItems.groupGeneral }?.rows.map(\.id)

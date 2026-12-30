@@ -4,7 +4,8 @@ import XCTest
 /// 剪贴板识别的设计稿比对截图（APP-07 brief §2.10）：只在设置 TEST_RUNNER_COULI_SHOT_DIR 时运行。样例数据全部是演示链接与邀请码。
 @MainActor
 final class ClipboardShotTests: XCTestCase {
-    private let sampleLink = "【淘宝】全脂纯牛奶 https://e.tb.cn/h.Demo01?tk=Sample 「全脂纯牛奶 250ml」 复制这段话打开"
+    // #24 test-change：同一模拟器跨用例保留 24 小时提示记录。每次用例独立，同一次内原文固定，不重置去重账本。
+    private let sampleLink = "【淘宝】全脂纯牛奶 https://e.tb.cn/h.Demo01?tk=Sample 「全脂纯牛奶 250ml」 复制这段话打开 \(UUID().uuidString)"
 
     override func setUp() async throws {
         continueAfterFailure = false
@@ -43,11 +44,11 @@ final class ClipboardShotTests: XCTestCase {
         }
     }
 
-    /// 冷启动后再往系统剪贴板写样例（不触发回前台，不出自动提示条），点首页「去粘贴」卡的系统粘贴控件，等结果出现。
+    /// 冷启动后再往系统剪贴板写样例（不触发回前台，不出自动提示条），点首页查返利，在半屏用系统控件粘贴并点查询，等结果出现。
     private func pasteFromHomeCard(_ text: String, expect id: String, _ extra: [String] = []) -> XCUIApplication {
         let app = launch(extra, clip: nil)
         UIPasteboard.general.string = text
-        element(app, "clipboard.homeCard.paste").tap()
+        HomeLookupAction.submitPaste(app)
         XCTAssertTrue(element(app, id).waitForExistence(timeout: 15), id)
         return app
     }
@@ -71,33 +72,30 @@ final class ClipboardShotTests: XCTestCase {
     }
 
     func testShotsInviteAndLoginCodeInvite() {
-        var app = pasteFromHomeCard("好友邀请你一起省钱，邀请码 K7M3QX", expect: "clipboard.invitePrompt")
+        var app = pasteFromHomeCard("好友邀请你一起省钱，邀请码 K7M3QX  \(UUID().uuidString)", expect: "clipboard.invitePrompt")
         save(app, "HomeClipboardInvite")
         element(app, "clipboard.invite.confirm").tap()
         // APP-17c G19：确认只保留待绑定码，游客自己决定何时进入登录页。
         XCTAssertTrue(element(app, "clipboard.invitePrompt").waitForNonExistence(timeout: 10))
         XCTAssertFalse(element(app, "login.page").waitForExistence(timeout: 2), "确认后不自动进登录页")
-        XCTAssertTrue(element(app, "clipboard.homeCard.paste").isHittable)
+        XCTAssertTrue(element(app, "lookup.open").isHittable)
         ShellTabBar.tap(app, "订单")
         XCTAssertTrue(element(app, "login.page").waitForExistence(timeout: 10))
+        let pending = element(app, "login.pendingInvite")
+        XCTAssertTrue(pending.waitForExistence(timeout: 5))
+        XCTAssertTrue(pending.label.contains("K7M3QX"))
+        save(app, "LoginPendingInvite")
         let phone = app.textFields["login.phone"]
         phone.tap()
         phone.typeText("13800005678")
         element(app, "login.agreeCheckbox").tap()
         app.buttons["login.getCode"].tap()
         XCTAssertTrue(element(app, "login.codeTitle").waitForExistence(timeout: 10))
-        let invite = app.textFields["login.invite"]
-        XCTAssertTrue(invite.waitForExistence(timeout: 5))
-        XCTAssertNotEqual(invite.value as? String, "K7M3QX", "待绑定码不预填到手动输入框")
-        let paste = element(app, "login.invitePaste")
-        XCTAssertTrue(paste.exists, "邀请码行【粘贴】")
-        paste.tap()
-        UIWait.until("主动粘贴后填入剪贴板里的邀请码", ceiling: 5) {
-            invite.value as? String == "K7M3QX"
-        }
-        save(app, "LoginCodeInvite")
+        XCTAssertFalse(element(app, "login.invite").exists)
+        XCTAssertFalse(element(app, "login.invitePaste").exists)
+        save(app, "LoginCode")
         app = pasteFromHomeCard(
-            "邀请码 K7M3QX 一起来", expect: "clipboard.invitePrompt",
+            "邀请码 K7M3QX 一起来 \(UUID().uuidString)", expect: "clipboard.invitePrompt",
             ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
         )
         save(app, "AdaptLargeText200HomeClipboardInvite")
@@ -109,16 +107,16 @@ final class ClipboardShotTests: XCTestCase {
         element(app, "home.search").tap()
         XCTAssertTrue(element(app, "clipboard.searchPaste").waitForExistence(timeout: 10))
         save(app, "SearchTyping")
-        app = pasteFromHomeCard("「全脂纯牛奶 250ml」 好喝又便宜", expect: "clipboard.unrecognized")
+        app = pasteFromHomeCard("「全脂纯牛奶 250ml」 好喝又便宜", expect: "lookup.notice")
         save(app, "HomePaste-30132")
-        element(app, "clipboard.searchByName").tap()
-        XCTAssertTrue(app.textFields["search.field"].waitForExistence(timeout: 10))
+        element(app, "lookup.searchByName").tap()
+        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 10))
         save(app, "HomePaste-30132-searchByName")
-        app = pasteFromHomeCard("https://e.tb.cn/h.Demo02?tk=multi", expect: "clipboard.cardList")
+        app = pasteFromHomeCard("https://e.tb.cn/h.Demo02?tk=multi", expect: "lookup.result.0")
         save(app, "HomeClipboard-multiCards")
-        app = pasteFromHomeCard("https://e.tb.cn/h.Demo03?tk=fail", expect: "clipboard.notice")
+        app = pasteFromHomeCard("https://e.tb.cn/h.Demo03?tk=fail", expect: "lookup.notice")
         save(app, "HomeClipboard-50001")
-        app = pasteFromHomeCard("https://e.tb.cn/h.Demo04?tk=busy", expect: "clipboard.notice")
+        app = pasteFromHomeCard("https://e.tb.cn/h.Demo04?tk=busy", expect: "lookup.notice")
         save(app, "HomeClipboard-42901")
     }
 }

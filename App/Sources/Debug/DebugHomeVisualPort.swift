@@ -1,6 +1,7 @@
 #if DEBUG
 import CouliNetwork
 import Foundation
+import Home
 import HomeCore
 import UIKit
 
@@ -162,17 +163,32 @@ final class DebugHomeVisualClock: HomeTimers {
 }
 
 /// 首页预载图片（弹窗 / 轮播）的本机替身：只认测试图片主机，其余记为意外请求。
-struct DebugHomeVisualImages: HomeImageLoader {
+@MainActor
+final class DebugHomeVisualImages: HomePopupAnimationPreparing {
+    private var preparing: Task<Void, Never>?
+
+    func prepareAnimation(_ animation: HomePopupAnimation) {
+        guard let raw = ProcessInfo.processInfo.environment["COULI_HOME_VISUAL_CLIP"],
+              let data = Data(base64Encoded: raw), data.count <= HomePopupAnimation.maxBytes else { return }
+        preparing = HomePopupAnimations.shared.prepare(animation) { url in
+            let response = URLResponse(url: url, mimeType: "application/json",
+                                       expectedContentLength: data.count, textEncodingName: nil)
+            return CachedURLResponse(response: response, data: data, userInfo: nil, storagePolicy: .notAllowed)
+        }
+    }
+
     func load(_ url: String) async -> Bool {
         guard let host = URL(string: url)?.host, DebugHomeVisualNetworkGuard.imageHosts.contains(host) else {
             DebugHomeVisualNetworkGuard.noteUnexpected()
             return false
         }
+        // 仅测试替身控制到达顺序，模拟静态图比动画晚到。
+        await preparing?.value
         return true
     }
 }
 
-/// 系统 URLSession.shared（AsyncImage）的本机替身：测试图片主机回固定色块 PNG（与 AppTests 的色块同色）；
+/// 首页图片会话的本机替身：测试图片主机回固定色块 PNG（与 AppTests 的色块同色）；
 /// 其余主机（除已有假图片主机）一律记为意外请求并以失败结束，不连外网。
 final class DebugHomeVisualNetworkGuard: URLProtocol, @unchecked Sendable {
     /// 测试图片主机：共用 fixture 用 img.example.test，既有 golden 区块（轮播 / 公告 / 弹窗）用 img.example.com。

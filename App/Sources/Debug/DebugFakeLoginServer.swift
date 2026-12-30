@@ -5,6 +5,7 @@ import OrderCore
 import Router
 import SecureStore
 import Session
+import Trade
 
 /// 本机假服务（APP-05a 截图、冒烟与设计稿比对用；只在 Debug / Staging 编译，APP-04 共性 2）：URLProtocol 桩，
 /// 全部请求在本机回答，不连任何地址。启动参数 `-CouliFakeLoginServer` 打开时才接管 ApiClient 的会话配置。
@@ -45,7 +46,9 @@ final class DebugFakeLoginServer: URLProtocol {
             ? (try? tokens.readSession()).flatMap(\.self).flatMap { $0.access == fakeTradeAccess ? $0.loginEpoch : nil }
             : nil
         try? tokens.clear()
-        UserDefaultsPendingBackend().delete()
+        if !restoringLocalPurchase(arguments) {
+            UserDefaultsPendingBackend().delete()
+        }
         // APP-08：订单 Tab 的恢复记录每次冷启动从空开始（`-CouliFakeOrdersKeepState` 时保留，截进程恢复用）
         if !arguments.contains("-CouliFakeOrdersKeepState") {
             UserDefaults.standard.removeObject(forKey: "orders.page_state")
@@ -77,7 +80,7 @@ final class DebugFakeLoginServer: URLProtocol {
             URLProtocol.registerClass(DebugFakeProductImages.self)
         }
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [DebugFakeLoginServer.self]
+        configuration.protocolClasses = protocolClasses(for: arguments)
         return configuration
     }
 
@@ -92,22 +95,12 @@ final class DebugFakeLoginServer: URLProtocol {
     private let stoppedLock = NSLock()
     private nonisolated(unsafe) var stopped = false
 
-    /// 第三方登录与绑手机（含 APP-13a-2 换号分支，按请求头区分）的回答；不是本服务的返回 false。
-    private func answerOAuth(path: String, body: [String: Any]) -> Bool {
-        guard let oauth = DebugFakeOAuth.shared.answer(
-            method: request.httpMethod ?? "GET", path: path, body: body, headers: request.allHTTPHeaderFields ?? [:]
-        ) else { return false }
-        answerOrders(oauth.lost ? .offline : .answer(code: oauth.code, data: oauth.data, headers: oauth.headers,
-                                                     delay: 0.3))
-        return true
-    }
-
     override func startLoading() {
         let path = request.url?.path ?? ""
         let query = Self.query(request)
         let body = Self.object(Self.bodyData(request))
         // APP-09v-a：钱包视觉 UI 测试（COULI_FAKE_WALLET_VISUAL）——钱包类请求记进只读记录；注入的摘要先于一切场景回答
-        if answerWalletVisual(path: path, query: query) {
+        if answerAgent(path, body: body) || answerWalletVisual(path: path, query: query) {
             return
         }
         // APP-12：「我的」场景（DebugFakeMe）先于其他场景：Me、申诉、同意记录、推送令牌、配置（kf 与 AI 公示），封禁场景下白名单外回 10006。
@@ -130,7 +123,9 @@ final class DebugFakeLoginServer: URLProtocol {
         // APP-08：订单场景（DebugFakeOrders）先于其他场景；offline 开关时按传输失败结束（断网演示）。
         // APP-11v-b：首页视觉「网络失败」场景的剪贴板 parse 按断网结束（传输失败），与订单断网同一出口
         // APP-13s：分享（DebugFakeShare）同一出口；「回包丢失」按断网结束（服务端已建好记录，同键重试重放）
-        if let orders = DebugFakeShare.reply(for: request)
+        if let orders = DebugFakeFavorites.shared.write(request, body: body)
+            ?? DebugFakeFeedback.reply(request, body: body)
+            ?? DebugFakeShare.reply(for: request)
             ?? DebugHomeVisual.parseReply(method: request.httpMethod ?? "GET", path: path, query: query) {
             answerOrders(orders)
             return
@@ -289,7 +284,9 @@ final class DebugFakeLoginServer: URLProtocol {
             bind = valid && invite != "K7M4QX" ? ",\"invite_bind\":{\"result\":\"bound\",\"code\":null}"
                 : ",\"invite_bind\":{\"result\":\"failed\",\"code\":30401}"
         }
-        let data = "{\"user_id\":\"debug-user\",\"is_new_user\":\(!bind.isEmpty),\"tokens\":{\"access_token\":"
+        // 只在本机调试组合显式指定新用户资格时模拟首次注册。
+        let newAccount = !bind.isEmpty || DebugFakeMe.shared.options["me"] == "backfill"
+        let data = "{\"user_id\":\"debug-user\",\"is_new_user\":\(newAccount),\"tokens\":{\"access_token\":"
             + "\"debug-at-1\",\"refresh_token\":\"debug-rt-1\",\"session_scope\":\"\(scope)\"}\(bind)}"
         return Reply(code: 0, data: data)
     }
@@ -315,6 +312,59 @@ final class DebugFakeLoginServer: URLProtocol {
 
     private static func object(_ data: Data) -> [String: Any] {
         (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+    }
+}
+
+extension DebugFakeLoginServer {
+    /// 第三方登录与绑手机（含 APP-13a-2 换号分支，按请求头区分）的回答；不是本服务的返回 false。
+    private func answerOAuth(path: String, body: [String: Any]) -> Bool {
+        guard let oauth = DebugFakeOAuth.shared.answer(
+            method: request.httpMethod ?? "GET", path: path, body: body, headers: request.allHTTPHeaderFields ?? [:]
+        ) else { return false }
+        answerOrders(oauth.lost ? .offline : .answer(code: oauth.code, data: oauth.data, headers: oauth.headers,
+                                                     delay: 0.3))
+        return true
+    }
+
+    private func answerAgent(_ path: String, body: [String: Any]) -> Bool {
+        guard let agent = DebugAgentConversation.shared.answer(request.httpMethod ?? "GET", path: path, body: body)
+        else { return false }
+        switch agent {
+        case let .json(code, data):
+            answerOrders(.answer(code: code, data: data, headers: [:], delay: 0.15))
+        case let .stream(chunks):
+            answerAgentStream(chunks)
+        }
+        return true
+    }
+
+    private func answerAgentStream(_ chunks: [Data]) {
+        guard let url = request.url, let response = HTTPURLResponse(
+            url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+            headerFields: ["Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store"]
+        ) else { return }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        for chunk in chunks {
+            guard !stoppedLock.withLock({ stopped }) else { return }
+            client?.urlProtocol(self, didLoad: chunk)
+        }
+        if !stoppedLock.withLock({ stopped }) {
+            client?.urlProtocolDidFinishLoading(self)
+        }
+    }
+}
+
+extension DebugFakeLoginServer {
+    /// AC-S1-04。只准测试环境的指定假商品在模拟回收后保留那一条待办。前后均为假服务且禁止外跳。
+    private static func restoringLocalPurchase(_ arguments: [String]) -> Bool {
+        guard arguments.contains("-CouliFakeRestoreClick"), arguments.contains(DebugFakeTrade.loggedInArgument),
+              arguments.contains(DebugJumpPorts.noExternalArgument), EnvironmentStore.runtimeEnvironmentId() == "test"
+        else { return false }
+        let store = PendingActionStore(backend: UserDefaultsPendingBackend())
+        guard let action = store.load(now: store.now), action.action == PurchasePendingKeys.action else { return false }
+        let fields = action.params
+        return fields["kind"] as? String == PurchasePendingKeys.kindLogin && fields["link_id"] as? String == "t-price"
+            && fields["product_key"] as? String == "tb:t-price" && fields["platform"] as? String == "taobao"
     }
 }
 #endif

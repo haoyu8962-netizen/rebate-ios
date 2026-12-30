@@ -33,6 +33,14 @@ public enum CouliRadius {
 /// 命中区（pt），对应 tokens.interaction.target；下限不随字号缩小（03 §10.4）。
 public enum CouliHitTarget {
     public static let minimum = metric(DesignTokens.interactionTarget, "ios", group: "interaction.target")
+
+    /// iOS 26 的浮动半屏把内容缩到约 0.96 倍。跟客服半屏一样，缩放后屏上仍约 44 点。
+    public static var systemSheetMinimum: CGFloat {
+        if #available(iOS 26, *) {
+            return minimum + CouliSpacing.s1 / 2
+        }
+        return minimum
+    }
 }
 
 func metric(_ table: [String: Int], _ key: String, group: String) -> CGFloat {

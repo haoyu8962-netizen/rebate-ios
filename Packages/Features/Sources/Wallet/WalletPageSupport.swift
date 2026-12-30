@@ -10,11 +10,10 @@ public enum WalletLayout {
     public static let maxContentWidth: CGFloat = 600
 }
 
-/// 每个页面实例一份的外壳接线（App 给）：文案、返回、发起页上的实名查询失败条（Android A18 同口径）。
+/// 每个页面实例一份的外壳接线（App 给）：文案、发起页上的实名查询失败条（Android A18 同口径）。
 @MainActor
 public final class WalletPageContext: ObservableObject {
     public let texts: WalletTexts
-    public var onBack: () -> Void = {}
     /// 打开要实名的资金页前实名查询失败（共性第 21 条）：显示在发起页（统一文案 + trace6）+【重试】【关闭】。
     @Published public var openError: Notice?
     public var retryOpen: () -> Void = {}
@@ -229,24 +228,22 @@ struct OpenErrorCard: View {
 /// 页面骨架：导航栏 + 内容（限宽居中）+ 底部固定区（主操作随键盘上移，AdaptKeyboardWithdraw）。
 struct WalletPageScaffold<Content: View, Bottom: View>: View {
     let title: String
-    let backLabel: String
-    let onBack: () -> Void
     let identifier: String
+    var requiresDecision = false
     @ViewBuilder let content: () -> Content
     @ViewBuilder let bottom: () -> Bottom
 
     var body: some View {
         VStack(spacing: 0) {
-            NavBar(title: title, backLabel: backLabel, onBack: onBack)
-                .background(CouliColor.backgroundCanvas)
             content()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             bottom()
         }
         .background(CouliColor.backgroundCanvas.ignoresSafeArea())
-        // 容器自己带标识、子元素保留各自的标识（不加 .contain 时外层标识会盖掉内层）
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(identifier)
+        // 标识挂在标题。内容只有一层滚动视图时，容器标识会覆盖列表自己的标识。
+        .couliInlineTitle(title, identifier: identifier)
+        // 仅在必须明确选择的资金确认层、实名说明在场时隔离顶栏，关闭后恢复系统返回与侧滑。
+        .toolbar(requiresDecision ? .hidden : .visible, for: .navigationBar)
     }
 }
 
@@ -313,7 +310,14 @@ struct WalletHelpSheet: View {
     let close: () -> Void
 
     var body: some View {
-        CouliSheet(title: title, closeLabel: texts.text("wallet.help.close"), onClose: close) {
+        CouliFormSheet(
+            title: title,
+            closeLabel: texts.text("wallet.help.close"),
+            closeID: "wallet.help.close",
+            // 读屏在系统进场时就能识别正文。返回时不再等一轮退场动画，焦点仍由 onDismiss 归还。
+            animatesEscape: false,
+            onClose: close
+        ) {
             Text(verbatim: text)
                 .couliFont(bodyStyle)
                 .foregroundColor(CouliColor.textPrimary)
@@ -322,6 +326,7 @@ struct WalletHelpSheet: View {
         } actions: {
             CouliButton(texts.text("wallet.help.ok"), kind: okKind, fillsWidth: true, action: close)
                 .accessibilityIdentifier("wallet.help.ok")
+                .padding(CouliSpacing.s4)
         }
     }
 }

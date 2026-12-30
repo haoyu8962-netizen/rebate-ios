@@ -3,47 +3,69 @@ import SwiftUI
 
 /// 搜索页内容区：历史、加载、结果（每屏底部常驻口径说明）、空态与推荐、错误、无可搜索平台。
 extension SearchView {
+    var historyView: some View {
+        SearchHistoryView(
+            texts: texts, history: history, canSearch: !snapshot.tabs.isEmpty && !snapshot.blocked,
+            hotWords: currentWords
+        ) { keyword in
+            pickKeyword(keyword)
+        }
+    }
+
     @ViewBuilder var content: some View {
         switch snapshot.phase {
         case .idle:
-            SearchHistoryView(
-                texts: texts, history: history, canSearch: !snapshot.tabs.isEmpty && !snapshot.blocked,
-                loadHotWords: page.loadHotWords
-            ) { keyword in
-                page.input = keyword
-                submit()
-            }
-        case .loading:
-            ScrollView {
-                VStack(spacing: CouliSpacing.s3) {
-                    noticeBanner
-                    ForEach(0..<3, id: \.self) { _ in
-                        ProductCardSkeleton(accessibilityLabel: texts.text(SearchKeys.loading))
+            historyView
+        case .loading, .content, .empty:
+            // 大字时筛选跟随结果滚动。保留同一滚动容器，加载和回包均不重建价格及排序控件。
+            if snapshot.phase == .loading, !scrollsFilters {
+                ScrollView {
+                    VStack(spacing: CouliSpacing.s3) {
+                        noticeBanner
+                        loadingCards
                     }
+                    .padding(CouliSpacing.s4)
                 }
-                .padding(CouliSpacing.s4)
+                .accessibilityIdentifier("search.loading")
+            } else {
+                results
             }
-            .accessibilityIdentifier("search.loading")
-        case .content, .empty:
-            results
         case .error:
             VStack(spacing: 0) {
                 noticeBanner.padding(CouliSpacing.s4)
                 // DS ErrorState：立即播报并把焦点移到【重试】（共性 16）；限流期间【重试】保持禁用。
                 ErrorState(
                     title: SearchErrorText.text(snapshot.error, texts: texts, currentPlatform: snapshot.platform),
-                    retryTitle: texts.text(SearchKeys.retry)
+                    retryTitle: texts.text(SearchKeys.retry),
+                    canAnnounce: canReadFailure,
+                    completions: announcements,
+                    retryFocusID: "search.error.retry"
                 ) {
                     controller.retry()
                 }
+                .id(snapshot.shownSeq)
                 .disabled(snapshot.blocked)
                 .accessibilityIdentifier("search.error")
             }
         case .unavailable:
-            VStack(spacing: 0) {
-                noticeBanner.padding(CouliSpacing.s4)
-                EmptyState(title: texts.text(SearchKeys.unavailableTitle))
-                    .accessibilityIdentifier("search.unavailable")
+            ScrollView {
+                VStack(spacing: CouliSpacing.s4) {
+                    if snapshot.notice != nil {
+                        noticeBanner
+                    } else {
+                        Text(verbatim: texts.text(SearchKeys.unavailableTitle))
+                            .couliFont(.body)
+                            .foregroundColor(CouliColor.textPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if !page.basicMode {
+                        page.pasteEntry
+                    }
+                }
+                .frame(maxWidth: SearchLayout.maxContentWidth)
+                .padding(CouliSpacing.s4)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("search.unavailable")
             }
         }
     }
@@ -73,19 +95,17 @@ extension SearchView {
             ScrollView {
                 // 商品行由内层 LazyVGrid 按需加载。外层只排标题、网格和页尾，避免大字号滚动时两层反复估算高度。
                 VStack(alignment: .leading, spacing: CouliSpacing.s3) {
-                    Color.clear.frame(height: 0).id(SearchView.topAnchor)
+                    VStack(spacing: 0) {
+                        Color.clear.frame(height: 0).id(SearchView.topAnchor)
+                        if scrollsFilters {
+                            filterRow.dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                        }
+                        if snapshot.phase != .loading {
+                            page.topContent
+                        }
+                    }
                     noticeBanner
-                    if snapshot.stale {
-                        NoticeBar(text: texts.text(SearchKeys.staleNotice), icon: .info)
-                            .accessibilityIdentifier("search.staleNotice")
-                    }
-                    if snapshot.phase == .empty {
-                        emptyBlock
-                    }
-                    resultCards
-                    if snapshot.phase == .content || !snapshot.endReached {
-                        footer
-                    }
+                    resultRows
                 }
                 .padding(CouliSpacing.s4)
                 .frame(maxWidth: SearchLayout.maxContentWidth)
@@ -93,7 +113,7 @@ extension SearchView {
                 .background(SearchScrollViewLocator(tracker: scrollTracker))
             }
             .coordinateSpace(name: SearchScrollSpace.name)
-            .accessibilityIdentifier("search.results")
+            .accessibilityIdentifier(snapshot.phase == .loading ? "search.loading" : "search.results")
             .onPreferenceChange(SearchCardFramesKey.self, perform: cardFramesChanged)
             .onAppear { restoreDetailAnchor(proxy) }
             .onChange(of: page.prefersGrid) { _ in
@@ -110,6 +130,30 @@ extension SearchView {
                 if hasDisclaimerFooter {
                     disclaimerArea(height: footerHeight)
                 }
+            }
+        }
+    }
+
+    private var loadingCards: some View {
+        ForEach(0..<3, id: \.self) { _ in
+            ProductCardSkeleton(accessibilityLabel: texts.text(SearchKeys.loading))
+        }
+    }
+
+    @ViewBuilder private var resultRows: some View {
+        if snapshot.phase == .loading {
+            loadingCards
+        } else {
+            if snapshot.stale {
+                NoticeBar(text: texts.text(SearchKeys.staleNotice), icon: .info)
+                    .accessibilityIdentifier("search.staleNotice")
+            }
+            if snapshot.phase == .empty {
+                emptyBlock
+            }
+            resultCards
+            if snapshot.phase == .content || !snapshot.endReached {
+                footer
             }
         }
     }
@@ -157,9 +201,56 @@ extension SearchView {
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    // 搜索头和底部说明会占用视口。小屏或辅助字号先让出插图区，保留完整条件和清除按钮。
+    private var filteredDensity: EmptyStateDensity {
+        let inset = hasDisclaimerFooter ? footerHeight(width: resultsWidth) : 0
+        // 完整空态至少容纳插图、标题与两行条件、清除按钮，以及组件内外边距。
+        let content = CouliPendingTokenMetric.emptyIllustration + CouliComponentMetric.buttonMinHeight
+            + 3 * footerLineHeight
+        let padding = 2 * (CouliSpacing.s8 + CouliSpacing.s4)
+            + 3 * CouliSpacing.s3 + CouliSpacing.s2 + CouliSpacing.s1
+        let short = resultsHeight > 0 && resultsHeight - inset < content + padding
+        return typeSize.isAccessibilitySize || short ? .compact : .regular
+    }
+
+    private var activeFilters: [String] {
+        var parts: [String] = []
+        if snapshot.hasCoupon {
+            parts.append(texts.text(SearchKeys.filterCoupon))
+        }
+        if snapshot.priceMinFen != nil, snapshot.priceMaxFen != nil {
+            parts.append(priceChipTitle)
+        } else if snapshot.priceMinFen != nil || snapshot.priceMaxFen != nil {
+            parts.append(texts.format(SearchKeys.priceSummary, ["range": priceChipTitle]))
+        }
+        return parts
+    }
+
     @ViewBuilder private var emptyBlock: some View {
-        EmptyState(title: texts.text(SearchKeys.emptyTitle), message: texts.text(SearchKeys.emptyMessage))
+        let filters = activeFilters
+        if filters.isEmpty {
+            EmptyState(
+                title: texts.text(SearchKeys.emptyTitle),
+                message: texts.text(SearchKeys.emptyMessage),
+                density: scrollsFilters ? .compact : .regular
+            )
             .accessibilityIdentifier("search.empty")
+        } else {
+            let round = snapshot.queryRound
+            EmptyState(
+                title: texts.text(SearchKeys.emptyFiltered),
+                message: texts.format(
+                    SearchKeys.currentConditions,
+                    ["conditions": CouliFormat.filterConditions(filters)]
+                ),
+                actionTitle: texts.text(SearchKeys.clearFilters),
+                density: filteredDensity
+            ) {
+                controller.clearFilters(for: round)
+            }
+            .disabled(snapshot.blocked)
+            .accessibilityIdentifier("search.empty")
+        }
         if !snapshot.fallbackItems.isEmpty {
             let name = texts.text(SearchErrorText.platformKey(snapshot.platform ?? ""))
             VStack(alignment: .leading, spacing: CouliSpacing.s1) {
@@ -195,19 +286,13 @@ extension SearchView {
 
     @ViewBuilder private var footer: some View {
         if snapshot.loadingMore {
-            HStack(spacing: CouliSpacing.s2) {
-                ProgressView()
-                Text(verbatim: texts.text(SearchKeys.loading))
-            }
-            .couliFont(.footnote)
-            .foregroundColor(CouliColor.textSecondary)
-            .frame(maxWidth: .infinity, minHeight: CouliHitTarget.minimum)
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("search.loadingMore")
-        } else if let error = snapshot.loadMoreError {
+            ProductCardSkeleton(accessibilityLabel: texts.text(SearchKeys.loading))
+                .accessibilityIdentifier("search.loadingMore")
+        } else if let issue = pagingFailure {
+            let error = issue.error
             // 共性 9：先显示错误文案（带 trace6），再给【重试】。
             VStack(spacing: CouliSpacing.s2) {
-                Text(verbatim: SearchErrorText.text(error, texts: texts, currentPlatform: snapshot.platform))
+                Text(verbatim: pagingMessage(error))
                     .couliFont(.footnote)
                     .foregroundColor(CouliColor.textSecondary)
                     .multilineTextAlignment(.center)
@@ -216,6 +301,8 @@ extension SearchView {
                 CouliButton(
                     texts.text(SearchKeys.retry), kind: .secondary, size: .compact, isEnabled: !snapshot.blocked
                 ) {
+                    guard canReadPaging, issue == pagingFailure else { return }
+                    pendingAnnouncement = nil
                     controller.retry()
                 }
                 .accessibilityFocused($loadMoreRetryFocused)
@@ -252,9 +339,7 @@ extension SearchView {
 
     func card(_ item: [String: Any], index: Int, prefix: String) -> some View {
         let platform = item["platform"] as? String ?? ""
-        // 下架（30141 / availability=off_shelf，只绑定这张卡）：购买按钮立即置灰（APP-06b 共性第 5、28 条）
-        let offShelf = item["availability"] as? String == "off_shelf"
-        let mapping = cardMapping(item, platform: platform, offShelf: offShelf)
+        let mapping = cardMapping(item, platform: platform)
         let key = item["product_key"] as? String ?? ""
         let ref = item["item_ref"] as? String
         let open = {
@@ -267,27 +352,24 @@ extension SearchView {
             mapping.data,
             onBuy: {
                 // 列表上的购买直接走 open 流程（APP-06b）。点击前按此刻的配置再核对一次平台购买状态（R2-01）。
-                if page.buyAllowed(platform: platform), !offShelf {
+                if page.buyAllowed(platform: platform) {
                     config.onBuy(item)
                 }
             },
             onDisclaimer: {
                 disclaimerIndex = index
+                pendingAnnouncement = nil
                 disclaimer = DisclaimerNote(lines: mapping.disclaimerLines)
             },
             disclaimerFocus: disclaimerIndex == index ? $infoFocused : nil,
-            // 整卡读屏一项、按钮角色、双击进详情（FU-IOS-A11Y-04）；卡上方的下架胶囊、卡下的比价原因句并进这一项
+            // 整卡读屏一项、按钮角色、双击进详情（FU-IOS-A11Y-04）
             onOpen: open,
-            spokenLabel: SearchCardSpeech.label(mapping.data, item, texts, offShelf: offShelf, summary: style.summary),
+            spokenLabel: style.summary,
+            opensContent: true,
             search: style,
             // 契约 image（共性 22）：加载中、为空、失败时显示占位底。
-            image: { ProductRemoteImage(url: ProductImageSource.url(item["image"])) }
+            image: { ProductImage(url: ProductImageSource.url(item["image"])) }
         )
-        .contentShape(Rectangle())
-        // 点卡片进详情（读屏另由整卡一项双击）；卡内 i 按钮与购买按钮各自独立聚焦。
-        .onTapGesture(perform: open)
-        // 卡下的比价原因行；下架灰胶囊（APP-06v G-D07：下架不出轻提示，卡下可读「商品已下架」，Android b r1 S2-1 同口径）
-        .modifier(SearchCardRows(item: item, texts: texts, offShelf: offShelf, onOpen: open) { config.onSimilar(item) })
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("\(prefix).\(index)")
         // 两列及推荐卡都上报真实视口坐标。
@@ -299,96 +381,5 @@ extension SearchView {
                 )
             }
         )
-    }
-}
-
-/// 比价无返利原因行（ProductPriceCompareCancelled 的卡片原因行；APP-06b 共性第 15 条：搜索卡关闭比价无返利弹窗后也要渲染原因行与
-/// 【看看相似商品】）：卡片上 no_rebate_cause=price_compare 时接在卡片下方。
-struct SearchCompareReason: ViewModifier {
-    let item: [String: Any]
-    let texts: SearchTexts
-    let onSimilar: () -> Void
-
-    func body(content: Content) -> some View {
-        if item["no_rebate_cause"] as? String == "price_compare" {
-            VStack(alignment: .leading, spacing: CouliSpacing.s1) {
-                content
-                CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: CouliSpacing.s1) {
-                    Text(verbatim: texts.text(SearchKeys.compareReason))
-                        .couliFont(.footnote)
-                        .foregroundColor(CouliColor.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        // 原因句由整卡一项读出（SearchCardSpeech），这里不再单独停留
-                        .accessibilityHidden(true)
-                    CouliButton(texts.text(SearchKeys.similar), kind: .text, size: .compact, action: onSimilar)
-                        .accessibilityIdentifier("search.similar")
-                }
-                .padding(.horizontal, CouliSpacing.s3)
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("search.compareReason")
-            }
-        } else {
-            content
-        }
-    }
-}
-
-/// 卡片下方的附加行：比价无返利原因行、下架状态（APP-06v-b）。
-struct SearchCardRows: ViewModifier {
-    let item: [String: Any]
-    let texts: SearchTexts
-    let offShelf: Bool
-    let onOpen: () -> Void
-    let onSimilar: () -> Void
-
-    func body(content: Content) -> some View {
-        content
-            .modifier(SearchCompareReason(item: item, texts: texts, onSimilar: onSimilar))
-            .modifier(SearchOffShelfState(offShelf: offShelf, label: texts.text("error.30141"), onOpen: onOpen))
-    }
-}
-
-/// 搜索卡下架状态（APP-06v G-D07）：30141 / open 返回 off_shelf 都由执行器写进这张卡；卡片上方接一行灰胶囊「商品已下架」（读屏可读），
-/// 状态变成下架时排队播报一次。按钮仍由映射置灰，不依赖执行器轻提示。
-struct SearchOffShelfState: ViewModifier {
-    let offShelf: Bool
-    let label: String
-    /// 点胶囊同点卡片：进详情（胶囊在卡片上方，属于这张卡）。
-    let onOpen: () -> Void
-
-    func body(content: Content) -> some View {
-        VStack(alignment: .leading, spacing: CouliSpacing.s1) {
-            // 放在卡片上方（同 Android 卡顶状态）：读屏也就排在卡片第一项、购买按钮之前（评审 r1 S2-5）
-            if offShelf {
-                ProductStatusCapsule(label)
-                    .padding(.horizontal, CouliSpacing.s3)
-                    .contentShape(Rectangle())
-                    .onTapGesture(perform: onOpen)
-                    // 「商品已下架」由整卡一项最先读出（SearchCardSpeech），胶囊不再单独停留
-                    .accessibilityHidden(true)
-                    .accessibilityIdentifier("search.offShelf")
-            }
-            content
-        }
-        .onChange(of: offShelf) { now in
-            guard CouliStatusAnnouncer.shouldAnnounce(was: !now, now: now) else { return }
-            CouliStatusAnnouncer.polite(label)
-        }
-    }
-}
-
-/// 搜索结果卡的整卡读屏名（FU-IOS-A11Y-04）：下架胶囊（卡上方）→ 卡片本身（DS `ProductCardSpeech.list`）→ 比价原因句（卡下方），
-/// 与眼睛看到的顺序一致；【看看相似商品】仍是独立按钮。
-enum SearchCardSpeech {
-    static func label(_ data: ProductCardData, _ item: [String: Any], _ texts: SearchTexts, offShelf: Bool,
-                      summary: String? = nil) -> String {
-        var parts = [summary ?? ProductCardSpeech.list(data)]
-        if offShelf {
-            parts.insert(texts.text("error.30141"), at: 0)
-        }
-        if item["no_rebate_cause"] as? String == "price_compare" {
-            parts.append(texts.text(SearchKeys.compareReason))
-        }
-        return parts.filter { !$0.isEmpty }.joined(separator: PriceTerms.spokenPause)
     }
 }

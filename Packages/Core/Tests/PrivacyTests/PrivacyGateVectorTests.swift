@@ -94,6 +94,7 @@ private enum VectorFailure: Error {
 }
 
 private final class VectorPrivacyStore: PrivacyStore {
+    var firstLaunchPending = false
     var decisionRaw: String
     var consentedVersion: String?
     var consentedAtMillis: Int64?

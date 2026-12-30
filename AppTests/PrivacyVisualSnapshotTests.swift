@@ -76,7 +76,8 @@ final class PrivacyVisualSnapshotTests: PrivacyVisualTestCase {
         for (name, canvas) in list {
             try await openPrivacy(Scene(canvas: canvas))
             try askWithdraw()
-            let image = try await privacyFrame("privacy.dialog.withdraw.panel")
+            // #24 test-change：保留四张真实系统确认框基线。
+            let image = try await alertFrame("撤回同意")
             compare(image, name, canvas)
         }
     }

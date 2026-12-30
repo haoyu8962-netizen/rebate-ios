@@ -13,7 +13,8 @@ final class OrderDetailVisualRulesTests: XCTestCase {
         while !FileManager.default.fileExists(atPath: directory.appendingPathComponent("contract.lock").path) {
             directory = directory.deletingLastPathComponent()
         }
-        let data = try Data(contentsOf: directory.appendingPathComponent("specs/order-vectors.json"))
+        let data = try Data(contentsOf: directory
+            .appendingPathComponent("contracts/snapshot/specs/client/order-vectors.json"))
         let root = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? JSONObject)
         let visual = try XCTUnwrap(root["visualOrders"] as? JSONObject)
         if let found = (visual["details"] as? JSONObject)?[name] as? JSONObject {

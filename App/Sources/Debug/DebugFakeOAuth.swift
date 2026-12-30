@@ -19,6 +19,7 @@ final class DebugFakeOAuth: @unchecked Sendable {
 
     let lock = NSLock()
     private var bound = true
+    private var mergeOffered = false
     private var lostKeys: Set<String> = []
     /// 换号「响应丢失」场景已丢过一次的键（APP-13a-2）。
     var changeLost: Set<String> = []
@@ -90,6 +91,8 @@ final class DebugFakeOAuth: @unchecked Sendable {
             return Answer(code: 0, data: data)
         case ("POST", "/v1/auth/login/wechat"), ("POST", "/v1/auth/login/apple"):
             return login()
+        case ("POST", "/v1/auth/merge"):
+            return merge(body)
         case ("POST", "/v1/me/phone"):
             return bindPhone(body)
         case ("POST", "/v1/idempotency-keys/abandon") where (body["action"] as? String) == "phone_change":
@@ -109,15 +112,36 @@ final class DebugFakeOAuth: @unchecked Sendable {
         default: break
         }
         let isNew = mode != "existing"
-        lock.withLock { bound = !isNew }
+        lock.withLock {
+            bound = !isNew
+            mergeOffered = false
+        }
         let data = "{\"user_id\":\"debug-oauth-user\",\"is_new_user\":\(isNew),\"tokens\":{\"access_token\":"
             + "\"debug-at-oauth\",\"refresh_token\":\"debug-rt-oauth\",\"session_scope\":\"full\"}}"
         return Answer(code: 0, data: data)
     }
 
+    /// 本机测试凭据仅在先收到 30411 且用户确认后可用。merge=expired 模拟票据到期。
+    private func merge(_ body: [String: Any]) -> Answer {
+        let expired = options["merge"] == "expired"
+        return lock.withLock {
+            guard mergeOffered, !bound, body.count == 1,
+                  body["merge_ticket"] as? String == "debug-merge-ticket-demo" else {
+                return Answer(code: 30411, data: "{}")
+            }
+            mergeOffered = false
+            guard !expired else { return Answer(code: 30411, data: "{}") }
+            bound = true
+            let data = #"{"user_id":"debug-user","is_new_user":false,"tokens":{"access_token":"debug-at-merged","# +
+                #""refresh_token":"debug-rt-merged","session_scope":"full"}}"#
+            return Answer(code: 0, data: data)
+        }
+    }
+
     private func bindPhone(_ body: [String: Any]) -> Answer {
         let phone = body["phone"] as? String ?? ""
         let code = body["code"] as? String ?? ""
+        lock.withLock { mergeOffered = phone == "13800005678" && !bound }
         if let byPhone = Self.byPhone[phone] {
             return byPhone
         }

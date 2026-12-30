@@ -27,11 +27,13 @@ final class A11ySearchTests: XCTestCase {
         defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         AppStubProtocol.reset()
         AppStubProtocol.install(Self.answer)
+        configureImageFixture([DebugFakeSearchImages.self])
     }
 
     override func tearDown() async throws {
         canvas?.close()
         canvas = nil
+        configureImageFixture([])
         page = nil
         fixture = nil
         defaults?.removePersistentDomain(forName: suiteName)
@@ -59,7 +61,7 @@ final class A11ySearchTests: XCTestCase {
     }
 
     /// 打开搜索「milk」并等 3 张结果卡进无障碍树。
-    private func openResults(width: CGFloat = 390, size: DynamicTypeSize = .large,
+    private func openResults(width: CGFloat = 390, size: DynamicTypeSize = .large, dark: Bool = false,
                              file: StaticString = #filePath, line: UInt = #line) async throws -> A11yCanvas {
         try A11yTree.enable(self)
         let fixture = OrdersAppFixture.make(suiteName: suiteName, defaults: defaults)
@@ -78,7 +80,14 @@ final class A11ySearchTests: XCTestCase {
         let destination = try XCTUnwrap(router.path.last, "Router 没有推入 Search", file: file, line: line)
         let config = search.searchPage(destination)
         page = config
-        let canvas = A11yCanvas(AnyView(SearchView(config: config)), width: width, height: 1400, size: size)
+        // #24 test-change：系统搜索框只会出现在导航层级里，和路由一样压入真实页面。
+        let view = NavigationStack(path: .constant([true])) {
+            Color.clear.navigationDestination(for: Bool.self) { _ in SearchView(config: config) }
+        }
+        .environment(\.colorScheme, dark ? .dark : .light)
+        let height: CGFloat = size.isAccessibilitySize ? 2650 : 1400
+        let canvas = A11yCanvas(AnyView(view), width: width, height: height, size: size)
+        canvas.window.overrideUserInterfaceStyle = dark ? .dark : .light
         self.canvas = canvas
         let ready = await canvas.wait(10) { nodes in
             (0..<3).allSatisfy { index in nodes.contains { $0.id == "search.card.\(index)" } }
@@ -197,5 +206,39 @@ final class A11ySearchTests: XCTestCase {
         let post = await A11yAudit.waitAnnouncement(containing: invalid)
         XCTAssertNotNil(post, "价格区间不合法要播报「\(invalid)」（A11Y-09）；实际：\(A11yPostTap.posts)")
         XCTAssertTrue(config.showsPriceSheet, "半屏保留")
+    }
+}
+
+extension A11ySearchTests {
+    private func searchField(in view: UIView) -> UISearchTextField? {
+        if let field = view as? UISearchTextField, field.window != nil, !field.isHidden {
+            return field
+        }
+        for child in view.subviews {
+            if let field = searchField(in: child) {
+                return field
+            }
+        }
+        return nil
+    }
+
+    func testSearchFont200() async throws {
+        for (width, dark) in [(CGFloat(320), false), (390, false), (390, true)] {
+            let screen = try await openResults(width: width, size: A11yCanvas.font200, dark: dark)
+            defer { screen.close() }
+            await screen.pump(0.8)
+            let field = try XCTUnwrap(searchField(in: screen.window))
+            XCTAssertEqual(field.text, "milk")
+            let traits = UITraitCollection(preferredContentSizeCategory: .accessibilityLarge)
+            let font = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traits)
+            let measured = ("milk" as NSString).size(withAttributes: [.font: font])
+            XCTAssertGreaterThanOrEqual(field.frame.width, ceil(measured.width), field.description)
+            for index in 0..<3 {
+                let title = try cardTitle(index)
+                let card = try XCTUnwrap(cardElements(screen, index).first { $0.isButton && $0.label.contains(title) })
+                XCTAssertTrue(screen.window.bounds.insetBy(dx: -1, dy: -1).contains(card.frame), card.description)
+            }
+            screen.compareFont200("Search-font200-w\(Int(width))-\(dark ? "dark" : "light")")
+        }
     }
 }

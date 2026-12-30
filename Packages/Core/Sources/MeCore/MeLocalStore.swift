@@ -31,11 +31,15 @@ public final class MeLocalStore: @unchecked Sendable {
     static let keyGuideClosed = "guide_bar_closed_at"
     static let keyPersonalization = "personalization_on"
     static let keyPersonalizationAt = "personalization_at"
+    static let keyLastLogin = "last_login_method"
 
     private let file: any MeLocalFile
     private let pendingMark: any MeLocalFile
     private let lock = NSLock()
     private var offNow: Bool
+    /// 设备切换、服务端合并以及撤回都会作废旧请求持有的版本。
+    public private(set) var personalizationRevision: UInt64 = 0
+    private var unsavedSwitch: Int64?
     /// 本进程里有一次清理没确认完成（作废标记也可能没写进去）：清理确认之前一律按缺省值读、不写。
     private var mustClear = false
 
@@ -112,28 +116,75 @@ public final class MeLocalStore: @unchecked Sendable {
         return save(all)
     }
 
+    /// 设备级的上次登录方式。严格枚举使手机号、授权令牌等任意字符串不会被写入或显示。
+    public enum LoginMethod: String, Sendable {
+        case sms, apple, wechat
+        case carrier = "carrier_one_tap"
+    }
+
+    public var lastLoginMethod: LoginMethod? {
+        guard readable, let raw = load()?[Self.keyLastLogin] as? String else { return nil }
+        return LoginMethod(rawValue: raw)
+    }
+
+    @discardableResult
+    public func rememberLoginMethod(_ method: LoginMethod?) -> Bool {
+        guard readable, var all = load() else { return false }
+        all[Self.keyLastLogin] = method?.rawValue
+        return save(all)
+    }
+
     /// 个性化推荐开关（缺省打开）。
     public var personalizationOn: Bool {
         guard readable, let value = load()?[Self.keyPersonalization] as? Bool else { return true }
         return value
     }
 
+    /// 与 personalizationOn 同一口径，只反映已写入磁盘的记录。
     public var personalizationChangedAt: Int64? {
         number(Self.keyPersonalizationAt)
+    }
+
+    /// 与当前请求头配套。写入失败时仍保留用户在本进程中实际切换的时间。
+    public var activePersonalizationChangedAt: Int64? {
+        unsavedSwitch ?? personalizationChangedAt
     }
 
     /// 切换个性化（本机先保存，用户意愿优先，brief §2.5）；返回是否落盘。网络头按新值立即生效（落盘失败也生效，本进程内）。
     @discardableResult
     public func setPersonalization(_ on: Bool, now: Int64) -> Bool {
+        personalizationRevision &+= 1
+        unsavedSwitch = now
         lock.withLock { offNow = !on }
         guard readable, var all = load() else { return false }
         all[Self.keyPersonalization] = on
         all[Self.keyPersonalizationAt] = now
-        return save(all)
+        guard save(all) else { return false }
+        unsavedSwitch = nil
+        return true
+    }
+
+    /// LoginData 只给合并后的值，不给切换时间。账号选择覆盖本机时不能伪造一次本机切换，
+    /// 也不能把旧值的时间移到新值上，避免下次登录时误覆盖另一个账号。
+    @discardableResult
+    public func acceptAccountPreference(off: Bool, revision: UInt64) -> Bool {
+        guard readable, revision == personalizationRevision else { return false }
+        personalizationRevision &+= 1
+        guard personalizationOffNow != off else { return true }
+        lock.withLock { offNow = off }
+        unsavedSwitch = 0
+        guard var all = load() else { return false }
+        all[Self.keyPersonalization] = !off
+        all.removeValue(forKey: Self.keyPersonalizationAt)
+        guard save(all) else { return false }
+        unsavedSwitch = nil
+        return true
     }
 
     /// 撤回同意：先落盘作废标记 → 删偏好文件并按文件系统确认 → 删作废标记并确认。任一步失败抛错（待清理保留）。内存值立即回到缺省（开）。
     public func clearAll() throws {
+        personalizationRevision &+= 1
+        unsavedSwitch = nil
         lock.withLock { offNow = false }
         mustClear = true
         // 作废标记先落盘：之后进程中断或删除失败，下次启动（新进程）读之前也会先重试，不读回旧偏好

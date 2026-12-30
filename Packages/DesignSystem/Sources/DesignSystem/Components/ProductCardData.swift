@@ -21,9 +21,22 @@ public struct ProductCardTag: Sendable, Hashable {
 /// 商品卡的内容。文字类字段（平台名、标题、按钮动词、说明句）由调用方从字典与接口给；
 /// 价格与返利用 `PriceTagModel` / `RebateTagModel` / `EstNetModel` 的结果。
 public struct ProductCardData: Sendable {
+    /// 标题、店铺和读屏使用的商品来源；天猫商品通过淘宝的交易链路购买。
     public var platformName: String
     /// 平台编码（BR-TEXT-24 标识键，如 `pdd`），给来源标签取包内官方图（F-X-05a）；nil 或无图时只显示文字。
     public var platformCode: String?
+    /// 店铺来源只改变标题的标识与读屏。淘宝联盟的授权、购买、价格判定仍使用原始平台编码。
+    public internal(set) var isTMall = false
+    public var titleCode: String? {
+        platformCode == "taobao" && isTMall ? "tmall" : platformCode
+    }
+
+    /// 购买状态和领券说明使用交易平台，避免搜索列表与详情页因店铺信息详略不同而互相矛盾。
+    public func purchasePlatformName(texts: (String) -> String) -> String {
+        guard platformCode == "taobao", isTMall else { return platformName }
+        return texts(ProductCardKeys.platform("taobao"))
+    }
+
     public var title: String
     /// 优惠标签（预售标签由 `price.presaleLabel` 自动放在最前，不用重复给）。
     public var tags: [ProductCardTag]

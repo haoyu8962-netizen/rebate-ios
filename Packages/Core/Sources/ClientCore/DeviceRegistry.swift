@@ -9,13 +9,6 @@ public protocol DeviceIdentifierReading: Sendable {
     @MainActor func readIdentifier() -> String?
 }
 
-/// 一次注册任务的归属票据：注册表的清理世代 + ApiClient 的作废世代（在开始时一起取下）。撤回同意、切换环境任一
-/// 发生后票据失效：不再读标识、不再发送（发送守卫按 ApiClient 世代校验，不会被重新绑定到当前环境）、结果不落盘。
-struct RegistrationTicket: Sendable {
-    let epoch: UInt64
-    let clientEpoch: UInt64?
-}
-
 /// 一次注册尝试的结果。
 public enum DeviceRegistrationOutcome: String, Sendable, Equatable {
     /// 本次注册成功，凭据已落盘。
@@ -134,6 +127,8 @@ public final class DeviceRegistry: DeviceCredentials, @unchecked Sendable {
     /// `identityReadCount` 记越过屏障的实际读取次数（测试与诊断）。
     var withdrawalBarrier: UInt64?
     var identityReadCount = 0
+    /// 上一次注册请求的结果是不是 42901（见 `rateLimited`）；新结果覆盖，清凭据时清掉。
+    var lastResultRateLimited = false
 
     public init(
         store: DeviceIdentityStore,
@@ -240,6 +235,7 @@ public final class DeviceRegistry: DeviceCredentials, @unchecked Sendable {
             reRegisterWindows.removeAll()
             rejectedDeviceIds.removeAll()
             recoveryRequested.removeAll()
+            lastResultRateLimited = false
             do {
                 try store.clear()
                 cache = .known(nil)

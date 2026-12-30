@@ -241,26 +241,36 @@ struct StepUpSheetBody: View {
         }
     }
 
+    /// 输入框只接收本次渲染的改码操作。SwiftUI 的 Binding 需要可跨并发域传递的闭包，
+    /// 在主执行器同步调用原回调，保留原面板实例编号，不转发重发、提交等其余操作。
+    private struct CodeEdits {
+        let code: @MainActor @Sendable (String) -> Void
+    }
+
+    private func codeField(_ state: StepUpUiState, locked: Bool, actions: CodeEdits) -> some View {
+        // 整串一个输入框盖在格子上（读屏一个元素、短信自动填充、粘贴都走它）；数字由格子画，这里文字与光标都不可见
+        TextField("", text: Binding(get: { state.code }, set: actions.code))
+            .keyboardType(.numberPad)
+            .textContentType(.oneTimeCode)
+            .foregroundColor(.clear)
+            .tint(.clear)
+            .opacity(StepUpMetric.inputOpacity)
+            .focused($codeFocused)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .disabled(locked)
+            .accessibilityLabel(
+                Text(verbatim: texts.format("step_up.code_spoken", ["n": "\(state.code.count)"]))
+            )
+            .accessibilityIdentifier("stepUp.code")
+    }
+
     /// 6 格 + 格下一行。底部留白在滚动区内：【重新获取】44 命中区伸出视觉行，不留就被中段滚动裁掉（Android r1 S2-1）。
     func middle(_ state: StepUpUiState, _ actions: StepUpActions) -> some View {
         let locked = state.phase == .verifying || state.phase == .noPhone
         return VStack(spacing: CouliSpacing.s3) {
             StepUpCodeCells(code: state.code, active: !locked, hasError: state.error != nil)
                 .overlay {
-                    // 整串一个输入框盖在格子上（读屏一个元素、短信自动填充、粘贴都走它）；数字由格子画，这里文字与光标都不可见
-                    TextField("", text: Binding(get: { state.code }, set: actions.code))
-                        .keyboardType(.numberPad)
-                        .textContentType(.oneTimeCode)
-                        .foregroundColor(.clear)
-                        .tint(.clear)
-                        .opacity(StepUpMetric.inputOpacity)
-                        .focused($codeFocused)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .disabled(locked)
-                        .accessibilityLabel(
-                            Text(verbatim: texts.format("step_up.code_spoken", ["n": "\(state.code.count)"]))
-                        )
-                        .accessibilityIdentifier("stepUp.code")
+                    codeField(state, locked: locked, actions: CodeEdits(code: { actions.code($0) }))
                 }
                 .contentShape(Rectangle())
                 .onTapGesture { codeFocused = true }

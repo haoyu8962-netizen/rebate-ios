@@ -1,7 +1,5 @@
 import SwiftUI
 
-// MARK: - Dialog / Sheet
-
 /// 弹窗按钮。
 public struct CouliDialogAction {
     public let title: String
@@ -136,131 +134,6 @@ public struct CouliDialog: View {
     }
 }
 
-/// 底部半屏（GUIDE §3「半屏」）：上两角圆角 24、把手、标题 → 关闭 → 正文 → 操作；模态，焦点进标题。
-/// 正文放不下时只有正文滚动，头部与 `actions` 固定可见。
-/// `showsTitle == false`（APP-11v HomeClipboardCard-v3：单张识别卡无标题）：只有把手与右上关闭，标题不画也不另读一遍，
-/// 只作为半屏容器的读屏名（进入半屏时读一次）；打开焦点落到关闭。
-public struct CouliSheet<Content: View, Actions: View>: View {
-    private let title: String
-    private let closeLabel: String
-    private let showsTitle: Bool
-    private let titleStyle: CouliSheetTitleStyle
-    private let titleLeading: AnyView?
-    private let showsClose: Bool
-    private let closeID: String?
-    private let probeID: String?
-    private let topPadding: CGFloat
-    private let onClose: () -> Void
-    private let content: Content
-    private let actions: Actions
-    @AccessibilityFocusState private var titleFocused: Bool
-    @AccessibilityFocusState private var closeFocused: Bool
-
-    /// - Parameters:
-    ///   - closeLabel: 关闭按钮读屏名称（字典文案）。
-    ///   - probeID: 测量编号前缀（缺省 nil 不报、外观不变）：`.panel` 面板、`.handle` 把手、`.title` 标题。
-    ///   - topPadding: 面板上内边距（缺省不变）。
-    public init(
-        title: String,
-        closeLabel: String,
-        showsTitle: Bool = true,
-        titleStyle: CouliSheetTitleStyle = .standard,
-        titleLeading: AnyView? = nil,
-        showsClose: Bool = true,
-        closeID: String? = nil,
-        probeID: String? = nil,
-        topPadding: CGFloat = CouliSpacing.s3,
-        onClose: @escaping () -> Void,
-        @ViewBuilder content: () -> Content,
-        @ViewBuilder actions: () -> Actions
-    ) {
-        self.title = title
-        self.closeLabel = closeLabel
-        self.showsTitle = showsTitle
-        self.titleStyle = titleStyle
-        self.titleLeading = titleLeading
-        self.showsClose = showsClose
-        self.closeID = closeID
-        self.probeID = probeID
-        self.topPadding = topPadding
-        self.onClose = onClose
-        self.content = content()
-        self.actions = actions()
-    }
-
-    public var body: some View {
-        VStack(alignment: .leading, spacing: CouliSpacing.s4) {
-            Capsule()
-                .fill(CouliColor.borderSubtle)
-                .frame(width: CouliPendingTokenMetric.sheetHandleWidth,
-                       height: CouliPendingTokenMetric.sheetHandleHeight)
-                .modifier(DialogProbe(id: probeID, part: "handle"))
-                .frame(maxWidth: .infinity)
-                .accessibilityHidden(true)
-            HStack(alignment: .top) {
-                if showsTitle {
-                    HStack(alignment: .top, spacing: CouliSpacing.s3) {
-                        if let titleLeading {
-                            titleLeading
-                        }
-                        Text(verbatim: title)
-                            .modifier(SheetTitleFont(style: titleStyle))
-                            .foregroundColor(CouliColor.textPrimary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .couliTextNaturalProbe(probeID.map { $0 + ".title" }, role: "text", text: title,
-                                                   style: titleStyle.textStyle, weight: titleStyle.weight)
-                            .accessibilityAddTraits(.isHeader)
-                            .accessibilityFocused($titleFocused)
-                    }
-                }
-                Spacer(minLength: CouliSpacing.s2)
-                if showsClose {
-                    Button(action: onClose) {
-                        CouliIconView(.close)
-                            .foregroundColor(CouliColor.textSecondary)
-                            .couliHitTarget()
-                    }
-                    .buttonStyle(CouliPlainButtonStyle(cornerRadius: CouliRadius.small))
-                    .padding(-CouliSpacing.s2)
-                    .accessibilityLabel(Text(verbatim: closeLabel))
-                    .accessibilityFocused($closeFocused)
-                    .modifier(SheetOptionalIdentifier(id: closeID))
-                }
-            }
-            ScrollingBody {
-                VStack(alignment: .leading, spacing: CouliSpacing.s4) { content }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            VStack(spacing: CouliSpacing.s3) { actions }
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.top, topPadding)
-        .padding(.horizontal, CouliSpacing.s4)
-        .padding(.bottom, CouliSpacing.s5)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            TopRoundedRectangle(radius: CouliRadius.panel)
-                .fill(CouliColor.backgroundSurface)
-                .ignoresSafeArea(edges: .bottom)
-                .couliShadow(.floating)
-        )
-        .modifier(DialogProbe(id: probeID, part: "panel"))
-        .accessibilityElement(children: .contain)
-        .modifier(SheetPaneName(name: showsTitle ? nil : title))
-        .accessibilityAddTraits(.isModal)
-        .modifier(DialogEscape(action: onClose)) // 读屏「返回」手势 = 关闭键（FU-IOS-A11Y-02，见 DialogEscape）
-        .task {
-            // 等面板挂上无障碍树、底层隐藏生效后再把读屏焦点放到标题（adaptation-a11y-spec §4）；无标题时放到关闭。
-            try? await Task.sleep(nanoseconds: ModalFocus.titleFocusDelayNanos)
-            if showsTitle {
-                titleFocused = true
-            } else {
-                closeFocused = true
-            }
-        }
-    }
-}
-
 /// 弹层的读屏焦点规则（adaptation-a11y-spec §4、§8）：打开时焦点进面板标题；关闭后回到打开它的触发控件。纯逻辑单独拿出来，便于单测；真正移焦点由 `ModalOverlayModifier` 做。
 enum ModalFocus: Equatable {
     /// 刚打开：面板自己把焦点放到标题。
@@ -299,7 +172,8 @@ private struct ModalOverlayModifier<Panel: View>: ViewModifier {
 
     func body(content: Content) -> some View {
         ZStack(alignment: alignment) {
-            content
+            content.allowsHitTesting(!isPresented)
+                .accessibilityElement(children: .contain)
                 .accessibilityHidden(isPresented)
             if isPresented {
                 scrim
@@ -396,5 +270,28 @@ public extension View {
     ) -> some View {
         modifier(ModalOverlayModifier(isPresented: isPresented, alignment: .bottom, dismissOnScrim: dismissOnScrim,
                                       restoreFocus: restoreFocusTo, dismissal: dismissal ?? .none, panel: sheet))
+    }
+}
+
+public extension View {
+    /// 系统半屏使用展示时的编号。要求用户明确选择时不允许点遮罩或下滑关闭。
+    func couliSheet<Request: Identifiable>(
+        isPresented: Bool,
+        dismissOnScrim: (() -> Void)?,
+        restoreFocusTo: AccessibilityFocusState<Bool>.Binding,
+        request: Request?,
+        @ViewBuilder sheet: @escaping (Request) -> some View
+    ) -> some View {
+        let presentation = Binding(get: { isPresented ? request : nil }, set: { value in
+            if value == nil, isPresented {
+                dismissOnScrim?()
+            }
+        })
+        return allowsHitTesting(!isPresented)
+            .accessibilityHidden(isPresented)
+            .sheet(item: presentation, onDismiss: { restoreFocusTo.wrappedValue = true }, content: { item in
+                sheet(item)
+                    .interactiveDismissDisabled(dismissOnScrim == nil)
+            })
     }
 }

@@ -195,6 +195,27 @@ class HostedVerify(unittest.TestCase):
         with self.assertRaises(ValueError):
             program({"part": "app1", "select": ["A/Bad;exit"]})
 
+    def test_ci_invokes_each_preflight_as_a_separate_command(self):
+        workflow = Path(".github/workflows/ci.yml").read_text()
+        commands = [line.strip() for line in workflow.splitlines()]
+        for script in ("tools/contracts/test_client_vectors.py", "tools/ci/test-hosted-verify.py"):
+            self.assertEqual(commands.count(f"python3 -I -B {script}"), 1, script)
+
+    def test_staging_and_debug_check_all_new_release_markers(self):
+        build = program()
+        for name in ("CLIENT_CLOCK_OFFSET_SEC", "CouliFakeRestoreClick"):
+            self.assertEqual(build.count(f"--expect {name} "), 2, name)
+
+    def test_hosted_build_runs_lock_checks_before_splitting_test_jobs(self):
+        build = program()
+        check = build[build.index("check_lock() {"):].split("\n}", 1)[0]
+        for path in ("tools/contracts/sync.sh", "tools/testing/sync-home-goldens.py", "tools/contracts/check_lag.py"):
+            self.assertEqual(check.count(f'"$ROOT/{path}"'), 1, path)
+        invocation = 'step "快照与 contract.lock 一致（按锁定提交重建核对）" check_lock'
+        self.assertEqual(build.count(invocation), 1)
+        for entry in plan(enumeration(), True, True)["include"]:
+            self.assertNotIn(invocation, program(entry))
+
     def test_same_count_different_identifiers_fails(self):
         expected = plan(enumeration(), False, False)["include"][0]
         with self.assertRaises(ValueError):
@@ -576,6 +597,79 @@ step "visual" visual_group wallet_visual_tests
         self.assertIn("diagnostic", result.stdout)
         self.assertIn("original", result.stdout)
         self.assertIn("FAIL  visual（退出 65", result.stdout)
+
+
+class HostedVisualGroupSelection(unittest.TestCase):
+    """真实运行 program() 里的分组选择。只替换改动清单和 git，不构建，也不读工作区状态。"""
+    WALLET = "Packages/Features/Sources/Wallet/A.swift"
+    PROFILE = "Packages/Features/Sources/Me/A.swift"
+    SHARED = "Packages/DesignSystem/Sources/A.swift"
+    # 只有路径开头才算命中。
+    UNRELATED = "docs/Packages/Features/Sources/Wallet/A.swift docs/Packages/Features/Sources/Me/A.swift"
+    # 每行 76 字节，共约 1.5 MB，远超管道缓冲。由 bash 内建命令生成，不经过 argv。
+    BULK = r"printf 'docs/filler/%060d.md\n' {1..20000}"
+
+    @staticmethod
+    def cut(script, start, end):
+        # 任一锚点缺失都直接报错，避免误跑后面的真实步骤。
+        begin = script.index(start)
+        return script[begin:script.index(end, begin)]
+
+    def selected(self, listing, force="0"):
+        """listing 是 changed_paths 的函数体。传 None 时保留原函数，由假 git 报错。"""
+        script = program()
+        options = re.search(r"^set -.*$", script, re.M).group()
+        functions = self.cut(script, "readonly VISUAL_GROUP_PATHS=", "readonly NO_RETRY_TEST_PATTERN=")
+        marker = '-test-enumeration-output-path "$LOGS/tests.json"\n'
+        choose = self.cut(script, marker, 'step "release-scan --self-test Debug 包"')[len(marker):]
+        fake = "git() { return 128; }\n"
+        if listing is not None:
+            fake += "changed_paths() {\n" + listing + "\n}\n"
+        with tempfile.TemporaryDirectory() as dd:
+            result = subprocess.run(["/bin/bash", "-c", "\n".join((options, functions, fake, choose))],
+                                    env={"PATH": os.environ["PATH"], "LOGS": dd, "VERIFY_ALL_VISUAL": force},
+                                    cwd=dd, capture_output=True, text=True, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            wallet, profile = (int(v) for v in (Path(dd) / "visual-groups").read_text().split())
+        matrix = plan(enumeration(), wallet, profile)
+        return [e["part"] for e in matrix["include"] if e["part"] not in ci["DEBUG"]]
+
+    def early(self, paths):
+        return rf"printf '%s\n' {paths}; {self.BULK}"
+
+    def late(self, paths):
+        return rf"{self.BULK}; printf '%s\n' {paths}"
+
+    def test_large_change_list_selects_exactly_the_affected_groups(self):
+        both = f"{self.WALLET} {self.PROFILE}"
+        for name, listing, expected in (
+            ("两边均命中", self.early(both), ["wallet", "withdraw", "profile"]),
+            ("共用组件命中两边", self.early(self.SHARED), ["wallet", "withdraw", "profile"]),
+            ("仅钱包", self.early(self.WALLET), ["wallet", "withdraw"]),
+            ("仅我的", self.early(self.PROFILE), ["profile"]),
+            ("都不影响", self.early(self.UNRELATED), []),
+            ("命中在清单末尾", self.late(both), ["wallet", "withdraw", "profile"]),
+        ):
+            with self.subTest(name):
+                self.assertEqual(self.selected(listing), expected)
+
+    def test_small_change_list_selects_exactly_the_affected_groups(self):
+        for name, paths, expected in (
+            ("仅钱包", self.WALLET, ["wallet", "withdraw"]),
+            ("仅我的", self.PROFILE, ["profile"]),
+            ("都不影响", self.UNRELATED, []),
+        ):
+            with self.subTest(name):
+                self.assertEqual(self.selected(rf"printf '%s\n' {paths}"), expected)
+
+    def test_forced_or_unknown_range_still_runs_every_group(self):
+        for name, listing, force in (
+            ("强制全跑", self.early(self.UNRELATED), "1"),
+            ("算不出改动范围", None, "0"),
+            ("没有改动", ":", "0"),
+        ):
+            with self.subTest(name):
+                self.assertEqual(self.selected(listing, force), ["wallet", "withdraw", "profile"])
 
 
 if __name__ == "__main__":

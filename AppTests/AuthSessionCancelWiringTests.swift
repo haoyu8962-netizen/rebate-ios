@@ -1,4 +1,5 @@
 import AuthenticationServices
+import ClientCore
 @testable import Couli
 import CouliNetwork
 import Foundation
@@ -21,6 +22,7 @@ final class AuthSessionCancelWiringTests: XCTestCase {
 
     override func tearDown() {
         defaults.removePersistentDomain(forName: suiteName)
+        try? ClientFile(name: suiteName + ".json").write(nil)
         try? FileManager.default
             .removeItem(at: FileManager.default.temporaryDirectory.appendingPathComponent(suiteName))
         AppStubProtocol.reset()

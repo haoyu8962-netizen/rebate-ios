@@ -85,6 +85,7 @@ public final class RouterLoginHost: LoginHost {
     }
 
     public func closeLogin() {
+        router.markLoginCompletion()
         router.removeRoute(RoutePolicy.login)
     }
 

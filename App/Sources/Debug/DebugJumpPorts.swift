@@ -8,7 +8,7 @@ import Trade
 @MainActor
 final class DebugJumpPorts: JumpPorts {
     static let marker = "COULI_DEBUG_JUMP_PORTS_APP06B_IOS_9b3e60"
-    static let noExternalArgument = "-CouliFakeTradeNoExternal"
+    nonisolated static let noExternalArgument = "-CouliFakeTradeNoExternal"
     static let installedDefaultsKey = "CouliFakeInstalled"
 
     private let system: AppJumpPorts

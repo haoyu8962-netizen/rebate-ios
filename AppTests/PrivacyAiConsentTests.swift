@@ -19,7 +19,8 @@ final class PrivacyAiConsentTests: PrivacyVisualTestCase {
 
     private var root: NSObject {
         get throws {
-            try XCTUnwrap(page?.window?.rootViewController?.view)
+            let host = try XCTUnwrap(page?.window?.rootViewController)
+            return try XCTUnwrap((host.presentedViewController ?? host).view)
         }
     }
 
@@ -100,11 +101,19 @@ final class PrivacyAiConsentTests: PrivacyVisualTestCase {
         try await mount(host)
         try await keep("ai-consent-row")
         XCTAssertEqual(sessionReads(), 1)
+        prepareAlert()
         try tap("撤回 AI 服务同意")
         await waitUntil("确认框没有出现") { self.agent.withdrawal.confirming }
+        _ = try await confirmation("撤回 AI 服务同意？", action: "撤回")
         try await keep("ai-consent-dialog")
         XCTAssertEqual(consentRecords, 0, "没确认前不发送")
-        try tap("撤回")
+        // #24 test-change：系统 UIAlertAction 不支持进程内 accessibilityActivate；真点两种选择见
+        // PrivacyVisualUITests.testAgentWithdrawalIsSeparateAndRequiresExplicitConfirmation。
+        // 本组继续量原生按钮和正文，按本次编号确认并检查真实客户端请求。
+        let request = try XCTUnwrap(agent.withdrawal.confirmationID)
+        let pending = try XCTUnwrap(agent.withdrawal.confirm(request))
+        XCTAssertNil(agent.withdrawal.confirm(request))
+        await pending.value
         await waitUntil("撤回没有发出") { self.consentRecords == 1 }
         let sent = try XCTUnwrap(WalletStubProtocol.requests("POST", "/v1/consents").first).json
         XCTAssertEqual(sent["type"] as? String, "ai_third_party")
@@ -124,10 +133,14 @@ final class PrivacyAiConsentTests: PrivacyVisualTestCase {
         let host = try await open()
         host.script.ok("GET /v1/agent/sessions/current", agreed)
         try await mount(host)
+        prepareAlert()
         try tap("撤回 AI 服务同意")
         await waitUntil("确认框没有出现") { self.agent.withdrawal.confirming }
+        _ = try await confirmation("撤回 AI 服务同意？", action: "撤回")
         try await keep("ai-consent-cancel")
-        try tap("取消")
+        let request = try XCTUnwrap(agent.withdrawal.confirmationID)
+        agent.withdrawal.cancel(request)
+        XCTAssertNil(agent.withdrawal.confirm(request))
         XCTAssertFalse(agent.withdrawal.confirming)
         XCTAssertEqual(consentRecords, 0)
         XCTAssertTrue(agent.withdrawal.visible)
@@ -176,5 +189,12 @@ final class PrivacyAiConsentTests: PrivacyVisualTestCase {
         XCTAssertEqual(page?.window?.bounds.width, 320, "前提：窄屏")
         let node = try XCTUnwrap(A11yTree.elements(root).first { $0.label == "撤回 AI 服务同意" })
         XCTAssertLessThanOrEqual(node.frame.maxX, 320.5)
+        prepareAlert()
+        try tap("撤回 AI 服务同意")
+        let alert = try await confirmation("撤回 AI 服务同意？", action: "撤回")
+        XCTAssertTrue(alert.controller.traitCollection.preferredContentSizeCategory.isAccessibilityCategory)
+        XCTAssertFalse(alert.primary.intersects(alert.cancel))
+        XCTAssertEqual(consentRecords, 0)
+        try await keep("ai-consent-large-dialog")
     }
 }

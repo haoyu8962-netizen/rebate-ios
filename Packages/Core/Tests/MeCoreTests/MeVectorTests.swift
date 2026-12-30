@@ -65,7 +65,7 @@ final class MeVectorTests: XCTestCase {
 
     func testMeVectors() throws {
         let root = try repositoryRoot()
-        let vectors = try read(root, "specs/me-vectors.json")
+        let vectors = try read(root, "contracts/snapshot/specs/client/me-vectors.json")
         let permissions = try rows(
             read(root, "contracts/snapshot/specs/system-permissions.json"),
             "permissions"
@@ -276,7 +276,7 @@ final class MeVectorTests: XCTestCase {
     }
 
     /// 负责人 2026-12-18 决定：三端不再提供「找回订单」入口（未转链等原因没跟踪到的订单无法找回，联盟订单跟踪已足够），
-    /// 「我的」宫格去掉这一格，原位置按 UI-r3 新稿改为「订单帮助」（走 Help，不在宫格）。共用向量 specs/me-vectors.json
+    /// 「我的」宫格去掉这一格，原位置按 UI-r3 新稿改为「订单帮助」（走 Help，不在宫格）。共用向量 contracts/snapshot/specs/client/me-vectors.json
     /// 三端同一份，且整份 / 前缀字节被 PrivacyVisualGuardTests、MeVisualFundsGuardTests、SettingsVisualGuardTests 的
     /// sha256 锁定，向量文件随三端同步更新前，只在这里从 meView 的期望宫格剔除这一格：会员向量必须恰好含一格
     /// （orders_wallet, 找回订单, FindOrder），其他向量一格也没有；向量文件更新后这里会失败，届时删掉本函数。

@@ -98,18 +98,22 @@ extension TrustedWebController: WKNavigationDelegate, WKUIDelegate {
         committedURL = webView.url
         authCommitEnded()
         pushDeclaredMethods()
+        applyDisplayToDocument()
     }
 
     public func webView(_ webView: WKWebView, didFinish _: WKNavigation!) {
         guard webView === self.webView else { return }
         canGoBack = webView.canGoBack
         pushDeclaredMethods()
+        applyDisplayToDocument()
     }
 
     public func webView(_ webView: WKWebView, didFailProvisionalNavigation _: WKNavigation!, withError error: Error) {
         guard webView === self.webView else { return }
         methodsSync.navigationEnded()
-        if !WebContainerSupport.isCancellation(error) {
+        if WebContainerSupport.isCancellation(error) {
+            applyDisplayToDocument()
+        } else {
             loadFailed = true
         }
         authCommitEnded()

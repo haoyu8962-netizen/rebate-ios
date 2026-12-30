@@ -16,10 +16,11 @@ final class CtaKeyVectorTests: XCTestCase {
 
     // MARK: - 向量
 
+    // #24 test-change：升锁 170d8faec，确认原购买向量逐条适用。
     func testVectorFileShape() throws {
         let file = try loadVectors()
         XCTAssertEqual(file["version"] as? Int, 1)
-        XCTAssertEqual(file["contractCommit"] as? String, "6c97062570dadce304821b905e5a31a5c40acbe2")
+        XCTAssertEqual(file["contractCommit"] as? String, "170d8faec424d338cf1a80ce7b037ff9048eb417")
         let cases = try XCTUnwrap(file["cases"] as? [[String: Any]])
         XCTAssertGreaterThanOrEqual(cases.count, 20)
         let ids = cases.compactMap { $0["id"] as? String }

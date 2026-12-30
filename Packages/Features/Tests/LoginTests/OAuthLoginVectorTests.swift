@@ -238,7 +238,7 @@ final class OAuthLoginVectorTests: XCTestCase {
             }
             directory = parent
         }
-        let url = directory.appendingPathComponent("specs/oauth-login-vectors.json")
+        let url = directory.appendingPathComponent("contracts/snapshot/specs/client/oauth-login-vectors.json")
         return try XCTUnwrap(
             JSONSerialization.jsonObject(with: Data(contentsOf: url))
                 as? OAuthJSONObject,

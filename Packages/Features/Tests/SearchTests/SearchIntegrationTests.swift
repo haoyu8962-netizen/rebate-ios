@@ -47,7 +47,10 @@ final class ManualSearchApi: SearchApi, @unchecked Sendable {
         let continuation = lock.withLock { pending[index].resume }
         let object = (try? JSONSerialization.jsonObject(with: Data(envelope.utf8))) as? [String: Any] ?? [:]
         let code = object["code"] as? Int ?? 0
-        let data = object["data"].flatMap { try? JSONSerialization.data(withJSONObject: $0) }
+        let data = object["data"].flatMap { value -> Data? in
+            guard !(value is NSNull) else { return nil }
+            return try? JSONSerialization.data(withJSONObject: value, options: .fragmentsAllowed)
+        }
         let trace = object["trace_id"] as? String
         if code == 0 {
             continuation.resume(returning: .success(data: data, traceId: trace, idempotencyKey: nil))

@@ -205,6 +205,11 @@ final class WalletVisualUITests: XCTestCase, WalletVisualUITest {
             Thread.sleep(forTimeInterval: 1.2)
             let image = app.screenshot().image
             let ok = node(app, "wallet.help.ok")
+            // #24 test-change：系统半屏保留操作区边距，整颗按钮和点按区不能落进系统圆角。
+            XCTAssertGreaterThanOrEqual(ok.frame.minX - app.frame.minX, 15)
+            XCTAssertGreaterThanOrEqual(app.frame.maxX - ok.frame.maxX, 15)
+            XCTAssertGreaterThanOrEqual(app.frame.maxY - ok.frame.maxY, 15)
+            XCTAssertTrue(ok.isHittable)
             XCTAssertTrue(ok.exists, "\(name)：【知道了】")
             XCTAssertFalse(isBrandFill(image, ok.frame), "\(name)：【知道了】是描边次按钮，不是实心主按钮")
             XCTAssertTrue(closerTo14(body), "\(name)：正文 14/21（不是 17）：框 \(body.frame)")
@@ -272,5 +277,64 @@ final class WalletVisualUITests: XCTestCase, WalletVisualUITest {
                                      options: [.usesLineFragmentOrigin], context: nil).height
         }
         return abs(body.frame.height - height(14)) < abs(body.frame.height - height(17))
+    }
+}
+
+extension WalletVisualUITests {
+    /// #24 test-change：真实系统手势返回钱包，不能露出金额、重开页面或写入资金变更。
+    func testSystemRecordsSwipeAndWalletBackKeepAmountsHidden() throws {
+        let app = try launchWallet("normal", expect: "12.34")
+        defer { app.terminate() }
+        let wallet = app.navigationBars["我的钱包"]
+        XCTAssertTrue(wallet.waitForExistence(timeout: 8), app.debugDescription)
+        app.buttons["隐藏金额"].firstMatch.tap()
+        let eye = app.buttons["显示金额"].firstMatch
+        XCTAssertTrue(eye.waitForExistence(timeout: 5))
+        let start = log(app).count
+        app.buttons["提现记录"].firstMatch.tap()
+        let bar = app.navigationBars["提现记录"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(node(app, "records.page").waitForExistence(timeout: 10))
+        UIWait.until("提现记录系统返回键可用") { bar.buttons.firstMatch.isHittable }
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.003, dy: 0.48))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.48))
+        edge.press(forDuration: 0.08, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(bar.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(wallet.waitForExistence(timeout: 6))
+        UIWait.until("回到原钱包，金额保持隐藏") { eye.exists && eye.isHittable }
+        try requireLog(app)
+        let events = log(app).dropFirst(start)
+        XCTAssertEqual(events.filter { $0.hasPrefix("route:") }, ["route:WithdrawRecords"])
+        XCTAssertFalse(events.contains { $0.hasPrefix("request:") && !$0.hasPrefix("request:GET ") })
+        wallet.buttons.firstMatch.tap()
+        XCTAssertTrue(node(app, "me.wallet").waitForExistence(timeout: 8))
+        XCTAssertTrue(wallet.waitForNonExistence(timeout: 5))
+    }
+
+    func testWalletExplanationCanBeDraggedDownAndReopenedWithoutAction() throws {
+        let app = try launchWallet("normal", expect: "12.34")
+        defer { app.terminate() }
+        let mark = app.buttons["冻结中说明"].firstMatch
+        let before = log(app)
+        mark.tap()
+        let body = node(app, "wallet.help.text")
+        let close = node(app, "wallet.help.close")
+        XCTAssertTrue(body.waitForExistence(timeout: 5))
+        UIWait.until("说明页可关，不能点到提现") {
+            close.isHittable && !app.buttons["提现"].firstMatch.isHittable
+        }
+        let start = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: app.frame.width / 2, dy: close.frame.minY))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.985))
+        start.press(forDuration: 0.08, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(body.waitForNonExistence(timeout: 5), app.debugDescription)
+        UIWait.until("下滑收起说明") { mark.isHittable }
+        mark.tap()
+        XCTAssertTrue(body.waitForExistence(timeout: 5))
+        close.tap()
+        XCTAssertTrue(body.waitForNonExistence(timeout: 5))
+        UIWait.until("关闭说明后仍在原页面") { mark.isHittable }
+        try requireLog(app)
+        XCTAssertEqual(log(app), before)
     }
 }

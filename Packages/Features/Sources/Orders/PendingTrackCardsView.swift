@@ -12,6 +12,13 @@ public struct PendingTrackCardsView: View {
     private let onHelp: () -> Void
     private let padded: Bool
     @State private var toast: CouliToastMessage?
+    private var isOrderList = false
+
+    /// 仅订单列表按 X-8 将帮助入口留给第一张有资格的卡。卡的资格和关闭票据仍各自独立。
+    init(orderList service: PendingTrackService, texts: OrderTexts, onHelp: @escaping () -> Void) {
+        self.init(service: service, texts: texts, onHelp: onHelp)
+        isOrderList = true
+    }
 
     /// - Parameter padded: 在商品详情 / 搜索页里自带左右与上下边距（订单列表由列表本身给边距）。
     public init(service: PendingTrackService, texts: OrderTexts, padded: Bool = false, onHelp: @escaping () -> Void) {
@@ -23,12 +30,15 @@ public struct PendingTrackCardsView: View {
 
     public var body: some View {
         let state = service.state
+        let firstHelp = state.cards.first(where: \.claimEntry)?.key
         VStack(spacing: CouliSpacing.s3) {
             ForEach(state.cards) { card in
                 // 渲染这一刻取出不可变票据（执行器、显示世代、会话世代、固定身份、卡片与它的有效期）；回调只用它（共性第 42、46 条）
                 let ticket = service.ticket(for: card)
                 PendingTrackCard(
                     card: card, texts: texts,
+                    showHelp: isOrderList ? card.key == firstHelp : card.claimEntry,
+                    showNotification: ticket.showsNotification,
                     closeEnabled: !state.blocked && !state.busy.contains(card.key),
                     onClose: { service.dismiss(ticket) },
                     onHelp: onHelp,
@@ -89,6 +99,8 @@ public struct PendingTrackSlotView: View {
 private struct PendingTrackCard: View {
     let card: PendingTrackCardView
     let texts: OrderTexts
+    let showHelp: Bool
+    let showNotification: Bool
     let closeEnabled: Bool
     let onClose: () -> Void
     let onHelp: () -> Void
@@ -121,14 +133,16 @@ private struct PendingTrackCard: View {
                 }
                 .buttonStyle(CouliPlainButtonStyle())
                 .disabled(!closeEnabled)
-                .accessibilityLabel(Text(verbatim: texts.text("pending_track_card.close")))
+                .accessibilityLabel(Text(verbatim: [
+                    texts.text("platform." + card.platform), texts.text("pending_track_card.close"),
+                ].filter { !$0.isEmpty }.joined(separator: " ")))
                 .accessibilityIdentifier("pendingTrack.close")
             }
-            if card.claimEntry {
+            if showHelp {
                 CouliButton(texts.text(OrderKeys.helpEntry), kind: .text, size: .compact, action: onHelp)
                     .accessibilityIdentifier("pendingTrack.claim")
             }
-            if card.notificationRow {
+            if showNotification {
                 Rectangle()
                     .fill(CouliColor.borderSubtle)
                     .frame(height: 1)

@@ -169,14 +169,14 @@ final class AppBridgeServices: BridgeServices {
             return .fail(BridgeCode.notSupported)
         }
         let query = parts.count > 1 ? String(parts[1]) : nil
-        let result = await client.send(
+        let (result, info) = await client.sendWithEnvelopeInfo(
             ApiCall(operationId: operation.operationId, query: query, body: bodyJson), isValid: { validity.isValid }
         )
         switch result {
         case let .success(data, traceId, _):
-            return .ok(Self.envelope(code: 0, msg: "", data: data, traceId: traceId))
+            return Self.envelope(info, code: 0, data: data, traceId: traceId)
         case let .failure(code, msg, data, traceId, _, _):
-            return .ok(Self.envelope(code: code, msg: msg, data: data, traceId: traceId))
+            return Self.envelope(info, code: code, data: data, traceId: traceId, failure: msg)
         case .transportFailure:
             return .fail(BridgeCode.timeout)
         default:
@@ -220,7 +220,11 @@ final class AppBridgeServices: BridgeServices {
     }
 
     func clipboardRead() async -> BridgeOutcome {
-        .ok(["text": UIPasteboard.general.string ?? ""])
+        guard let web, let clipboard = web.clipboard, let container,
+              web.privacy.routerPrivacy == .consented, web.routing.router.path.last?.id == container else {
+            return .fail(BridgeCode.cancelled)
+        }
+        return await clipboard.bridgePaste(page: container)
     }
 
     /// 只对发起调用的这个网页容器实例生效的临时抑制（APP-07 G06）：容器在栈顶时回前台不识别，容器出栈即失效；不写本机存储、不改设置。
@@ -308,17 +312,26 @@ final class AppBridgeServices: BridgeServices {
             "bindings": ["taobao": bindings["taobao"] ?? "unbound", "pdd": bindings["pdd"] ?? "unbound"],
         ]
     }
+}
 
-    /// TODO(N-22)：ApiClient 不暴露 HTTP 状态；拿到统一外壳时按 200 交回，业务码看 body.code（03 §5.3）。
-    private static func envelope(code: Int, msg: String, data: Data?, traceId: String?) -> [String: Any] {
-        var body: [String: Any] = ["code": code, "msg": msg]
-        if let data, let value = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) {
+extension AppBridgeServices {
+    /// 03 §5.3。桥成功表示获得统一外壳。HTTP 与业务码分开，保留显式 null 和未返回 data 的区别。
+    private static func envelope(
+        _ info: ApiEnvelopeInfo?, code: Int, data: Data?, traceId: String?, failure: String? = nil
+    ) -> BridgeOutcome {
+        guard let info, (100...599).contains(info.status) else { return .fail(BridgeCode.nativeError) }
+        var body: [String: Any] = ["code": code, "msg": failure ?? info.message]
+        if let data {
+            guard let value = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
+            else { return .fail(BridgeCode.nativeError) }
             body["data"] = value
+        } else if info.containsData {
+            body["data"] = NSNull()
         }
         if let traceId {
             body["trace_id"] = traceId
         }
-        return ["status": 200, "body": body]
+        return .ok(["status": info.status, "body": body])
     }
 }
 

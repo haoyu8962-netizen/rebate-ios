@@ -22,6 +22,12 @@ struct AgentStreamDecoder {
 
     mutating func feed(_ chunk: Data) throws -> [AgentFrame] {
         var frames: [AgentFrame] = []
+        try feed(chunk) { frames.append($0) }
+        return frames
+    }
+
+    /// 按完整帧交付。后续帧出错时同一个网络块里已读完的 meta 和消息不能一起丢失。
+    mutating func feed(_ chunk: Data, emit: (AgentFrame) -> Void) throws {
         for byte in chunk {
             if afterReturn, byte == 10 {
                 afterReturn = false
@@ -30,14 +36,23 @@ struct AgentStreamDecoder {
             afterReturn = byte == 13
             if afterReturn || byte == 10 {
                 if let frame = try endLine() {
-                    frames.append(frame)
+                    emit(frame)
                 }
             } else {
-                guard line.count < Self.limit + 16 else { throw Failure.tooLarge }
-                line.append(byte)
+                try append(byte)
             }
         }
-        return frames
+    }
+
+    private mutating func append(_ byte: UInt8) throws {
+        let separator = payload.isEmpty ? 0 : 1
+        if line.count >= 5, line.count + payload.count + separator >= Self.limit + 5,
+           line.starts(with: "data:".utf8) {
+            let prefix = line.starts(with: "data: ".utf8) ? 6 : 5
+            guard line.count - prefix + payload.count + separator < Self.limit else { throw Failure.tooLarge }
+        }
+        guard line.count < Self.limit + 16 else { throw Failure.malformed }
+        line.append(byte)
     }
 
     private mutating func endLine() throws -> AgentFrame? {

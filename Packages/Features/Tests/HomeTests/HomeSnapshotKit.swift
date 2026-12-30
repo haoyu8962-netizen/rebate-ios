@@ -13,7 +13,8 @@ enum SnapshotKit {
         while !FileManager.default.fileExists(atPath: directory.appendingPathComponent("contract.lock").path) {
             directory = directory.deletingLastPathComponent()
         }
-        let data = try Data(contentsOf: directory.appendingPathComponent("specs/home-sdui-vectors.json"))
+        let data = try Data(contentsOf: directory
+            .appendingPathComponent("contracts/snapshot/specs/client/home-sdui-vectors.json"))
         let root = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         return try XCTUnwrap(root["goldenPages"] as? [String: Any])
     }
@@ -41,14 +42,14 @@ enum SnapshotKit {
         return ["page_key": "home", "version": 31, "sections": all]
     }
 
-    static func deps(page: [String: Any], defaults: UserDefaults) -> HomeDeps {
+    static func deps(page: [String: Any], defaults: UserDefaults, images: HomeImageLoader? = nil) -> HomeDeps {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("home-snap-\(UUID().uuidString)")
         let time: @Sendable () -> Int64 = { 1_791_604_800_000 }
         return HomeDeps(
             port: SnapshotPort(page: page), articles: SnapshotArticles(), lkg: HomeLkgStore(root: root),
             prefs: HomePrefsStore(defaults: defaults), signals: SnapshotSignals(), timers: SnapshotTimers(),
             clock: time,
-            images: SnapshotImages(), bundled: { HomeBundled.data() }, appVersion: "1.10.0",
+            images: images ?? SnapshotImages(), bundled: { HomeBundled.data() }, appVersion: "1.10.0",
             gate: RetryAfterGate(clock: time), dedupe: CardErrorDedupeBox(), track: { _ in }, open: { _ in },
             forceUpdate: {}, text: { key, _ in SnapshotTexts.values[key] ?? HomeTextDrafts.values[key] ?? key }
         )

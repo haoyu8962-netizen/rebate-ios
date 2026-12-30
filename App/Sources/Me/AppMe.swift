@@ -33,7 +33,7 @@ final class AppMe: ObservableObject {
     static let help = "Help"
     static let recordConsent = "recordConsent"
     static let loginOnly: Set<String> = [
-        riskNotice, appeal, DiscoveryFeed.favorites, AppShare.hub, AppShare.route, "InviteBackfill",
+        riskNotice, appeal, DiscoveryFeed.favorites, AppShare.hub, AppShare.route, "InviteBackfill", PersonalCopy.route,
     ]
 
     let client: ApiClient
@@ -48,6 +48,10 @@ final class AppMe: ObservableObject {
     let mask: AmountMaskStore
     let gates: MeGates
     let inviteBindGate = RetryAfterGate()
+    var inviteBindingOwner: MeIdentity?
+    @Published var inviteBound = false
+    var invitePrefills: [UUID: InvitePrefill] = [:]
+    var registrationInvite: RegistrationInvite?
     let favoriteReadGate = RetryAfterGate()
     let rankReadGate = RetryAfterGate()
     @Published var promotionBlocked = false
@@ -74,7 +78,7 @@ final class AppMe: ObservableObject {
     /// 换号子页的外部依赖（APP-13a-2：`connect(wallet:)` 之后才有；见 AppMe+PhoneChange）。
     var phoneChangeLink: AppPhoneChangePorts?
     #if DEBUG
-    /// Debug / Staging 的换号入口覆盖（启动参数 `-CouliFakeMe phone_change=on`；测试直接赋值）。nil = 按 Release 判据（缺省关）。
+    /// Debug / Staging 的换号入口覆盖（启动参数 `-CouliFakeMe phone_change=on`；测试直接赋值）。nil = 按 Release 版本与配置判定。
     var phoneChangeOverride: Bool?
     #endif
 
@@ -133,6 +137,9 @@ final class AppMe: ObservableObject {
             api: api ?? network.client, env: self, gates: gates, texts: AppMeTexts(), local: local, mask: mask,
             nickname: nickname, notify: notify
         )
+        deps.repo.takeStartupRead = { [weak login] owner in
+            login?.phoneSync.takeStartupRead(owner)
+        }
         cs = CustomerServiceEntry(ports: self)
         push = PushTokenReporter(source: pushSource, state: self, api: network.client)
         let client = network.client
@@ -149,12 +156,15 @@ final class AppMe: ObservableObject {
     }
 
     private func wire(network: AppNetwork, login: AppLogin, update: AppUpdate) {
+        wireRegistrationInvite(login)
+        login.service.personalization = { [weak self] in self?.loginPreference() }
         network.source.personalizationOff = { [local] in local.personalizationOffNow }
         network.source
             .onRiskNotice = { [weak self] ticket, owner, stillValid in
                 self?.on10006(ticket, owner: owner, stillValid: stillValid)
             }
         login.onLoginCompleted = { [weak self] generation in self?.pushTracker.loginCompleted(generation) }
+        router.onInviteLink = { [weak self] code in self?.receiveInviteLink(code) }
         login.customerService = { [weak self] route in self?.cs.open(from: route) }
         login.onBoundRefresh = { [weak self] owner in self?.refreshAfterBind(owner) }
         login.$sessionVersion.dropFirst().sink { [weak self] _ in
@@ -180,14 +190,7 @@ final class AppMe: ObservableObject {
         let identity = currentIdentity
         guard identity.member, sessionScope() == "full", isCurrent(identity), !gates.read.active,
               force || (deps.repo.inFlight == 0 && deps.repo.me(of: identity) == nil) else { return }
-        deps.repo.refresh(identity, page: boundReader)
-    }
-
-    var canPromote: Bool {
-        guard !hidesPromotion, currentIdentity.member, sessionScope() == "full",
-              let profile = deps.repo.me(of: currentIdentity),
-              profile.riskState == "normal", let code = profile.inviteCode else { return false }
-        return code.range(of: "^[2-9A-HJ-NP-Z]{6}$", options: .regularExpression) != nil
+        deps.repo.refresh(identity, page: boundReader, startupEligible: !force)
     }
 
     // MARK: - 绑定手机号之后
@@ -205,23 +208,6 @@ final class AppMe: ObservableObject {
 
     // MARK: - 身份
 
-    /// 此刻的身份（现算，一次读取）。
-    func computeIdentity() -> MeIdentity {
-        identity(from: client.identitySnapshot(credentialsReadable: credentialsReadable()))
-    }
-
-    func identity(from snapshot: IdentitySnapshot) -> MeIdentity {
-        // 未知时继续保留上一次已确认的身份档；是否可执行必须另走 check 三态。
-        if !snapshot.known, snapshot.readable, privacy.routerPrivacy == .consented {
-            return currentIdentity
-        }
-        let level = privacy.routerPrivacy != .consented || !snapshot.readable
-            ? MeLevel.basic : (snapshot.member ? MeLevel.member : MeLevel.guest)
-        let account = level == MeLevel.member ? snapshot.account : nil
-        let key = "\(level)|\(account ?? "-")|\(snapshot.generation)|\(snapshot.epoch)|\(clearedCount)"
-        return MeIdentity(level: level, account: account, request: snapshot.request, key: key)
-    }
-
     /// 会话、隐私、环境、版本状态变化后同步：身份变了 → 账号或会话世代变了就清空 Me 快照、重置禁用期、移出只能登录访问的页面；页面按新身份
     /// 重建执行器；推送会话跟踪同步。
     func syncIdentity() {
@@ -230,6 +216,8 @@ final class AppMe: ObservableObject {
         let next = identity(from: snapshot)
         let previous = currentIdentity
         if next != previous {
+            invitePrefills.removeAll()
+            cancelRegistrationInvite()
             currentIdentity = next
             // 10006 版式依据绑定触发时的身份（共性第 30 条）：身份任一部分变了（换账号、退出、撤回、切环境）同步清除
             if entered10006 != nil, entered10006 != next {
@@ -239,6 +227,8 @@ final class AppMe: ObservableObject {
                 || next.level != previous.level
             if sessionChanged {
                 inviteBindGate.reset()
+                inviteBindingOwner = nil
+                inviteBound = false
                 favoriteReadGate.reset()
                 rankReadGate.reset()
                 promotionBlocked = false

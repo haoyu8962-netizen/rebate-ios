@@ -42,6 +42,9 @@ final class RecordsVisualLayoutTests: RecordsVisualTestCase {
     func testW18ListInsets() async throws {
         try await openRecords(waitFor: "records.month.2026-10")
         let viewport = try viewport()
+        let bar = try XCTUnwrap(WalletNavigationCanvas.navigationBarFrame(in: records?.window))
+        XCTAssertGreaterThan(bar.height, 0)
+        XCTAssertGreaterThanOrEqual(viewport.minY, bar.maxY - 1, "首行不能从系统导航栏下方起算")
         let title = try rect("records.month.2026-10")
         assertNear(title.minY - viewport.minY, 8, 1, "首个月份标题距列表顶")
         let card = try rect(try record("records.row.PENDING").card)

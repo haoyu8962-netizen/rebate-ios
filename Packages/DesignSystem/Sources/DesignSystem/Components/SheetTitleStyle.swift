@@ -41,13 +41,18 @@ struct SheetTitleFont: ViewModifier {
 
 /// 正文区：放得下时按内容高；放不下时占满剩余高度并滚动（头部与操作区固定，adaptation-a11y-spec §4）。
 struct ScrollingBody<Content: View>: View {
+    // 编辑表单在键盘升降时保留同一个输入框，避免切换布局分支丢失焦点。
+    var alwaysScroll = false
     @ViewBuilder let content: Content
 
     var body: some View {
-        ViewThatFits(in: .vertical) {
-            content
-            ScrollView {
+        if alwaysScroll {
+            ScrollView { content }
+                .scrollDismissesKeyboard(.interactively)
+        } else {
+            ViewThatFits(in: .vertical) {
                 content
+                ScrollView { content }
             }
         }
     }

@@ -26,6 +26,7 @@ final class DebugFakeMe: @unchecked Sendable {
     var appeals: [[String: Any]]?
     var service = true
     private var backfilled = false
+    private var deletionCancelled = false
     var serial = 0
 
     var options: [String: String] {
@@ -37,6 +38,19 @@ final class DebugFakeMe: @unchecked Sendable {
         return out
     }
 
+    private static func deletionFixture(cancelled: Bool) -> String {
+        let iso = ISO8601DateFormatter()
+        let today = Date()
+        return json([
+            "status": cancelled ? "cancelled" : "cooling",
+            "apply_at": iso.string(from: today.addingTimeInterval(-86400)),
+            "cooling_until": iso.string(from: today.addingTimeInterval(6 * 86400)),
+            "can_cancel": !cancelled, "processed_at": NSNull(),
+            "cancelled_at": cancelled ? iso.string(from: today) as Any : NSNull(),
+            "cancel_reason": cancelled ? "user" as Any : NSNull(),
+        ])
+    }
+
     /// BR-ID-31 细则：封禁期间只能调的接口（白名单）；其余回 10006。
     static let allowedPaths: [String] = [
         "/v1/me", "/v1/me/appeals", "/v1/withdrawals", "/v1/auth/logout", "/v1/config", "/v1/devices",
@@ -46,6 +60,10 @@ final class DebugFakeMe: @unchecked Sendable {
     /// 回答「我的」类路径（与封禁时的白名单外拦截）；不是本服务的为 nil。
     func answer(method: String, path: String, body: [String: Any]) -> (code: Int, data: String)? {
         let state = options
+        if let reply = DebugPrivacyRenewal.shared.answer(method, path, body)
+            ?? DebugCopyFile.answer(method: method, path: path, mode: state["copies"]) {
+            return reply
+        }
         let banned = state["me"] == "banned" || state["me"] == "appealing"
         if banned, !Self.allowedPaths.contains(where: { path == $0 || path.hasPrefix($0 + "/") }) {
             return (10006, "null")
@@ -67,7 +85,24 @@ final class DebugFakeMe: @unchecked Sendable {
         case ("GET", "/v1/config"):
             return (0, config(state))
         default:
-            return nil
+            return deletionReply(method, path, state)
+        }
+    }
+
+    private func deletionReply(_ method: String, _ path: String, _ state: [String: String]) -> (Int, String)? {
+        switch (method, path) {
+        case ("GET", "/v1/me/deletion"):
+            lock.withLock {
+                guard state["deletion"] == "cooling", !deletionCancelled else { return (0, "null") }
+                return (0, Self.deletionFixture(cancelled: false))
+            }
+        case ("POST", "/v1/me/deletion/cancel") where state["deletion"] == "cooling":
+            lock.withLock {
+                deletionCancelled = true
+                return (0, Self.deletionFixture(cancelled: true))
+            }
+        default:
+            nil
         }
     }
 

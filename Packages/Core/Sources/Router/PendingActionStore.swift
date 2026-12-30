@@ -55,12 +55,18 @@ public final class UserDefaultsPendingBackend: PendingActionBackend {
 public struct PendingAction: Sendable, Equatable {
     public let action: String
     public let paramValues: [String: JSONValue]
+    /// 首次登记时间（毫秒），不随前置步骤刷新。旧记录只知道最后一次计时起点。
+    public let createdAt: Int64
     /// 计时起点（毫秒）：保存时刻，或最近一次完成前置步骤的时刻。
     public let timerStartedAt: Int64
     /// 登记时请求的原始来源（`RouteSource` 原始值，如 agent_card）；旧记录或未给出时为 nil。
     public let origin: String?
 
-    public init(action: String, paramValues: [String: JSONValue], timerStartedAt: Int64, origin: String? = nil) {
+    public init(
+        action: String, paramValues: [String: JSONValue], timerStartedAt: Int64, origin: String? = nil,
+        createdAt: Int64? = nil
+    ) {
+        self.createdAt = createdAt ?? timerStartedAt
         self.action = action
         self.paramValues = paramValues
         self.timerStartedAt = timerStartedAt
@@ -120,7 +126,7 @@ public final class PendingActionStore {
         guard !action.isEmpty, !Self.containsSensitiveKey(.object(values)) else {
             return false
         }
-        let record = Record(action: action, params: values, timerStartedAt: now, origin: origin)
+        let record = Record(action: action, params: values, createdAt: now, timerStartedAt: now, origin: origin)
         guard let text = record.encoded() else {
             return false
         }
@@ -137,7 +143,8 @@ public final class PendingActionStore {
             action: record.action,
             paramValues: record.params,
             timerStartedAt: record.timerStartedAt,
-            origin: record.origin
+            origin: record.origin,
+            createdAt: record.createdAt
         )
     }
 
@@ -147,6 +154,7 @@ public final class PendingActionStore {
               let text = Record(
                   action: record.action,
                   params: record.params,
+                  createdAt: record.createdAt,
                   timerStartedAt: now,
                   origin: record.origin
               ).encoded()
@@ -186,21 +194,24 @@ public final class PendingActionStore {
             return nil
         }
         // TODO(N-14): 时间回拨（now 早于计时起点）规划未定（rule-gaps G14），这里不视为超时。
-        if now - record.timerStartedAt > Self.ttlMillis {
+        let (elapsed, overflow) = now.subtractingReportingOverflow(record.timerStartedAt)
+        if now > record.timerStartedAt, overflow || elapsed > Self.ttlMillis {
             backend.delete()
             return nil
         }
         return record
     }
 
-    /// 存储格式：`{"v":1,"action":…,"params":{…},"timer_started_at":毫秒[,"origin":来源]}`。
+    /// v1 增加 created_at，旧版可忽略。仅在登记或完成步骤时写入，读取不重置剩余时间。
     private struct Record {
         let action: String
         let params: [String: JSONValue]
+        let createdAt: Int64
         let timerStartedAt: Int64
         let origin: String?
 
-        init(action: String, params: [String: JSONValue], timerStartedAt: Int64, origin: String?) {
+        init(action: String, params: [String: JSONValue], createdAt: Int64, timerStartedAt: Int64, origin: String?) {
+            self.createdAt = createdAt
             self.action = action
             self.params = params
             self.timerStartedAt = timerStartedAt
@@ -215,7 +226,9 @@ public final class PendingActionStore {
                   let rawParams = object["params"] as? [String: Any],
                   let params = JSONValue.object(from: rawParams),
                   let started = JSONValue(any: object["timer_started_at"] ?? NSNull()),
-                  case let .integer(timerStartedAt) = started
+                  case let .integer(timerStartedAt) = started,
+                  let created = JSONValue(any: object["created_at"] ?? timerStartedAt),
+                  case let .integer(createdAt) = created
             else {
                 return nil
             }
@@ -223,7 +236,8 @@ public final class PendingActionStore {
             guard origin == nil || origin is String else {
                 return nil
             }
-            self.init(action: action, params: params, timerStartedAt: timerStartedAt, origin: origin as? String)
+            self.init(action: action, params: params, createdAt: createdAt, timerStartedAt: timerStartedAt,
+                      origin: origin as? String)
         }
 
         func encoded() -> String? {
@@ -231,6 +245,7 @@ public final class PendingActionStore {
                 "v": 1,
                 "action": action,
                 "params": params.mapValues(\.anyValue),
+                "created_at": createdAt,
                 "timer_started_at": timerStartedAt,
             ]
             if let origin {

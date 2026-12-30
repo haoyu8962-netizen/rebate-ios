@@ -79,9 +79,14 @@ struct PrivacyCenterBody: View {
             .accessibilityIdentifier("privacy.page")
             .onAppear(perform: refreshAiConsent)
             .onChange(of: aiConsent?.source) { _ in refreshAiConsent() }
-            .couliDialog(isPresented: state.dialog != nil, restoreFocusTo: $withdrawFocused) {
-                withdrawDialog(state.dialog ?? MeDialog(kind: "", id: 0), actions)
-            }
+            .modifier(CouliConfirmation(
+                request: state.dialog, text: .init(
+                    title: texts.text("privacy.withdraw.confirm.title"),
+                    message: texts.text("privacy.withdraw.confirm.body"),
+                    cancel: texts.text("privacy.withdraw.confirm.cancel"),
+                    confirm: texts.text("privacy.withdraw.confirm.ok")
+                ), restore: $withdrawFocused, cancel: actions.cancelWithdraw, confirm: actions.confirmWithdraw
+            ))
             .meToast(state.toast, texts: texts) { controller.consumeToast($0) }
             .onChange(of: personalizationSync.settled) { _ in
                 controller.syncPersonalization()
@@ -91,17 +96,6 @@ struct PrivacyCenterBody: View {
                     controller.refresh()
                 }
             }
-    }
-
-    /// BR-TEXT-14 表 D：【取消】是主按钮，【确认撤回】是次按钮。
-    private func withdrawDialog(_ dialog: MeDialog, _ actions: PrivacyCenterActions) -> CouliDialog {
-        CouliDialog(
-            title: texts.text("privacy.withdraw.confirm.title"), message: texts.text("privacy.withdraw.confirm.body"),
-            centeredTitle: true, probeID: "privacy.dialog.withdraw",
-            primary: CouliDialogAction(texts.text("privacy.withdraw.confirm.cancel")) { actions.cancelWithdraw(dialog)
-            },
-            secondary: CouliDialogAction(texts.text("privacy.withdraw.confirm.ok")) { actions.confirmWithdraw(dialog) }
-        )
     }
 
     /// 画板：内容上 8、左右 16、底 16，块间 12（「系统权限」分节头上另有 8）。
@@ -165,9 +159,9 @@ struct PrivacyCenterBody: View {
     }
 
     private func documents(_ actions: PrivacyCenterActions) -> some View {
-        // H03：收集清单 → Agreement {type: privacy}，共享清单 → {type: sdk_list}
+        // H03：收集清单 → Agreement {type: collect_list}，共享清单 → {type: sdk_list}
         let rows = [
-            DocumentRow(key: "privacy_center.collect_list", type: "privacy", id: "privacy.list.collect"),
+            DocumentRow(key: "privacy_center.collect_list", type: "collect_list", id: "privacy.list.collect"),
             DocumentRow(key: "privacy_center.share_list", type: "sdk_list", id: "privacy.list.share"),
             DocumentRow(key: "privacy_center.privacy_policy", type: "privacy", id: "privacy.policy"),
             DocumentRow(key: "privacy_center.agreement", type: "agreement", id: "privacy.agreement"),

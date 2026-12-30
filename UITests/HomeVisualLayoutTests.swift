@@ -126,7 +126,7 @@ final class HomeVisualLayoutTests: HomeVisualUITestCase {
         for width in [320, 390] {
             try launch(.standard(width: width, category: "accessibilityExtraLarge"))
             // 第 4 批新稿：粘贴控件在互动卡（平台栏下、游客价值卡上）里；reveal 只往下滚，按自上而下的顺序找
-            for id in ["clipboard.homeCard.paste", "home.guest.login", "home.askAI"] {
+            for id in ["lookup.open", "home.guest.login", "home.askAI"] {
                 assertHit(try reveal(id))
             }
             let labels = try probes().filter { $0.role == "button-label" }

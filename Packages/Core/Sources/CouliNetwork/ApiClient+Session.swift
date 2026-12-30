@@ -71,7 +71,7 @@ extension ApiClient {
     /// - 调用仍属当前作废世代（`runEpoch`，给出时）。
     /// 调用方据此在**同一把锁里**先比较、再读取；任何一项不满足都不读令牌、不读设备凭据。
     func credentialsReadableLocked(_ state: NetworkContext, runEpoch: UInt64? = nil) -> Bool {
-        guard !readBarrier, state.privacy == PrivacyRaw.full, state.credentialsReadable,
+        guard !privacyPaused, !readBarrier, state.privacy == PrivacyRaw.full, state.credentialsReadable,
               let readEpoch = state.readEpoch, readEpoch == epoch
         else {
             return false
@@ -93,6 +93,7 @@ extension ApiClient {
     ///   没删掉时按没有会话（读到的）或读取失败（读不出的）返回，绝不当成「没有」而解除隔离；
     /// - 读到另一个会话 → 解除隔离（已被新会话覆盖）。
     func readSessionLocked() -> SessionRead {
+        guard !privacyPaused else { return .none }
         let snapshot: SessionSnapshot?
         do {
             snapshot = try tokens.readSession()
@@ -154,7 +155,7 @@ extension ApiClient {
     func clearSessionLocked() -> Bool {
         generation &+= 1
         let revoked: RevokedSession
-        if readBarrier {
+        if readBarrier || privacyPaused {
             revokedSession = RevokedSession(access: nil, refresh: nil, identityKnown: false)
             return deleteRevokedLocked()
         }

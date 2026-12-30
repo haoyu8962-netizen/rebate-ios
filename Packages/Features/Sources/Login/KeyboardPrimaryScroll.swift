@@ -2,8 +2,8 @@ import DesignSystem
 import SwiftUI
 import UIKit
 
-/// 键盘弹起时主按钮与正在输入的框整块可见（FU-LOGIN-KEYBOARD-AVOID-ios，D10-2458；视觉验收 §2.4）。登录页：主按钮钉底，
-/// 输入框按需滚到底栏上沿以上；绑手机页：【获取验证码】按需滚到钉底提交栏上沿以上。位置一律用全局坐标实测，
+/// 键盘弹起时主按钮与正在输入的框整块可见（FU-LOGIN-KEYBOARD-AVOID-ios，D10-2458，视觉验收 §2.4）。
+/// 登录页与绑手机页的主按钮钉底，输入框按需滚到底栏上沿以上。位置一律用全局坐标实测，
 /// 「挡住的上沿」取钉底栏实测上沿与可视区底边中较高者（r4：可视区底边与栏上沿实测差约 8pt，不能只靠可视区）。
 enum KeyboardPrimary {
     /// 余量：钉底栏按钮下沿到键盘顶、按需滚动时目标下沿到栏上沿都至少留 16pt（≥ 12，给取整留余地；review-r1 S3）。
@@ -49,6 +49,18 @@ extension View {
         }
     }
 
+    /// 与输入框相关的下一项也能放下时，一起显示。空间不足仍优先保证正在编辑的输入框。
+    func keyboardRelatedControl(_ id: String) -> some View {
+        background(alignment: .top) {
+            GeometryReader { geo in
+                Color.clear.preference(key: RelatedFrameKey.self, value: [id: geo.frame(in: .global)])
+            }
+            .id(id)
+            .padding(.bottom, -KeyboardPrimary.margin)
+            .accessibilityHidden(true)
+        }
+    }
+
     /// 滚动内容顶部锚点与位置上报（挂在内容最外层；不占布局）：键盘收起时滚回这里。
     func keyboardContentTop(_ id: String) -> some View {
         background(alignment: .top) {
@@ -91,16 +103,16 @@ private struct PrimaryFrameKey: PreferenceKey {
     }
 }
 
-private struct ContentTopKey: PreferenceKey {
-    static let defaultValue: CGFloat? = nil
-    static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) {
-        value = value ?? nextValue()
+private struct RelatedFrameKey: PreferenceKey {
+    static let defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue()) { _, next in next }
     }
 }
 
-private struct VisibleBandKey: PreferenceKey {
-    static let defaultValue: VisibleBand? = nil
-    static func reduce(value: inout VisibleBand?, nextValue: () -> VisibleBand?) {
+private struct ContentTopKey: PreferenceKey {
+    static let defaultValue: CGFloat? = nil
+    static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) {
         value = value ?? nextValue()
     }
 }
@@ -114,26 +126,22 @@ private struct KeyboardPrimaryScroll: ViewModifier {
     @State private var keyboardUp = false
     @State private var band: VisibleBand?
     @State private var primary: CGRect?
+    @State private var related: [String: CGRect] = [:]
     @State private var contentTop: CGFloat?
     /// 键盘弹起前内容是否在顶部（每次弹起记一次）。
     @State private var topBeforeKeyboard: Bool?
 
     func body(content: Content) -> some View {
         content
-            .background {
-                GeometryReader { geo in
-                    let frame = geo.frame(in: .global)
-                    Color.clear.preference(
-                        key: VisibleBandKey.self,
-                        value: VisibleBand(top: frame.minY + geo.safeAreaInsets.top,
-                                           bottom: frame.maxY - geo.safeAreaInsets.bottom)
-                    )
-                }
-                .accessibilityHidden(true)
-            }
+            // iOS 16+ 直接观察滚动窗口。额外的透明背景会在登录页产生一个无名称的全屏读屏节点。
+            .onGeometryChange(for: VisibleBand.self) { geo in
+                let frame = geo.frame(in: .global)
+                return VisibleBand(top: frame.minY + geo.safeAreaInsets.top,
+                                   bottom: frame.maxY - geo.safeAreaInsets.bottom)
+            } action: { band = $0 }
             .onPreferenceChange(PrimaryFrameKey.self) { primary = $0 }
+            .onPreferenceChange(RelatedFrameKey.self) { related = $0 }
             .onPreferenceChange(ContentTopKey.self) { contentTop = $0 }
-            .onPreferenceChange(VisibleBandKey.self) { band = $0 }
             // 触发：可视区或钉底栏上沿变化、键盘弹起、键盘已在时换到本输入框，以及键盘弹起动画结束（系统把聚焦框滚进
             // 可视区的动画也在此前结束，r4：320 档系统滚动盖掉了先前那次）。只做判断，够了不滚；输入途中不触发。
             .onChange(of: band) { _ in bringIntoView() }
@@ -158,9 +166,16 @@ private struct KeyboardPrimaryScroll: ViewModifier {
     private func bringIntoView() {
         guard active, keyboardUp, let band, let primary else { return }
         let bottom = min(band.bottom, barTop ?? band.bottom)
-        let fits = primary.minY >= band.top && primary.maxY <= bottom - KeyboardPrimary.margin
-        guard !fits else { return }
-        withAnimation { proxy.scrollTo(target, anchor: .bottom) }
+        // 有钉底栏的表单以栏的实测上沿判断还能放下多少内容。短屏嵌套 safeAreaInset 时，
+        // 滚动视图的安全区会重复扣除键盘占位，不能用它判断协议行能否完整放下。
+        if let barTop, let context = related.filter({ _, rect in
+            rect.minY >= primary.maxY && rect.maxY - primary.minY <= barTop - band.top
+        }).max(by: { $0.value.maxY < $1.value.maxY }) {
+            guard primary.minY < band.top || context.value.maxY > barTop else { return }
+            withAnimation { proxy.scrollTo(context.key, anchor: .bottom) }
+        } else if primary.minY < band.top || primary.maxY > bottom - KeyboardPrimary.margin {
+            withAnimation { proxy.scrollTo(target, anchor: .bottom) }
+        }
     }
 
     private func restoreTop() {

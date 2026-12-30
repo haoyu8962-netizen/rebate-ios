@@ -5,11 +5,19 @@ import WalletCore
 // APP-13a-2 换手机号（设置 → 账号与安全 → 手机号，页内子页，不注册路由，G22）：入口闸、号码规整、页面状态与 App 要给的端口。
 // 执行器见 PhoneChangeController*.swift；页面见 Features/Me/PhoneChangeScreen*.swift。
 
-/// 换号入口的发布闸（D10-2203 ⑤，与路由 since 同一道闸：since 为 nil = 本端未发布，Release 关）。
-/// TODO(B1-20b)：B1-20b 部署 staging 后开门小单把它改成版本号。
-/// 开门前置（D10-2281）：FU-IOS-PHONECHANGE-STEPUP-TITLE（面板按 action 换标题 / 说明行）必须先完成，不带此缺口对用户开放。
+/// B1-20b 与换号二次验证标题已就绪。Settings 的子页从 iOS 1.0.0 开放，操作仍由服务端最终判定。
 public enum PhoneChangeEntry {
-    public static let sinceIOS: String? = nil
+    public static let sinceIOS: String? = "1.0.0"
+
+    /// ConfigFeatures.flags 的键名含点。兼容 BR-ID-06 所列的 features.account 副本。
+    /// 任一来源明确关闭就提示 30414。未下发按开启，首次绑定不走这里。
+    public static func disabled(in features: Any?) -> Bool {
+        guard let features = features as? [String: Any] else { return false }
+        let flags = features["flags"] as? [String: Any]
+        let account = features["account"] as? [String: Any]
+        return JSONKind.bool(flags?["account.phone_change_enabled"]) == false
+            || JSONKind.bool(account?["phone_change_enabled"]) == false
+    }
 }
 
 /// MeCore 的号码规整与脱敏（brief §11 第 11 项）：与 Login `PhoneNumber.normalize(_:).normalized` / `PhoneNumber.masked` 逐字一致

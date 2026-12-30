@@ -24,14 +24,9 @@ final class BindPhoneLayoutShotTests: XCTestCase {
             let app = launch(extra)
             openLogin(app)
             reveal(app, "login.wechat").tap()
-            XCTAssertTrue(app.buttons["同意并继续"].waitForExistence(timeout: 5))
-            app.buttons["同意并继续"].tap()
-            let bind = app.buttons["去绑定"]
-            XCTAssertTrue(bind.waitForExistence(timeout: 10))
-            if !bind.isHittable {
-                app.swipeUp()
-            }
-            bind.tap()
+            XCTAssertTrue(app.buttons["同意并登录"].waitForExistence(timeout: 5))
+            app.buttons["同意并登录"].tap()
+            XCTAssertTrue(app.buttons["bindPhone.skip"].waitForExistence(timeout: 10))
             XCTAssertTrue(element(app, "bindPhone.page").waitForExistence(timeout: 10))
             save(app, "BindPhone-\(tier)-empty")
             let phone = app.textFields["bindPhone.phone"]
@@ -43,7 +38,7 @@ final class BindPhoneLayoutShotTests: XCTestCase {
                 app.swipeUp()
             }
             send.tap()
-            XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "秒后重新获取")).firstMatch
+            XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "秒后可重新获取")).firstMatch
                 .waitForExistence(timeout: 10))
             app.textFields["bindPhone.code"].tap()
             save(app, "BindPhone-\(tier)-countdown")

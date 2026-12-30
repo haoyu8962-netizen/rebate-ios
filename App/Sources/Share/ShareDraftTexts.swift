@@ -65,6 +65,10 @@ enum ShareDraftTexts {
         "share.image.selected": "已选，第 {n} 张",
         "share.image.failed": "图片加载失败",
         // 分享文案（ShareCopyEditor）
+        "share.copy.confirmed": "已复制",
+        "share.copy.failed": "复制失败，请重试",
+        "share.copy.return": "返回编辑",
+        "share.wechat_open_failed": "未能打开微信，请手动粘贴分享",
         "share.copy.title": "分享文案",
         "share.copy.edit": "编辑文案",
         "share.copy.edited": "已编辑",
@@ -80,6 +84,11 @@ enum ShareDraftTexts {
         // 口令 / 链接卡
         "share.tpwd.caption": "淘口令 · 好友复制后打开淘宝下单",
         "share.link.caption": "下单链接 · 好友打开链接下单",
+        // BR-TEXT-14 表 C，首次和部分保存使用契约中的 share.saved / share.save_images.*。
+        "share.save_images.dedup_all": "所选图片已保存到相册，没有重复保存",
+        "share.save_images.dedup_one": "这张图片已保存到相册，没有重复保存",
+        "share.saving": "保存中",
+        "image_viewer.save_one": "保存这张",
         // 大图预览
         "share.preview.close": "关闭",
         "share.preview.position": "{k} / {n}",

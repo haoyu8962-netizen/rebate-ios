@@ -31,7 +31,7 @@ extension OrdersScreen {
             : texts.text(OrderKeys.groupPrefix + current)
         return Menu {
             // 选中勾与「已选中」读法由系统 Picker 给
-            Picker(selection: Binding(get: { current }, set: { controller.setGroup($0) })) {
+            Picker(selection: Binding(get: { current }, set: { trackFirst(controller.setGroup($0)) })) {
                 ForEach(OrderQuery.groups, id: \.self) { group in
                     Text(verbatim: texts.text(OrderKeys.groupPrefix + group))
                         .accessibilityIdentifier("orders.group.\(group)")
@@ -48,6 +48,42 @@ extension OrdersScreen {
         .disabled(snapshot.blocked)
         .couliProbe("orders.filter.status.hit", role: "hit")
         .accessibilityIdentifier("orders.filter.status")
+    }
+
+    var currentFilters: String {
+        let query = snapshot.query
+        var labels: [String] = []
+        if query.group != OrderQuery.all {
+            labels.append(texts.text(OrderKeys.groupPrefix + query.group))
+        }
+        if let platform = query.platform {
+            labels.append(texts.text("platform." + platform))
+        }
+        if query.month != nil {
+            labels.append(monthLabel)
+        }
+        return texts.format(OrderKeys.currentFilters, ["conditions": CouliFormat.filterConditions(labels)])
+    }
+
+    @ViewBuilder func emptyActions(_ query: OrderQuery) -> some View {
+        if query.keyword != nil {
+            CouliButton(texts.text(OrderKeys.searchClear), kind: .secondary, size: .compact) {
+                guard controller.snapshot.phase == .empty,
+                      controller.snapshot.query.round == query.round else { return }
+                searchFocused = false
+                trackFirst(controller.clearSearch())
+            }
+            .accessibilityIdentifier("orders.empty.clearSearch")
+        }
+        if query.hasFilters {
+            CouliButton(texts.text(OrderKeys.clearFilters), kind: .secondary, size: .compact) {
+                if controller.clearFilters(for: query.round) {
+                    rememberFirst()
+                    searchFocused = false
+                }
+            }
+            .accessibilityIdentifier("orders.empty.clearFilters")
+        }
     }
 
     var monthLabel: String {

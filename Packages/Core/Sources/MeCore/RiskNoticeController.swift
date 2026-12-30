@@ -29,6 +29,7 @@ public struct RiskState {
     }
 
     public var phase: Phase = .loading
+    public var copyDeadline: Int64?
     public var risk: [String: Any]?
     public var latestAppeal: [String: Any]?
     /// 最近一次申诉摘要读取失败（统一错误文案 + trace6 + 本区重试，R1-07）；失败时摘要已清空。
@@ -158,6 +159,7 @@ public final class RiskNoticeController: ObservableObject, IdentityResumable {
         if me.riskState != "normal" {
             loadAppeals(request)
             loadWithdrawals(request)
+            loadCopies(request)
         }
     }
 
@@ -354,5 +356,32 @@ public extension RiskNoticeController {
     func resumeAfterIdentityConfirmed() {
         guard !left else { return }
         deferral.resume()
+    }
+}
+
+extension RiskNoticeController {
+    private var mayReadCopies: Bool {
+        guard alive, identity.member, identity.request != nil, let model = model() else { return false }
+        return RiskLayout.isBanned(model.layoutRaw) && deps.env.availableRoutes().contains(PersonalCopy.route)
+    }
+
+    private func loadCopies(_ request: Int) {
+        let gate = deps.gates.copies
+        guard mayReadCopies, !gate.active else { return }
+        requests.send(deps.api, ApiCall(operationId: PersonalCopy.list), probe: gate.probe(),
+                      expected: identity.request) { [weak self] result in
+            guard let self, seq == request, mayReadCopies else { return }
+            if case let .failure(42901, _, _, _, effect, _) = result {
+                gate.start(effect.disableMillis ?? MeCodes.defaultRetryMillis)
+            }
+            guard case let .success(data, _, _) = result else { return }
+            state.copyDeadline = PersonalCopy.available(data, now: deps.env.displayNowMillis())?.map(\.expiresAt).max()
+        }
+    }
+
+    public func openCopies(deadline: Int64) {
+        guard deadline == state.copyDeadline, mayReadCopies,
+              deadline > deps.env.displayNowMillis() else { return }
+        deps.env.open(PersonalCopy.route, params: [:], from: page)
     }
 }

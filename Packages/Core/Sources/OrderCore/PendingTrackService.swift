@@ -24,6 +24,7 @@ public struct PendingTrackTicket: Equatable, Sendable {
     let epoch: Int
     let owner: OrderOwner
     let life: Int
+    let notificationLife: Int?
     public let card: PendingTrackCardView
 }
 
@@ -76,6 +77,7 @@ public final class PendingTrackService: ObservableObject {
     /// 每张在显示中的卡的有效期编号（key → 期号）：卡从显示中消失即删除，再出现给新的期号（共性第 46 条）。
     var cardLives: [String: Int] = [:]
     var lifeSeq = 0
+    var notificationLife = 0
     /// 显示位置的挂载计数（视图 onAppear / onDisappear）；从没挂过视图（执行层单测、外跳场景还没渲染）按在显示中。
     var displayCount = 0
     var everDisplayed = false
@@ -137,10 +139,10 @@ public final class PendingTrackService: ObservableObject {
             }
     }
 
-    private func currentCards() -> [PendingTrackCardView] {
+    func currentCards(forDisplay: Bool = false) -> [PendingTrackCardView] {
         // 固定身份已不是当前会话：不显示（App 的换代通知随后清空并重建）
         switch env?.check(owner) ?? .stale {
-        case .unknown: return state.cards
+        case .unknown: return forDisplay ? state.cards : []
         case .stale: return []
         case .current: break
         }
@@ -153,13 +155,15 @@ public final class PendingTrackService: ObservableObject {
         return all.filter { $0.platform == platform }
     }
 
-    func publish() {
+    func publish(evenIfUnchanged: Bool = true) {
         var next = state
-        next.cards = currentCards()
+        // 身份短时不可读时只为展示保留上轮卡片，不能用这份旧列表发起新操作。
+        next.cards = currentCards(forDisplay: true)
         // 忙碌从会话级的在途关闭派生（共性第 14 条）：期间另一轮查询重建了同一尝试的卡片仍是忙碌；结果回来时统一清掉
         next.busy = hub.dismissing
         next.blocked = hub.gate.blocked
         updateLives(next.cards)
+        guard evenIfUnchanged || next != state else { return }
         state = next
     }
 
@@ -246,9 +250,9 @@ public final class PendingTrackService: ObservableObject {
     /// 异步等待的复核沿用同一票据（会话世代、App 侧版本都取票据里的，不在执行时重新捕获，共性第 42 条）。
     public func requestNotification(_ ticket: PendingTrackTicket) {
         let card = ticket.card
-        guard ticketValid(ticket),
-              state.cards.contains(where: { $0.key == card.key && $0.notificationRow }) else { return }
-        guard currentCards().contains(where: { $0.key == card.key && $0.notificationRow }) else {
+        guard notificationValid(ticket), state.cards.first?.notificationRow == true else { return }
+        let lead = currentCards().first
+        guard lead?.key == card.key, lead?.notificationRow == true else {
             publish()
             return
         }
@@ -260,12 +264,6 @@ public final class PendingTrackService: ObservableObject {
             await env?.requestPush(isValid: { [weak self] in self?.pushStillValid(ticket) ?? false })
             self?.recompute()
         }
-    }
-
-    /// 等待结束后的复核（沿用点击时的票据，其中的身份与期号都不重新捕获）：申请任务没被取消、票据仍对得上（含显示位置仍在、
-    /// 这张卡仍在同一期、固定身份仍是当前会话）。
-    func pushStillValid(_ ticket: PendingTrackTicket) -> Bool {
-        !Task.isCancelled && ticketValid(ticket)
     }
 
     public func consumeToast() {
@@ -343,13 +341,15 @@ public extension PendingTrackService {
     /// 重绑只接收调用方本次已确认的快照，不在换代通知里另读身份。
     func identityConfirmed(_ confirmed: OrderOwner) {
         guard !left, confirmed.identityKnown else { return }
-        if needsBinding || !owner.identityKnown || (owner.account == nil && confirmed.account != nil) {
+        let rebind = needsBinding || !owner.identityKnown || (owner.account == nil && confirmed.account != nil)
+        if rebind {
             owner = confirmed
             boundEpoch = hub.sessionEpoch
             needsBinding = false
         }
         deferral.resume()
-        publish()
+        // 重挂时路由会核对同一会话。仍要重算权限和卡片；只有重新绑定才需强制发布相同内容。
+        publish(evenIfUnchanged: rebind)
     }
 
     func whenIdle() async {

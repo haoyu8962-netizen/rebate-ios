@@ -6,6 +6,7 @@ import Config
 import CouliNetwork
 import DesignSystem
 import Foundation
+import ProductSearch
 import Router
 import Session
 import SwiftUI
@@ -228,5 +229,138 @@ final class AgentScreenTests: XCTestCase {
             XCTAssertNotNil(A11yTree.node("agent.welcome", in: page.root))
             page.close()
         }
+    }
+}
+
+extension AgentScreenTests {
+    private func productChat(quote: Bool) async -> AgentChatController {
+        let current = #"{"code":0,"msg":"","data":{"session":{"session_id":"s"}},"trace_id":"t"}"#
+        let card = quote ? """
+        {"card_id":"q","type":"rebate_quote","schema_version":1,"fallback_text":"should not render",
+         "data":{"product":{"platform":"jd","product_key":"jd:1","rebate_basis":"no_rebate","link_id":"private"},
+         "tlj_kind":"unknown","material":null}}
+        """ : """
+        {"card_id":"c1","type":"product_list","schema_version":1,"fallback_text":"fallback",
+         "data":{"result_set_id":"set","layout":"list","items":[
+          {"card_id":"c2","product_key":"jd:1","platform":"jd","title":"耳机",
+           "item_ref":null,"image":null,"shop_name":null,"shop_type":null,"est_net_price_fen":null,
+           "benefit_tags":[],"spec_text":null,"is_presale":false,"tlj":null,"ad_label":null,
+           "link_id":"link","quoted_at":"2026-10-06T10:00:00+08:00","stale":false,"age_sec":3,
+           "source":"jd_union","disclaimer_keys":[],"availability":"ok","match_tag":"matched",
+           "rebate_basis":"normal","rebate_min_fen":120,"rebate_max_fen":120,
+           "final_price_fen":1300,"price_fen":1300,"coupon_fen":0,"cta":{"text_key":"btn.buy"}}]}}
+        """
+        let history = """
+        {"code":0,"msg":"","trace_id":"t","data":{"expired":false,"items":[
+          {"message_id":"u","role":"user","text":"「耳机」"},
+          {"message_id":"a","role":"assistant","text":"","cards":[\(card)]}]}}
+        """
+        return await openedChat { $0.hasSuffix("/current") ? current : history }
+    }
+
+    private func keepNotice(_ page: A11yCanvas, _ name: String) {
+        let image = UIGraphicsImageRenderer(bounds: page.window.bounds).image { _ in
+            page.window.drawHierarchy(in: page.window.bounds, afterScreenUpdates: true)
+        }
+        let shot = XCTAttachment(image: image)
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    func testInitialUnpromotedPasteOffersOnlySearchAndDoesNotNavigateBeforeTap() async throws {
+        let chat = await productChat(quote: true)
+        var actions = actions()
+        var opened: [AgentProductNotice] = []
+        actions.similar = { opened.append($0) }
+        let page = await mount(chat, actions)
+        let labels = A11yTree.elements(page.root).map(\.label)
+        XCTAssertTrue(labels.contains(text("no_rebate.notice")), labels.description)
+        XCTAssertFalse(labels.contains("should not render"))
+        XCTAssertTrue(opened.isEmpty)
+        XCTAssertNil(A11yTree.node("agent.unavailable.more", in: page.root))
+        XCTAssertNil(A11yTree.node("agent.product", in: page.root))
+        let button = try XCTUnwrap(A11yTree.element(labelled: text("clipboard.search_by_name"), in: page.root))
+        XCTAssertTrue(button.isButton)
+        XCTAssertGreaterThanOrEqual(button.frame.height, CouliHitTarget.minimum - 0.5)
+        keepNotice(page, "agent-unpromoted")
+        XCTAssertTrue(A11yTree.activate(button))
+        await page.pump()
+        XCTAssertEqual(opened.count, 1)
+        XCTAssertEqual(opened.first?.platform, "jd")
+        XCTAssertNil(opened.first?.title)
+        XCTAssertEqual(AppStubProtocol.requests.count, 2)
+    }
+
+    func testPurchaseStopAppendsAccessibleActionsAtNarrowLargeTextAndLeavesHistoryInPlace() async throws {
+        let chat = await productChat(quote: false)
+        let product = try XCTUnwrap(chat.messages.last?.cards.first?.products.first)
+        let page = await mount(chat, actions(), size: .accessibility3, width: 320)
+        let status = try XCTUnwrap(ProductStop(item: product.fields, reason: .jdUnsupported, duringPurchase: true))
+        chat.appendPurchaseNotice(status, instance: product.instance)
+        await page.pump(0.8)
+        keepNotice(page, "agent-stopped-narrow")
+        let nodes = A11yTree.elements(page.root)
+        let more = try XCTUnwrap(nodes.first { $0.isButton && $0.label == text("agent.refresh_batch") })
+        let similar = try XCTUnwrap(nodes.first { $0.isButton && $0.label == text("btn.search_similar") })
+        XCTAssertFalse(more.frame.intersects(similar.frame))
+        for action in [more, similar] {
+            XCTAssertGreaterThanOrEqual(action.frame.height, CouliHitTarget.minimum - 0.5)
+            XCTAssertGreaterThanOrEqual(action.frame.minX, -0.5)
+            XCTAssertLessThanOrEqual(action.frame.maxX, page.window.frame.maxX + 0.5)
+        }
+        XCTAssertEqual(chat.messages.last?.cards.first?.products.first?.payload, product.payload)
+        XCTAssertEqual(AppStubProtocol.requests.count, 2)
+    }
+}
+
+extension AgentScreenTests {
+    func testAgentFont200() async throws {
+        for (width, dark) in [(CGFloat(320), false), (390, false), (390, true)] {
+            let chat = await openedChat { _ in nil }
+            let view = AgentScreen(chat: chat, actions: actions()).environment(\.colorScheme, dark ? .dark : .light)
+            let page = A11yCanvas(AnyView(view), width: width, height: 1570, size: A11yCanvas.font200)
+            defer { page.close() }
+            page.window.overrideUserInterfaceStyle = dark ? .dark : .light
+            await page.pump(0.8)
+            for id in ["agent.input", "agent.send", "agent.new", "agent.info"] {
+                let node = try XCTUnwrap(A11yTree.node(id, in: page.root), id)
+                XCTAssertTrue(page.window.bounds.insetBy(dx: -1, dy: -1).contains(node.frame), node.description)
+            }
+            page.compareFont200("Agent-font200-w\(Int(width))-\(dark ? "dark" : "light")")
+        }
+    }
+}
+
+extension AgentScreenTests {
+    /// #24 test-change：使用和实际装配一致的系统粘贴控件，不能把「查余额」半截留在普通字号屏幕外。
+    func testAllShortcutsAndSystemPasteFitAtStandardText() async throws {
+        let chat = await openedChat { _ in nil }
+        var taps: [String] = []
+        var shortcuts = actions { taps.append($0) }
+        shortcuts.paste = AnyView(AgentPasteControl(enabled: true) { nil })
+        for width: CGFloat in [375, 390, 402, 440, 768] {
+            let page = await mount(chat, shortcuts, width: width)
+            let entries = A11yTree.elements(page.root)
+            let identifiers = ["agent.chip.orders", "agent.chip.help", "agent.chip.wallet"]
+            let buttons = try identifiers.map { id in
+                try XCTUnwrap(entries.first { $0.id == id }, "\(width) \(id) " + A11yTree.dump(entries))
+            }
+            var edge: CGFloat = 0
+            for button in buttons {
+                XCTAssertTrue(button.isButton)
+                XCTAssertGreaterThanOrEqual(button.frame.minX, edge)
+                XCTAssertGreaterThanOrEqual(button.frame.width, CouliHitTarget.minimum - 0.5)
+                XCTAssertGreaterThanOrEqual(button.frame.height, CouliHitTarget.minimum - 0.5)
+                XCTAssertLessThanOrEqual(button.frame.maxX, width, "\(width) \(button.id) \(button.frame)")
+                edge = button.frame.maxX
+            }
+            XCTAssertTrue(A11yTree.activate(buttons[2]))
+            await page.pump(0.1)
+            page.close()
+            canvas = nil
+        }
+        XCTAssertEqual(taps, Array(repeating: "wallet", count: 5))
+        XCTAssertTrue(chat.messages.isEmpty)
     }
 }

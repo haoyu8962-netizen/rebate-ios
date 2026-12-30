@@ -274,10 +274,14 @@ final class App13a1DeletionPipelineTests: XCTestCase {
         let key = try XCTUnwrap(fixture.flow.state.pending?.key)
         let before = App13a1Stub.requests.count
 
+        // #24 test-change：换号前保存实际的旧弹窗实例，确认和放弃仍须各自在会话改变后被拒绝。
+        fixture.flow.askAbandon(key: key, owner: fixture.owner)
+        let old = try XCTUnwrap(fixture.flow.state.abandonPrompt)
+        fixture.flow.cancelAbandon(old)
         fixture.env.current = false
         fixture.flow.confirm(key: key, owner: fixture.owner)
         fixture.flow.askAbandon(key: key, owner: fixture.owner)
-        fixture.flow.abandon(key: key, owner: fixture.owner)
+        fixture.flow.abandon(old, owner: fixture.owner)
         await fixture.idle()
         XCTAssertEqual(App13a1Stub.requests.count, before, "旧确认 / 放弃回调零请求")
         XCTAssertEqual(records.first?.stateRaw, PendingKeyStore.unknown, "未决记录按账号保留")

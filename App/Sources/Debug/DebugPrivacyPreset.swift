@@ -12,12 +12,15 @@ enum DebugPrivacyPreset {
         for key in AppNamespace.privacyDecisionKeys {
             defaults.removeObject(forKey: key)
         }
-        let store = UserDefaultsPrivacyStore(defaults: defaults)
+        let store = BundledLegal.store(defaults: defaults)
         // 撤回同意的持久标记（文件）也是本机隐私决定的一部分，一并丢掉。
         store.discardWithdrawalMarker()
         switch preset {
         case "consented":
-            store.commitConsent(version: BundledLegal.privacyPolicyVersion, atMillis: 0)
+            store.commitConsent(
+                version: BundledLegal.privacyPolicyVersion, agreement: String(BundledLegal.loginVersions.agreement),
+                atMillis: 0, pending: false
+            )
         case "basic":
             store.commitBasicMode()
         default:

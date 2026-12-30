@@ -15,12 +15,12 @@ struct ClipboardCardList: View {
 
     /// 只有 1 张商品卡（HomeClipboardCard-v3）：不画标题。
     private var single: Bool {
-        rows.count == 1 && rows[0].card != nil
+        rows.count == 1 && (rows[0].card != nil || clipboard.productIssue(rows[0]) != nil)
     }
 
     /// 卡下的价格口径句（显示了价格的卡才算；④ 查不到价格不配「券后价按单件计算…」）。
     private var footer: String? {
-        let priced = rows.compactMap(\.card).filter { !ProductCardMapper.priceUnavailable($0) }
+        let priced = rows.compactMap(clipboard.availableCard).filter { !ProductCardMapper.priceUnavailable($0) }
         guard let key = ProductDisclaimers.footerKeys(priced).first(where: {
             $0.hasPrefix(ProductDisclaimers.priceBasis)
         }) else { return nil }
@@ -34,27 +34,33 @@ struct ClipboardCardList: View {
             closeLabel: ClipboardDraftTexts.text("clipboard.card_list.close"),
             showsTitle: !single,
             closeID: "clipboard.cards.close",
+            alwaysScrollBody: true,
+            systemPresentation: true,
             onClose: { clipboard.dismissResult(id) },
             content: {
                 ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                    if let card = row.card {
+                    if let issue = clipboard.productIssue(row) {
+                        ClipboardProductIssueView(
+                            issue: issue,
+                            multiple: !single,
+                            index: index,
+                            enabled: !clipboard.blocked
+                        ) {
+                            clipboard.searchSimilar(id, row: index)
+                        }
+                    } else if let card = clipboard.availableCard(row) {
                         let mapping = clipboard.cardMapping(card)
                         ProductCard(
                             mapping.data,
                             onBuy: { clipboard.openCard(id, card: card) },
+                            onOpen: { clipboard.openCard(id, card: card) },
+                            opensContent: true,
                             framed: !single,
                             image: {
-                                ProductRemoteImage(url: ProductImageSource.url(card["image"]))
+                                ProductImage(url: ProductImageSource.url(card["image"]))
                             }
                         )
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            if !clipboard.blocked {
-                                clipboard.openCard(id, card: card)
-                            }
-                        }
                         .disabled(clipboard.blocked)
-                        .opacity(clipboard.blocked ? 0.5 : 1)
                         .accessibilityElement(children: .contain)
                         .accessibilityIdentifier("clipboard.card.\(index)")
                     } else {
@@ -77,8 +83,8 @@ struct ClipboardCardList: View {
 
     private func errorRow(_ row: ParseRow, index: Int) -> some View {
         VStack(alignment: .leading, spacing: CouliSpacing.s1) {
-            if let raw = row.hitRaw {
-                Text(verbatim: raw)
+            if let source = row.sourceCaption {
+                Text(verbatim: source)
                     .couliFont(.footnote)
                     .foregroundColor(CouliColor.textSecondary)
                     .lineLimit(1)
@@ -89,14 +95,14 @@ struct ClipboardCardList: View {
                 .foregroundColor(CouliColor.textSecondary)
             if row.errorCode == ParseResultAction.unrecognized {
                 Button {
-                    clipboard.searchByName(id, prefill: ClipboardText.searchPrefill(row.hitRaw))
+                    clipboard.searchByName(id, prefill: row.searchHint)
                 } label: {
                     Text(verbatim: ClipboardDraftTexts.text("clipboard.search_by_name"))
                         .couliFont(.footnote, weight: .couliSemibold)
-                        .foregroundColor(CouliColor.textLink)
+                        .foregroundColor(clipboard.blocked ? CouliColor.textSecondary : CouliColor.textLink)
                         .frame(minHeight: CouliHitTarget.minimum, alignment: .leading)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CouliPlainButtonStyle())
                 .disabled(clipboard.blocked)
             }
         }
@@ -121,6 +127,9 @@ extension AppClipboard {
         mapping.data = ProductCardMapper.applyPurchaseStatus(
             mapping.data, statusRaw: purchaseSource?.purchaseStatus(platform: platform), texts: texts
         )
+        if blocked {
+            mapping.data.buyState = .disabled
+        }
         return mapping
     }
 }
@@ -135,14 +144,14 @@ extension View {
 private struct ClipboardCardSheet: ViewModifier {
     @ObservedObject var clipboard: AppClipboard
 
-    private struct Listing {
+    private struct Listing: Identifiable {
         let id: Int64
         let rows: [ParseRow]
         let traceId: String?
     }
 
     private var list: Listing? {
-        guard let result = clipboard.result, result.origin == clipboard.currentOrigin(),
+        guard let result = clipboard.result, clipboard.current(result.id) != nil,
               case let .cardList(rows, traceId) = result.kind
         else { return nil }
         return Listing(id: result.id, rows: rows, traceId: traceId)
@@ -151,19 +160,22 @@ private struct ClipboardCardSheet: ViewModifier {
     func body(content: Content) -> some View {
         let list = list
         let draft = clipboard.lookup.flatMap { !$0.selectingShare && $0.origin == clipboard.currentOrigin() ? $0 : nil }
-        content.couliSheet(
-            isPresented: list != nil,
-            dismissOnScrim: { list.map { clipboard.dismissResult($0.id) } },
-            sheet: {
-                if let list {
-                    ClipboardCardList(clipboard: clipboard, id: list.id, rows: list.rows, traceId: list.traceId)
-                }
-            }
-        )
-        .couliSheet(isPresented: draft != nil, dismissOnScrim: { draft.map(clipboard.closeLookup) }, sheet: {
-            if let draft {
-                RebateLookupView(clipboard: clipboard, draft: draft)
+        // 用户下滑时只关闭开始展示的那次识别，不能清除随后到达的新结果。
+        let cards = Binding(get: { list }, set: { next in
+            if next == nil, let list {
+                clipboard.dismissResult(list.id)
             }
         })
+        content.sheet(item: cards) { active in
+            ClipboardCardList(clipboard: clipboard, id: active.id, rows: active.rows, traceId: active.traceId)
+        }
+        .sheet(item: Binding(get: { draft }, set: { next in
+            // 系统下滑是放弃草稿。因跳转详情而收起时，保留原查询供返回后继续查看。
+            guard next == nil, let draft, !draft.returningFromDetail,
+                  draft.origin == clipboard.currentOrigin() else { return }
+            clipboard.closeLookup(draft)
+        })) { active in
+            RebateLookupView(clipboard: clipboard, draft: active)
+        }
     }
 }

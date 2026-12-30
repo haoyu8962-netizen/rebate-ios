@@ -11,6 +11,16 @@ public enum ProductDisclaimers {
     public static let priceBasisGeneral = "price_basis.general"
     public static let rebateEstimate = "rebate_estimate"
 
+    /// 详情页点击预估返利查看。无返利、价格不可用时不显示入账说明。
+    public static func details(_ mapping: ProductCardMapping, priceUnavailable: Bool, settle: String)
+        -> [DisclaimerFooter.Line] {
+        var lines = mapping.disclaimerLines.map { DisclaimerFooter.Line($0, icon: .info) }
+        if !settle.isEmpty, ProductCardMapper.showsSettleNote(mapping.data, priceUnavailable: priceUnavailable) {
+            lines.append(DisclaimerFooter.Line(settle, icon: .clock))
+        }
+        return lines
+    }
+
     public static func footerKeys(_ items: [[String: Any]]) -> [String] {
         var keys: [String] = []
         for item in items {

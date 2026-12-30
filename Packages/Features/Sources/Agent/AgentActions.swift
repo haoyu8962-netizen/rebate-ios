@@ -23,6 +23,7 @@ public struct AgentActions {
     public var quota: (String) -> Void
     public var open: (ChatProduct) -> Void
     public var buy: (ChatProduct) -> Void
+    public var similar: (AgentProductNotice) -> Void
     public var prepare: (ChatProduct, ProductCardData) -> ProductCardData
     public var consent: [String: String]
     public var paste: AnyView?
@@ -39,13 +40,15 @@ public struct AgentActions {
         prepare: @escaping (ChatProduct, ProductCardData) -> ProductCardData,
         consent: [String: String], paste: AnyView? = nil, pasteResult: AnyView? = nil,
         shortcuts: [AgentShortcut] = [], heroArt: AnyView? = nil,
-        card: @escaping (AgentInfoCard) -> AgentCardContent? = { _ in nil }
+        card: @escaping (AgentInfoCard) -> AgentCardContent? = { _ in nil },
+        similar: @escaping (AgentProductNotice) -> Void = { _ in }
     ) {
         self.text = text
         self.search = search
         self.quota = quota
         self.open = open
         self.buy = buy
+        self.similar = similar
         self.prepare = prepare
         self.consent = consent
         self.paste = paste

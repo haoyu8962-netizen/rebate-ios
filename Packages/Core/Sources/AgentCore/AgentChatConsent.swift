@@ -57,7 +57,7 @@ public extension AgentChatController {
         await start(outgoing, afterConsent: true)
     }
 
-    /// 没有点【暂不使用】就离开弹窗（旁白的返回手势、同意正文没配好时的【关闭】）：同样停在说明页，但用户没有表态，不登记。
+    /// 没有点【暂不使用】就离开弹窗（下滑、旁白返回、同意正文没配好时的【关闭】）：同样停在说明页，但用户没有表态，不登记。
     func dismissConsent() {
         guard needsConsent, !busy, !invalid else { return }
         needsConsent = false
@@ -83,7 +83,8 @@ public extension AgentChatController {
     /// 用户在隐私中心撤回了同意（BR-AI-13）：立刻停止生成、清空页面上的对话，只留说明与【重新同意】。
     /// 重新同意后按服务端历史恢复未过期的对话。
     func consentWithdrawn() {
-        guard !invalid, !unavailable else { return }
+        // 历史接口先返回 30501 时仍要清除旧对话。reset 保留不可用状态，不会打开权限弹窗。
+        guard !invalid else { return }
         reset()
         opened = false
         awaitingPermission = true

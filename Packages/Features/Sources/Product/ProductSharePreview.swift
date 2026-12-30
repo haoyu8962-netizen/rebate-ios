@@ -10,7 +10,7 @@ import UIKit
 /// 图片取自本页图片缓存（与网格、系统分享同一份字节）；只看大图不发任何请求、不新建分享、不交接。关闭回到原页面原滚动位置，
 /// 选择、序号、已编辑文案都在执行器里，不随预览变化。
 struct ProductSharePreview: View {
-    let config: ProductSharePageConfig
+    @ObservedObject var config: ProductSharePageConfig
     @ObservedObject var controller: ShareController
     /// 序号圈的可选状态跟着这一格的加载结果变。
     @ObservedObject var store: ShareImageStore
@@ -44,6 +44,13 @@ struct ProductSharePreview: View {
         .overlay(alignment: .top) {
             topBar(current: current, total: materials.count)
         }
+        .safeAreaInset(edge: .bottom) {
+            ProductShareSave(config: config, preview: current)
+                .frame(maxWidth: ProductLayout.maxContentWidth)
+                .padding(.horizontal, CouliSpacing.s4)
+                .padding(.bottom, CouliSpacing.s2)
+        }
+        .couliToast($config.toast)
         .accessibilityElement(children: .contain)
         // 读屏双指 Z 字（escape）同样关闭。
         .accessibilityAction(.escape) {
@@ -74,7 +81,9 @@ struct ProductSharePreview: View {
                 Button {
                     controller.toggleImage(current)
                 } label: {
-                    ShareOrderBadge(number: number, enabled: store.isLoaded(current) || number != nil)
+                    // 大图预览的顶栏固定是黑底。序号沿用深色方案，不再叠加缩略图上的分隔环。
+                    ShareOrderBadge(number: number, enabled: store.isLoaded(current) || number != nil, onImage: false)
+                        .environment(\.colorScheme, .dark)
                         .couliHitTarget()
                 }
                 .disabled(!store.isLoaded(current) && number == nil)
@@ -94,7 +103,7 @@ struct ProductSharePreview: View {
 /// 预览里的一页：加载成功完整显示（fit），可双指缩放、双击放大 / 还原，放大后单指拖动查看；未放大时下滑关闭（界面规则 ios.md §1
 /// 「大图预览」）。加载中转圈；失败显示说明与【重试】（只重取这一张）。翻到别的页时缩放复位。
 /// 放大后的拖动限制在图片边缘以内（图不会被拖出屏幕），且优先于左右翻页；要翻页先双击或捏回原大小。
-private struct SharePreviewPage: View {
+struct SharePreviewPage: View {
     /// 缩放范围与双击放大的倍数（行为常量，不是视觉令牌）。
     private static let minScale: CGFloat = 1
     private static let maxScale: CGFloat = 4

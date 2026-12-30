@@ -150,7 +150,7 @@ extension ApiClient {
     }
 
     /// 不含凭据与设备标识的公共头（每次发送新的 X-Trace-Id）。
-    private func anonymousHeaders() -> [String: String] {
+    func anonymousHeaders() -> [String: String] {
         [
             HeaderNames.appId: identity.appId,
             HeaderNames.platform: identity.platform,

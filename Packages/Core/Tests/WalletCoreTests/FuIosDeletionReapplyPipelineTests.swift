@@ -161,7 +161,7 @@ final class FuIosDeletionReapplyPipelineTests: XCTestCase {
     ) async throws {
         flow.askAbandon(key: key, owner: fixture.owner)
         XCTAssertEqual(flow.state.abandonConfirmKey, key, "前提：弹出放弃二次确认", file: file, line: line)
-        flow.abandon(key: key, owner: fixture.owner)
+        flow.abandon(try XCTUnwrap(flow.state.abandonPrompt), owner: fixture.owner)
         await panelWait("放弃没有结算", file: file, line: line) { flow.state.pending == nil }
         await idle(flow)
         let sent = try XCTUnwrap(

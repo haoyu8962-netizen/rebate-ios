@@ -51,18 +51,18 @@ jobs:
               f.writelines(out)
           PY
 
-      # sync.sh 同时读取契约和客户端事件、权限、签名测试向量等规格。
+      # 共享版本检查用锁定工具读取 origin/main 的历史、配色与分发清单，快照仍按明确锁定的提交生成。
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
       - name: Checkout rebate-platform at locked commit
         uses: actions/checkout@v4
         with:
           repository: haoyu8962-netizen/rebate-platform
           ref: ${{ steps.lock.outputs.rebate_platform }}
           path: rebate-platform
-          fetch-depth: 1
-          sparse-checkout: |
-            /contracts/
-            /specs/
-          sparse-checkout-cone-mode: false
+          fetch-depth: 0
           persist-credentials: false
 
       # check-design-tokens.py 需要核对 f088f04 是锁定提交的祖先。
@@ -73,9 +73,6 @@ jobs:
           ref: ${{ steps.lock.outputs.design_tokens }}
           path: couli
           fetch-depth: 0
-          sparse-checkout: |
-            /design/tokens/design-tokens.json
-          sparse-checkout-cone-mode: false
           persist-credentials: false
 
       # 与本地验收版本一致。镜像预装的 SwiftFormat 0.64.8 会改判已有源码。
@@ -131,6 +128,7 @@ jobs:
         id: verify
         working-directory: ios
         run: |
+          python3 -I -B tools/contracts/test_client_vectors.py
           python3 -I -B tools/ci/test-hosted-verify.py
           python3 -I -B tools/ci/hosted-verify.py build
         env:

@@ -11,6 +11,7 @@ import Update
 /// 启动：系统启动屏（Info.plist UILaunchScreen，页面底色）→ 环境闸门 → 隐私闸门 → 强更检查（APP-02c）→ Tab 外壳（APP-02b）。
 @main
 struct CouliApp: App {
+    @UIApplicationDelegateAdaptor(AppNotificationDelegate.self) private var notifications
     @StateObject private var environment: EnvironmentStore
     @StateObject private var router: Router
     @StateObject private var privacy: PrivacyController
@@ -36,14 +37,14 @@ struct CouliApp: App {
         // 在 attach 之前它不发任何请求。
         let network = Self.makeNetwork()
         // 配置存储（APP-03b）：LKG 清理项要在启动对账（创建 EnvironmentStore）之前登记进切换环境的注册表。
-        let config = AppConfig(client: network.client)
+        let config = network.makeStartupConfig()
         // 埋点队列的清理器先登记（直接删队列文件），再重试上次没清干净的撤回清理（清干净之前任何模块不得读取会话凭据），
         // 最后创建 EnvironmentStore 做启动对账：覆盖安装换了环境时旧队列也被清掉（APP-03b 共性 23）。
-        let launch = Self.reconcileLaunch()
-        let environment = launch.environment
+        let (trackerCleaner, environment) = Self.reconcileLaunch()
         // 同意后的第一步：设备注册（APP-03b，DeviceRegistry；失败按闸门的退避重试）；推送步骤只启动 PushTokenSource（APP-12 G17）。
-        let (privacy, pushSource) = Self.makePrivacy(network)
-        let update = Self.makeUpdate()
+        let agreements = AgreementLibrary.production(client: network.client, settled: environment.gate == .settled)
+        let (privacy, pushSource) = Self.makePrivacy(network, agreements: agreements)
+        let update = Self.makeUpdate(network: network, config: config)
         let routing = AppRouting(environment: environment, privacy: privacy, update: update)
         // 短信登录（APP-05a）：守卫的会话状态源、会话 Effect 与刷新通知的接收方、登录页配置、登出。在 attach 之前接上：
         // attach 之后 ApiClient 可能立即发起受限会话刷新，它的通知要有人接。
@@ -54,19 +55,20 @@ struct CouliApp: App {
         }
         // 埋点（APP-03b）：沿用启动对账前登记的清理器；隐私离开「已同意」立即清空。
         let tracker = AppTracker(
-            privacy: privacy, update: update, network: network, cleaner: launch.trackerCleaner
+            privacy: privacy, update: update, network: network, cleaner: trackerCleaner
         ) { [weak environment] in
             environment.map { $0.gate == .settled && !$0.switching } ?? false
         }
+        agreements?.observe(config.store)
         config.startIfSettled(environment.gate)
         // 冷启动流程里显式启动埋点（环境、隐私都就绪后；APP-03b 共性 15）。
-        tracker.startIfReady()
+        tracker.start(observing: routing.router)
         _environment = StateObject(wrappedValue: environment)
         _router = StateObject(wrappedValue: routing.router)
         _privacy = StateObject(wrappedValue: privacy)
         _update = StateObject(wrappedValue: update)
         _config = StateObject(wrappedValue: config)
-        let permissions = AppPermissions()
+        let permissions = AppPermissions.make()
         // 两类 WebView 容器与 JSBridge（APP-04）：创建即把「作废在途桥调用」登记进撤回同意、切换环境两个注册表的第一位。
         let web = AppWeb(
             config: config, network: network, routing: routing, privacy: privacy, update: update,
@@ -75,8 +77,10 @@ struct CouliApp: App {
         let (clipboard, search) = Self.makeShopping(web: web, login: login)
         let orders = Self.makeOrders(web: web, login: login, clipboard: clipboard, search: search)
         _orders = StateObject(wrappedValue: orders)
-        let account = Self.makeAccount(web, login, update, MeShopModules(clipboard, search, orders), pushSource)
-        (_wallet, _me) = (StateObject(wrappedValue: account.wallet), StateObject(wrappedValue: account.me))
+        let shop = MeShopModules(clipboard, search, orders)
+        let account = Self.makeAccount(web, login, update, shop, pushSource)
+        _wallet = StateObject(wrappedValue: account.wallet)
+        _me = StateObject(wrappedValue: account.me)
         let home = Self.makeHome(web, login, environment, clipboard)
         home.connect(me: account.me)
         _home = StateObject(wrappedValue: home)
@@ -88,6 +92,7 @@ struct CouliApp: App {
         self.tracker = tracker
         self.routing = routing
         self.network = network
+        notifications.me = account.me
     }
 
     private static func reconcileLaunch() -> (trackerCleaner: TrackerQueueCleaner, environment: EnvironmentStore) {
@@ -105,6 +110,7 @@ struct CouliApp: App {
     /// 须在启动对账之前登记的清理项：撤回同意要清的凭证（切换环境时同样要清，两边共用占位清理器）；剪贴板 hash 记录的撤回清理
     /// （APP-07：在启动对账重试上次没清干净的撤回之前登记，只进撤回同意的注册表）。
     private static func registerEarlyCleaners() {
+        CopyFileTransfer.removeLeftovers()
         PrivacyWithdrawalCleanup.registerForEnvironmentSwitch(.shared)
         // F-X-25：可信容器 Web 数据的待清理标记（启动阶段的撤回补清、换装环境清理也要登记；AppWeb 建好后换成协调器版本）
         TrustedWebAuthCleaner.registerEarly()
@@ -112,29 +118,11 @@ struct CouliApp: App {
         // APP-08：订单断网缓存（撤回同意与切换环境都删；待清理状态在缓存目录之外，启动对账重试撤回清理时一并完成）
         OrderCacheCleaner.register()
         HomeDataCleaner.register()
+        SearchHistoryStorage.shared.register()
         // APP-09：钱包摘要缓存与提现金额草稿（同上）
         WalletCacheCleaner.register()
         // APP-12：设备级本机偏好 couli_me_prefs（引导条关闭时刻、个性化开关；只进撤回同意的注册表，切换环境不清，G29）
         MeLocalCleaner.register(withdrawal: PrivacyWithdrawalCleanup.registry)
-    }
-
-    /// 隐私闸门（APP-02b）与推送令牌来源（APP-12 G17：Release 恒为无令牌；Debug 带 `-CouliFakePushToken` 时给测试令牌）。
-    private static func makePrivacy(_ network: AppNetwork) -> (PrivacyController, PushTokenSource) {
-        let pushSource = makePushSource()
-        let privacy = PrivacyController(
-            deviceRegistration: { done in network.registerDevice(done: done) }, pushStart: { pushSource.start() }
-        )
-        return (privacy, pushSource)
-    }
-
-    /// 推送令牌来源（APP-12 G17）：Release 恒为无令牌（不初始化任何推送 SDK、不上报）；Debug / Staging 带启动参数时用假来源。
-    private static func makePushSource() -> PushTokenSource {
-        #if DEBUG
-        if let fake = DebugPushTokenSource.fromLaunchArguments() {
-            return fake
-        }
-        #endif
-        return NoPushTokenSource()
     }
 
     /// 「我的」、设置、隐私中心、关于、封禁说明与申诉、推送上报、统一客服出口（APP-12）：金额隐藏与订单、钱包页共用同一份本机偏好；复制只走剪贴板
@@ -144,7 +132,7 @@ struct CouliApp: App {
         _ web: AppWeb, _ login: AppLogin, _ update: AppUpdate, _ shop: MeShopModules, _ pushSource: PushTokenSource
     ) -> (wallet: AppWallet, me: AppMe) {
         let wallet = makeWallet(web, login, shop.clipboard, shop.orders)
-        var system: MeSystemPorts = IOSMeSystem(permissions: web.permissions)
+        var system: MeSystemPorts = AppImageServices.system(permissions: web.permissions)
         let api = web.network.client
         var backends: (nickname: NicknameBackend?, notify: NotifyBackend?) = (
             ContractNicknameBackend(api: api), ContractNotifyBackend(api: api)
@@ -159,6 +147,7 @@ struct CouliApp: App {
             notify: backends.notify
         )
         me.clipboard = shop.clipboard
+        shop.clipboard.inviteAccount = me
         shop.search.share.me = me
         let open: @MainActor (String) -> Void = { [weak me] route in me?.cs.open(from: route) }
         wallet.customerService = open
@@ -173,6 +162,7 @@ struct CouliApp: App {
         // APP-13a-2：换号子页的钱包二次验证依赖与绑手机端口
         me.connect(wallet: wallet)
         web.meReadGate = me.gates.read
+        web.customerService = me.cs
         shop.orders.customerService = open
         shop.search.trade?.customerService = open
         if let tips = shop.search.trade?.tips {
@@ -197,6 +187,7 @@ struct CouliApp: App {
             network: network, config: config, privacy: privacy, routing: routing, login: login,
             writer: clipboard.writer
         ) { event, attribution in tracker.track(event, attribution: attribution) }
+        web.trade = trade
         // 购买弹层是剪贴板的敏感浮层（G12、H06）
         trade.onSensitiveOverlay = { [weak clipboard] in clipboard?.sensitiveOverlayShown() }
         clipboard.overlaySource = { [weak trade] in trade?.sensitiveOverlay }
@@ -208,7 +199,15 @@ struct CouliApp: App {
         // 商品详情视觉 UI 测试的只读记录（APP-06v-b 评审 r1：open 的 no_rebate、礼貌播报）
         DebugPurchaseLog.install()
         #endif
+        SearchHistoryStorage.shared.attach(
+            history: search.history,
+            login: login,
+            routing: routing,
+            client: network.client
+        )
+        search.favorites.attach(login: login, routing: routing, client: network.client)
         search.clipboard = clipboard
+        search.share.web = web
         return (clipboard, search)
     }
 
@@ -245,22 +244,25 @@ struct CouliApp: App {
         if let configuration = DebugFakeLoginServer.configurationIfEnabled() {
             // APP-11v：首页视觉场景在本机假会话清空之后读请求（会员身份写入假会话）
             DebugHomeVisual.bootstrap()
+            AppImageServices.useLocalImages()
             return AppNetwork(configuration: configuration)
         }
         #endif
         return AppNetwork()
     }
 
-    private static func makeUpdate() -> AppUpdate {
+    private static func makeUpdate(network: AppNetwork, config: AppConfig) -> AppUpdate {
         #if DEBUG
         DebugUpdateScenario.applyResetArgument()
-        #endif
         return AppUpdate.makeForBuild()
+        #else
+        return AppUpdate.makeDistribution(network: network, config: config)
+        #endif
     }
 
     var body: some Scene {
         WindowGroup {
-            RootView(routing: routing)
+            RootView(routing: routing, tracker: tracker)
                 .environmentObject(environment)
                 .environmentObject(router)
                 .environmentObject(privacy)
@@ -275,7 +277,13 @@ struct CouliApp: App {
                 .environmentObject(wallet)
                 .environmentObject(me)
                 .environmentObject(home)
+                .environment(\.placementHome, home)
                 .onOpenURL { url in
+                    #if DEBUG && STAGING && COULI_BAICHUAN
+                    if AppTradeStartup.shared.stage?.adapter.handle(url) == true {
+                        return
+                    }
+                    #endif
                     routing.handle(url: url)
                 }
                 .onChange(of: environment.gate) { gate in
@@ -307,8 +315,43 @@ struct MeShopModules {
     }
 }
 
-/// 首页装配（APP-11 / APP-11v）：经生产工厂按当前构建装配；Debug 下首页视觉 UI 测试场景只换端口、时钟、图片与包内默认。
+/// 隐私与首页装配（APP-11 / APP-11v）：经生产工厂按当前构建装配；Debug 下首页视觉 UI 测试场景只换端口、时钟、图片与包内默认。
 private extension CouliApp {
+    /// 隐私闸门（APP-02b）与推送令牌来源（APP-12 G17：Release 恒为无令牌；Debug 带 `-CouliFakePushToken` 时给测试令牌）。
+    static func makePrivacy(
+        _ network: AppNetwork, agreements: AgreementLibrary?
+    ) -> (PrivacyController, PushTokenSource) {
+        let pushSource = makePushSource()
+        #if DEBUG
+        if let fixture = DebugPrivacyRenewal.controller(network) {
+            return (fixture, pushSource)
+        }
+        #endif
+        let privacy = PrivacyController(
+            agreements: agreements,
+            deviceRegistration: { done in network.registerDevice(done: done) },
+            deviceRetryHeld: { network.registry.rateLimited }, pushStart: { pushSource.start() }
+        )
+        #if DEBUG && STAGING && COULI_BAICHUAN
+        privacy.observeState { state in
+            if state.decision != .consented {
+                AppTradeStartup.shared.stage?.withdraw()
+            }
+        }
+        #endif
+        return (privacy, pushSource)
+    }
+
+    /// 推送令牌来源（APP-12 G17）：Release 恒为无令牌（不初始化任何推送 SDK、不上报）；Debug / Staging 带启动参数时用假来源。
+    static func makePushSource() -> PushTokenSource {
+        #if DEBUG
+        if let fake = DebugPushTokenSource.fromLaunchArguments() {
+            return fake
+        }
+        #endif
+        return NoPushTokenSource()
+    }
+
     static func makeHome(_ web: AppWeb, _ login: AppLogin, _ environment: EnvironmentStore,
                          _ clipboard: AppClipboard) -> AppHome {
         var timers: HomeTimers = HomeSystemTimers()
@@ -336,6 +379,9 @@ private extension CouliApp {
                                     nil
                                     #endif
                                 }, timers: timers, clock: clock, images: images, bundled: bundled)
+        if let products = web.trade?.products {
+            home.connect(products: products)
+        }
         home.clipboard = clipboard
         home.track = { [tracker = web.tracker] event in _ = tracker.track(event) }
         #if DEBUG

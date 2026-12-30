@@ -35,7 +35,7 @@ final class TradeShotTests: XCTestCase, TradeUITest {
             ShotCase(key: "tb:t-price", board: "ProductPriceChanged", cancelled: "ProductPriceChangedCancelled"),
             ShotCase(key: "tb:t-pricegone", board: "ProductPriceChangedRebateGone",
                      cancelled: "ProductPriceChangedRebateGoneCancelled"),
-            ShotCase(key: "tb:t-gone", board: "ProductRebateGone", cancelled: "ProductRebateGoneCancelled"),
+            ShotCase(key: "tb:t-couponzero", board: "ProductZeroCoupon", cancelled: "ProductZeroCouponCancelled"),
             ShotCase(key: "tb:t-coupon", board: "ProductCouponGone", cancelled: "ProductCouponGoneCancelled"),
         ]
         for item in cases {
@@ -56,15 +56,15 @@ final class TradeShotTests: XCTestCase, TradeUITest {
     func testShotsCompareAndJumpTip() throws {
         try requireShots()
         // 包内配置里拼多多是 not_launched：假服务改成 on 才能买
-        var app = launch(["-CouliFakeTipsRead", "-CouliFakePlatformStatus", "pdd=on"])
+        var app = launch(["-CouliFakePlatformStatus", "pdd=on"])
         product(app, "pdd:t-compare")
         element(app, "product.buy").tap()
-        XCTAssertTrue(element(app, "purchase.compare").waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, "purchase.jumpTip").waitForExistence(timeout: 10))
         pause()
-        save(app, "ProductPriceCompareNoRebate")
-        app.buttons["关闭"].firstMatch.tap()
+        save(app, "ProductZeroTipPDD")
+        element(app, "purchase.jumpTip.go").tap()
         pause(0.8)
-        save(app, "ProductPriceCompareCancelled")
+        save(app, "ProductZeroRetained")
         app.terminate()
 
         // 下单须知（用户 × 平台首次）
@@ -117,7 +117,7 @@ final class TradeShotTests: XCTestCase, TradeUITest {
         pause()
         save(app, "ProductAuthSheet")
         app.buttons["关闭"].firstMatch.tap()
-        XCTAssertTrue(element(app, "purchase.authDeclined").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.alerts["未授权将无法获得返利"].waitForExistence(timeout: 5))
         pause()
         save(app, "ProductAuthDeclined")
         element(app, "purchase.auth.retry").tap()
@@ -132,7 +132,7 @@ final class TradeShotTests: XCTestCase, TradeUITest {
         element(app, "product.buy").tap()
         XCTAssertTrue(element(app, "purchase.auth.go").waitForExistence(timeout: 10))
         element(app, "purchase.auth.go").tap()
-        XCTAssertTrue(element(app, "purchase.authFailed").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.alerts.buttons["先不买了"].firstMatch.waitForExistence(timeout: 5))
         pause()
         save(app, "ProductAuthFailed")
         app.terminate()
@@ -151,14 +151,14 @@ final class TradeShotTests: XCTestCase, TradeUITest {
         save(app, "Search-buyTimeout")
         app.terminate()
 
-        app = launch(["-CouliFakeTipsRead", "-CouliFakePlatformStatus", "pdd=on"])
+        app = launch(["-CouliFakePlatformStatus", "pdd=on"])
         search(app, "pdd:t-compare")
         cardBuy(app, 0).tap()
-        XCTAssertTrue(element(app, "purchase.compare").waitForExistence(timeout: 10))
-        app.buttons["关闭"].firstMatch.tap()
-        XCTAssertTrue(element(app, "search.compareReason").waitForExistence(timeout: 5))
+        XCTAssertTrue(element(app, "purchase.jumpTip").waitForExistence(timeout: 10))
+        element(app, "purchase.jumpTip.go").tap()
         pause()
-        save(app, "Search-PriceCompareCancelled")
+        XCTAssertFalse(element(app, "search.compareReason").exists)
+        save(app, "Search-ZeroRetained")
         app.terminate()
 
         for (extra, name) in [
@@ -207,7 +207,8 @@ final class TradeShotTests: XCTestCase, TradeUITest {
             app = launch(["-CouliFakeTipsRead"] + extra)
             product(app, "tb:t-pricegone")
             element(app, "product.buy").tap()
-            XCTAssertTrue(element(app, "purchase.priceChanged").waitForExistence(timeout: 10))
+            // #24 test-change：只匹配系统改价确认，不把底层商品或别的弹窗算作确认。
+            XCTAssertTrue(app.alerts["价格已变动"].waitForExistence(timeout: 10))
             pause()
             save(app, prefix + "PriceChanged")
             let button = element(app, "purchase.dialog.continue")
@@ -236,7 +237,9 @@ final class TradeShotTests: XCTestCase, TradeUITest {
             app.terminate()
         }
     }
+}
 
+extension TradeShotTests {
     /// 读屏顺序（A11yFocusAuthSheet）：半屏打开后，可访问元素依次为 标题 → 关闭 → 三条要点 → 去授权；底层页面对读屏隐藏。
     /// 把顺序写进附件与截图目录（compare-ios.md 引用）。
     func testAuthSheetAccessibilityOrder() throws {
@@ -261,6 +264,28 @@ final class TradeShotTests: XCTestCase, TradeUITest {
             )
         }
         save(app, "A11yFocusAuthSheet")
+        // #24 test-change：系统滚动容器会重复暴露合并元素的子节点。保留原始列表，
+        // 另按真实层次深度优先遍历，不对文字去重、不按坐标重排，断言恰好六项。
+        let spoken = try sheetOrder(sheet.snapshot())
+        let report = XCTAttachment(string: spoken.joined(separator: "\n"))
+        report.name = "A11yFocusAuthSheet-tree"
+        report.lifetime = .keepAlways
+        add(report)
+        XCTAssertEqual(spoken.count, 6, spoken.joined(separator: " / "))
+        let expected = ["购买前需完成淘宝授权", "关闭", "授权后，才能识别", "只用于识别订单", "暂不支持自助更换", "去授权"]
+        for (actual, prefix) in zip(spoken, expected) {
+            XCTAssertTrue(actual.hasPrefix(prefix), "期待「\(prefix)」，实际「\(actual)」")
+        }
+    }
+
+    private func sheetOrder(_ node: XCUIElementSnapshot) -> [String] {
+        if node.elementType == .image {
+            return []
+        }
+        if !node.label.isEmpty, node.elementType == .staticText || node.elementType == .button {
+            return [node.label]
+        }
+        return node.children.flatMap { sheetOrder($0) }
     }
 }
 

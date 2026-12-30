@@ -62,7 +62,14 @@ final class CtLock02ContractUpgradeTests: XCTestCase {
         for id in added + addedByLock00deded + addedByLockA89c1ec + addedByLockD47f660 {
             XCTAssertNotNil(ApiOperations.byId(id), id)
         }
-        XCTAssertEqual(ApiOperations.all.count, 104)
+        // #24 test-change：升锁 170d8faec 新增 GET /v1/me/privacy-settings，需登录，无签名和幂等键。
+        let privacy = ApiOperations.byId("getPrivacySettings")
+        XCTAssertEqual(privacy?.pathTemplate, "/v1/me/privacy-settings")
+        XCTAssertEqual(privacy?.method, "GET")
+        XCTAssertEqual(privacy?.auth, "login")
+        XCTAssertEqual(privacy?.signed, false)
+        XCTAssertEqual(privacy?.idempotent, false)
+        XCTAssertEqual(ApiOperations.all.count, 105)
         XCTAssertFalse(ApiOperations.all.values.contains { $0.pathTemplate.hasPrefix("/admin/") })
     }
 

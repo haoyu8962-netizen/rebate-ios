@@ -5,7 +5,8 @@ import XCTest
 /// APP-12v 的 UI 测试入口：真实 App（Debug）+ 本机假服务（`-CouliFakeLoginServer`）+ 新 Debug 输入（交回 §2，实现方在 App target 的 `#if DEBUG` 里接，
 /// Release 不存在；只走环境变量，不写 App 标准偏好）：
 ///
-/// 环境变量 `COULI_FAKE_ME_VISUAL` = UTF-8 JSON 对象的 Base64：`{"me": <Me 报文，原样来自 specs/me-vectors.json 的
+/// 环境变量 `COULI_FAKE_ME_VISUAL` = UTF-8 JSON 对象的 Base64：`{"me": <Me 报文，原样来自
+/// contracts/snapshot/specs/client/me-vectors.json 的
 /// visualMe.profiles.<名>>}`。生效时：
 /// - 假服务 `GET /v1/me` 回注入的 `me`（先于 `-CouliFakeMe me=…`；`guide=1` 仍然生效）；游客可不带 `me`（`{}`）；
 /// - 只读记录 `debug.me.log`（根视图左上 1 × 1 只读元素，不挡点击，与 `debug.wallet.log` 同做法），accessibilityValue = 记录按发生顺序以「 | 」连接：
@@ -26,14 +27,16 @@ enum MeVisualUIError: Error, CustomStringConvertible {
 
 extension MeVisualUITest {
     func profile(_ name: String) throws -> [String: Any] {
-        let data = try Data(contentsOf: Self.repo().appendingPathComponent("specs/me-vectors.json"))
+        let data = try Data(contentsOf: Self.repo()
+            .appendingPathComponent("contracts/snapshot/specs/client/me-vectors.json"))
         let root = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         let visual = try XCTUnwrap(root["visualMe"] as? [String: Any])
         return try XCTUnwrap((visual["profiles"] as? [String: Any])?[name] as? [String: Any], "缺 \(name)")
     }
 
     /// 冷启动到「我的」。`profile` 为 nil = 游客。`fake` 是 `-CouliFakeMe` 开关（guide=1 强制显示引导条）。
-    func launchMe(_ name: String? = "me_member", fake: String = "") throws -> XCUIApplication {
+    func launchMe(_ name: String? = "me_member", fake: String = "",
+                  agentConsented: Bool = false) throws -> XCUIApplication {
         // 读屏类用例不读记录：底版也能跑到判据本身；要记录的用例开头调 requireMeLog
         let app = XCUIApplication()
         let payload: [String: Any] = try name.map { try ["me": profile($0)] } ?? [:]
@@ -44,6 +47,10 @@ extension MeVisualUITest {
             "-CouliHideDebugInfo", "1", "-CouliFakeTradeNoExternal", "-CouliStartTab", "me",
             "-CouliFakeWalletResetPending",
         ]
+        if agentConsented {
+            app.launchEnvironment["COULI_TEST_AGENT_ENTRY"] = "enabled"
+            app.launchEnvironment["COULI_TEST_AGENT_CONVERSATION"] = "existing"
+        }
         if name != nil {
             app.launchArguments.append("-CouliFakeTradeLoggedIn")
         }

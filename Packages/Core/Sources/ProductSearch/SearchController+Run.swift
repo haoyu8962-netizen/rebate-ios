@@ -1,8 +1,30 @@
 import CouliNetwork
 import Foundation
+import Generated
 
 /// SearchController 的请求与结算（拆出来的内部实现）。
 extension SearchController {
+    /// 空态里的清除只对生成该按钮的查询有效。重查一次，沿用平台、排序和关键词。
+    @discardableResult
+    public func clearFilters(for round: Int) -> Bool {
+        guard !left, snapshot.queryRound == round, snapshot.phase == .empty, !snapshot.blocked,
+              snapshot.hasCoupon || snapshot.priceMinFen != nil || snapshot.priceMaxFen != nil else { return false }
+        return setFilters(hasCoupon: false, minFen: nil, maxFen: nil)
+    }
+
+    /// 换 Tab；限流中、Tab 不可用、已选中时返回 false。
+    @discardableResult
+    public func selectTab(_ platform: String) -> Bool {
+        guard !left, !block.active, snapshot.tabs.contains(platform),
+              platform != snapshot.platform else { return false }
+        onResultSourceChanged?()
+        userAction()
+        snapshot.platform = platform
+        snapshot.notice = nil
+        rerun()
+        return true
+    }
+
     /// 用户主动操作（搜索、换 Tab / 排序 / 筛选、重试）：开始新的一轮，清掉自动回落的排除与推迟（共性 18）。
     func userAction() {
         roundDisabled = []
@@ -160,6 +182,7 @@ extension SearchController {
     }
 
     func resetResults(phase: SearchPhase) {
+        filteredCursors.removeAll()
         snapshot.phase = phase
         snapshot.items = []
         snapshot.fallbackItems = []
@@ -171,16 +194,18 @@ extension SearchController {
     }
 
     func applyPager(_ seq: Int64) {
-        snapshot.items = pager.items
-        snapshot.fallbackItems = pager.fallbackItems
+        snapshot.items = pager.items.compactMap { products.visible($0) }
+        snapshot.fallbackItems = pager.fallbackItems.compactMap { products.visible($0) }
         snapshot.endReached = pager.endReached
-        snapshot.phase = pager.stateRaw == SearchStateRaw.content ? .content : .empty
+        snapshot.phase = snapshot.items.isEmpty ? .empty : .content
         snapshot.stale = (snapshot.items + snapshot.fallbackItems).contains(where: ProductDetailState.stale)
         snapshot.error = nil
         snapshot.loadMoreError = nil
         snapshot.shownSeq = seq
         publish()
-        continueRestore()
+        if !advancePastFilteredPage() {
+            continueRestore()
+        }
     }
 
     /// 恢复页面时（共性 20）：滚动锚点所在的卡片还没加载到、还有下一页就接着翻；够数或到底就结束。
@@ -232,5 +257,45 @@ extension SearchController {
         // 整体赋值触发 @Published（结构体内部修改已经触发过，这里保证每次结算后页面一定刷新）。
         let current = snapshot
         snapshot = current
+    }
+}
+
+extension SearchController {
+    /// 详情、热销榜等入口的复核结论即时同步到已打开的列表，不改服务端分页游标。
+    func refreshVisibleProducts(_ key: String?) {
+        guard !left, let key, snapshot.phase == .content || snapshot.phase == .empty else { return }
+        let all = snapshot.items + snapshot.fallbackItems
+        guard all.contains(where: { $0["product_key"] as? String == key }) else { return }
+        snapshot.items = snapshot.items.compactMap { products.visible($0) }
+        snapshot.fallbackItems = snapshot.fallbackItems.compactMap { products.visible($0) }
+        snapshot.phase = snapshot.items.isEmpty ? .empty : .content
+        snapshot.stale = (snapshot.items + snapshot.fallbackItems).contains(where: ProductDetailState.stale)
+        publish()
+        _ = advancePastFilteredPage()
+    }
+
+    /// 服务端这一页有货、但全部是本次已知买不了的商品。自动取下一页，重复游标不会循环。
+    func advancePastFilteredPage() -> Bool {
+        guard snapshot.items.isEmpty, !pager.items.isEmpty, !snapshot.endReached, !snapshot.loadingMore,
+              !block.active, let cursor = pager.nextCursor else { return false }
+        guard filteredCursors.count < 10, filteredCursors.insert(cursor).inserted else {
+            restoreTarget = nil
+            return false
+        }
+        return loadMore()
+    }
+}
+
+extension SearchSnapshot {
+    /// 提交不同的关键词才重置排序、优惠和价格。平台沿用当前选择；草稿、恢复和失败重试不经过这里。
+    func submitting(_ normalized: String) -> SearchSnapshot {
+        guard normalized != keyword else { return self }
+        var next = self
+        next.keyword = normalized
+        next.sort = Sort.relevance.rawValue
+        next.hasCoupon = false
+        next.priceMinFen = nil
+        next.priceMaxFen = nil
+        return next
     }
 }

@@ -5,7 +5,7 @@ import UIKit
 import XCTest
 
 /// 判据自证（不依赖本任务的新实现，当前即应全绿）：正式用例用的像素判据对「正确写法」放行、对「错误写法」拦下。
-/// 错误写法取自现状（生产 `ProductHeroImage` 仍是铺满裁切、比例 1.5）与 Android 评审抓过的问题（只蒙层不去色、入账行画 i）。
+/// 错误写法取自旧版头图（铺满裁切、比例 1.5）与 Android 评审抓过的问题（只蒙层不去色、入账行画 i）。
 @MainActor
 final class ProductVisualOracleTests: ProductVisualTestCase {
     private func render(_ view: some View, size: CGSize, until ready: (ProductVisualPixels) -> Bool = { _ in true })
@@ -21,7 +21,7 @@ final class ProductVisualOracleTests: ProductVisualTestCase {
         .init(CouliColor.backgroundPlaceholder, dark: false)
     }
 
-    /// 正确写法（contain + 占位底）放行；同一判据拦下现状生产头图（铺满裁切）。
+    /// 正确写法（contain + 占位底）放行；同一判据拦下旧版头图（铺满裁切）。
     func testContainJudgeAcceptsContainAndRejectsCurrentFillHero() async throws {
         let contain = ZStack {
             CouliColor.backgroundPlaceholder
@@ -34,8 +34,12 @@ final class ProductVisualOracleTests: ProductVisualTestCase {
         XCTAssertEqual(ProductVisualJudge.containProblems(ProductVisualPixels(good), hero: goodHero,
                                                           placeholder: placeholder), [], "正确写法应通过")
 
-        let current = ProductHeroImage(url: URL(string: "https://img.example.test/product-v/milk.png"),
-                                       accessibilityLabel: "x")
+        // #24 test-change：保留原来 3:2 铺满裁切的反例，错误布局留在测试里，禁止放回正式组件。
+        let current = RoundedRectangle(cornerRadius: CouliRadius.card, style: .continuous)
+            .fill(CouliColor.backgroundPlaceholder)
+            .aspectRatio(1.5, contentMode: .fit)
+            .overlay(ProductImage(url: URL(string: "https://img.example.test/product-v/milk.png")))
+            .clipShape(RoundedRectangle(cornerRadius: CouliRadius.card, style: .continuous))
             .frame(width: 358).couliProbe("oracle.hero", role: "hero")
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         let (bad, badProbes) = await render(current, size: CGSize(width: 390, height: 400)) { pixels in

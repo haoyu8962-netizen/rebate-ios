@@ -116,6 +116,7 @@ public struct CsSheetView: View {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityFocused($titleFocused)
                 .accessibilityIdentifier("cs.title")
+                .accessibilitySortPriority(2)
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, Self.hitSize - CouliSpacing.s2)
                 .overlay(alignment: .topTrailing) {
@@ -130,8 +131,11 @@ public struct CsSheetView: View {
                     .padding(CouliHitTarget.minimum / 2 - Self.hitSize / 2 - CouliSpacing.s2)
                     .accessibilityLabel(Text(verbatim: texts.text("me.close")))
                     .accessibilityIdentifier("cs.close")
+                    .accessibilitySortPriority(1)
                 }
         }
+        // 关闭的触控区域高于标题首行。把二者排在同一个组里，避免系统按顶部坐标先读关闭。
+        .accessibilityElement(children: .contain)
     }
 
     private var safetyBar: some View {

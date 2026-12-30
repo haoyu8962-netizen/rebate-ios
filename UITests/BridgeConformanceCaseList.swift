@@ -2,15 +2,17 @@ import Foundation
 
 /// 一致性页的必测用例清单（APP-04 三端共性第 55 条：结果集为空或缺少必测用例时判失败）。
 ///
-/// 来源：rebate-platform 9cd1e6f 的 `apps/h5/src/entries/conformance/cases.ts`
+/// 来源：rebate-platform 170d8fa 的 `apps/h5/src/entries/conformance/cases.ts`
 /// （`buildCaseTable` → `casesForPlatform(…, "ios")`，不带 `cases`
 /// 查询）按本仓契约快照（`contracts/snapshot/contracts/bridge.schema.json`、`apps.json`，contract.lock 锁定
-/// 9cd1e6f）逐条推出：每个方法的 normal / timeout / bad_params / no_gesture / negative/logged_out / unsupported 行、未知方法、
+/// 170d8fa）逐条推出：每个方法的 normal / timeout / bad_params / no_gesture / negative/logged_out / unsupported 行、未知方法、
 /// trade_only 与 platform_link / share_domain 白名单负面行、子框架探针；只限 android / harmony 的行不在 iOS 跑，已去掉。
-/// 共 91 条，与 iOS 一致性结果 `result-logged-in-after-taps.json` 的用例集逐条相同。契约或一致性页升级时同步更新本清单。
+/// 共 102 条。51 条自动、21 条点击、30 条需要宿主另行驱动（含 RA-03 的 11 条）。升级后须复核清单。
 enum BridgeConformanceCaseList {
     /// trigger 为 harness 的用例：由测试桩控制，一致性页本身不跑，允许（且必须）保持待定。必须出现在结果里。
     static let harness: [String] = [
+        "app.getEnv/negative/host_in_app",
+        "app.getEnv/negative/host_no_bridge",
         "auth.getH5Token/negative/logged_out",
         "auth.getH5Token/timeout",
         "auth.getUser/negative/logged_out",
@@ -21,11 +23,20 @@ enum BridgeConformanceCaseList {
         "ext.openApp/negative/logged_out",
         "ext.openApp/timeout",
         "media.saveImage/negative/logged_out",
+        "media.saveImage/negative/native_error",
+        "media.saveImage/negative/photos_cancelled",
+        "media.saveImage/negative/photos_denied",
+        "media.saveImage/negative/photos_granted",
+        "nav.close/negative/close_while_pending",
         "nav.open/timeout",
         "net.signedRequest/negative/logged_out",
         "net.signedRequest/timeout",
         "perm.getPushStatus/timeout",
         "perm.request/negative/logged_out",
+        "perm.request/negative/photos_cancelled",
+        "perm.request/negative/photos_denied",
+        "perm.request/negative/photos_granted",
+        "share.open/negative/cancelled",
         "share.open/negative/logged_out",
         "trade.authorize/negative/logged_out",
         "trade.convertAndOpen/negative/logged_out",
@@ -193,11 +204,23 @@ struct ConformanceReport {
 
 /// 一致性结果的判定：先校验用例 ID 完整（`BridgeConformanceCaseList`），再按清单逐项断言。返回全部失败说明（空 = 通过）。
 enum BridgeConformanceExpectations {
-    /// 本任务不实现、协议判定通过后返回 90001 的方法（BridgeHost.notImplementedTasks 与 since 为 null 的 P1 方法）。
+    /// 不具备本端能力的方法仍需走完协议判定。不把已实现但依赖栈顶页面的能力当成未实现。
     static let notImplemented: Set<String> = [
-        "trade.openProduct", "trade.convertAndOpen", "trade.authorize", "trade.openUnionActivity",
-        "ext.openApp", "ext.openBrowser", "ext.openMiniProgram", "share.open",
-        "media.saveImage", "media.previewImage", "media.scan", "media.uploadImage", "cs.open",
+        "ext.openApp", "trade.openUnionActivity", "ext.openMiniProgram", "media.scan", "media.uploadImage",
+    ]
+
+    /// 真实服务接入但调试页不拥有业务路由。缺少页面归属时这些操作必须拒绝，不能读剪贴板、打开外部链接或交易。
+    /// 独立的模拟器用例通过内存依赖另测正常响应。这里不接受正常响应，也不把这些拒绝登记为线上成功。
+    static let detached: [String: Int] = [
+        "clipboard.read/normal": 90004,
+        "cs.open/normal": 90500,
+        "ext.openBrowser/normal": 90500,
+        "media.previewImage/normal": 90500,
+        "media.saveImage/normal": 90500,
+        "share.open/normal": 90001,
+        "trade.authorize/normal": 90500,
+        "trade.convertAndOpen/normal": 90500,
+        "trade.openProduct/normal": 90500,
     ]
 
     static let notSupported = 90001
@@ -205,17 +228,19 @@ enum BridgeConformanceExpectations {
 
     /// 受环境限制的预期例外（id → 规定的错误码与原因），其余失败一律让测试失败。这些用例登记为未完成（not_done）。
     static let environmentExceptions: [String: (code: Int, reason: String)] = [
-        "auth.getUser/normal": (timeout, "无后端：Debug 环境地址是保留域，ApiClient 传输失败按超时结束"),
+        "auth.getUser/normal": (timeout, "本机测试服务按断网返回，经 ApiClient 传输失败按超时结束"),
         "auth.getH5Token/normal": (timeout, "无后端：同上"),
         "net.signedRequest/normal": (
-            timeout, "POST /v1/orders/claims 已登记为签名接口 createOrderClaim，Debug 无后端时按传输超时结束"
+            timeout, "POST /v1/orders/claims 已登记为签名接口 createOrderClaim，本机模拟断网时按传输超时结束"
         ),
-        // 一致性页 9cd1e6f 不含这一条；若以后出现，只能是 90001（App 固定浅色界面，做不到 light 状态栏，capability-ios.md）。
+        // 一致性页 170d8fa 不含这一条；若以后出现，只能是 90001（App 固定浅色界面，做不到 light 状态栏，capability-ios.md）。
         "ui.setNavBar/status_bar_light": (notSupported, "status_bar_style=light 本端做不到，整次调用 90001"),
     ]
 
     /// `skipping`：由单独测试断言的用例（仍须出现在结果里，只是这里不逐项判）。
-    static func failures(_ report: ConformanceReport, skipping: Set<String>) -> [String] {
+    static func failures(
+        _ report: ConformanceReport, skipping: Set<String>, inMemory: Bool = false
+    ) -> [String] {
         var failures = BridgeConformanceCaseList.completenessProblems(report.cases.map(\.id))
         if report.status != "done" {
             failures.append("status 应为 done：\(report.status)")
@@ -224,7 +249,7 @@ enum BridgeConformanceExpectations {
             failures.append("页面上有未知用例：\(report.unknownCases)")
         }
         for id in BridgeConformanceCaseList.harness {
-            if let item = report.item(id), item.outcome != nil {
+            if let item = report.item(id), item.trigger != "harness" || item.outcome != nil || item.pass != nil {
                 failures.append("\(id)：harness 用例由测试桩控制，一致性页不跑。\(item)")
             }
         }
@@ -233,7 +258,7 @@ enum BridgeConformanceExpectations {
                 failures.append("\(id)：结果里没有这条必测用例")
                 continue
             }
-            if let failure = failure(item) {
+            if let failure = failure(item, inMemory: inMemory) {
                 failures.append(failure)
             }
         }
@@ -241,14 +266,29 @@ enum BridgeConformanceExpectations {
     }
 
     /// 一条必测用例按预期判定；通过返回 nil。
-    static func failure(_ item: ConformanceCase) -> String? {
+    static func failure(_ item: ConformanceCase, inMemory: Bool = false) -> String? {
+        guard item.trigger == "tap" || item.trigger == "auto", item.outcome != nil else {
+            return "\(item.id)：必测用例没有结算或触发方式改变。\(item)"
+        }
+        if inMemory {
+            guard item.pass == true else { return "\(item.id)：内存场景必须通过协议判断。\(item)" }
+            if item.id.hasSuffix("/normal"), item.ok != true || item.code != nil {
+                return "\(item.id)：正常调用未收到成功响应。\(item)"
+            }
+            return nil
+        }
+        if let expected = detached[item.id] {
+            let rejected = item.pass == false && item.ok == false && item.code == expected
+            return rejected ? nil : "\(item.id)：无业务路由时应明确拒绝（\(expected)）。\(item)"
+        }
         let method = item.id.split(separator: "/").first.map(String.init) ?? item.method
         if let exception = environmentExceptions[item.id] {
             let matches = item.pass == false && item.ok == false && item.code == exception.code
             return matches ? nil : "\(item.id)（预期例外：\(exception.reason)）\(item)"
         }
         if notImplemented.contains(method), item.id == "\(method)/normal" {
-            return item.code == notSupported ? nil : "\(item.id)：未实现的方法应返回 90001。\(item)"
+            let matches = item.ok == false && item.pass == false && item.code == notSupported
+            return matches ? nil : "\(item.id)：未实现的方法应返回 90001。\(item)"
         }
         return item.pass == true ? nil : "\(item.id) 应通过：\(item)"
     }

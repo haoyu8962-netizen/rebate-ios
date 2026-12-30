@@ -5,6 +5,7 @@ import Config
 import CouliNetwork
 import Foundation
 import Generated
+import MeCore
 import Privacy
 import Router
 import SwiftUI
@@ -29,14 +30,25 @@ final class AppWeb: ObservableObject {
     let permissions: AppPermissions
     let hosts = BridgeHostRegistry()
     let invitePanel = InviteSharePanel()
+    let imagePreview = WebImagePreview()
+    let pageTrade = WebTradePresentation()
+    lazy var photoWriter = SharePhotoWriter(permissions: permissions)
     /// 短信登录（APP-05a）：桥 auth.login 据它认定本次登录保存的会话（CouliApp 创建后接上）。
     weak var login: AppLogin?
+    weak var trade: AppTrade?
+    weak var customerService: CustomerServiceEntry?
+    var openSystemBrowser: @MainActor (String) async -> Bool = { url in
+        await AppJumpPorts(writer: nil).openBrowser(url)
+    }
+
     /// 剪贴板识别（APP-07）：桥 clipboard.write 经它的写入口、setAutoDetect 按容器实例抑制（CouliApp 创建后接上）。
     weak var clipboard: AppClipboard?
     /// getMe 的共享读取截止时间（APP-12 MeGates.read；桥 auth.getUser 与「我的」、钱包实名查询共用）。nil = 没接。
     var meReadGate: RetryAfterGate?
     /// 容器页随路由真正出栈 teardown（三端共性第 28 条）。
     let routeLifetimes: WebRouteLifetimes
+    let productGate = RetryAfterGate()
+    var productGateOwner: RequestOwnership?
     private let cleaner: BridgeHostsCleaner
     /// 切号时可信容器的通知、隔离、清理与重载（F-X-25）。
     let webAuth: TrustedWebAuthCoordinator
@@ -57,6 +69,7 @@ final class AppWeb: ObservableObject {
         self.config = config
         self.network = network
         self.routing = routing
+        routing.webConfig = config
         self.privacy = privacy
         self.update = update
         self.tracker = tracker
@@ -227,23 +240,24 @@ final class AppWeb: ObservableObject {
 
     // MARK: - 第三方页容器
 
-    /// 第三方页容器的判定（包内快照来自 DefaultConfig；TODO(N-21) 包内规则目前为空）。
-    lazy var externalPolicy: ExternalNavPolicy = {
-        let bundled = Self.object(DefaultConfig.json)?["link_patterns"] as? [String: Any]
-        return ExternalNavPolicy(bundledLinkPatterns: bundled ?? [:])
-    }()
+    /// BR-ATTR-29：冷启动尚无远端规则时，使用与当前契约相同提交的联盟平台表。
+    lazy var externalPolicy = ExternalNavPolicy(
+        bundled: LinkPatterns.parse(json: DefaultConfig.linkPatternsJson) ?? .empty
+    )
 
-    func makeExternalController(url: URL?, onClose: @escaping @MainActor () -> Void) -> ExternalWebController {
+    func makeExternalController(url: URL?, container: UUID? = nil,
+                                onClose: @escaping @MainActor () -> Void) -> ExternalWebController {
         let deps = ExternalWebDependencies(
             policy: externalPolicy,
             linkPatterns: { [weak self] in self?.linkPatternsJson },
             consented: { [weak self] in
                 self?.callerState(fromForceUpdatePage: false).privacy == BridgePrivacy.consented
             },
-            productIntercept: { [weak self] in
-                guard let self else { return false }
+            productIntercept: { [weak self] in self?.interceptProducts == true },
+            unionHostBlock: { [weak self] in
+                guard let self else { return true }
                 return WebConfigReader.flag(
-                    configJson: configJson, name: "external_page.product_intercept", defaultValue: false
+                    configJson: configJson, name: "external_page.union_host_block", defaultValue: true
                 )
             },
             navHostSampleBp: { [weak self] in
@@ -253,7 +267,7 @@ final class AppWeb: ObservableObject {
                 self?.tracker.track(event)
             },
             onProductIntent: { [weak self] url, platform in
-                self?.productIntent(url: url, platform: platform) ?? false
+                self?.productIntent(url: url, platform: platform, container: container) ?? Task { .abandoned }
             },
             onSearch: { [weak self] in
                 self?.routing.router.open(RouteRequest(route: "Search", from: .inApp))
@@ -261,18 +275,6 @@ final class AppWeb: ObservableObject {
             searchLabel: WebDraftTexts.goSearch
         )
         return ExternalWebController(url: url, appVersion: Self.appVersion, deps: deps, onClose: onClose)
-    }
-
-    /// 商品回流（APP-04 三端共性第 8 条，03 §5.1）：取消原导航后向 Router 发出 ProductDetail 意图，item_ref 是去掉片段的商品页 URL
-    /// （BR-PROD-11 原样透传）。product_key 只能由服务端识别给出（TODO(APP-06)：先调识别接口再带上 product_key）；识别接入前 Router
-    /// 按参数不合 schema 拒绝，返回 false，由容器提示 external_page.product_unresolved（留在原页，不只写日志）。
-    func productIntent(url: String, platform: String) -> Bool {
-        let decision = routing.router.open(RouteRequest(
-            route: "ProductDetail",
-            values: ["platform": .string(platform), "item_ref": .string(String(url.prefix(1024)))],
-            from: .inApp
-        ))
-        return decision.kind == .open || decision.kind == .openReadonly
     }
 
     // MARK: - 工具

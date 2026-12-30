@@ -32,28 +32,6 @@ final class OrdersWiringTests: XCTestCase {
         AppStubProtocol.reset()
     }
 
-    private func make() -> OrdersAppFixture {
-        OrdersAppFixture.make(suiteName: suiteName, defaults: defaults)
-    }
-
-    private func detail(_ json: String) throws -> OrderDetail {
-        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
-        return try XCTUnwrap(OrderJSON.detail(object))
-    }
-
-    private static func detailJSON(
-        status: String,
-        actions: String = "[]",
-        reason: String = "null",
-        actual: String = "null"
-    ) -> String {
-        "{\"order_id\":\"o1\",\"platform\":\"taobao\",\"title\":\"t\",\"image_url\":null,\"pay_amount_fen\":100,"
-            + "\"quantity\":1,\"order_no\":\"3712\",\"display_status\":\"\(status)\",\"reason\":\(reason),"
-            + "\"est_rebate_fen\":1,\"paid_at\":null,\"is_other_product\":false,\"product_key\":\"tb:9007\","
-            + "\"reason_action\":\(actions),\"timeline\":[],\"expected_credit_period\":null,\"credit_overdue\":false,"
-            + "\"actual_fen\":\(actual),\"clawback_fen\":null,\"appeal_pending\":true,\"is_price_compare\":null}"
-    }
-
     // MARK: - 路由
 
     func testRoutesRegisteredAndInRoutesJson() {
@@ -139,6 +117,25 @@ final class OrdersWiringTests: XCTestCase {
         // 【去提现】：Withdraw 是 realname 路由，守卫按实名前置落点（A08 同口径）；请求的是 Withdraw {}
         page.onOpen(RouteTarget(route: "Withdraw", params: [:]))
         XCTAssertEqual(router.lastDecision?.route.map { ["Withdraw", "BindPhone", "RealName"].contains($0) }, true)
+    }
+
+    func testEveryH5RouteGetsATitleBeforeLoadAndNeverEchoesURLParameters() throws {
+        let input: [String: JSONValue] = ["title": .string("不应显示"), "url": .string("https://example.test")]
+        for route in Routes.all.values where route.kind == .h5 {
+            let title = try XCTUnwrap(H5NavigationTitle.fallback(route: route.name, params: input), route.name)
+            XCTAssertFalse(title.isEmpty, route.name)
+            XCTAssertFalse(title.contains("不应显示"))
+            XCTAssertFalse(title.contains("example.test"))
+        }
+        for route in [nil, "ExternalPage", "WebPage", "Unknown", "Home"] {
+            XCTAssertNil(H5NavigationTitle.fallback(route: route, params: input))
+        }
+        XCTAssertEqual(H5NavigationTitle.fallback(route: "Ledger", params: [:]), DefaultTexts.text("ledger.title"))
+        for type in BundledAgreements.types {
+            let document = try XCTUnwrap(BundledAgreements.current?.document(type: type))
+            XCTAssertEqual(H5NavigationTitle.fallback(route: "Agreement", params: ["type": .string(type)]),
+                           document.title)
+        }
     }
 
     func testH5RouteAddressFromConfigBaseAndPath() {
@@ -285,5 +282,29 @@ final class OrdersWiringTests: XCTestCase {
         XCTAssertEqual(AppOrders.notificationRaw(.denied), PendingTrackRaw.denied)
         XCTAssertEqual(AppOrders.notificationRaw(.authorized), PendingTrackRaw.granted)
         XCTAssertEqual(AppOrders.notificationRaw(.provisional), PendingTrackRaw.granted)
+    }
+}
+
+private extension OrdersWiringTests {
+    func make() -> OrdersAppFixture {
+        OrdersAppFixture.make(suiteName: suiteName, defaults: defaults)
+    }
+
+    func detail(_ json: String) throws -> OrderDetail {
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        return try XCTUnwrap(OrderJSON.detail(object))
+    }
+
+    static func detailJSON(
+        status: String,
+        actions: String = "[]",
+        reason: String = "null",
+        actual: String = "null"
+    ) -> String {
+        "{\"order_id\":\"o1\",\"platform\":\"taobao\",\"title\":\"t\",\"image_url\":null,\"pay_amount_fen\":100,"
+            + "\"quantity\":1,\"order_no\":\"3712\",\"display_status\":\"\(status)\",\"reason\":\(reason),"
+            + "\"est_rebate_fen\":1,\"paid_at\":null,\"is_other_product\":false,\"product_key\":\"tb:9007\","
+            + "\"reason_action\":\(actions),\"timeline\":[],\"expected_credit_period\":null,\"credit_overdue\":false,"
+            + "\"actual_fen\":\(actual),\"clawback_fen\":null,\"appeal_pending\":true,\"is_price_compare\":null}"
     }
 }

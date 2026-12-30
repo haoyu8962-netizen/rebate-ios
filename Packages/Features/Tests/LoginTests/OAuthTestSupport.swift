@@ -120,7 +120,12 @@ final class OAuthHarness {
                 )
             }
         })
-        service = LoginService(client: client, host: host, clock: { clock.value })
+        service = LoginService(
+            client: client,
+            host: host,
+            legal: LegalVersions(privacy: 7, agreement: 11),
+            clock: { clock.value }
+        )
         service.phoneBinding = phone
         host.watchLoginPage(service)
         sync = PhoneBindingSync(client: client, store: phone)

@@ -6,6 +6,7 @@ struct AgentMessageRow: View {
     @ObservedObject var chat: AgentChatController
     let actions: AgentActions
     let message: ChatMessage
+    let compact: Bool
     let report: () -> Void
 
     private var text: (String) -> String {
@@ -18,27 +19,33 @@ struct AgentMessageRow: View {
                 .couliFont(.body)
                 .foregroundColor(CouliColor.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(CouliSpacing.s3)
+                .padding(.horizontal, CouliSpacing.s3)
+                .padding(.vertical, compact ? CouliSpacing.s2 : CouliSpacing.s3)
                 .background(CouliColor.brandSubtle,
                             in: RoundedRectangle(cornerRadius: CouliRadius.card, style: .continuous))
                 .padding(.leading, CouliSpacing.s8)
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .accessibilityIdentifier("agent.message.user")
         } else {
-            VStack(alignment: .leading, spacing: CouliSpacing.s2) {
+            VStack(alignment: .leading, spacing: compact ? CouliSpacing.s1 : CouliSpacing.s2) {
                 if !message.text.isEmpty {
                     Text(verbatim: message.text)
                         .couliFont(.body)
                         .foregroundColor(CouliColor.textPrimary)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(CouliSpacing.s3)
+                        .padding(.horizontal, CouliSpacing.s3)
+                        .padding(.vertical, compact ? CouliSpacing.s2 : CouliSpacing.s3)
                         .background(CouliColor.backgroundSurface,
                                     in: RoundedRectangle(cornerRadius: CouliRadius.card, style: .continuous))
                         .padding(.trailing, CouliSpacing.s4)
                 }
                 ForEach(message.cards) { card in
-                    if let content = card.info.flatMap(actions.card) {
+                    if let status = card.productNotice {
+                        AgentUnavailableProduct(chat: chat, actions: actions, notice: status)
+                    } else if card.filtered {
+                        EmptyView()
+                    } else if let content = card.info.flatMap(actions.card) {
                         AgentInfoCardView(content: content)
                     } else if card.products.isEmpty {
                         notice(card)
@@ -63,6 +70,7 @@ struct AgentMessageRow: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("agent.message.assistant")
         }
     }
@@ -113,8 +121,11 @@ struct AgentMessageRow: View {
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
             let reported = chat.reported.contains(message.id)
-            Button(text(reported ? "agent.report.reported" : "agent.report.entry"), action: report)
-                .disabled(reported)
+            Button(action: report) {
+                Text(verbatim: text(reported ? "agent.report.reported" : "agent.report.entry"))
+                    .couliHitTarget()
+            }
+            .disabled(reported)
         }
         .foregroundColor(CouliColor.textSecondary)
     }
@@ -147,10 +158,9 @@ private struct AgentProductRow: View {
                 onDisclaimer: { showBasis = true },
                 disclaimerFocus: $infoFocused,
                 onOpen: open,
-                image: { ProductRemoteImage(url: ProductImageSource.url(fields["image"])) }
+                opensContent: true,
+                image: { ProductImage(url: ProductImageSource.url(fields["image"])) }
             )
-            .contentShape(Rectangle())
-            .onTapGesture(perform: open)
             .accessibilityIdentifier("agent.product")
             .couliProbe("agent.product." + product.id, role: "card")
             .sheet(isPresented: $showBasis, onDismiss: { infoFocused = true }, content: {

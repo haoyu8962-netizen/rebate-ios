@@ -31,13 +31,16 @@ public struct RealNameActions {
 }
 
 /// 实名认证（RealName 路由；设计稿 RealName、RealNameConsent）：单独同意默认不勾选、点遮罩不关闭，关闭后焦点回到【提交认证】。
-/// Release 里【提交认证】置灰并显示「实名认证暂未开放」（G01）。
+/// 仅在未接入实名服务时置灰【提交认证】。
 public struct RealNameScreen: View {
+    @Environment(\.resolvedNotice) var resolvedNotice
     @ObservedObject var controller: RealNameController
     @ObservedObject var gate: RetryAfterGate
     @ObservedObject var context: WalletPageContext
     @AccessibilityFocusState var submitFocused: Bool
     @State var toast: CouliToastMessage?
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.colorScheme) private var colors
     /// 字段错误的首错定位（同收款账号页 R1-11，共性第 24、74、79 条，iOS R2-06）：首个错误字段的错误提示是读屏焦点与滚动目标。
     @AccessibilityFocusState var focusedField: String?
     @State var errorCue = FieldErrorCue()
@@ -60,8 +63,9 @@ public struct RealNameScreen: View {
         let snapshot = controller.state
         let actions = RealNameActions.make(controller, snapshot)
         WalletPageScaffold(
-            title: texts.text("realname.title"), backLabel: texts.text("wallet.back"), onBack: context.onBack,
-            identifier: "realname.page"
+            title: texts.text("realname.title"),
+            identifier: "realname.page",
+            requiresDecision: snapshot.consentId != nil
         ) {
             ScrollViewReader { proxy in
                 ScrollView {
@@ -99,8 +103,14 @@ public struct RealNameScreen: View {
             .frame(maxWidth: WalletLayout.maxContentWidth)
             .frame(maxWidth: .infinity)
         }
-        .couliSheet(isPresented: snapshot.consentId != nil, dismissOnScrim: nil, restoreFocusTo: $submitFocused) {
-            consentSheet(snapshot, actions)
+        .couliSheet(isPresented: snapshot.consentId != nil, dismissOnScrim: nil, restoreFocusTo: $submitFocused,
+                    request: snapshot.consentId
+                        .map { RealNameConsentRequest(id: $0, owner: snapshot.owner) }) { request in
+            RealNameConsentBody(controller: controller, request: request) { state in
+                consentSheet(state, actions)
+            }
+            .dynamicTypeSize(typeSize)
+            .environment(\.colorScheme, colors)
         }
         .couliToast($toast)
         .onChange(of: snapshot.done) { value in
@@ -133,7 +143,7 @@ public struct RealNameScreen: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .couliCard()
             .walletProbe("realname.formCard", role: "card")
-            if let error = snapshot.error {
+            if let error = snapshot.error, resolvedNotice?.matches(error.key, id: error.id) != true {
                 NoticeBar(text: error.message(texts), noticeId: error.id, identifier: "realname.error", tone: .error)
                     .id(Self.errorAnchor)
             }
@@ -216,7 +226,7 @@ public struct RealNameScreen: View {
     func consentSheet(_ snapshot: RealNameSnapshot, _ actions: RealNameActions) -> some View {
         CouliSheet(title: texts.text("realname.consent.title"), closeLabel: texts.text("realname.consent.cancel"),
                    titleStyle: .title, showsClose: false, probeID: "consent", topPadding: CouliSpacing.s5,
-                   onClose: actions.decline) {
+                   alwaysScrollBody: true, systemPresentation: true, startsExpanded: true, onClose: actions.decline) {
             VStack(alignment: .leading, spacing: CouliSpacing.s3) {
                 consentItem(1, "realname.consent.item1", .user)
                 consentItem(2, "realname.consent.item2", .shieldCheck)
@@ -278,5 +288,24 @@ struct RealNameBadge: View {
                 .fill(CouliColor.brandSubtle))
             .walletProbe("realname.badge", role: "badge")
             .accessibilityHidden(true)
+    }
+}
+
+private struct RealNameConsentRequest: Identifiable {
+    let id: Int
+    let owner: WalletOwner
+}
+
+/// 系统呈现后独立订阅勾选状态。原表单或本次同意已失效时，不再绘制可点击的旧内容。
+private struct RealNameConsentBody<Content: View>: View {
+    @ObservedObject var controller: RealNameController
+    let request: RealNameConsentRequest
+    @ViewBuilder let content: (RealNameSnapshot) -> Content
+
+    var body: some View {
+        let state = controller.state
+        if state.consentId == request.id, state.owner == request.owner {
+            content(state)
+        }
     }
 }

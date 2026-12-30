@@ -124,6 +124,35 @@ public final class PhoneBindingSync {
     private var inFlight: (generation: UInt64, waiters: [Completion])?
     /// 实际发出的查询次数（测试观察）。
     public private(set) var queries = 0
+    /// 冷启动时登录模块会先于「我的」构造并发起 getMe。只交接一次，不落盘，也不延长底层查询的生命周期。
+    private var startupRead: StartupRead?
+
+    private struct StartupRead {
+        let owner: RequestOwnership
+        let read: Task<ApiResult, Never>
+        let expires = ContinuousClock.now.advanced(by: .seconds(3))
+    }
+
+    private func offerStartupRead(owner: RequestOwnership, read: Task<ApiResult, Never>) {
+        let next = StartupRead(owner: owner, read: read)
+        startupRead = next
+        let deadline = next.expires
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(until: deadline, clock: .continuous)
+            if self?.startupRead?.expires == deadline {
+                self?.startupRead = nil
+            }
+        }
+    }
+
+    /// 同账号、同会话世代、同作废世代、仍为 full 才复用。手动更新、换号、清理等传 nil 作废。
+    public func takeStartupRead(_ owner: RequestOwnership?) -> Task<ApiResult, Never>? {
+        defer { startupRead = nil }
+        guard let current = startupRead, let owner, owner.pinsAccount, owner.account != nil, current.owner == owner,
+              ContinuousClock.now < current.expires, owner == ownership(),
+              client.isolatedSessionScope == Session.SessionScope.full else { return nil }
+        return current.read
+    }
 
     public init(client: ApiClient, store: PhoneBindingStore) {
         self.client = client
@@ -141,7 +170,7 @@ public final class PhoneBindingSync {
     }
 
     /// 查一次当前会话的 phone_bound；`completion` 在主线程回调一次。没有会话或已查清时直接按现状回调。
-    public func query(_ completion: @escaping Completion = { _ in }) {
+    public func query(startup: Bool = false, _ completion: @escaping Completion = { _ in }) {
         let owner = ownership()
         guard owner.account != nil, client.isolatedSessionScope == Session.SessionScope.full else {
             completion(.failed)
@@ -160,11 +189,15 @@ public final class PhoneBindingSync {
         queries += 1
         let probe = gate.probe()
         let client = client
-        Task { @MainActor [weak self] in
+        let read = Task { @MainActor [weak self] in
             let result = await client.send(
                 ApiCall(operationId: "getMe"), isValid: { true }, sendAllowed: probe.allowed, expected: owner
             )
             self?.arrived(result, owner: owner, ticket: ticket)
+            return result
+        }
+        if startup {
+            offerStartupRead(owner: owner, read: read)
         }
     }
 

@@ -5,11 +5,13 @@ import MeCore
 import SwiftUI
 import XCTest
 
-/// APP-12w-b（隐私中心 / 关于 / 联系客服视觉）三端同一份数据：`specs/privacy-visual-vectors.json`（G-P13；取自 rebate-android e9fdd94，逐字节相同）。
+/// APP-12w-b（隐私中心 / 关于 / 联系客服视觉）三端同一份数据：`contracts/snapshot/specs/client/privacy-visual-vectors.json`（G-P13；取自
+/// rebate-android e9fdd94，逐字节相同）。
 /// 不往 `me-vectors.json` 追加。固定时钟同 APP-12w-a。iOS 与 Android 只有一处不同：iOS 契约有两条系统权限（`behaviorOnlyPermissionEntry` 不用）。
 enum PrivacyVisualData {
     static func root() throws -> [String: Any] {
-        let url = WalletVisualData.repo().appendingPathComponent("specs/privacy-visual-vectors.json")
+        let url = WalletVisualData.repo()
+            .appendingPathComponent("contracts/snapshot/specs/client/privacy-visual-vectors.json")
         return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
     }
 

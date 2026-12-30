@@ -22,6 +22,7 @@ public struct OrderDetailSnapshot: Equatable {
     public var staleAt: Int64?
     /// 缓存态刷新 / 下拉刷新在途（保留已显示的内容）。
     public var refreshing = false
+    var amountReads = OrderAmountReads()
     public var blocked = false
     public var toast: OrderToast?
     /// 复制成功（polite 播报一次）或失败的提示。
@@ -51,7 +52,7 @@ public final class OrderDetailController: ObservableObject {
     public private(set) var detailRevision = 0
     public let orderId: String
     public let gate: OrderRateGate
-    private let api: OrderApi
+    let api: OrderApi
     weak var env: OrderListEnv?
     private let cache: OrderCacheStore?
     let requests = OrderInFlight()
@@ -63,6 +64,8 @@ public final class OrderDetailController: ObservableObject {
     private var subscriptions: Set<AnyCancellable> = []
     /// 本页详情请求成功（列表替换那一行，G17）。
     public var onLoaded: ((OrderDetail) -> Void)?
+    /// 局部重试在点按时固定对应列表的行与查询，不走整单替换。
+    public var amountList: (() -> OrderListController?)?
     /// 订单号写剪贴板（App 接统一写入口）；返回 false = 记 hash 失败没写。
     public var copy: ((String) -> Bool)?
     /// 固定身份（构造时一次性取得，APP-09 共性第 65 条，iOS RC-01）：详情、【复制】票据、缓存读写都只用它；之后只与当前会话比较。
@@ -150,6 +153,7 @@ public final class OrderDetailController: ObservableObject {
 
     func load(keep: Bool) {
         requests.cancelAll()
+        snapshot.amountReads.reset(deferral)
         deferral.drop(Self.loadSlot)
         seq += 1
         let current = seq
@@ -300,7 +304,7 @@ public final class OrderDetailController: ObservableObject {
         snapshot.copyToast = nil
     }
 
-    private func toast(_ view: OrderErrorView) {
+    func toast(_ view: OrderErrorView) {
         toastSeq += 1
         snapshot.toast = OrderToast(key: view.textKey ?? OrderErrorAction.networkKey, error: view, id: toastSeq)
     }
@@ -310,6 +314,7 @@ public final class OrderDetailController: ObservableObject {
         guard !left else { return }
         cleared = true
         requests.cancelAll()
+        snapshot.amountReads.reset(deferral)
         seq += 1
         deferral.reset()
         snapshot = OrderDetailSnapshot()
@@ -321,6 +326,7 @@ public final class OrderDetailController: ObservableObject {
         guard !left else { return }
         left = true
         requests.cancelAll()
+        snapshot.amountReads.reset(deferral)
         seq += 1
         // 同步结束刷新状态：等待方不再依赖已被取消的响应（共性第 30 条）
         snapshot.refreshing = false

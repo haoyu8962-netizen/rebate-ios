@@ -11,7 +11,11 @@ public final class AgentConsentWithdrawal: ObservableObject {
     }
 
     @Published public private(set) var visible = false
-    @Published public private(set) var confirming = false
+    @Published public private(set) var confirmationID: UUID?
+    public var confirming: Bool {
+        confirmationID != nil
+    }
+
     @Published public private(set) var busy = false
     /// 结果提示，界面显示后调 `consumeOutcome` 清掉。
     @Published public private(set) var outcome: Outcome?
@@ -53,6 +57,9 @@ public final class AgentConsentWithdrawal: ObservableObject {
         // 其余查不到结论时照常给出入口，不因为网络问题挡住撤回。
         default: visible = true
         }
+        if !visible {
+            confirmationID = nil
+        }
     }
 
     public func discardIfChanged(_ current: RequestOwnership, availability: AgentAvailability) {
@@ -68,32 +75,46 @@ public final class AgentConsentWithdrawal: ObservableObject {
         owner = nil
         version = nil
         visible = false
-        confirming = false
+        confirmationID = nil
         busy = false
         outcome = nil
         gate.reset()
     }
 
     public func ask() {
-        guard visible, !busy, !gate.active else { return }
-        confirming = true
+        guard visible, !confirming, !busy, !gate.active else { return }
+        confirmationID = UUID()
     }
 
-    public func cancel() {
-        confirming = false
+    public func cancel(_ id: UUID) {
+        guard confirmationID == id else { return }
+        confirmationID = nil
     }
 
-    public func confirm() async {
-        guard confirming, !busy, let remote, let owner, let version else { return }
-        confirming = false
+    /// 在按钮回调中同步认领本次确认。下一轮事件中的系统关闭回写和旧页面按钮不能取消或确认别人的操作。
+    @discardableResult
+    public func confirm(_ id: UUID?) -> Task<Void, Never>? {
+        guard let id, id == confirmationID, visible, !busy, !gate.active,
+              let remote, let owner, let version else { return nil }
+        confirmationID = nil
         guard let body = AgentChatController.encode([
             "type": "ai_third_party", "version": version, "accepted": false,
             "channel": "privacy_center", "client_at": ISO8601DateFormatter().string(from: Date()),
-        ]) else { return }
+        ]) else {
+            outcome = .failed
+            return nil
+        }
         busy = true
         generation += 1
         let mine = generation
-        let result = await remote.request(ApiCall(operationId: "recordConsent", body: body))
+        return Task { @MainActor in
+            guard mine == generation else { return }
+            let result = await remote.request(ApiCall(operationId: "recordConsent", body: body))
+            settle(result, owner: owner, generation: mine)
+        }
+    }
+
+    private func settle(_ result: ApiResult, owner: RequestOwnership, generation mine: Int) {
         if case .success = result {
             // 离开页面或换页后才回来也要清：服务端已经撤回，按发起时的身份处理。
             withdrawn(owner)
@@ -124,7 +145,7 @@ public final class AgentConsentWithdrawal: ObservableObject {
         guard self.owner == owner, !busy else { return }
         generation += 1
         visible = false
-        confirming = false
+        confirmationID = nil
     }
 
     public func consumeOutcome() {

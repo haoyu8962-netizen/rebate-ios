@@ -9,7 +9,8 @@ import SwiftUI
 import XCTest
 
 /// golden 样例与截图（F-HOME-02「每种卡有 golden 样例和截图」，AC-HOME-02，G29；cross-platform-lessons 第 15 条）：直接用不可改动的
-/// specs/home-sdui-vectors.json 的 goldenPages 逐页驱动（fixture 名 = 截图名 golden-<名字>），经生产 HomeController 与同一个渲染器
+/// contracts/snapshot/specs/client/home-sdui-vectors.json 的 goldenPages 逐页驱动（fixture 名 = 截图名 golden-<名字>），经生产
+/// HomeController 与同一个渲染器
 /// `HomeSduiScreen`（本机替身给商品项与图片结果），宽 390（与设计稿同宽）。另截 Main 组合页的字号、窄屏、大屏、公告关闭前后与弹窗短视口。
 /// 首页是滚动视图，按固定画布截（宽同设计稿，高 1600；弹窗另给视口高）。基准图存
 /// `__Snapshots__/HomeGoldenSnapshotTests/`（入库）：实现方用录制模式（`TEST_RUNNER_COULI_RECORD_SNAPSHOTS=1`）写出缺的基准，编排者看图

@@ -20,9 +20,12 @@ import HomeCore
         return DebugFakeHome(environment: environment)
     }
 
-    func getPage(pageKey _: String, call: HomeCall) async -> ApiResult {
+    func getPage(pageKey: String, call: HomeCall) async -> ApiResult {
         guard call.sendAllowed(), DebugCapabilities(environment: environment()).isAvailable(.mockData) else {
             return .localReject(reason: LocalRejectReason.sendBlocked)
+        }
+        if pageKey != "home" {
+            return .success(data: DebugPlacements.page(pageKey), traceId: Self.marker, idempotencyKey: nil)
         }
         let name = UserDefaults.standard.string(forKey: "CouliFakeHome") ?? "main"
         DebugHomeUITestSupport.pageServed(name)

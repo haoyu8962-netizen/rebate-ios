@@ -28,20 +28,21 @@ final class OrderListVisualLayoutTests: OrderVisualTestCase {
         XCTAssertNil(host?.probes["orders.findPinned"], "claim_entry_pinned=false 时不画置顶行")
     }
 
-    /// 置顶（list_self_pinned）：先验不置顶时右上入口在，再验置顶后——整行在标题下、子 Tab 上，与内容列同宽；文字 17、图标 20；
+    /// 置顶（list_self_pinned）：先验不置顶时右上入口在，再验置顶后——整行在分段与筛选下、首单上，与内容列同宽；文字 17、图标 20；
     /// 整行命中 ≥ 44；右上入口不再出现（两者互斥）。
-    func testPinnedRowReplacesTopRightEntryBetweenTitleAndTabs() async throws {
+    func testPinnedRowReplacesTopRightEntryBelowControls() async throws {
         try await openList(listScript())
         XCTAssertNotNil(host?.probes["orders.findEntry"], "前提：不置顶时右上入口存在")
 
-        try await openList(listScript(self: "list_self_pinned"))
+        try await openPinnedViewport()
         XCTAssertNil(host?.probes["orders.findEntry"], "置顶时右上入口不显示（G-O04）")
         let pinned = try rect("orders.findPinned")
         let title = try rect("orders.titleRow")
         let tabs = try rect("orders.tabs")
         let content = try rect("orders.content")
         XCTAssertGreaterThanOrEqual(pinned.minY, title.maxY - 0.5, "置顶行在标题行之下")
-        XCTAssertLessThanOrEqual(pinned.maxY, tabs.minY + 0.5, "置顶行在子 Tab 之上")
+        XCTAssertGreaterThanOrEqual(pinned.minY, tabs.maxY - 0.5, "置顶行不挤下分段")
+        try assertPinnedBetweenFiltersAndFirstOrder(pinned)
         assertNear(pinned.minX, content.minX + 16, 1, "置顶行左缘 = 内容列左边距 16")
         assertNear(pinned.maxX, content.maxX - 16, 1, "置顶行右缘 = 内容列右边距 16")
         XCTAssertGreaterThanOrEqual(pinned.height, 43.5, "整行一个目标，高 ≥ 44")
@@ -229,12 +230,16 @@ final class OrderListVisualLayoutTests: OrderVisualTestCase {
         page.orders.listConfig?.sheet = .platform
         _ = await page.stable { host, _ in host.probes["orders.sheet.option.taobao"] != nil }
         XCTAssertNil(host?.probes["orders.sheet.option.all.icon"], "全部平台没有图标")
+        let window = try XCTUnwrap(page.window)
+        let sheet = try XCTUnwrap(window.rootViewController?.presentedViewController?.view)
         for platform in OrderPlatformOptions.platforms {
             let row = try rect("orders.sheet.option.\(platform)")
             XCTAssertGreaterThanOrEqual(row.height, 43.5, "\(platform) 行高 ≥ 44")
             let icon = try rect("orders.sheet.option.\(platform).icon")
-            assertNear(icon.width, 20, 0.5, "\(platform) 图标 20")
-            assertNear(icon.height, 20, 0.5, "\(platform) 图标 20")
+            // iOS 26 统一缩放浮动半屏，20 点图标按半屏坐标核对。行的命中区仍须在窗口内实测 ≥ 44。
+            let local = sheet.convert(icon, from: window)
+            assertNear(local.width, 20, 0.5, "\(platform) 图标 20")
+            assertNear(local.height, 20, 0.5, "\(platform) 图标 20")
             assertInside(icon, row, "\(platform) 图标在行内")
         }
     }

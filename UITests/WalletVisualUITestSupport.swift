@@ -154,3 +154,21 @@ extension WalletVisualUITest {
         add(attachment)
     }
 }
+
+extension WalletVisualUITest {
+    /// #24 test-change：需要本人决定的确认层不能让系统返回或边缘手势穿透到底下的资金页。
+    func assertDecisionStays(_ choice: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath,
+                             line: UInt = #line) throws {
+        try requireLog(app)
+        UIWait.until("等待确认层可操作") { choice.isHittable }
+        let back = app.navigationBars.buttons["BackButton"].firstMatch
+        XCTAssertFalse(back.exists && back.isHittable, file: file, line: line)
+        let before = log(app)
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.003, dy: 0.42))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.42))
+        edge.press(forDuration: 0.08, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(choice.exists && choice.isHittable, "必须留到用户明确选择", file: file, line: line)
+        try requireLog(app)
+        XCTAssertEqual(log(app), before, "边缘手势不能发起资金操作、关闭确认或跳转", file: file, line: line)
+    }
+}

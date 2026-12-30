@@ -41,6 +41,9 @@ extension DebugFakeWallet {
         // 改收款令牌绑定了业务摘要：与本次请求体推出的不一致回 10003、不核销（幂等重放已在上面按键返回，不比对）
         guard stepUpPassed(headers, action: "payout_account_change", state, claim: Self.bodyClaim(body) ?? "")
         else { return fail(10003) }
+        if challenge(state, at: "payout") {
+            return fail(10010)
+        }
         let account: [String: Any]
         if body["payout_method"] as? String == WalletJSON.bankCard {
             let card = (body["card_no"] as? String ?? "").filter(\.isNumber)
@@ -194,6 +197,9 @@ final class FakeRealName: RealNameBackend, @unchecked Sendable {
     func submit(name: String, idNo: String, idempotencyKey _: String, owner _: RequestOwnership?) async -> ApiResult {
         DebugWalletLog.backend(.realnameSubmit)
         try? await Task.sleep(nanoseconds: 300_000_000)
+        if fake.lock.withLock({ fake.challenge(fake.options, at: "realname") }) {
+            return DebugFakeWallet.failure(10010)
+        }
         if name.isEmpty {
             return DebugFakeWallet.failure(20001, data: "{\"fields\":[\"name\"]}")
         }

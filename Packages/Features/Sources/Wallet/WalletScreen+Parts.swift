@@ -136,7 +136,7 @@ struct WalletIconButton: View {
 
     var body: some View {
         let hit = max(CouliHitTarget.minimum, size)
-        Button(action: action) {
+        let button = Button(action: action) {
             CouliIconView(icon, size: base, relativeTo: relativeTo)
                 .walletProbe(probe, role: "icon")
                 .frame(width: hit, height: hit)
@@ -147,6 +147,17 @@ struct WalletIconButton: View {
         .padding(-(hit - size) / 2)
         .accessibilityLabel(Text(verbatim: label))
         .modifier(WalletFocusBinding(focus: focus))
+
+        if icon == .help {
+            // 读屏双击后可以立即返回。系统在进场中会延后处理返回，触屏仍用原来的系统转场。
+            button.accessibilityAction(.default) {
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction, action)
+            }
+        } else {
+            button
+        }
     }
 }
 

@@ -3,7 +3,7 @@ import Config
 import Foundation
 import Update
 
-/// 调试面板的版本检查场景（只在 Debug / Staging 编译；Release 用永远失败的 `FailingUpdateChecker`，
+/// 调试面板的版本检查场景（只在 Debug / Staging 编译；Release 用真实检查器 `NetworkUpdateChecker`，
 /// release-scan 查 `AppVersionCheckExample.marker`）。数据一律从契约 openapi `GET /v1/app-versions/check` 的响应示例
 /// （`AppVersionCheckExample.dataJSON`，gen.py 生成）改几个字段得到，不臆造报文字段（与 Android 同一组场景）。
 enum DebugUpdateScenario: String, CaseIterable, Identifiable {

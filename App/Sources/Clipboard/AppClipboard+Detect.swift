@@ -14,6 +14,10 @@ extension AppClipboard {
             return
         }
         #endif
+        if let reader = automatic.reader {
+            tryAutomaticRead(reader, round: round)
+            return
+        }
         let state = readState(event: event)
         let decision = ClipboardReadPolicy.decide(platform: Self.platform, state: state)
         // 一次前台最多判定一次（共性第 1 条）：不论结果，本轮都算读过

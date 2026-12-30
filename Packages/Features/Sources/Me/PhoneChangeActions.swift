@@ -6,13 +6,13 @@ import MeCore
 @MainActor
 public struct PhoneChangeActions {
     public let requestOldCode: () -> Void
-    public let oldCode: (String) -> Void
+    public let oldCode: @MainActor @Sendable (String) -> Void
     public let next: () -> Void
     /// 「原手机号不能用了？联系客服」：统一客服出口，不提交。
     public let oldUnavailable: () -> Void
     public let newPhone: (String) -> Void
     public let requestNewCode: () -> Void
-    public let newCode: (String) -> Void
+    public let newCode: @MainActor @Sendable (String) -> Void
     public let submit: () -> Void
     /// 页面返回（与系统返回同一处理）：第 2 步 → 第 1 步并重置第 2 步瞬时状态；其余 → 回设置页。
     public let back: () -> Void

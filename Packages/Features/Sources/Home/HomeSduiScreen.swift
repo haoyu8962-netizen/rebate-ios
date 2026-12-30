@@ -308,7 +308,26 @@ private struct HomeListChrome: ViewModifier {
     private func show(_ source: HomeToast?) {
         guard let source, source.id != toastSource else { return }
         toastSource = source.id
-        toast = CouliToastMessage(source.message, icon: .info)
+        toast = CouliToastMessage(source.displayMessage, icon: .info)
+    }
+
+    private var viewportReader: some View {
+        GeometryReader { proxy in
+            Color.clear
+                .onAppear {
+                    width = proxy.size.width
+                    viewport = proxy.size.height
+                }
+                .onChange(of: proxy.size.width) { value in
+                    // 首次量宽、列表仍在顶部时没有要恢复的滚动距离。
+                    // 此时锁住下方卡片会在会员入口异步出现时把头部推到屏幕外。
+                    if width > 0, let scroll = rows.scrollView, scroll.contentOffset.y > 0.5 {
+                        rows.keepAnchor()
+                    }
+                    width = value
+                }
+                .onChange(of: proxy.size.height) { viewport = $0 }
+        }
     }
 
     func body(content: Content) -> some View {
@@ -317,24 +336,7 @@ private struct HomeListChrome: ViewModifier {
             .coordinateSpace(name: HomeRowFrames.space)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("home.list")
-            .background(
-                GeometryReader { proxy in
-                    Color.clear
-                        .onAppear {
-                            width = proxy.size.width
-                            viewport = proxy.size.height
-                        }
-                        .onChange(of: proxy.size.width) { value in
-                            // 首次量宽、列表仍在顶部时没有要恢复的滚动距离。
-                            // 此时锁住下方卡片会在会员入口异步出现时把头部推到屏幕外。
-                            if width > 0, let scroll = rows.scrollView, scroll.contentOffset.y > 0.5 {
-                                rows.keepAnchor()
-                            }
-                            width = value
-                        }
-                        .onChange(of: proxy.size.height) { viewport = $0 }
-                }
-            )
+            .background(viewportReader)
             .background(CouliColor.backgroundSurface)
             // 系统控件（重试按钮、加载圈）的强调色取令牌，不落到系统蓝
             .tint(CouliColor.textLink)
@@ -347,8 +349,16 @@ private struct HomeListChrome: ViewModifier {
             // 刷新失败等轻提示用 DS 的 couliToast（D10-643）：控制器的 toast 模型不变，这里只换呈现层；
             // DS 计时消失后再交还控制器（consumeToast），同一条提示重绘不重复计时、不重复播报。
             .couliToast($toast)
-            .onAppear { show(model.toast) }
-            .onChange(of: model.toast?.id) { _ in show(model.toast) }
+            .onAppear {
+                owner.presented(render)
+                show(model.toast)
+            }
+            .onChange(of: render) { owner.presented($0) }
+            .onChange(of: model.toast?.id) { id in
+                // 单参数 onChange 可能捕获上一帧的 model。只展示来源仍匹配的新提示。
+                guard let current = owner.state.toast, current.id == id else { return }
+                show(current)
+            }
             .onChange(of: toast) { value in
                 if value == nil, let source = toastSource {
                     toastSource = nil

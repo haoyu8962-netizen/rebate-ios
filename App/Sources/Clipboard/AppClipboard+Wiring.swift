@@ -13,12 +13,18 @@ extension AppClipboard {
         records: ClipboardRecordsCleaner = .shared
     ) -> AppClipboard {
         let client = network.client
+        let historyStore: ClipboardHashStore
         #if DEBUG
         ClipboardAutoSwitch.debugResetIfRequested()
         records.store.debugResetSelfWrittenIfRequested()
+        // 首页截图、未指定样例编号的演示仍按全新安装处理。带编号的自动识别测试要核对重启去重，沿用正式持久化。
+        let fresh = DebugAutomaticClipboardReader.fixture() != nil && DebugAutomaticClipboardReader.sampleID == nil
+        historyStore = DebugHomeVisual.shared != nil || fresh ? MemoryClipboardHashStore() : records.store
+        #else
+        historyStore = records.store
         #endif
         let clipboard = AppClipboard(
-            system: system, store: records.store, api: client, router: routing.router,
+            system: system, store: historyStore, api: client, router: routing.router,
             deps: Deps(
                 privacy: { privacy.routerPrivacy },
                 privacyPrompting: { routing.showsPrivacyDialog },
@@ -33,6 +39,7 @@ extension AppClipboard {
             pendingInvite: login.pendingInvite,
             autoSwitch: .makeLive()
         )
+        clipboard.installAutomaticReader(config)
         clipboard.connect(privacy: privacy, login: login, records: records)
         return clipboard
     }
@@ -49,7 +56,7 @@ extension AppClipboard {
             MainActor.assumeIsolated { self?.sessionChanged() }
         }.store(in: &subscriptionsForWiring)
         records.onCleared = { [weak self] in self?.recordsCleared() }
-        // 切换环境：同步作废（清理注册表依次同步执行，在任何等待之前）；记录是设备级，不清。排在末尾：网络层作废在途请求、
+        // 切换环境：同步作废，并删除内容指纹和盐。设备级开关单独保留。排在末尾：网络层作废在途请求、
         // 桥调用作废仍在最前（APP-03a 共性第 35 条、APP-04 共性第 4 条）
         let cleaner = ClipboardInvalidationCleaner(clipboard: self)
         if environmentRegistry.registeredNames.contains(ClipboardInvalidationCleaner.name) {
@@ -73,6 +80,7 @@ final class ClipboardInvalidationCleaner: EnvironmentSwitchCleaning {
 
     func cleanForEnvironmentSwitch() throws {
         clipboard?.environmentSwitched()
+        try clipboard?.fingerprints.withdraw()
     }
 }
 
@@ -120,7 +128,10 @@ extension AppClipboard {
     }
 
     func rules() -> ClipboardRules {
-        ClipboardRules.fromConfig(config["clipboard"])
+        let current = config
+        var rules = ClipboardRules.fromConfig(current["clipboard"])
+        rules.limits = ClipboardLimits.fromFeatures(current["features"] as? [String: Any] ?? [:])
+        return rules
     }
 
     func readState(event: String) -> ClipboardReadState {
@@ -143,8 +154,7 @@ extension AppClipboard {
     /// 构造时订阅本机开关：关闭时立即撤下自动识别出的提示条（挂起的探测由 `detected` 复核时按开关跳过）；打开后下一次回前台照常判定。
     func watchAutoSwitch() {
         autoSwitch.observe { [weak self] on in
-            guard !on else { return }
-            self?.prompt = nil
+            self?.autoPreferenceChanged(on)
         }
     }
 
@@ -170,8 +180,11 @@ extension AppClipboard {
         guard state != .consented else { return }
         pendingInvite.clear()
         invalidateAll()
+        resetAutomaticDenial()
+        try? fingerprints.withdraw()
         try? ledger.clear()
         try? history.clear()
+        try? inviteHistory.clear()
         try? changeSeen.clear()
     }
 
@@ -183,6 +196,7 @@ extension AppClipboard {
     /// 登录、退出、切换账号：作废提示条与在途 parse（待绑定码不清：第三方新号要留给 InviteBackfill 预填）。
     func sessionChanged() {
         invalidateAll()
+        try? history.clear()
     }
 
     /// 切换环境：作废全部、清待绑定码（APP-17c）。
@@ -192,6 +206,7 @@ extension AppClipboard {
     }
 
     func invalidateAll() {
+        seeds.retain([])
         homeGen += 1
         screenGen += 1
         manualGen += 1
@@ -204,6 +219,8 @@ extension AppClipboard {
     }
 
     func cancelTasks() {
+        cancelBridgePaste()
+        cancelAutomatic(hideResult: true)
         let running = tasks
         tasks = [:]
         // 系统粘贴还没交付的读取一并作废（共性第 28 条）：之后到达的文本只丢弃

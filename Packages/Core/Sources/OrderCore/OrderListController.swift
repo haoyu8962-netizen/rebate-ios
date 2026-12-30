@@ -23,6 +23,8 @@ public struct OrderListSnapshot: Equatable {
     public var nextCursor: String?
     public var earliestVisibleDate: String?
     public var loadingMore = false
+    /// 完整解析且已写回本轮结果的读取序号。仅用于界面更新，不能写入缓存或恢复记录。
+    public internal(set) var successfulRead: Int?
     /// 翻页失败（保留已有结果；底部错误文案 + trace6 +【重试】）。
     public var pageError: OrderErrorView?
     /// 整页错误（无结果时）。
@@ -31,6 +33,7 @@ public struct OrderListSnapshot: Equatable {
     public var staleAt: Int64?
     /// 下拉刷新在途（保留已有结果）。
     public var refreshing = false
+    var amountReads = OrderAmountReads()
     /// 共享 42901 禁用期中：刷新、翻页、筛选、搜索提交、【重试】都不可用。
     public var blocked = false
     public var toast: OrderToast?
@@ -82,6 +85,8 @@ public final class OrderListController: ObservableObject {
     let requests = OrderInFlight()
     var left = false
     var toastSeq = 0
+    /// 下一页与重试可以属于同一查询轮次。每次真正读取单独编号，防旧操作认领新结果。
+    public internal(set) var readSequence = 0
     private var subscriptions: Set<AnyCancellable> = []
     /// 固定身份（构造时一次性取得，APP-09 共性第 65 条）：结果、【复制】票据、缓存读写、恢复记录保存都只用它；之后只与当前会话比较。
     public let owner: OrderOwner
@@ -153,15 +158,17 @@ public final class OrderListController: ObservableObject {
     public func refresh() -> Bool {
         guard !gate.active, !left, admitUser() else { return false }
         snapshot.query.newRound()
-        let keep = !snapshot.items.isEmpty && [.content, .stale].contains(snapshot.phase)
+        // 空数组也是有效缓存。重试期间保留缓存时间与黄条，两处重试等同一轮结束再开放。
+        let keep = snapshot.phase == .stale || (snapshot.phase == .content && !snapshot.items.isEmpty)
         load(keepItems: keep)
         return true
     }
 
     /// `.refreshable` 用：发出后只等**本次**查询轮次结束（共性第 30 条）。页面离开 / 会话换代 / 被新一轮取代 / 刷新任务被取消都立即返回，
     /// 不依赖已被取消的响应；`Task.sleep` 的取消错误不吞掉。
-    public func refreshAndWait() async {
+    public func refreshAndWait(onStart: @MainActor () -> Void = {}) async {
         guard refresh() else { return }
+        onStart()
         let round = snapshot.query.round
         while waitingRefresh(round) {
             do {
@@ -193,7 +200,9 @@ public final class OrderListController: ObservableObject {
     }
 
     func load(keepItems: Bool) {
+        readSequence += 1
         requests.cancelAll()
+        snapshot.amountReads.reset(deferral)
         let query = snapshot.query
         let round = query.round
         // 新轮次：清掉旧轮次的翻页状态（共性第 7 条）
@@ -245,6 +254,7 @@ public final class OrderListController: ObservableObject {
             snapshot.staleAt = nil
             snapshot.claimPinned = query.scope == OrderQuery.selfScope && page.claimEntryPinned
             snapshot.phase = page.items.isEmpty ? .empty : .content
+            snapshot.successfulRead = readSequence
             if OrderStaleCache.isCacheable(OrderStaleCache.kindList, query.params()), let env, ownerCurrent {
                 cache?.writeList(
                     account: owner.account, loginEpoch: owner.loginEpoch, scope: query.scope, data: page,
@@ -294,6 +304,7 @@ public final class OrderListController: ObservableObject {
         snapshot.claimPinned = false
         snapshot.error = nil
         snapshot.phase = .stale
+        snapshot.successfulRead = readSequence
     }
 
     private func failFirst(_ view: OrderErrorView, keepItems: Bool) {
@@ -315,6 +326,7 @@ public final class OrderListController: ObservableObject {
         guard !left else { return }
         left = true
         requests.cancelAll()
+        snapshot.amountReads.reset(deferral)
         // 同步结束刷新与翻页状态：等待方不再依赖已被取消的响应（共性第 30 条）
         snapshot.refreshing = false
         snapshot.loadingMore = false

@@ -24,21 +24,33 @@ extension LoginViewModel {
 
     /// 点第三方按钮：未勾选协议先弹确认框（与短信登录同一确认框，BR-ID-04），同意后记下时刻再发起。
     public func startOAuth(_ provider: String) {
-        guard config.oauth != nil, oauthEnabled(provider) else { return }
-        withAgreement { [weak self] in
+        guard acceptingInput, step == .phone, dialog == nil, config.oauth != nil, oauthEnabled(provider) else { return }
+        config.carrier?.cancel()
+        withAgreement(oauth: true) { [weak self] in
             self?.runOAuth(provider)
         }
     }
 
     func runOAuth(_ provider: String) {
-        guard let oauth = config.oauth, oauthProvider == nil else { return }
+        guard let oauth = config.oauth, oauthEnabled(provider), agreed, let consent = agreement.consentAtMillis
+        else { return }
+        let owner = service.attemptOwner
+        let generation = inputGeneration
+        pendingAuthorization = owner
         oauthProvider = provider
-        let consent = agreement.consentAtMillis
         let restricted = config.restricted
         Task { @MainActor [weak self] in
+            // 路由移除先于 onDisappear。必须沿用点按时的尝试，不能在排队后重新认领新页面。
+            guard let self, generation == inputGeneration, pendingAuthorization === owner else { return }
+            defer {
+                if pendingAuthorization === owner, generation == inputGeneration {
+                    pendingAuthorization = nil
+                    oauthProvider = nil
+                }
+            }
+            guard owner.isValid, acceptingInput, step == .phone, agreed else { return }
             let outcome = await oauth.start(provider: provider, consentAtMillis: consent, restricted: restricted)
-            guard let self else { return }
-            oauthProvider = nil
+            guard generation == inputGeneration, pendingAuthorization === owner else { return }
             handleOAuth(outcome)
         }
     }
@@ -75,7 +87,7 @@ extension LoginViewModel {
 
     private func toastText(_ message: String) {
         if !message.isEmpty {
-            toast = CouliToastMessage(message)
+            toast = CouliToastMessage(message, icon: .warning)
         }
     }
 }
@@ -94,14 +106,18 @@ struct ThirdPartyArea: View {
                     .foregroundColor(CouliColor.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .multilineTextAlignment(.center)
+                    .layoutPriority(1)
                     .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("login.otherMethods")
                 Rectangle().fill(CouliColor.borderSubtle).frame(height: 1).accessibilityHidden(true)
             }
             if model.providers.contains(OAuthProvider.wechat) {
-                wechatButton
+                PreviousLoginTag(model: model, method: OAuthProvider.wechat) { wechatButton }
+                limitNotice(OAuthProvider.wechat)
             }
             if model.providers.contains(OAuthProvider.apple) {
-                appleButton
+                PreviousLoginTag(model: model, method: OAuthProvider.apple) { appleButton }
+                limitNotice(OAuthProvider.apple)
             }
         }
         .padding(.top, CouliSpacing.s2)
@@ -109,32 +125,43 @@ struct ThirdPartyArea: View {
         .accessibilityIdentifier("login.thirdParty")
     }
 
+    /// 系统登录按钮保持官方样式。限流提示紧跟对应按钮，临时提示消失后仍能读到原因。
+    @ViewBuilder private func limitNotice(_ provider: String) -> some View {
+        if model.oauthLimited(provider) {
+            Text(verbatim: model.text(LoginKeys.rateLimited))
+                .couliFont(.footnote)
+                .foregroundColor(CouliColor.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("login." + provider + ".limited")
+        }
+    }
+
     private var wechatButton: some View {
         let enabled = model.oauthEnabled(OAuthProvider.wechat)
+        let ink = enabled ? CouliColor.textPrimary : CouliColor.token("button.primary.disabled.text")
+        let fill = enabled ? CouliColor.textPrimary : CouliColor.token("button.primary.disabled.background")
         return Button {
             model.startOAuth(OAuthProvider.wechat)
         } label: {
             VStack(spacing: CouliSpacing.s1) {
                 ZStack {
-                    Circle().fill(CouliColor.backgroundSurface)
-                    Circle().strokeBorder(CouliColor.borderSubtle)
+                    Circle().fill(fill)
                     if model.oauthProvider == OAuthProvider.wechat {
-                        ProgressView().progressViewStyle(.circular)
+                        ProgressView().progressViewStyle(.circular).tint(ink)
                     } else {
                         // 图形不随字号放大（与品牌方块同口径）；微信品牌图形未提供，用设计系统的 chat 线性图标（rule-gaps iOS I09）
                         CouliIconView(.chat)
                             .dynamicTypeSize(.large)
-                            .foregroundColor(CouliColor.textSecondary)
+                            .foregroundColor(enabled ? CouliColor.backgroundSurface : ink)
                     }
                 }
-                .frame(width: 48, height: 48)
+                .frame(width: CouliSpacing.s12, height: CouliSpacing.s12)
                 Text(verbatim: model.text(LoginKeys.wechatShort))
                     .couliFont(.footnote)
-                    .foregroundColor(CouliColor.textSecondary)
+                    .foregroundColor(ink)
             }
-            .frame(minWidth: 64, minHeight: CouliHitTarget.minimum)
+            .frame(minWidth: CouliSpacing.s16, minHeight: CouliHitTarget.minimum)
             .contentShape(Rectangle())
-            .opacity(enabled ? 1 : 0.5)
         }
         .buttonStyle(CouliPlainButtonStyle())
         .disabled(!enabled)

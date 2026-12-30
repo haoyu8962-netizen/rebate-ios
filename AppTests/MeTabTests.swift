@@ -20,12 +20,8 @@ final class MeTabTests: MeTestCase {
         for name in ["Nickname", "NotifySettings", "CsHandoff"] {
             XCTAssertNil(Routes.all[name], "\(name) 不该是路由（G32）")
         }
-        // #24 test-change（升锁 00deded0ef6f）：新锁把 InviteBackfill、Favorites、ShareHub 登记为路由（routes.json）；本端没有页面——
-        // Favorites / ShareHub 的 since.ios 为 null 由守卫给升级提示，InviteBackfill（since 1.0.0）按 P1
-        // 走升级提示（HomePageApiP1RouteTests）
-        for name in ["InviteBackfill", "Favorites", "ShareHub"] {
-            XCTAssertNotNil(Routes.all[name], "\(name) 应已在新锁 routes.json")
-        }
+        XCTAssertEqual(Routes.all["InviteBackfill"]?.sinceIOS, "1.0.0")
+        XCTAssertNotNil(RouteViewRegistry.builders["InviteBackfill"])
         // 第 4 批（UI-r3）接了只读收藏与分享赚页面；契约 since.ios 仍为 null，守卫照常给升级提示，「我的」不显示这两格（见下一条用例的宫格）
         for name in ["Favorites", "ShareHub"] {
             XCTAssertNil(Routes.all[name]?.sinceIOS, "\(name) 本端未发布")

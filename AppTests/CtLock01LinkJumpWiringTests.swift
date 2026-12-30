@@ -40,8 +40,10 @@ final class CtLock01LinkJumpWiringTests: XCTestCase {
         XCTAssertEqual(event.fields["result"], .string("requested"))
         XCTAssertEqual(event.fields["sdk_open_by"], .string("url"))
         XCTAssertNil(event.fields["sdk_error_code"])
-        // LOCK-ios（D10-1682 ①）：契约 d47f660e5 的 events.yaml version 2 → 6
-        XCTAssertEqual(TrackerEvents.version, "6")
+        // #24 test-change：CT-26zs 新增 5 项分享事件，link_jump 字段保持原样。
+        XCTAssertEqual(TrackerEvents.version, "7")
+        let share = ["share_generate", "share_copy", "share_save_images", "share_handoff", "share_cancel"]
+        XCTAssertTrue(Set(share).isSubset(of: TrackerEvents.allNames))
     }
 
     func testStartupStepHasNoPurchaseFields() throws {

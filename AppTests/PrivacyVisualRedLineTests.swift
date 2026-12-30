@@ -117,7 +117,7 @@ final class PrivacyVisualRedLineTests: PrivacyVisualTestCase {
         let actions = try centerActions
         let router = try XCTUnwrap(page).fixture.router
         let before = router.path.count
-        for type in ["privacy", "sdk_list", "agreement"] {
+        for type in ["privacy", "collect_list", "sdk_list", "agreement"] {
             actions.document(type)
             XCTAssertNotEqual(router.path.last?.route, SettingsController.deleteAccount, type)
             XCTAssertEqual(router.path.count, before + 1, type)
@@ -130,14 +130,19 @@ final class PrivacyVisualRedLineTests: PrivacyVisualTestCase {
 
     /// 说明句是纯文字：撤回卡说明、确认框正文都只有测量，没有命中节点（`.hit`）；文案逐字。
     func testRedLine3SentencesArePlainText() async throws {
+        try A11yTree.enable(self)
         try await openPrivacy(waitFor: "privacy.withdraw.desc")
         let texts = try center.deps.texts
         XCTAssertEqual(try text("privacy.withdraw.desc"), texts.text("privacy_center.withdraw_desc"))
         XCTAssertFalse(has("privacy.withdraw.desc.hit"))
         try askWithdraw()
-        _ = try await privacyFrame("privacy.dialog.withdraw.message")
-        XCTAssertEqual(try text("privacy.dialog.withdraw.message"), texts.text("privacy.withdraw.confirm.body"))
-        XCTAssertFalse(has("privacy.dialog.withdraw.message.hit"))
+        // #24 test-change：确认框由系统承载，直接在原生控制器的可访问树核对文字和角色。
+        let alert = try await confirmation("撤回同意", action: "确认撤回").controller
+        let message = try XCTUnwrap(alert.message)
+        XCTAssertEqual(message, texts.text("privacy.withdraw.confirm.body"))
+        let body = try XCTUnwrap(A11yTree.elements(alert.view).first { $0.label == message })
+        XCTAssertFalse(body.isButton)
+        XCTAssertFalse(body.traits.contains(.link))
     }
 
     /// 权限行：跳系统设置恰好一次，申请 0 次；iOS 契约两条（通知、相册）。
