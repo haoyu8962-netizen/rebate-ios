@@ -16,6 +16,7 @@ public struct ShareHandoffRequest: Equatable, Sendable, Identifiable {
 public enum ShareHandoffOutcome: Equatable, Sendable {
     case completed
     case cancelled
+    case failed
 }
 
 /// 把本页显示的那份图片字节按序写成应用缓存目录里的临时文件（每次交接一个新目录；下一次交接、离开页面时删掉上一次的）。

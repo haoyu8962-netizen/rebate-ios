@@ -2,7 +2,7 @@ import Foundation
 @testable import HomeCore
 import XCTest
 
-/// specs/home-sdui-vectors.json 的执行器（三端共用一份向量；数据来源是 Codex 早先写的向量，APP-11-ios 测试作者逐条核对过，结论见
+/// contracts/snapshot/specs/client/home-sdui-vectors.json 的执行器（三端共用一份向量；数据来源是 Codex 早先写的向量，APP-11-ios 测试作者逐条核对过，结论见
 /// NATIVE/APP-11/ios-tests-handback.md「向量核对」）。执行写法照 Codex 原稿（NATIVE/APP-11/codex/HomeVectorTests.swift），改动：
 /// - `preview` 组不在这里跑：HomePreviewPolicy 只在 App 的 Debug / Staging 源码里（类名含 debug_only 路由名 HomePreview，进不了包，
 ///   release-scan 按路由名查），对应执行器在 AppTests/HomePreviewVectorTests.swift；

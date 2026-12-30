@@ -59,7 +59,7 @@ extension ProductVisualUITest {
         app.launch()
         XCTAssertTrue(ShellTabBar.bar(app).waitForExistence(timeout: 30), "没有进入 Tab 外壳")
         node(app, "home.search").tap()
-        let field = app.textFields["search.field"]
+        let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10), "没有进搜索页")
         field.tap()
         field.typeText("visual")
@@ -80,6 +80,10 @@ extension ProductVisualUITest {
         first.tapCardBody()
         if hold {
             XCTAssertTrue(node(app, "product.loading").waitForExistence(timeout: 10), "没有停在详情加载态")
+            return app
+        }
+        if extra.contains("-CouliFakeDetailStop") {
+            XCTAssertTrue(node(app, "product.stopped.similar").waitForExistence(timeout: 10), app.debugDescription)
             return app
         }
         XCTAssertTrue(node(app, "product.buy").waitForExistence(timeout: 10), "没有进详情")
@@ -131,4 +135,11 @@ struct ProductVisualA11yItem {
     let id: String
     let label: String
     let frame: CGRect
+}
+
+extension XCUIApplication {
+    /// #24 test-change：iOS 27 也把购买加载层标作 alert，用第三个出口定位已返回的停用提示。
+    var purchaseBlockedAlert: XCUIElement {
+        alerts.containing(.button, identifier: "purchase.notice.cancel").firstMatch
+    }
 }

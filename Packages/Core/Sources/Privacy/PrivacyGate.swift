@@ -44,63 +44,6 @@ public struct PrivacyGateState: Sendable, Equatable {
     }
 }
 
-/// 本机隐私决定的持久化（字段名照向量测试的接线约定）。生产实现见 `UserDefaultsPrivacyStore`。
-public protocol PrivacyStore: AnyObject {
-    /// not_decided / consented / basic_mode。
-    var decisionRaw: String { get set }
-    /// 同意时的包内隐私政策版本（整数的十进制串）。
-    var consentedVersion: String? { get set }
-    /// 同意的点击时间（毫秒）。
-    var consentedAtMillis: Int64? { get set }
-    var basicMode: Bool { get set }
-    /// 撤回同意的本地清理尚未完成（BR-ID-13）。冷启动时只要它在就强制按基本模式处理；清理成功只删它。
-    var withdrawalCleanupPending: Bool { get }
-    /// 记录同意（结论、版本、点击时间、清基本模式标记）——生产存储一次写入。
-    func commitConsent(version: String, atMillis: Int64)
-    /// 进入基本模式（结论 + 基本模式标记）——生产存储一次写入。
-    func commitBasicMode()
-    /// 撤回同意：基本模式、清除同意记录、置待清理标记，三者在同一次持久化写入里完成（第 2 轮评审，三端统一）。
-    func commitWithdrawal()
-    /// 清理成功：只删待清理标记。
-    func clearWithdrawalPending()
-    /// 撤回同意的合并写入，并确认已落盘（读回核对）。返回 false = 写入失败：调用方不得吞掉，须在内存里立即按基本模式
-    /// 处理、不放行，并持续重试写入（F-ALL-05）。
-    func commitWithdrawalVerified() -> Bool
-}
-
-/// 默认实现（只有四个字段的简单存储，如向量测试的内存存储）：逐字段写，不支持待清理标记。
-/// 生产存储 `UserDefaultsPrivacyStore` 全部覆盖为单次写入。
-public extension PrivacyStore {
-    var withdrawalCleanupPending: Bool {
-        false
-    }
-
-    func commitConsent(version: String, atMillis: Int64) {
-        decisionRaw = PrivacyDecision.consented.rawValue
-        consentedVersion = version
-        consentedAtMillis = atMillis
-        basicMode = false
-    }
-
-    func commitBasicMode() {
-        decisionRaw = PrivacyDecision.basicMode.rawValue
-        basicMode = true
-    }
-
-    func commitWithdrawal() {
-        consentedVersion = nil
-        consentedAtMillis = nil
-        commitBasicMode()
-    }
-
-    func clearWithdrawalPending() {}
-
-    func commitWithdrawalVerified() -> Bool {
-        commitWithdrawal()
-        return true
-    }
-}
-
 /// 初始化步骤名（03 §4.1、BR-ID-11 的固定顺序）。
 public enum PrivacyInitStep {
     public static let deviceRegister = "device_register"
@@ -108,9 +51,10 @@ public enum PrivacyInitStep {
     public static let union = "union"
     public static let crash = "crash"
     public static let wechat = "wechat"
+    public static let carrier = "carrier"
 
-    /// 执行顺序：设备注册 → 推送 → 联盟 → 崩溃 → 微信。
-    public static let order = [deviceRegister, push, union, crash, wechat]
+    /// 执行顺序：设备注册 → 推送 → 联盟 → 崩溃 → 微信 → 号码认证。
+    public static let order = [deviceRegister, push, union, crash, wechat, carrier]
 }
 
 /// 隐私首启闸门：状态迁移、版本比对、撤回同意、同意后的初始化（唯一入口）。
@@ -130,25 +74,36 @@ public final class PrivacyGate {
     public var raiseWithdrawalReadBarriers: () -> Void = {}
     /// 撤回记录未落盘的内存标记（与 `WithdrawalCleanupRunner.writeGuard` 共用同一个实例）。
     public var withdrawalWriteGuard = WithdrawalWriteGuard()
+    /// 现在不能提前补设备注册（上一次注册返回 42901，照原退避等；BR-ID-11）。App 接 `DeviceRegistry.rateLimited`。
+    public var deviceRetryHeld: () -> Bool = { false }
+    /// 网络恢复监听（BR-ID-11）：第一次注册失败、开始等待时才启动，撤回同意时停止。
+    public var networkRecovery: (any NetworkRecoveryMonitoring)?
 
     private let store: any PrivacyStore
     private let clock: () -> Int64
     private let bundledPolicyVersion: String
+    private let bundledAgreementVersion: String?
     /// 当前弹窗（只在内存；冷启动时由 `coldStart` 按存储重新算出）。
     private var stage: PrivacyPromptStage
     private var steps: [String: () throws -> Void] = [:]
     /// 异步设备注册步骤（取代同名同步步骤）与尝试链代次（重新发起时 +1，旧链的重试作废）。
     private var deviceRegistration: ((@escaping (Bool) -> Void) -> Void)?
     private var deviceChain: UInt64 = 0
+    /// 当前这段退避等待（BR-ID-11，见 PrivacyGate+DeviceRetry.swift）；没有在等为 nil。
+    var deviceWait: DeviceRetryWait?
     /// 本次同意周期是否已发起过初始化。
     private var initStarted = false
     /// 同意周期代次：撤回同意时递增，旧周期排着的设备注册重试据此作废。
     private var cycle: UInt64 = 0
 
-    public init(store: any PrivacyStore, clock: @escaping () -> Int64, bundledPolicyVersion: String) {
+    public init(
+        store: any PrivacyStore, clock: @escaping () -> Int64, bundledPolicyVersion: String,
+        bundledAgreementVersion: String? = nil
+    ) {
         self.store = store
         self.clock = clock
         self.bundledPolicyVersion = bundledPolicyVersion
+        self.bundledAgreementVersion = bundledAgreementVersion
         retryScheduler = MainQueueRetryScheduler()
         withdrawalCleanup = {}
         stage = .none
@@ -174,11 +129,11 @@ public final class PrivacyGate {
 
     // MARK: - 用户操作
 
-    /// 首启弹窗或二次说明里点【同意】：先把同意落本地（版本 = 包内版本，时间 = 点击时间），再由调用方调 `onConsented`。
+    /// 首启弹窗或二次说明里点【同意】：先把同意落本地（版本 = 本次展示的副本，时间 = 点击时间），再由调用方调 `onConsented`。
     /// TODO(rule-gaps): 没有弹窗时的【同意】规则未定义，按忽略处理（不凭空记同意）。
     /// 撤回清理还没完成（待清理标记在）时，先重试清理；仍没清干净就不记同意、留在基本模式（第 2 轮评审 R2-01：
     /// 标记在期间不放行完整功能、不初始化、不读凭据）。TODO(rule-gaps): 此时给用户的提示文案未定义，由 APP-12 补。
-    public func agree(now: Int64) {
+    public func agree(now: Int64, displayed: ConsentVersions? = nil) {
         guard stage != .none else { return }
         // 撤回记录还没落盘（F-ALL-05）：先补写；仍写不进去就不记同意、留在基本模式。
         if withdrawalWriteGuard.isUnpersisted {
@@ -194,7 +149,14 @@ public final class PrivacyGate {
                 return
             }
         }
-        store.commitConsent(version: bundledPolicyVersion, atMillis: now)
+        if let displayed, !allows(displayed) {
+            return
+        }
+        store.commitConsent(
+            version: displayed?.privacy ?? bundledPolicyVersion,
+            agreement: displayed?.agreement ?? bundledAgreementVersion,
+            atMillis: now, pending: true
+        )
         stage = .none
     }
 
@@ -235,6 +197,8 @@ public final class PrivacyGate {
         stage = .none
         initStarted = false
         cycle &+= 1
+        deviceWait = nil
+        networkRecovery?.stop()
         if withdrawalWriteGuard.isUnpersisted {
             scheduleWithdrawalWriteRetry(attempt: 1)
         }
@@ -259,6 +223,7 @@ public final class PrivacyGate {
     public func restartDeviceRegistration() {
         guard initStarted, effectiveDecision == .consented else { return }
         deviceChain &+= 1
+        deviceWait = nil
         attemptDeviceRegister(attempt: 1, cycle: cycle)
     }
 
@@ -281,7 +246,7 @@ public final class PrivacyGate {
 
     // MARK: - 内部
 
-    private var effectiveDecision: PrivacyDecision {
+    var effectiveDecision: PrivacyDecision {
         // 撤回清理未完成，或撤回记录还没落盘：无论记录里写着什么，一律按基本模式（不初始化、不放行完整功能，R2-01、F-ALL-05）。
         if withdrawalWriteGuard.isUnpersisted || store.withdrawalCleanupPending || isBasicModeStored {
             return .basicMode
@@ -306,7 +271,11 @@ public final class PrivacyGate {
         else {
             return false
         }
-        return stored >= bundled
+        guard stored >= bundled else { return false }
+        guard let bundledAgreementVersion else { return true }
+        guard let agreement = Self.policyVersion(bundledAgreementVersion),
+              let accepted = store.consentedAgreementVersion.flatMap(Self.policyVersion) else { return false }
+        return accepted >= agreement
     }
 
     static func policyVersion(_ text: String) -> Int? {
@@ -323,6 +292,29 @@ public final class PrivacyGate {
         case .notDecided:
             .first
         }
+    }
+
+    /// 当场补同意只在服务端已经接受时记录，不重复排队首启上报。
+    public func acceptedRenewal(now: Int64, displayed: ConsentVersions) -> Bool {
+        guard effectiveDecision == .consented, stage == .none, allows(displayed) else { return false }
+        store.commitConsent(version: displayed.privacy, agreement: displayed.agreement, atMillis: now, pending: false)
+        return effectiveDecision == .consented && store.consentedVersion == displayed.privacy
+            && store.consentedAgreementVersion == displayed.agreement
+    }
+
+    private func allows(_ displayed: ConsentVersions) -> Bool {
+        displayed.covers(privacy: bundledPolicyVersion, agreement: bundledAgreementVersion)
+            && displayed.covers(privacy: store.consentedVersion, agreement: store.consentedAgreementVersion)
+    }
+
+    /// BR-ID-11 细则。第二次拒绝仅暂停完整功能，保留旧记录和凭据；再次同意要重新启动设备注册。
+    public func declinedRenewal() {
+        guard effectiveDecision == .consented, stage == .none else { return }
+        enterBasicMode()
+        initStarted = false
+        cycle &+= 1
+        deviceWait = nil
+        networkRecovery?.stop()
     }
 
     private func enterBasicMode() {
@@ -371,30 +363,21 @@ public final class PrivacyGate {
         return min(retryBaseMillis << Int64(exponent), retryCapMillis)
     }
 
-    private func attemptDeviceRegister(attempt: Int, cycle attemptCycle: UInt64) {
+    func attemptDeviceRegister(attempt: Int, cycle attemptCycle: UInt64) {
         let chain = deviceChain
-        guard attemptCycle == cycle, effectiveDecision == .consented else {
-            return
+        guard attemptCycle == cycle, effectiveDecision == .consented else { return }
+        runDeviceStep { [weak self] succeeded in
+            guard let self, !succeeded, attemptCycle == cycle, chain == deviceChain else { return }
+            waitForDeviceRetry(afterFailure: attempt, cycle: attemptCycle)
         }
+    }
+
+    /// 执行一次设备注册步骤，有结果时回调；同步步骤抛错算失败。没有登记步骤时不回调。
+    func runDeviceStep(_ done: @escaping (Bool) -> Void) {
         if let deviceRegistration {
-            deviceRegistration { [weak self] succeeded in
-                guard let self, !succeeded, attemptCycle == cycle, chain == deviceChain else { return }
-                retryScheduler.schedule(delayMillis: Self.retryDelayMillis(afterFailure: attempt)) { [weak self] in
-                    guard let self, chain == deviceChain else { return }
-                    attemptDeviceRegister(attempt: attempt + 1, cycle: attemptCycle)
-                }
-            }
-            return
-        }
-        guard let action = steps[PrivacyInitStep.deviceRegister] else {
-            return
-        }
-        do {
-            try action()
-        } catch {
-            retryScheduler.schedule(delayMillis: Self.retryDelayMillis(afterFailure: attempt)) { [weak self] in
-                self?.attemptDeviceRegister(attempt: attempt + 1, cycle: attemptCycle)
-            }
+            deviceRegistration(done)
+        } else if let action = steps[PrivacyInitStep.deviceRegister] {
+            done((try? action()) != nil)
         }
     }
 }

@@ -95,6 +95,7 @@ extension WalletScreen {
                 WalletText(label, style: .footnote, probe: "wallet.estimate.left.label")
                     .accessibilityLabel(Text(verbatim: label + PriceTerms.spokenPause
                             + (hidden ? PriceTerms.spokenAmountHidden : WalletMoney.spoken(view.estimated.fen))))
+                    .accessibilitySortPriority(1)
                 WalletIconButton(
                     .help,
                     base: CouliComponentMetric.iconSmall,
@@ -162,10 +163,10 @@ extension WalletScreen {
                 id: WalletRoutes.earnings, title: texts.text("wallet.entry.earnings"), icon: .trend
             ))
         }
-        // EntryGrid 自带卡片底（不再套一层 couliCard）
+        // 只有两至三个入口，一次建出。大字把入口推到屏幕外时，读屏仍能从预估收益继续访问。
         return EntryGrid(
-            items: items, columns: items.count, padding: CouliSpacing.s2, probeID: "wallet.entries",
-            cellProbePrefix: "wallet.entry"
+            items: items, columns: items.count, eager: true, padding: CouliSpacing.s2,
+            probeID: "wallet.entries", cellProbePrefix: "wallet.entry"
         ) { actions.entry($0.id) }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("wallet.entries")

@@ -54,8 +54,8 @@ final class WalletReviewR2UITests: XCTestCase, WalletUITest {
         tapId(app, "payout.save")
         passStepUp(app)
         XCTAssertTrue(element(app, "pending.card").waitForExistence(timeout: 20), "没有进入待确认")
-        goBack(app)
-        goBack(app)
+        goBack(app, from: "收款账号", to: "提现")
+        goBack(app, from: "提现", to: "我的钱包")
         tapButton(app, "提现记录")
         XCTAssertTrue(element(app, "records.list").waitForExistence(timeout: 15))
         tapId(app, "record.W2026100800003")
@@ -95,18 +95,23 @@ final class WalletReviewR2UITests: XCTestCase, WalletUITest {
         tapId(app, "withdraw.submit")
         // D10-2903：提现免二次验证，提交后直接结果未知
         XCTAssertTrue(element(app, "pending.card").waitForExistence(timeout: 20), "没有进入待确认")
-        goBack(app)
+        goBack(app, from: "提现", to: "我的钱包")
         tapButton(app, "提现")
         XCTAssertTrue(element(app, "withdraw.error").waitForExistence(timeout: 15), "rules 读取失败")
         XCTAssertTrue(element(app, "pending.card").waitForExistence(timeout: 10), "待确认卡独立于 rules 读取状态")
         return app
     }
 
-    private func goBack(_ app: XCUIApplication) {
-        let back = app.buttons["返回"].firstMatch
-        XCTAssertTrue(back.waitForExistence(timeout: 10), "没有【返回】")
+    // #24 test-change：系统返回名称可能是上一页标题。限定当前系统栏与唯一返回键，逐层确认回到原页。
+    private func goBack(_ app: XCUIApplication, from: String, to: String) {
+        let bar = app.navigationBars[from]
+        XCTAssertTrue(bar.waitForExistence(timeout: 10), app.debugDescription)
+        let back = bar.buttons.firstMatch
+        UIWait.until("有可操作的系统返回键") { back.exists && back.isHittable }
+        XCTAssertEqual(bar.buttons.count, 1)
         back.tap()
-        pause(1)
+        XCTAssertTrue(bar.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(app.navigationBars[to].waitForExistence(timeout: 6), app.debugDescription)
     }
 
     /// 键结束的明确结局：错误条出现、待确认卡消失、读取失败照常显示。

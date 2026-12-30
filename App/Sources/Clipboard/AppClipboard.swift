@@ -12,15 +12,11 @@ import UIKit
 
 /// 剪贴板识别的 App 接线（APP-07；brief §2、§3 iOS；BR-ID-16、BR-INV-04；03 §4.6）。
 ///
-/// - 读取时机（`watcher`）：场景生命周期 `sceneActive` / `sceneBackground`（CouliApp 的 scenePhase），冷启动进入前台或经过后台再回来才算一次，
-///   每次最多判定 1 次。前提由 `readState` 现取：本机已同意当前版本隐私政策、本机开关「打开 App 自动识别剪贴板」开启（`autoSwitch`，
-///   BR-ID-16 2026-10-30 默认开启、不再有首次用途说明与功能同意，FU-X-CLIP-DEFAULT-ON）、配置开关 clipboard.enabled.ios 不为 false（G05）、当前路由与
-///   浮层不在敏感清单、栈顶网页容器没有经 setAutoDetect(false) 抑制（G06）；另外只在首页 Tab 根页判定（A01 同口径，提示条只在首页显示）。
-/// - 判定方式（brief §3 iOS）：先比 changeCount（没变化跳过；当前计数正是 App 最近一次自写后记下的也跳过），变化了才 detectPatterns；
-///   两项计数都连同本次开机标识存，换了开机整条作废、照常探测（D10-1753：计数只作可以不探测的提示）。命中出商品提示条，条内是系统粘贴控件。
-///   用户点了才拿到文本，再做本地分类（App 自写按 hash 排除，是自写的最终判据）：商品 → parse；只有邀请内容且是游客 → 邀请提示条（G07）。
-///   首页常驻卡、SearchTyping 的手动粘贴不读自写账本（BR-ID-16 细则：去重与自写排除只对自动任务）。
-///   全程不读 `.string`、不调 detectValues，不出系统「允许粘贴」弹窗。
+/// - 生产场景统一走 ImportCoordinator。冷启动与真正从后台回到前台各一轮，首页或助手窗口可交互后才可领取。
+///   当前隐私同意、本机与服务端开关、焦点、弹层、节流等由 importEnvironment 检查，不靠读取内容判断能不能读。
+/// - 程序化读取可能出现系统审批，临时失焦不新建轮次。候选本机筛选，命中商品后直接查询，邀请仅出确认。
+///   自动任务排除本机写入，商品与邀请各自去重。手动查返利不读商品历史，输入框与网页不进入商品识别。
+/// - 不支持自动适配器的旧测试夹具另走 detectPatterns 提示条，不能以这条路径判断真机系统审批行为。
 /// - 请求归属（brief §0、共性第 2、3、4、12 条）：手动粘贴与提示条的请求绑定发起页（`currentOrigin`）与界面世代（页面被覆盖、出栈、切 Tab、
 ///   敏感浮层出现时在 Router 发布的同步出口加 1，回到同一页面实例也不恢复）、前台、隐私、会话世代、网络作废世代；每次等待之后在主线程全量复核，
 ///   网络线程只读主线程发布的不可变快照（`OwnerBox`）。进后台、撤回同意、切换账号、切换环境都同步作废提示条与在途 parse，迟到的响应只丢弃。
@@ -41,6 +37,8 @@ final class AppClipboard: ObservableObject {
 
     @Published var lookup: RebateLookup?
     @Published var prompt: ClipboardPrompt?
+    /// 首页活动弹窗在本轮自动任务结束、识别结果消失后方可参与展示。
+    @Published var automaticPending = false
     @Published var result: ClipboardResult?
     /// 42901 限流中：所有粘贴入口与提示条按钮置灰（执行层另拦），含登录页邀请码【粘贴】（共性第 6 条）。
     @Published var blocked = false {
@@ -90,13 +88,25 @@ final class AppClipboard: ObservableObject {
 
     /// 本机开关「打开 App 自动识别剪贴板」（设备级；设置页经 AppMe 读写同一实例）。关闭立即作废自动识别出的提示条，挂起的探测回来复核时
     /// 读取策略按 switch_off 跳过；之后回前台零探测。手动粘贴不看它。
+    let automatic = ClipboardWindowState()
     let autoSwitch: ClipboardAutoSwitch
     let ledger: ClipboardWriteLedger
     /// 最近判定过的 changeCount（ios_change_seen，连同本次开机标识；取不到开机标识只放内存，D10-1753 ①）。
     let changeSeen: ClipboardBootScopedRecord
+    let fingerprints: ClipboardFingerprints
     let history: PromptHistory
+    let inviteHistory: PromptHistory
+    weak var inviteAccount: AppMe?
     let writer: ClipboardWriter
     let seeds = ProductSeeds()
+    var products = ProductSession() {
+        didSet {
+            productObservation?.cancel()
+            productObservation = products.observe { [weak self] _ in self?.objectWillChange.send() }
+        }
+    }
+
+    private var productObservation: SearchObservation?
     /// 游客邀请确认后的待绑定码（APP-17c）：生产用 AppLogin 的那一份（G21，`make` 传入）；离开登录页不丢，撤回同意、基本模式、
     /// 切换环境时清。
     let pendingInvite: PendingInviteCode
@@ -180,10 +190,13 @@ final class AppClipboard: ObservableObject {
         self.router = router
         self.deps = deps
         self.clock = clock
-        ledger = ClipboardWriteLedger(store: store, boot: boot)
+        fingerprints = ClipboardFingerprints(store: store)
+        try? fingerprints.removeLegacyRecords()
+        ledger = ClipboardWriteLedger(store: store, fingerprints: fingerprints, boot: boot)
         changeSeen = ClipboardBootScopedRecord(key: Self.lastChangeKey, store: store, boot: boot)
         history = PromptHistory(clock: clock, store: store)
-        writer = ClipboardWriter(system: system, ledger: ledger)
+        inviteHistory = PromptHistory(clock: clock, store: store, category: .invite)
+        writer = ClipboardWriter(system: system, ledger: ledger, allowed: { deps.privacy() == .consented })
         parser = ParseInputService(api: api)
         path = router.path
         tab = router.tabRoot
@@ -202,12 +215,15 @@ final class AppClipboard: ObservableObject {
     // MARK: - 生命周期入口（CouliApp scenePhase）
 
     func sceneActive() {
+        automatic.active = true
         watcher.onActive()
+        resumeAutomaticRead()
         publishOwner()
     }
 
     /// 进后台：作废未点击的提示条、在途探测与 parse、结果提示；回来后按新的一次前台重新判定。
     func sceneBackground() {
+        automatic.active = false
         watcher.onBackground()
         invalidateAll()
     }
@@ -270,6 +286,9 @@ final class AppClipboard: ObservableObject {
             publishOwner()
         }
         updateLookupOrigin()
+        if automatic.reader != nil {
+            watcher.pageReady()
+        }
         if let result, result.origin != origin {
             self.result = nil
         }
@@ -277,6 +296,7 @@ final class AppClipboard: ObservableObject {
 
     /// 敏感浮层出现（AuthSheet、购买弹层、auth_jump 等；AppTrade 在显示的同步出口调）：作废提示条、在途请求与结果；浮层关闭后也不恢复（共性第 4 条）。
     func sensitiveOverlayShown() {
+        watcher.consume(watcher.round)
         homeGen += 1
         screenGen += 1
         lastOrigin = currentOrigin()

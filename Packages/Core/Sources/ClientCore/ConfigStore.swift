@@ -1,25 +1,4 @@
 import Foundation
-import os
-
-/// 一次 `/v1/config` 拉取的结果（fetcher 回调给 ConfigStore）。
-public struct ConfigReply: Sendable, Equatable {
-    public static let ok = "ok"
-    public static let notModified = "not_modified"
-    public static let failure = "failure"
-
-    /// ok / not_modified / failure。
-    public let kindRaw: String
-    /// ok 时的 data（JSON 对象文本）。
-    public let bodyJson: String?
-    /// 响应头 ETag（原样，不拆引号或 W/ 前缀）。
-    public let etag: String?
-
-    public init(kindRaw: String, bodyJson: String?, etag: String?) {
-        self.kindRaw = kindRaw
-        self.bodyJson = bodyJson
-        self.etag = etag
-    }
-}
 
 /// 配置存储（03 §4.3）：启动先读 LKG 文件，再后台拉 `/v1/config`；拉取失败继续用 LKG；没有 LKG 用包内默认配置。
 ///
@@ -52,6 +31,8 @@ public final class ConfigStore {
     private let verifyBridgeOrigins: (_ config: [String: Any], _ lastGoodVersion: Int?)
         -> (version: Int, origins: [String])?
 
+    private var freshness: ConfigFreshness?
+    private var lastAnnouncedFreshness = false
     private var current: Layer?
     private var lkg: Layer?
     /// 上一次成功的完整 link_patterns（随 LKG 文件保存）。
@@ -66,6 +47,7 @@ public final class ConfigStore {
     private var appliedId: UInt64 = 0
     /// `requestFresh` 时有拉取在途：在途的这次结算后再发一次（在途的那次是此刻之前发出的，结果不能当作更新的配置）。
     private var pendingFresh = false
+    private var registration = RegistrationConfigRefresh()
     /// 切换环境时 +1：之前发出的拉取结果丢弃。
     private var generation: UInt64 = 0
     private var observers: [UUID: (ConfigStore) -> Void] = [:]
@@ -174,6 +156,11 @@ public final class ConfigStore {
             .flatMap { ConfigDocument.encode($0) }
     }
 
+    /// BR-ID-10：深链第三方目标只从当前生效文档读取。缺键/类型错误按空名单处理，不与旧配置拼接。
+    public var externalHosts: [String] {
+        effectiveDocument?.object["external_hosts"] as? [String] ?? []
+    }
+
     private var layers: [ConfigDocument?] {
         [current?.document, lkg?.document, bundled]
     }
@@ -218,9 +205,17 @@ public final class ConfigStore {
         fetch(ifNoneMatch: nil)
     }
 
+    /// 仅接收真实新注册，已有本机凭证不代表当前连通。和已有的显式刷新合并，仍按原流程核验配置。
+    public func deviceRegistered(isCurrent: @escaping () -> Bool) {
+        if registration.registered(inFlight: inFlight != nil, isCurrent: isCurrent) {
+            fetch(ifNoneMatch: conditionalEtag)
+        }
+    }
+
     /// 回前台：带 ETag 拉取（在途时不再发）。
     public func onForeground() {
-        fetch(ifNoneMatch: current?.etag ?? lkg?.etag)
+        refreshFreshness()
+        fetch(ifNoneMatch: conditionalEtag)
     }
 
     /// 要一份「此刻之后才发出」的配置（APP-06a 共性 2、8：50304 search_disabled 刷新配置）：没有在途拉取就立即拉取
@@ -230,15 +225,17 @@ public final class ConfigStore {
             pendingFresh = true
             return
         }
-        fetch(ifNoneMatch: current?.etag ?? lkg?.etag)
+        fetch(ifNoneMatch: conditionalEtag)
     }
 
     /// 切换环境：删 LKG 文件，丢掉当前配置与 LKG（回到包内默认），在途拉取的结果丢弃。删除失败抛错（清理器据此阻断）。
     public func clearForEnvironmentSwitch() throws {
         generation &+= 1
+        registration = RegistrationConfigRefresh()
         inFlight = nil
         pendingFresh = false
         appliedId = 0
+        freshness = nil
         current = nil
         lkg = nil
         lastGoodPatterns = nil
@@ -256,30 +253,54 @@ public final class ConfigStore {
         }
     }
 
-    // MARK: - 内部
+    /// 配置过期不丢只读内容。下单、转链或打开 Agent 前用当前时钟复核。
+    public var freshForMillis: Int64? {
+        freshness?.remainingMillis(now: clock())
+    }
 
-    private func loadLKG() {
-        guard let text = try? readFile(), let file = LKGFile.decode(text) else {
+    public var allowsTransactions: Bool {
+        freshForMillis != nil
+    }
+
+    public func refreshFreshness() {
+        if lastAnnouncedFreshness != allowsTransactions {
+            notify()
+        }
+    }
+}
+
+private extension ConfigStore {
+    var conditionalEtag: String? {
+        guard let etag = (current ?? lkg)?.etag, !etag.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return nil
+        }
+        return etag
+    }
+
+    func loadLKG() {
+        guard let text = try? readFile(), let file = LKGFile.decode(text, verify: verifiedOrigins) else {
+            freshness = nil
             lkg = nil
             lastGoodPatterns = nil
             lastGoodOrigins = nil
             return
         }
+        freshness = ConfigFreshness(file)
         lkg = Layer(document: file.document, etag: file.etag)
         lastGoodPatterns = file.lastGoodPatterns ?? file.document.value(at: "link_patterns")
             .flatMap(ConfigResolver.completePatterns)
-        // 带完整 bridge_origins_last_good 的 LKG 是本 App 验过后才写的，直接用；没有（升级前的旧 LKG）或形状不完整时
-        // 用 LKG 文档现验一次（不带上次可用），通过才用，否则为空。
-        lastGoodOrigins = file.lastGoodOrigins ?? verifiedOrigins(file.document, lastGoodVersion: nil)
+        // 解码时在当前运行环境复验，旧缓存的明文名单和版本号不直接生效。
+        lastGoodOrigins = file.lastGoodOrigins
     }
 
     /// 用注入的验签闭包验一份文档的 bridge_origins；通过返回新的上次可用，不通过为 nil。
-    private func verifiedOrigins(_ document: ConfigDocument, lastGoodVersion: Int?) -> BridgeOriginsLastGood? {
-        verifyBridgeOrigins(document.object, lastGoodVersion)
-            .map { BridgeOriginsLastGood(version: $0.version, origins: $0.origins) }
+    func verifiedOrigins(_ document: ConfigDocument, lastGoodVersion: Int?) -> BridgeOriginsLastGood? {
+        guard let accepted = verifyBridgeOrigins(document.object, lastGoodVersion),
+              let jws = BridgeOriginsLastGood.signedValue(document) else { return nil }
+        return BridgeOriginsLastGood(version: accepted.version, origins: accepted.origins, jws: jws)
     }
 
-    private func fetch(ifNoneMatch: String?) {
+    func fetch(ifNoneMatch: String?) {
         guard inFlight == nil else {
             return
         }
@@ -292,21 +313,23 @@ public final class ConfigStore {
         }
     }
 
-    private func receive(_ reply: ConfigReply, id: UInt64, generation sent: UInt64, sentEtag: String?) {
+    func receive(_ reply: ConfigReply, id: UInt64, generation sent: UInt64, sentEtag: String?) {
         guard sent == generation, inFlight == id else {
             return
         }
         inFlight = nil
+        let retryInterrupted = registration.settled(reply)
         apply(reply, id: id, sentEtag: sentEtag)
-        if pendingFresh {
+        refreshFreshness()
+        if pendingFresh || retryInterrupted {
             pendingFresh = false
-            fetch(ifNoneMatch: current?.etag ?? lkg?.etag)
+            fetch(ifNoneMatch: conditionalEtag)
         }
     }
 
-    private func apply(_ reply: ConfigReply, id: UInt64, sentEtag: String?) {
+    func apply(_ reply: ConfigReply, id: UInt64, sentEtag: String?) {
         if reply.kindRaw == ConfigReply.notModified {
-            confirm(id, sentEtag: sentEtag)
+            confirm(id, sentEtag: sentEtag, receivedEtag: reply.etag)
             return
         }
         guard reply.kindRaw == ConfigReply.ok,
@@ -323,6 +346,7 @@ public final class ConfigStore {
             document: document, etag: reply.etag, savedAt: clock(), lastGoodPatterns: patterns, lastGoodOrigins: origins
         )
         // 先写 LKG 文件（下次启动可读），再让新配置生效。写失败不影响本次使用。
+        freshness = ConfigFreshness(file)
         try? writeFile(file.encode())
         lkg = current ?? lkg
         current = Layer(document: document, etag: reply.etag)
@@ -333,48 +357,30 @@ public final class ConfigStore {
     }
 
     /// 有效的 304（APP-06a 共性 10）：带 ETag 发出、且本进程有对应的那份配置（当前配置或 LKG）时，服务端重新确认了它：
-    /// 记下确认编号并通知订阅者（search_disabled 分界之后的确认据此恢复明确为 on 的平台）；内容、LKG、ETag、来源都不变。
+    /// 记下确认编号并通知订阅者（search_disabled 分界之后的确认据此恢复明确为 on 的平台）；仅刷新取回时刻，保留原内容、ETag 与来源。
     /// 没带 ETag、或没有可确认的配置时的 304 不改任何东西（TODO(N-21) rule-gaps 第 3 条）。同一时刻只有一个在途拉取、
     /// 切换环境作废在途结果，所以结算时被确认的仍是发出时那一份。
-    private func confirm(_ id: UInt64, sentEtag: String?) {
-        guard sentEtag != nil, current != nil || lkg != nil else {
-            return
-        }
+    func confirm(_ id: UInt64, sentEtag: String?, receivedEtag: String?) {
+        guard let sentEtag, sentEtag == conditionalEtag, receivedEtag == nil || receivedEtag == sentEtag,
+              let layer = current ?? lkg else { return }
+        let file = LKGFile(
+            document: layer.document, etag: sentEtag, savedAt: clock(),
+            lastGoodPatterns: lastGoodPatterns, lastGoodOrigins: lastGoodOrigins
+        )
+        freshness = ConfigFreshness(file)
+        try? writeFile(file.encode())
         appliedId = id
         notify()
     }
 
-    private func notify() {
+    func notify() {
+        lastAnnouncedFreshness = allowsTransactions
+        if !lastAnnouncedFreshness {
+            freshness = nil
+        }
         revision &+= 1
         for handler in observers.values {
             handler(self)
         }
-    }
-}
-
-/// 配置日志（系统日志；只写键名，不写取值）。
-enum ConfigLog {
-    static let logger = Logger(subsystem: "com.couli.app", category: "config")
-
-    static func invalidKey(_ key: String) {
-        logger.warning("config: invalid value for \(key, privacy: .public), using default")
-    }
-}
-
-/// `ConfigStore.observe` 的令牌：释放或 `cancel()` 时注销。
-public final class ConfigObservation {
-    private var cancelAction: (() -> Void)?
-
-    init(_ cancel: @escaping () -> Void) {
-        cancelAction = cancel
-    }
-
-    public func cancel() {
-        cancelAction?()
-        cancelAction = nil
-    }
-
-    deinit {
-        cancelAction?()
     }
 }

@@ -2,6 +2,7 @@ import BridgeHost
 import ClientCore
 @testable import Couli
 import Foundation
+import Router
 import UIKit
 import Web
 import WebKit
@@ -18,7 +19,7 @@ final class BridgeDisabledMethodsWebTests: MeTestCase {
     func testB2B5B6CapabilityListUpdatesOnExistingPageAfterConfigRefresh() async throws {
         let app = makeSigned()
         try await setConfig(app, disabled: ["clipboard.read"])
-        let web = makeWeb(app)
+        let web = await readyWeb(app)
         let controller = web.makeTrustedController(url: nil, fromForceUpdatePage: false, onClose: {})
         defer {
             controller.teardown()
@@ -52,7 +53,7 @@ final class BridgeDisabledMethodsWebTests: MeTestCase {
     func testProductionAppWebRejectsDisabledMethodThroughWebKitMessageChannel() async throws {
         let app = makeSigned()
         try await setConfig(app, disabled: ["app.getEnv"])
-        let web = makeWeb(app)
+        let web = await readyWeb(app)
         let controller = web.makeTrustedController(url: nil, fromForceUpdatePage: false, onClose: {})
         defer {
             controller.teardown()
@@ -74,6 +75,48 @@ final class BridgeDisabledMethodsWebTests: MeTestCase {
     }
 
     /// 同 `make()`，但 AppConfig 装测试钥、运行环境固定 test（setConfig 现签的白名单才能验过）。
+    func testWebRouteFollowsVerifiedOriginChangesAndEnvironmentCleanup() async throws {
+        let app = makeSigned()
+        let web = await readyWeb(app)
+        let site = DisabledMethodsFixture.origin
+        let alternate = "https://new.example.test"
+        func open(_ origin: String) -> GuardDecision {
+            web.routing.router.open(RouteRequest(route: RoutePolicy.webPage, values: [
+                "url": .string(origin + "/support"),
+            ], from: .inApp))
+        }
+        XCTAssertEqual(open(site).reason, GuardReason.targetNotAllowed)
+        try await setConfig(app, disabled: [], origins: [site])
+        XCTAssertTrue(open(site).opensPage)
+        XCTAssertEqual(open(alternate).reason, GuardReason.targetNotAllowed)
+        try await setConfig(app, disabled: [], origins: [alternate])
+        XCTAssertEqual(open(site).reason, GuardReason.targetNotAllowed)
+        XCTAssertTrue(open(alternate).opensPage)
+        try app.config.store.clearForEnvironmentSwitch()
+        XCTAssertEqual(open(alternate).reason, GuardReason.targetNotAllowed)
+    }
+
+    func testExternalDeepLinkRequiresExactLiveHostWithoutExtendingH5Trust() async throws {
+        let app = makeSigned()
+        let web = await readyWeb(app)
+        func allowed(_ host: String) -> Bool {
+            RouteTargetCheck.isAllowed(route: RoutePolicy.externalPage, params: [
+                "url": .string("https://" + host + "/info"),
+            ], allowlist: web.routing.guardState.targets, source: .deeplink)
+        }
+        let host = "activity.example.test"
+        XCTAssertFalse(allowed(host))
+        try await setConfig(app, disabled: [], hosts: [host])
+        XCTAssertTrue(allowed(host))
+        XCTAssertFalse(allowed("sub." + host))
+        XCTAssertFalse(allowed(host + ":8443"))
+        XCTAssertFalse(RouteTargetCheck.isAllowed(route: RoutePolicy.webPage, params: [
+            "url": .string("https://" + host),
+        ], allowlist: web.routing.guardState.targets, source: .inApp))
+        try await setConfig(app, disabled: [])
+        XCTAssertFalse(allowed(host))
+    }
+
     func makeSigned() -> MeAppFixture {
         MeAppFixture.make(
             suiteName: suiteName, defaults: defaults,
@@ -83,19 +126,31 @@ final class BridgeDisabledMethodsWebTests: MeTestCase {
 
     /// 回一份新配置：bridge_origins 为测试钥现签的 {"jws"}（version 每次 +1），并确认它成为可信源。
     func setConfig(
-        _ app: MeAppFixture, disabled: [String], origins: [String] = [DisabledMethodsFixture.origin]
+        _ app: MeAppFixture, disabled: [String], origins: [String] = [DisabledMethodsFixture.origin],
+        hosts: [String] = [], invite: [String: Any]? = nil
     ) async throws {
         let marker = UUID().uuidString
         originsVersion += 1
         let jws = try originsSigner.jws(version: originsVersion, origins: origins)
-        let data = try JSONSerialization.data(withJSONObject: [
+        var config: [String: Any] = [
             "dict_version": marker, "bridge_origins": ["jws": jws],
-            "bridge_disabled_methods": disabled,
-        ])
+            "bridge_disabled_methods": disabled, "external_hosts": hosts,
+        ]
+        config["invite"] = invite
+        let data = try JSONSerialization.data(withJSONObject: config)
         script.ok("GET /v1/config", try XCTUnwrap(String(bytes: data, encoding: .utf8)))
         app.config.store.onForeground()
         await waitUntil("新配置没有成为生效配置") { app.config.snapshotJson.contains(marker) }
         XCTAssertEqual(app.config.store.trustedOrigins, origins, "现签的 bridge_origins 没有成为可信源")
+    }
+
+    // 这些测试直接驱动 WKWebView.load，不经 TrustedWebController.start 的隔离恢复。
+    // 冷启动若仍在清理上次账号，先等生产协调器结算，避免把页面装在即将退役的 WKWebView 上。
+    func readyWeb(_ app: MeAppFixture) async -> AppWeb {
+        let web = makeWeb(app)
+        let settled = await web.whenAuthSettled()
+        XCTAssertTrue(settled, "可信网页加载前必须已完成会话隔离清理")
+        return web
     }
 
     func makeWeb(_ app: MeAppFixture) -> AppWeb {

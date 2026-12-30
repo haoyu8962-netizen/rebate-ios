@@ -90,6 +90,7 @@ public final class BindPhoneService {
     public var newKey: () -> String = { UUID().uuidString.lowercased() }
     /// 绑定成功的共享结算出口（App：清全部 action 的 step-up token、刷新「我的」、解除暂缓、守卫重算）。已核对固定身份仍是当前会话。
     public var onBound: ((BindPhoneOwner) -> Void)?
+    public var onMergeChange: ((BindMergeChange) -> Void)?
     private var listeners: [Int: (BindPendingSettled) -> Void] = [:]
     private var listenerSerial = 0
     private var sms = BindSmsDeadlines()

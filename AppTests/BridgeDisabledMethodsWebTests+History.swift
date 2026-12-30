@@ -127,7 +127,7 @@ extension BridgeDisabledMethodsWebTests {
         let origin = server.origin
         let app = makeSigned()
         try await setConfig(app, disabled: [])
-        let web = makeWeb(app)
+        let web = await readyWeb(app)
         // 沿用既有 Debug 一致性页的注入入口，仅额外允许本测试独占的回环端口。
         // AppWeb 的配置订阅、禁用读取、TrustedWebController 和启动脚本仍走生产实现。
         let controller = web.makeTrustedController(

@@ -10,7 +10,7 @@ public struct AgentScreen: View {
     let actions: AgentActions
     @State private var report: ChatMessage?
     @State private var showInfo = false
-    @State var follow = true
+    @State var follow: Bool
     @State private var lastBeforeSend: String?
     @FocusState var editing: Bool
     @Environment(\.dynamicTypeSize) var typeSize
@@ -18,6 +18,7 @@ public struct AgentScreen: View {
     public init(chat: AgentChatController, actions: AgentActions) {
         self.chat = chat
         self.actions = actions
+        _follow = State(initialValue: chat.readingOffset == nil)
     }
 
     var text: (String) -> String {
@@ -25,24 +26,11 @@ public struct AgentScreen: View {
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            header
-            if chat.unavailable {
-                unavailable
-            } else if chat.consentDeclined {
-                declined
-            } else {
-                if !chat.availability.filing.isEmpty {
-                    footnote(chat.availability.filing)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, CouliSpacing.s4)
-                        .accessibilityIdentifier("agent.filing")
-                }
-                timeline
-                composer
-            }
+        GeometryReader { frame in
+            // 紧凑屏首次布局就采用较小间距，切回标签时避免整列消息变高。
+            let compact = frame.size.width <= 375 && frame.size.height < 700 && !typeSize.isAccessibilitySize
+            panel(compactMessages: compact)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(CouliColor.backgroundCanvas)
         .tint(CouliColor.brandPrimary)
         .task { await chat.open() }
@@ -65,9 +53,12 @@ public struct AgentScreen: View {
             }
             chat.refreshQuota()
         }
-        .sheet(isPresented: Binding(get: { chat.needsConsent }, set: { _ in })) {
+        .sheet(isPresented: Binding(get: { chat.needsConsent }, set: { presented in
+            if !presented {
+                chat.dismissConsent()
+            }
+        })) {
             AgentConsentSheet(chat: chat, actions: actions)
-                .interactiveDismissDisabled()
                 .accessibilityAction(.escape) { chat.dismissConsent() }
         }
         .sheet(item: $report) { message in
@@ -79,7 +70,28 @@ public struct AgentScreen: View {
         }
     }
 
-    private var header: some View {
+    private func panel(compactMessages: Bool) -> some View {
+        VStack(spacing: 0) {
+            header(compactMessages: compactMessages)
+            if chat.unavailable {
+                unavailable
+            } else if chat.consentDeclined {
+                declined
+            } else {
+                if !chat.availability.filing.isEmpty {
+                    footnote(chat.availability.filing)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, CouliSpacing.s4)
+                        .accessibilityIdentifier("agent.filing")
+                }
+                timeline(compactMessages: compactMessages)
+                composer
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func header(compactMessages: Bool) -> some View {
         HStack(spacing: CouliSpacing.s1) {
             Text(verbatim: text("agent.draft.title"))
                 .couliFont(.heading, weight: .couliBold)
@@ -106,7 +118,7 @@ public struct AgentScreen: View {
         .foregroundColor(CouliColor.textPrimary)
         .padding(.leading, CouliSpacing.s4)
         .padding(.trailing, CouliSpacing.s2)
-        .padding(.vertical, CouliSpacing.s2)
+        .padding(.vertical, compactMessages ? CouliSpacing.s1 : CouliSpacing.s2)
     }
 
     private var unavailable: some View {
@@ -118,69 +130,24 @@ public struct AgentScreen: View {
         .accessibilityIdentifier("agent.unavailable")
     }
 
-    private var timeline: some View {
+    private func timeline(compactMessages: Bool) -> some View {
         ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: CouliSpacing.s4) {
-                    if chat.earlier != nil {
-                        Button(text("agent.history.earlier")) {
-                            follow = false
-                            Task { await chat.refresh(older: true) }
-                        }
-                        .couliFont(.footnote)
-                        .frame(maxWidth: .infinity)
-                        .frame(minHeight: CouliHitTarget.minimum)
-                        .disabled(chat.busy)
-                    }
-                    if chat.messages.isEmpty, !chat.busy {
-                        welcome
-                    }
-                    ForEach(chat.messages) { message in
-                        AgentMessageRow(chat: chat, actions: actions, message: message) { report = message }
-                    }
-                    if chat.busy {
-                        HStack(spacing: CouliSpacing.s2) {
-                            ProgressView()
-                            footnote(chat.toolStatus ?? text("agent.streaming_hint"))
-                        }
-                        .padding(CouliSpacing.s3)
-                        .background(CouliColor.backgroundSurface,
-                                    in: RoundedRectangle(cornerRadius: CouliRadius.card, style: .continuous))
-                        .accessibilityElement(children: .combine)
-                    }
-                    actions.pasteResult
-                    states
-                    if !chat.busy, !chat.expired, chat.quotaReset == nil, !chat.waitingForReply {
-                        suggestions(chat.suggestions)
-                    }
-                    Color.clear.frame(height: CouliSpacing.s1).id("end")
-                        .onAppear { follow = true }
+            AgentTimeline(chat: chat, proxy: proxy, label: text("agent.back_to_bottom"), follow: $follow) { position in
+                AgentMessageStack(lazyLoading: chat.messages.count > 50, compact: compactMessages) {
+                    history(position, compactMessages: compactMessages)
                 }
-                .padding(CouliSpacing.s4)
+                .padding(.horizontal, CouliSpacing.s4)
+                .padding(.top, compactMessages ? CouliSpacing.s2 : CouliSpacing.s4)
+                .padding(.bottom, CouliSpacing.s4)
                 .frame(maxWidth: 680)
                 .frame(maxWidth: .infinity)
             }
-            .scrollDismissesKeyboard(.interactively)
-            .simultaneousGesture(DragGesture().onChanged { gesture in
-                if gesture.translation.height > 0 {
-                    follow = false
-                }
-            })
-            .overlay(alignment: .bottomTrailing) {
-                if !follow {
-                    Button {
-                        follow = true
-                        proxy.scrollTo("end", anchor: .bottom)
-                    } label: {
-                        Label(text("agent.back_to_bottom"), systemImage: "arrow.down")
-                            .couliFont(.footnote, weight: .couliMedium)
-                            .padding(.horizontal, CouliSpacing.s3)
-                            .frame(minHeight: CouliHitTarget.minimum)
-                            .foregroundColor(CouliColor.textInverse)
-                            .background(CouliColor.brandPrimary, in: Capsule())
-                    }
-                    .padding(CouliSpacing.s3)
-                }
+            .id(chat.readingGeneration)
+            .onChange(of: chat.readingGeneration) { _ in follow = true }
+            .onChange(of: chat.messages.last?.purchaseNotices.last?.id) { id in
+                guard let notice = chat.messages.last?.purchaseNotices.last, id == notice.id else { return }
+                proxy.scrollTo(notice.id, anchor: .bottom)
+                CouliStatusAnnouncer.polite(text(notice.messageKey))
             }
             .onChange(of: chat.messages.count) { _ in
                 if follow {
@@ -205,7 +172,66 @@ public struct AgentScreen: View {
         }
     }
 
+    @ViewBuilder private func history(_ position: AgentTimelinePosition, compactMessages: Bool) -> some View {
+        if chat.earlier != nil {
+            Button(text("agent.history.earlier")) {
+                follow = false
+                Task { await chat.refresh(older: true) }
+            }
+            .couliFont(.footnote)
+            .frame(maxWidth: .infinity)
+            .frame(minHeight: CouliHitTarget.minimum)
+            .disabled(chat.busy)
+        }
+        if chat.messages.isEmpty, !chat.busy {
+            welcome
+        }
+        ForEach(chat.messages) { message in
+            AgentMessageRow(chat: chat, actions: actions, message: message, compact: compactMessages) {
+                report = message
+            }
+            .background(AgentReadingRow(position: position, message: message.id))
+            .id(AgentReadingID(message: message.id))
+            ForEach(message.purchaseNotices) { notice in
+                AgentUnavailableProduct(chat: chat, actions: actions, notice: notice)
+                    .id(notice.id)
+            }
+        }
+        toolProgress
+        actions.pasteResult
+        states
+        if !chat.busy, !chat.expired, chat.quotaReset == nil, !chat.waitingForReply {
+            suggestions(chat.suggestions)
+        }
+        Color.clear.frame(height: CouliSpacing.s1).id("end")
+    }
+
+    @ViewBuilder private var toolProgress: some View {
+        ForEach(Array(chat.deferredToolStatuses.enumerated()), id: \.offset) { _, status in
+            progress(status, active: false)
+        }
+        if chat.busy, chat.toolStatus != nil || chat.deferredToolStatus == nil {
+            progress(chat.toolStatus ?? text("agent.streaming_hint"), active: true)
+        }
+    }
+
+    private func progress(_ title: String, active: Bool) -> some View {
+        HStack(spacing: CouliSpacing.s2) {
+            if active {
+                ProgressView()
+            }
+            footnote(title)
+        }
+        .padding(CouliSpacing.s3)
+        .background(CouliColor.backgroundSurface,
+                    in: RoundedRectangle(cornerRadius: CouliRadius.card, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+
     /// 出错、改去搜索、次数用完：一张说明卡，按钮跟在说明后面。
+}
+
+extension AgentScreen {
     @ViewBuilder private var states: some View {
         let problem = chat.problem
         if problem != nil || chat.offerSearch || chat.quotaAction != nil {

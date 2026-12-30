@@ -134,6 +134,10 @@ public enum EntryGuard {
                 reason: GuardReason.pushEntryFallback
             )
         }
+        // BR-WDR-01 仅允许当前收到 10010 的原生页面发起，不能通过网页桥或恢复待办触发。
+        if request.route == "Reverify", source != .inApp {
+            return reject(GuardReason.entryNotAllowed)
+        }
         // Agent 卡片：只开 agent_guide=true 的路由，且不带参数（BR-ID-10 Agent 页面引导卡）。
         if source == .agentCard {
             guard spec.agentGuide else {
@@ -227,8 +231,6 @@ public enum EntryGuard {
             return forceUpdate
         }
         if let unavailable = availability(route: route, state: state, routes: routes) {
-            // TODO(N-14): DeleteAccount 的 since.ios 仍为 null（未发布，rule-gaps G02）。过渡做法（D10-1562）：与别处点到未发布
-            // 路由一样给升级提示（Router 打开内置提示页，强更页留在下面），不再静默停在强更页。N-14 上线后这里自然放行进 DeleteAccount。
             return unavailable
         }
         guard let spec = routes[route] else {

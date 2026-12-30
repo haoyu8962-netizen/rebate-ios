@@ -30,7 +30,8 @@ enum HomeVisualFiles {
         let manifest = try JSONDecoder().decode(Manifest.self, from: Data(contentsOf: root.appendingPathComponent(
             "specs/home-visual-cases.json"
         )))
-        let data = try Data(contentsOf: root.appendingPathComponent("specs/home-sdui-vectors.json"))
+        let data = try Data(contentsOf: root
+            .appendingPathComponent("contracts/snapshot/specs/client/home-sdui-vectors.json"))
         XCTAssertEqual(SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(), manifest.fixtureSHA256)
         // FU-X-CLIP-DEFAULT-ON（test-change）：剪贴板用途说明弹层停用（变更记录 §2 第 1、5 行），HomeClipboardConsent-v3 两例删除，44 → 42
         XCTAssertEqual(manifest.cases.count, 42)
@@ -40,7 +41,8 @@ enum HomeVisualFiles {
     }
 
     static func request(_ item: HomeVisualCase, overrides: HomeVisualRequestOverrides = .init()) throws -> String {
-        let data = try Data(contentsOf: root.appendingPathComponent("specs/home-sdui-vectors.json"))
+        let data = try Data(contentsOf: root
+            .appendingPathComponent("contracts/snapshot/specs/client/home-sdui-vectors.json"))
         let root = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         let pages = try XCTUnwrap(root["goldenPages"] as? [String: Any])
         var page = try XCTUnwrap(pages[item.page] as? [String: Any])
@@ -67,6 +69,11 @@ enum HomeVisualFiles {
                     cards[index]["rebate_max_fen"] = 9999999
                     cards[index]["est_net_price_fen"] = 1111111
                 } else {
+                    // #24 test-change BR-PRICE-08：普通无返利卡退出首页。淘礼金例外仅给淘宝，保留其他平台的原始正常卡。
+                    if item.scene.hasPrefix("no_rebate_tlj_") {
+                        guard cards[index]["platform"] as? String == "taobao" else { continue }
+                        cards[index]["tlj"] = ["amount_fen": 100, "remain": 5, "kind": "ours"] as [String: Any]
+                    }
                     cards[index]["coupon_fen"] = 0
                     cards[index]["final_price_fen"] = cards[index]["price_fen"]
                     cards[index]["rebate_basis"] = "no_rebate"
@@ -82,7 +89,7 @@ enum HomeVisualFiles {
         page = try overrides.page(page)
         let settings = try JSONSerialization.jsonObject(with: JSONEncoder().encode(item))
         let envelope: [String: Any] = ["version": 1, "settings": settings, "fixture": page,
-                                       "popup": pages["popup"] ?? [:], "banner": pages["banner"] ?? [:],
+                                       "popup": try overrides.popup(pages["popup"]), "banner": pages["banner"] ?? [:],
                                        "notice": try overrides.notice(pages["notice_static"])]
         return try JSONSerialization.data(withJSONObject: envelope, options: [.sortedKeys]).base64EncodedString()
     }
@@ -108,6 +115,7 @@ class HomeVisualUITestCase: XCTestCase {
                                "-CouliFakeLoginServer", "-CouliHomeTestReset", "1", "-CouliHideDebugInfo", "1",
                                "-CouliUpdateReset", "1", "-CouliHomeVisual", "1"]
         app.launchEnvironment["COULI_HOME_VISUAL_REQUEST"] = try HomeVisualFiles.request(item, overrides: overrides)
+        app.launchEnvironment["COULI_HOME_VISUAL_CLIP"] = overrides.popupClip?.base64EncodedString()
         app.launch()
         XCTAssertTrue(element("home.visual.ready").waitForExistence(timeout: 20), "缺 Debug 场景接线，不能用旧 main 冒充")
         XCTAssertEqual(element("home.visual.ready").value as? String, item.name)
@@ -121,7 +129,7 @@ class HomeVisualUITestCase: XCTestCase {
         XCTAssertEqual(state.unexpectedRequests, 0, "所有图片和 API 必须使用本机替身")
         if ["normal", "rank"].contains(item.scene) {
             XCTAssertEqual(state.sectionCounts, ["icons": 10, "scroll": 3, "activities": item.level == "member" ? 2 : 1,
-                                                 "grid": 2, "feed": 4])
+                                                 "grid": 2, "feed": overrides.longFeed ?? 4])
         }
     }
 
@@ -129,20 +137,32 @@ class HomeVisualUITestCase: XCTestCase {
         app.descendants(matching: .any)[id].firstMatch
     }
 
+    /// 先往下找；到底还没有，再往回找一遍：慢机器上目标可能在第一眼还没就位时就被划过去，只往下划再也碰不到它。
     /// `forTap` 为 false 时用原判据（不看标签栏），给不点按、要目标停在原位置的用例（如锚点行偏移）。
     func reveal(_ id: String, forTap: Bool = true) throws -> XCUIElement {
         let target = element(id)
-        for _ in 0..<24 {
-            // 第 4 批新稿：isHittable 在目标压着标签栏时也为真（实测 i 中心落在标签栏上，点按被标签栏接走）；
-            // 有标签栏时要点按点（tap() 点元素中心）在标签栏容器上沿之上才算到位，没有标签栏时维持原判据（frame 放在 exists 之后取）
-            if target.exists, target.isHittable,
-               !forTap || (ShellTabBar.visibleBottom(app).map { target.frame.midY < $0 } ?? true) {
-                return target
+        for scrollsBack in [false, true] {
+            for _ in 0..<24 {
+                if isRevealed(target, forTap: forTap) {
+                    return target
+                }
+                let list = element("home.list")
+                if scrollsBack {
+                    list.swipeDown(velocity: .slow)
+                } else {
+                    list.swipeUp(velocity: .slow)
+                }
             }
-            element("home.list").swipeUp(velocity: .slow)
         }
-        XCTFail("滚到底仍不可达：\(id)")
+        XCTFail("上下各找一遍仍不可达：\(id)")
         return target
+    }
+
+    /// 第 4 批新稿：isHittable 在目标压着标签栏时也为真（实测 i 中心落在标签栏上，点按被标签栏接走）；
+    /// 有标签栏时要点按点（tap() 点元素中心）在标签栏容器上沿之上才算到位，没有标签栏时维持原判据（frame 放在 exists 之后取）。
+    private func isRevealed(_ target: XCUIElement, forTap: Bool) -> Bool {
+        guard target.exists, target.isHittable else { return false }
+        return !forTap || (ShellTabBar.visibleBottom(app).map { target.frame.midY < $0 } ?? true)
     }
 
     struct Diagnostics: Decodable {

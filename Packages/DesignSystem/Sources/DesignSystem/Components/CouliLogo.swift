@@ -78,6 +78,20 @@ public struct CouliLogo: View {
     }
 }
 
+public extension CouliLogo {
+    /// LaunchPrivacy、LaunchSecondNotice 与 ForceUpdate 画板中的图标边长，不随正文字号缩放。
+    enum IconPlacement: CGFloat, Sendable {
+        case launch = 88
+        case update = 80
+    }
+
+    /// 仅作装饰，保留组件的等比圆角和读屏行为。
+    static func appIcon(_ placement: IconPlacement) -> some View {
+        CouliLogo(.appIcon)
+            .frame(width: placement.rawValue, height: placement.rawValue)
+    }
+}
+
 /// 按显示边长换算半径的连续圆角（比例为 0 时就是原矩形，不裁）。
 private struct LogoCornerShape: Shape {
     let ratio: CGFloat

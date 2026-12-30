@@ -11,7 +11,7 @@ final class DeepLinkSmokeTests: XCTestCase {
     func testDeclaredDeepLinkOpensPlaceholder() throws {
         let app = try launchAndOpen("couli-debug://r/Search?q=paper&platform=jd")
         // APP-06a 起 Search 是真实页面：深链参数 q 填进搜索框。
-        let field = app.textFields["search.field"]
+        let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 15), "Search page did not appear")
         XCTAssertEqual(field.value as? String, "paper")
         save(app, "01-deeplink-search-opens-placeholder")
@@ -42,7 +42,14 @@ final class DeepLinkSmokeTests: XCTestCase {
     func testUnknownRouteShowsUpgradePrompt() throws {
         let app = try launchAndOpen("couli-debug://r/NoSuchRoute")
         XCTAssertTrue(app.descendants(matching: .any)["route.upgradePrompt"].waitForExistence(timeout: 15))
+        let update = app.buttons["route.goStore"]
+        XCTAssertTrue(update.waitForExistence(timeout: 5))
+        XCTAssertTrue(update.isHittable)
+        XCTAssertFalse(placeholder(app, "NoSuchRoute").exists)
         save(app, "03-deeplink-unknown-route-upgrade-prompt")
+        update.tap()
+        let unavailable = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "暂时无法更新"))
+        XCTAssertTrue(unavailable.firstMatch.waitForExistence(timeout: 5), "无可用更新时给反馈")
     }
 
     private func placeholder(_ app: XCUIApplication, _ route: String) -> XCUIElement {
@@ -56,6 +63,7 @@ final class DeepLinkSmokeTests: XCTestCase {
         }
         let app = XCUIApplication()
         app.launchArguments += ["-CouliPrivacyPreset", "consented"]
+        app.launchArguments.append("-CouliDebugRouteMarkers")
         app.launch()
         XCTAssertTrue(ShellTabBar.bar(app).waitForExistence(timeout: 30))
         let url = try XCTUnwrap(URL(string: link))

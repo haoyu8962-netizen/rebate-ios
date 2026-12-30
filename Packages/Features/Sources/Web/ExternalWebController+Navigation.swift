@@ -24,12 +24,7 @@ extension ExternalWebController: WKNavigationDelegate, WKUIDelegate {
             finish(.cancel)
             return
         }
-        if action.shouldPerformDownload {
-            finish(.cancel)
-            reportDownload(frame: TrackerEvents.ExternalPageBlockedNav.FrameValue(rawValue: frame.rawValue) ?? .main)
-            return
-        }
-        if frame == .subframe, WebContainerSupport.isBlankDocument(url) {
+        if !action.shouldPerformDownload, frame == .subframe, WebContainerSupport.isBlankDocument(url) {
             finish(.allow)
             return
         }
@@ -45,7 +40,7 @@ extension ExternalWebController: WKNavigationDelegate, WKUIDelegate {
         let isReissue = consumeReissue(url, action)
         let allowed = decide(
             url: url?.absoluteString ?? "", frame: frame, isMainFrame: isMainFrame, isNewWindow: isNewWindow,
-            table: table, sample: !isReissue
+            table: table, sample: !isReissue, download: action.shouldPerformDownload
         )
         guard allowed else {
             finish(.cancel)
@@ -126,20 +121,35 @@ extension ExternalWebController {
     func observePageState() {
         // 只在没有文档加载进行中时取 url（同文档跳转）；文档加载由 didCommit 更新，不显示未提交的临时地址。
         urlObservation = webView.observe(\.url, options: [.new]) { [weak self] view, _ in
-            let current = view.isLoading ? nil : view.url?.host
             MainActor.assumeIsolated {
+                let current = view.isLoading ? nil : view.url?.host
                 if let current, self?.host != current {
                     self?.host = current
                 }
             }
         }
         backObservation = webView.observe(\.canGoBack, options: [.new]) { [weak self] view, _ in
-            let value = view.canGoBack
             MainActor.assumeIsolated {
+                let value = view.canGoBack
                 if self?.canGoBack != value {
                     self?.canGoBack = value
                 }
             }
         }
     }
+}
+
+/// 一次导航判定的记录（诊断与测试用）。
+public struct NavigationTrace: Equatable {
+    public enum Policy: Equatable {
+        case allow
+        case cancel
+        /// 取消原导航，改由容器以程序方式重新发起（不触发通用链接）。
+        case reissue
+    }
+
+    public let url: String
+    public let type: WKNavigationType
+    public let frame: TrackerEvents.ExternalPageNavHost.FrameValue
+    public let policy: Policy
 }

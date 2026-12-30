@@ -84,7 +84,15 @@ final class OrderVisualHost {
         let content = if let destination {
             switch page {
             case .list: AnyView(OrderListRouteView(destination: destination))
-            case .detail: AnyView(OrderDetailRouteView(destination: destination))
+            case .detail:
+                // #24 test-change：挂在 NavigationStack 的下一层，用系统实际绘制的返回键和标题。
+                AnyView(NavigationStack(path: .constant([destination])) {
+                    Color.clear
+                        .toolbar(.hidden, for: .navigationBar)
+                        .navigationDestination(for: RouteDestination.self) { item in
+                            OrderDetailRouteView(destination: item)
+                        }
+                })
             }
         } else {
             AnyView(EmptyView())

@@ -137,12 +137,22 @@ final class AppLinkJumpSink: LinkJumpSink {
 }
 
 /// 百川（联盟 SDK）的启动初始化：只由 PrivacyGate.onConsented 的联盟步骤调用（03 §4.1、AGENTS.md 硬规则 5），每个同意周期一次。
-/// 本包没有百川 SDK（不可用实现），初始化失败即 phase=startup 上报 sdk_init_failed（BR-ATTR-27 淘宝行）；埋点接上之前发生的先记下，
-/// 接上后补报。
+/// 正常构建未开放 SDK 路由。设备联调构建收到网络许可才启动，失败时只上报结果。
 @MainActor
 final class AppTradeStartup {
     static let shared = AppTradeStartup()
+    #if DEBUG && STAGING && COULI_BAICHUAN
+    let stage = StageBaichuan()
+    private let fallback = UnavailableBaichuan()
+    var baichuan: BaichuanAdapter {
+        if let stage {
+            return stage.adapter
+        }
+        return fallback
+    }
+    #else
     let baichuan: BaichuanAdapter = UnavailableBaichuan()
+    #endif
     private var unreported = 0
     var reporter: (@MainActor () -> Void)? {
         didSet { flush() }
@@ -150,7 +160,17 @@ final class AppTradeStartup {
 
     /// PrivacyGate 联盟步骤。
     func unionInitStep() {
+        #if DEBUG && STAGING && COULI_BAICHUAN
+        if let stage {
+            stage.start { [weak self] in self?.startupFailed() }
+            return
+        }
+        #endif
         guard !baichuan.initialize() else { return }
+        startupFailed()
+    }
+
+    private func startupFailed() {
         unreported += 1
         flush()
     }

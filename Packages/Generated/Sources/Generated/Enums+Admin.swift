@@ -136,16 +136,37 @@ public enum AdminPermission: Swift.String, Swift.Sendable, Swift.CaseIterable, S
 public enum AdminStepUpTier: Swift.String, Swift.Sendable, Swift.CaseIterable, Swift.Codable {
     case totp
     case sms
+    case sudo
+    case strict
     case unknown = "__unknown__"
 
     public static let allCases: [AdminStepUpTier] = [
+        .totp,
+        .sms,
+        .sudo,
+        .strict,
+    ]
+
+    public init(from decoder: any Swift.Decoder) throws {
+        let rawValue = try decoder.singleValueContainer().decode(Swift.String.self)
+        self = AdminStepUpTier(rawValue: rawValue) ?? .unknown
+    }
+}
+
+/// 契约枚举 `admin_step_up_method`。未知取值解码为 `.unknown`（不在 `allCases` 里）。
+public enum AdminStepUpMethod: Swift.String, Swift.Sendable, Swift.CaseIterable, Swift.Codable {
+    case totp
+    case sms
+    case unknown = "__unknown__"
+
+    public static let allCases: [AdminStepUpMethod] = [
         .totp,
         .sms,
     ]
 
     public init(from decoder: any Swift.Decoder) throws {
         let rawValue = try decoder.singleValueContainer().decode(Swift.String.self)
-        self = AdminStepUpTier(rawValue: rawValue) ?? .unknown
+        self = AdminStepUpMethod(rawValue: rawValue) ?? .unknown
     }
 }
 
@@ -324,6 +345,7 @@ public enum AuditSystemActor: Swift.String, Swift.Sendable, Swift.CaseIterable, 
     case systemLedger = "system:ledger"
     case systemSettlement = "system:settlement"
     case systemSelfService = "system:self_service"
+    case systemOpsCommand = "system:ops_command"
     case unknown = "__unknown__"
 
     public static let allCases: [AuditSystemActor] = [
@@ -332,6 +354,7 @@ public enum AuditSystemActor: Swift.String, Swift.Sendable, Swift.CaseIterable, 
         .systemLedger,
         .systemSettlement,
         .systemSelfService,
+        .systemOpsCommand,
     ]
 
     public init(from decoder: any Swift.Decoder) throws {

@@ -1,3 +1,4 @@
+import DesignSystem
 import Foundation
 import XCTest
 
@@ -40,11 +41,13 @@ final class LoginBrandLogoTests: XCTestCase {
         XCTAssertFalse(step.isEmpty, "前提：LoginView.swift 里找得到 var phoneStep")
         XCTAssertNotNil(step.range(of: #"(?<![\w.])CouliLogo\(\s*\.appIcon\s*\)"#, options: .regularExpression),
                         "手机号步要用组件库应用图标式 CouliLogo(.appIcon)（D10-2762）")
-        XCTAssertNotNil(
-            step.range(of: #"(?<![\w.])CouliLogo\(\s*\.appIcon\s*\)\s*\.frame\(\s*width:\s*56\s*,\s*height:\s*56\s*\)"#,
-                       options: .regularExpression),
-            "手机号步的 Logo 按 Login-v2 稿 56×56 固定尺寸（D10-2762，旧 72×72 作废）"
-        )
+        // #24 test-change：D10-2762 登录图标尺寸进入组件库，同时钉住令牌值与手机号步的宽高引用。
+        XCTAssertEqual(CouliPendingTokenMetric.loginLogo, 56)
+        let logo = #"(?<![\w.])CouliLogo\(\s*\.appIcon\s*\)\s*\.frame\(\s*"#
+        let metric = #"CouliPendingTokenMetric\.loginLogo"#
+        let dimensions = #"width:\s*"# + metric + #"\s*,\s*height:\s*"# + metric + #"\s*\)"#
+        XCTAssertNotNil(step.range(of: logo + dimensions, options: .regularExpression),
+                        "手机号步的 Logo 按 Login-v2 稿 56×56 固定尺寸（D10-2762，旧 72×72 作废）")
         XCTAssertNil(step.range(of: #"\.frame\(\s*width:\s*72\s*,\s*height:\s*72\s*\)"#, options: .regularExpression),
                      "手机号步不再保留旧 72×72 Logo 框")
     }

@@ -1,5 +1,5 @@
 {
-  "version": "1",
+  "version": "3",
   "rules": [
     {
       "id": "CSB-01",
@@ -162,6 +162,23 @@
         "鸿蒙入口 Ability 深链声明",
         "查询声明"
       ]
+    },
+    {
+      "id": "CSB-12",
+      "title": "发布包代码压缩与混淆（三端 Release 产物开启代码压缩与混淆或调试符号剥离；不采纳商用加壳加固，属新增供应商、不在本基线范围；客户端仍遵守 02 §12.6 不放任何秘密）",
+      "waivable": false,
+      "platforms": [
+        "ios",
+        "android",
+        "harmony"
+      ],
+      "check": "CI 检查 Android Release 构建配置开启 R8 代码与资源压缩（minifyEnabled = true、shrinkResources = true），iOS 与鸿蒙 Release 产物调试符号剥离配置生效；符号映射表仅上传崩溃平台、不打进安装包；预发回归包覆盖混淆构建与崩溃映射验证",
+      "targets": [
+        "Android Release 构建配置（R8 代码压缩 minifyEnabled 与资源压缩 shrinkResources）",
+        "iOS Release 构建设置（调试符号剥离、符号表上传崩溃平台供崩溃还原）",
+        "鸿蒙 Release 构建配置（调试符号剥离、符号表上传崩溃平台供崩溃还原）",
+        "预发回归包（混淆构建与崩溃映射验证）"
+      ]
     }
   ],
   "false_positives": [],
@@ -201,6 +218,31 @@
     "prefs",
     "settings"
   ],
-  "exported_components_allowed": [],
+  "exported_components_allowed": [
+    {
+      "platform": "android",
+      "component": "com.couli.app.MainActivity",
+      "purpose": "启动入口",
+      "source": "own"
+    },
+    {
+      "platform": "android",
+      "component": "com.couli.app.clipboard.ShareReceiverActivity",
+      "purpose": "系统分享接收入口：只收 ACTION_SEND 的文本 / 图片，不做导航（不接受路由名、URL 或路由参数），内容按不可信输入只交 POST /v1/inputs/parse 识别（CSB-09，2026-11-28 负责人确认）",
+      "source": "own"
+    },
+    {
+      "platform": "android",
+      "component": "com.couli.app.inbound.InboundSchemeActivity",
+      "purpose": "couli:// 入站中转，接淘宝 web_code 授权回跳 couli://auth/taobao",
+      "source": "own"
+    },
+    {
+      "platform": "harmony",
+      "component": "EntryAbility",
+      "purpose": "启动入口",
+      "source": "own"
+    }
+  ],
   "own_link_hosts": []
 }

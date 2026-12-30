@@ -63,6 +63,11 @@ public struct OpenAttempt {
     /// 本机放弃（超时后不重试）：不调作废接口。
     public mutating func abandon() {}
 
+    mutating func restoreLoginKey(_ key: String) {
+        currentKey = key
+        awaitingAuth = false
+    }
+
     private mutating func fresh() -> String {
         let key = keyGenerator()
         currentKey = key

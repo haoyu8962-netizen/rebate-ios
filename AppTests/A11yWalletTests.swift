@@ -91,7 +91,11 @@ final class A11yFocusRestoreSourceTests: XCTestCase {
     @MainActor
     func testWalletHelpSheetRestoresFocusToQuestionMark() throws {
         let code = try A11yAudit.source("Packages/Features/Sources/Wallet/WalletScreen.swift")
-        let sheet = try XCTUnwrap(call(code, ".couliSheet(isPresented: help != nil"))
+        // #24 test-change：系统下滑、关闭键和读屏返回都经过实际的 onDismiss，关闭后才还焦点。
+        let presentation = try A11yAudit.source("Packages/Features/Sources/Wallet/WalletExplanation.swift")
+        XCTAssertTrue(presentation.contains(".sheet(isPresented: isPresented, onDismiss:"))
+        XCTAssertTrue(presentation.contains("restoreFocusTo?.wrappedValue = true"))
+        let sheet = try XCTUnwrap(call(code, ".walletExplanation(isPresented: Binding(get: { help != nil"))
         let head = sheet.components(separatedBy: "sheet:").first ?? sheet
         XCTAssertTrue(head.contains("restoreFocusTo:"), "钱包问号半屏要传 restoreFocusTo（A11Y-06）：\(head)")
         let wallet = try ["WalletScreen+Hero.swift", "WalletScreen+Cards.swift", "WalletScreen+Parts.swift"]
@@ -102,7 +106,7 @@ final class A11yFocusRestoreSourceTests: XCTestCase {
     @MainActor
     func testWithdrawFeeHelpAndAbandonRestoreFocus() throws {
         let code = try A11yAudit.source("Packages/Features/Sources/Wallet/WithdrawScreen.swift")
-        let fee = try XCTUnwrap(call(code, ".couliSheet(isPresented: feeHelp"))
+        let fee = try XCTUnwrap(call(code, ".walletExplanation(isPresented: $feeHelp"))
         XCTAssertTrue((fee.components(separatedBy: "sheet:").first ?? fee).contains("restoreFocusTo:"),
                       "预计到账问号半屏要传 restoreFocusTo（A11Y-06）：\(fee)")
         let abandon = try XCTUnwrap(call(code, ".couliDialog(isPresented: flowState.abandonConfirmKey != nil"))

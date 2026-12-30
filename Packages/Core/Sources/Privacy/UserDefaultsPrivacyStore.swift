@@ -11,26 +11,58 @@ import Foundation
 /// 里读到什么（包括进程重启后读回旧的 consented 记录），一律按基本模式、清除同意记录处理；标记写不进去时
 /// `commitWithdrawalVerified` 返回 false，由调用方在内存里按基本模式并持续重试。标记只在重新同意时删除。
 public final class UserDefaultsPrivacyStore: PrivacyStore {
+    /// 试读稿的同意只对这一稿有效，不能当成正式政策同意或上报为有效凭证。
+    public enum DocumentContext: Sendable {
+        case review(Int)
+        case published
+
+        fileprivate var identifier: String {
+            switch self {
+            case let .review(edition): "review.\(edition)"
+            case .published: "published"
+            }
+        }
+    }
+
     private enum Field {
         static let decision = "decision"
+        static let document = "document_context"
         static let consentedVersion = "consented_version"
+        static let agreement = "consented_agreement_version"
         static let consentedAt = "consented_at_ms"
+        static let firstLaunchPending = "first_launch_pending"
         static let basicMode = "basic_mode"
         static let cleanupPending = "withdrawal_cleanup_pending"
     }
 
+    private let context: DocumentContext?
     private let defaults: UserDefaults
     private let marker: any WithdrawalMarker
 
     /// marker 缺省按 defaults 取：`UserDefaults.standard` 用 App 的标记文件（`FileWithdrawalMarker.standard`）；
     /// 其他实例（单测的 suite）用挂在该实例上的内存标记，同一个 defaults 的各个存储实例共用。
-    public init(defaults: UserDefaults = .standard, marker: (any WithdrawalMarker)? = nil) {
+    public init(
+        defaults: UserDefaults = .standard, marker: (any WithdrawalMarker)? = nil, context: DocumentContext? = nil
+    ) {
+        self.context = context
         self.defaults = defaults
         self.marker = marker ?? WithdrawalMarkers.marker(for: defaults)
     }
 
     private var record: [String: Any] {
         defaults.dictionary(forKey: AppNamespace.privacyRecordKey) ?? [:]
+    }
+
+    private var matchesDocument: Bool {
+        guard let context else { return true }
+        return record[Field.document] as? String == context.identifier
+    }
+
+    private var canReportConsent: Bool {
+        if case .review = context {
+            return false
+        }
+        return true
     }
 
     /// 撤回标记在：按已撤回处理（覆盖 UserDefaults 里的结论与同意记录）。
@@ -47,8 +79,14 @@ public final class UserDefaultsPrivacyStore: PrivacyStore {
 
     public var decisionRaw: String {
         get {
-            withdrawn ? PrivacyDecision.basicMode.rawValue
-                : record[Field.decision] as? String ?? PrivacyDecision.notDecided.rawValue
+            if withdrawn {
+                return PrivacyDecision.basicMode.rawValue
+            }
+            let value = record[Field.decision] as? String ?? PrivacyDecision.notDecided.rawValue
+            if value == PrivacyDecision.consented.rawValue, !matchesDocument {
+                return PrivacyDecision.notDecided.rawValue
+            }
+            return value
         }
         set {
             update { $0[Field.decision] = newValue }
@@ -58,14 +96,23 @@ public final class UserDefaultsPrivacyStore: PrivacyStore {
         }
     }
 
+    public var consentedAgreementVersion: String? {
+        withdrawn || !matchesDocument ? nil : record[Field.agreement] as? String
+    }
+
     public var consentedVersion: String? {
-        get { withdrawn ? nil : record[Field.consentedVersion] as? String }
+        get { withdrawn || !matchesDocument ? nil : record[Field.consentedVersion] as? String }
         set { update { $0[Field.consentedVersion] = newValue } }
     }
 
     public var consentedAtMillis: Int64? {
-        get { withdrawn ? nil : (record[Field.consentedAt] as? NSNumber)?.int64Value }
+        get { withdrawn || !matchesDocument ? nil : (record[Field.consentedAt] as? NSNumber)?.int64Value }
         set { update { $0[Field.consentedAt] = newValue.map { NSNumber(value: $0) } } }
+    }
+
+    public var firstLaunchPending: Bool {
+        get { !withdrawn && matchesDocument && canReportConsent && record[Field.firstLaunchPending] as? Bool == true }
+        set { update { $0[Field.firstLaunchPending] = newValue ? true : nil } }
     }
 
     public var basicMode: Bool {
@@ -79,10 +126,17 @@ public final class UserDefaultsPrivacyStore: PrivacyStore {
 
     /// 重新同意：写记录后删除撤回标记（删不掉时仍按基本模式，同意不生效，见 PrivacyGate.agree）。
     public func commitConsent(version: String, atMillis: Int64) {
+        commitConsent(version: version, agreement: nil, atMillis: atMillis, pending: true)
+    }
+
+    public func commitConsent(version: String, agreement: String?, atMillis: Int64, pending: Bool) {
         update {
             $0[Field.decision] = PrivacyDecision.consented.rawValue
             $0[Field.consentedVersion] = version
+            $0[Field.agreement] = agreement
             $0[Field.consentedAt] = NSNumber(value: atMillis)
+            $0[Field.document] = context?.identifier
+            $0[Field.firstLaunchPending] = canReportConsent && pending ? true : nil
             $0[Field.basicMode] = false
         }
         try? marker.remove()
@@ -92,6 +146,7 @@ public final class UserDefaultsPrivacyStore: PrivacyStore {
         update {
             $0[Field.decision] = PrivacyDecision.basicMode.rawValue
             $0[Field.basicMode] = true
+            $0[Field.firstLaunchPending] = nil
         }
     }
 
@@ -129,7 +184,10 @@ public final class UserDefaultsPrivacyStore: PrivacyStore {
         update {
             $0[Field.decision] = PrivacyDecision.basicMode.rawValue
             $0[Field.basicMode] = true
+            $0[Field.firstLaunchPending] = nil
+            $0[Field.document] = nil
             $0[Field.consentedVersion] = nil
+            $0[Field.agreement] = nil
             $0[Field.consentedAt] = nil
             $0[Field.cleanupPending] = true
         }
@@ -140,15 +198,25 @@ public final class UserDefaultsPrivacyStore: PrivacyStore {
 public final class MemoryPrivacyStore: PrivacyStore {
     public var decisionRaw = PrivacyDecision.notDecided.rawValue
     public var consentedVersion: String?
+    public var consentedAgreementVersion: String?
     public var consentedAtMillis: Int64?
     public var basicMode = false
+    public var firstLaunchPending = false
     public var withdrawalCleanupPending = false
 
     public init() {}
 
+    public func commitConsent(version: String, agreement: String?, atMillis: Int64, pending: Bool) {
+        commitConsent(version: version, atMillis: atMillis)
+        consentedAgreementVersion = agreement
+        firstLaunchPending = pending
+    }
+
     public func commitWithdrawal() {
         consentedVersion = nil
+        consentedAgreementVersion = nil
         consentedAtMillis = nil
+        firstLaunchPending = false
         decisionRaw = PrivacyDecision.basicMode.rawValue
         basicMode = true
         withdrawalCleanupPending = true

@@ -15,7 +15,7 @@ import Router
 /// - 环境闸门通过后才冷启动（读 LKG、后台拉取）：blocked 时任何模块都不得读缓存（EnvironmentStore）。
 /// - 回前台带 ETag 拉取（304 不变）；拉取经 ApiClient（getConfig 在基本模式与隐私未决的白名单里）。
 /// - LKG 文件放 Application Support（「清除缓存」不清）；切换环境时清掉（`ConfigLKGCleaner` 登记在切换环境的注册表）。
-/// - 包内默认配置：`DefaultConfig.json`（gen.py 从 openapi 示例生成，TODO(N-21)：发布时改为生产配置）。
+/// - 包内只读配置由 ReleaseDefaults 提供。生产包只用构建时导出的平台搜索开关与锁定的链接表。
 /// - bridge_origins 验签（N-22）：随包公钥表 `signKeys`（构建配置 `CouliConfigSignKeys`）+ 本应用 appId（与 X-App-Id 同源）+
 ///   每次现取的运行环境 id，经 BridgeHost 的 `BridgeOriginsVerifier` 验；ConfigStore 只拿到验过的 {version, origins}。
 @MainActor
@@ -30,7 +30,13 @@ final class AppConfig: ObservableObject {
     }
 
     // 与快照同步刷新，避免每次重绘 Tab、搜索、订单时都解码整个配置。
-    @Published private(set) var agentAccess = AgentAvailability(config: "{}")
+    @Published private var confirmedAgent = AgentAvailability(config: "{}")
+    private var expiryTask: Task<Void, Never>?
+
+    var agentAccess: AgentAvailability {
+        store.allowsTransactions ? confirmedAgent : AgentAvailability(config: "{}")
+    }
+
     private struct EntryScope: Equatable {
         let generation: UInt64
         let state: SessionState
@@ -62,7 +68,7 @@ final class AppConfig: ObservableObject {
             writeFile: file.write,
             fetcher: ConfigFetcher.make(client: client),
             clock: clock,
-            bundled: DefaultConfig.json,
+            bundled: ReleaseDefaults.bundled,
             verifyBridgeOrigins: Self.bridgeOriginsVerifier(
                 appId: AppNetwork.identity.appId, signKeys: signKeys, environmentId: environmentId
             )
@@ -132,22 +138,42 @@ final class AppConfig: ObservableObject {
         entryScope = next
         entryAfter = store.issuedFetchId
         entryConfirmed = false
-        agentAccess = AgentAvailability(config: "{}")
+        confirmedAgent = AgentAvailability(config: "{}")
         requestFresh()
     }
 
     private func apply(_ updated: ConfigStore) {
         let snapshot = updated.snapshotJson
         // 本地文件和包内示例没有本次身份的确认。相同内容的 200 或有效的 304 也可以恢复。
-        let confirmed = updated.appliedFetchId > entryAfter
+        rescheduleExpiry(updated)
+        let confirmed = updated.appliedFetchId > entryAfter && updated.allowsTransactions
         if confirmed != entryConfirmed || (confirmed && snapshotJson != snapshot) {
-            agentAccess = AgentAvailability(config: confirmed ? snapshot : "{}")
+            confirmedAgent = AgentAvailability(config: confirmed ? snapshot : "{}")
             entryConfirmed = confirmed
         }
         if snapshotJson != snapshot {
             snapshotJson = snapshot
         }
         source = updated.sourceRaw
+    }
+
+    /// 页面停留在前台也按期收起入口，回前台和点击时另按实时时钟核对。
+    private func rescheduleExpiry(_ updated: ConfigStore) {
+        expiryTask?.cancel()
+        expiryTask = nil
+        guard let remaining = updated.freshForMillis else { return }
+        expiryTask = Task { [weak self] in
+            do {
+                try await Task.sleep(for: .milliseconds(remaining))
+            } catch {
+                return
+            }
+            self?.store.refreshFreshness()
+        }
+    }
+
+    deinit {
+        expiryTask?.cancel()
     }
 
     /// 50304 或身份变化后请求新配置。环境闸门未通过、还没冷启动时不拉。
@@ -170,9 +196,20 @@ final class AppConfig: ObservableObject {
 enum AppConfigLog {
     static let logger = Logger(subsystem: "com.couli.app", category: "config")
 
-    /// bridge_origins 验签不过（N-22）：只写 reason、kid（截到 64 个字符）与运行环境。
+    /// 仅记录公开标识中的 ASCII 字母数字、点、下划线和连字符，不把原始头或控制符写入系统日志。
+    static func publicKeyLabel(_ kid: String?) -> String {
+        guard let kid, !kid.isEmpty else { return "-" }
+        let label = kid.utf8.prefix(64).map { byte -> UInt8 in
+            switch byte {
+            case 45, 46, 48...57, 65...90, 95, 97...122: byte
+            default: 95
+            }
+        }
+        return String(bytes: label, encoding: .utf8) ?? "-"
+    }
+
     static func originsRejected(reason: String, kid: String?, env: String) {
-        let kidText = kid.map { String($0.prefix(64)) } ?? "-"
+        let kidText = publicKeyLabel(kid)
         let detail = "reason=\(reason) kid=\(kidText) env=\(env)"
         logger.warning("config: bridge_origins rejected \(detail, privacy: .public)")
     }
@@ -224,7 +261,15 @@ extension AppConfig: SearchConfigSource {
 /// 详情页与搜索列表的平台购买状态（APP-06a R2-01）：`features.platform_status.<platform>` 逐个平台回落，订阅转给 ConfigStore。
 extension AppConfig: PurchaseStatusSource {
     func purchaseStatus(platform: String) -> String? {
-        store.platformStatus(platform: platform)
+        purchaseStatus(platform: platform, override: nil)
+    }
+
+    func purchaseStatus(platform: String, override: String?) -> String? {
+        let status = override ?? store.platformStatus(platform: platform)
+        if store.allowsTransactions || status == PlatformPurchase.notLaunched.rawValue {
+            return status
+        }
+        return PlatformPurchase.maintenance.rawValue
     }
 
     func observePurchaseStatus(_ handler: @escaping @MainActor () -> Void) -> SearchObservation {

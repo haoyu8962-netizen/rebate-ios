@@ -26,7 +26,7 @@ public struct DeleteAccountActions {
         let version = state.version
         let owner = controller.identity.owner
         let pendingKey = flow.pending?.key ?? ""
-        let abandonKey = flow.abandonConfirmKey ?? ""
+        let prompt = flow.abandonPrompt
         return DeleteAccountActions(
             toggleWaiver: { [weak controller] in controller?.toggleWaiver(version: version, owner: owner) },
             apply: { [weak controller] in controller?.apply(version: version, owner: owner) },
@@ -37,8 +37,8 @@ public struct DeleteAccountActions {
             contactService: { [weak controller] in controller?.contactService(version: version, owner: owner) },
             confirm: { [weak controller] in controller?.confirmPending(key: pendingKey, owner: owner) },
             askAbandon: { [weak controller] in controller?.askAbandon(key: pendingKey, owner: owner) },
-            abandon: { [weak controller] in controller?.abandon(key: abandonKey, owner: owner) },
-            cancelAbandon: { [weak controller] in controller?.cancelAbandon() },
+            abandon: { [weak controller] in controller?.abandon(prompt, owner: owner) },
+            cancelAbandon: { [weak controller] in controller?.cancelAbandon(prompt) },
             openGuide: { [weak controller] in controller?.openGuide(owner: owner) }
         )
     }
@@ -73,6 +73,7 @@ public struct DeleteAccountScreen: View {
 }
 
 struct DeleteAccountBody: View {
+    @Environment(\.resolvedNotice) var resolvedNotice
     @ObservedObject var controller: DeleteAccountController
     @ObservedObject var flow: SensitiveFlow
     @ObservedObject var writeGate: RetryAfterGate
@@ -103,8 +104,7 @@ struct DeleteAccountBody: View {
             .frame(maxWidth: .infinity)
         }
         .background(CouliColor.backgroundCanvas.ignoresSafeArea())
-        .navigationTitle(texts.text("deletion.title"))
-        .navigationBarTitleDisplayMode(.inline)
+        .couliInlineTitle(texts.text("deletion.title"))
         .accessibilityIdentifier("deletion.page")
         .couliDialog(isPresented: flowState.abandonConfirmKey != nil, restoreFocusTo: applyFocused) {
             CouliDialog(

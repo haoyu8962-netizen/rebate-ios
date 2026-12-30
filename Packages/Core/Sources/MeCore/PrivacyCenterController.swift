@@ -88,9 +88,9 @@ public final class PrivacyCenterController: ObservableObject {
         }
     }
 
-    /// 两份清单、隐私政策、用户协议（G21、H03：收集清单 → Agreement {type: privacy}，共享清单 → {type: sdk_list}）。
+    /// 两份清单、隐私政策、用户协议（G21、H03：收集清单 → Agreement {type: collect_list}，共享清单 → {type: sdk_list}）。
     public func openDocument(_ type: String, version: Int) {
-        guard bound(version), ["privacy", "agreement", "sdk_list"].contains(type) else { return }
+        guard bound(version), ["privacy", "agreement", "collect_list", "sdk_list"].contains(type) else { return }
         deps.env.open(Self.agreement, params: ["type": type], from: page)
     }
 
@@ -120,7 +120,7 @@ public final class PrivacyCenterController: ObservableObject {
         let toggle = PersonalizationToggle(
             on: on, previous: deps.local.map { !$0.personalizationOffNow } ?? state.personalizationOn,
             // 已知小概率：切换时本机读不出切换时刻（nil）而随后写成功，失败回滚会把真实时刻写成 0（D10-1847 认，不改）
-            serial: deps.personalization.toggled(), previousAt: deps.local?.personalizationChangedAt
+            serial: deps.personalization.toggled(), previousAt: deps.local?.activePersonalizationChangedAt
         )
         deps.local?.setPersonalization(on, now: now)
         state.personalizationOn = on

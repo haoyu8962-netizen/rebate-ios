@@ -51,7 +51,7 @@ struct HomeSectionView: View {
         case "product_grid":
             // 整段放进白卡：标题 17/600 在卡内；2 列（最宽金额放不下时整组单列），卡内商品不再各自套卡
             let available = column - CouliSpacing.s4 * 2
-            let columns = HomeVisualRules.gridColumns(
+            let columns = section.columns == 1 ? 1 : HomeVisualRules.gridColumns(
                 availableWidth: available,
                 requiredItemWidth: HomeProductTile.requiredWidth(section.items, style: .grid, size: size,
                                                                  owner: controller),
@@ -322,7 +322,7 @@ struct HomeItemImage: View {
         CouliColor.backgroundPlaceholder
             .overlay {
                 if !item.imageFailed {
-                    ProductRemoteImage(url: ProductImageSource.url(item.image)) { phase in
+                    ProductImage(url: ProductImageSource.url(item.image)) { phase in
                         if let ticket, phase == .loaded || phase == .failed {
                             controller.imageLoaded(ticket, ok: phase == .loaded)
                         }

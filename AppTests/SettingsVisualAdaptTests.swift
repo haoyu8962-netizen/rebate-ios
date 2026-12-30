@@ -6,7 +6,7 @@ import UIKit
 import XCTest
 
 /// APP-12w-a 大字号 / 窄屏 / 大屏（brief §2.1、§4.6、§4.7；AX3 ≈ 200%）。不截断不缩小，宽度与位置都比；字号确实放大。
-/// 半屏、确认框是页内覆盖层，`dynamicTypeSize` 环境进得去，这里直接断言放大（系统 `.sheet` 那个坑不涉及）。
+/// 系统半屏也要跟随页面字号。完整文本及实际字号都从页面测量。
 @MainActor
 final class SettingsVisualAdaptTests: SettingsVisualTestCase {
     private let ax3 = DynamicTypeSize.accessibility3
@@ -92,19 +92,28 @@ final class SettingsVisualAdaptTests: SettingsVisualTestCase {
             let panel = try rect("settings.sheet.panel")
             try assertWhole("settings.sheet.title", inside: panel, "\(width) 标题")
             try assertWhole("settings.agreement.agreement.title", inside: panel, "\(width) 用户协议")
+            try assertWhole("settings.agreement.privacy.title", inside: panel, "\(width) 隐私政策")
             try assertLarge("settings.agreement.privacy.title", "\(width) 隐私政策")
+            let sheet = try XCTUnwrap(page?.window?.rootViewController?.presentedViewController?
+                .sheetPresentationController)
+            XCTAssertEqual(sheet.detents.map(\.identifier), [.large])
         }
     }
 
-    /// 退出确认：按钮放不下时整块换行（主在上），不重叠、不出面板。
+    /// #24 test-change 在系统确认框内测量大字号下的真实可访问按钮范围。
     func testLogoutDialog() async throws {
+        try A11yTree.enable(self)
         for width in widths {
             try await open(large(width, height: 1400, profile: "settings_member"))
+            prepareAlert()
             try actions.askLogout()
-            _ = try await frame("settings.dialog.logout.primary")
-            let panel = try rect("settings.dialog.logout.panel")
-            let primary = try rect("settings.dialog.logout.primary")
-            let secondary = try rect("settings.dialog.logout.secondary")
+            let result = try await confirmation("确定退出登录？")
+            let alert = result.controller
+            let primary = result.primary
+            let secondary = result.cancel
+            let view = try XCTUnwrap(alert.view)
+            let panel = UIAccessibility.convertToScreenCoordinates(view.bounds, in: view)
+            XCTAssertTrue(alert.traitCollection.preferredContentSizeCategory.isAccessibilityCategory)
             assertInside(primary, panel, "\(width) 主按钮")
             assertInside(secondary, panel, "\(width) 次按钮")
             assertDisjoint(primary, secondary, "\(width) 两按钮")

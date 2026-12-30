@@ -39,3 +39,72 @@ final class A11yComponentTests: XCTestCase {
         XCTAssertFalse(UIAccessibility.isVoiceOverRunning, "还原后读屏开关回到真实值（模拟器没有读屏）")
     }
 }
+
+extension A11yComponentTests {
+    private final class PanelState: ObservableObject {
+        @Published var sheet = false
+        @Published var panel = false
+    }
+
+    private struct LayeredContent: View {
+        @ObservedObject var state: PanelState
+
+        private func close() {
+            state.sheet = false
+        }
+
+        var body: some View {
+            VStack {
+                Button("返回") {}.accessibilityIdentifier("demo.back")
+                GeometryReader { _ in
+                    VStack {
+                        ScrollView {
+                            Text("商品名称").accessibilityIdentifier("demo.name")
+                        }
+                        Button("购买") {}.accessibilityIdentifier("demo.buy")
+                    }
+                }
+            }
+            .couliSheet(isPresented: state.sheet, dismissOnScrim: nil) {
+                CouliSheet(title: "授权", closeLabel: "关闭", onClose: close, content: {
+                    Text("授权说明").accessibilityIdentifier("demo.auth")
+                }, actions: {
+                    Button("去授权") {}.accessibilityIdentifier("demo.go")
+                })
+            }
+            .couliPanel(isPresented: state.panel) {
+                Button("取消") { state.panel = false }.accessibilityIdentifier("demo.cancel")
+            }
+            .couliPanel(isPresented: false) { EmptyView() }
+        }
+    }
+
+    func testModalFocusFollowsTopPanelAndRestoresUnderlyingContent() async throws {
+        try A11yTree.enable(self)
+        let state = PanelState()
+        let canvas = A11yCanvas(AnyView(LayeredContent(state: state)))
+        defer { canvas.close() }
+        let page: Set = ["demo.back", "demo.name", "demo.buy"]
+        let sheet: Set = ["demo.auth", "demo.go"]
+        let panel: Set = ["demo.cancel"]
+        func check(_ expected: Set<String>, line: UInt = #line) async {
+            await canvas.pump(0.6)
+            let ids = A11yTree.elements(canvas.root).map(\.id).filter { $0.hasPrefix("demo.") }
+            XCTAssertEqual(Set(ids), expected, line: line)
+            XCTAssertEqual(ids.count, expected.count, line: line)
+        }
+        await check(page)
+        state.sheet = true
+        await check(sheet)
+        state.panel = true
+        await check(panel)
+        state.panel = false
+        await check(sheet)
+        state.sheet = false
+        await check(page)
+        state.panel = true
+        await check(panel)
+        state.panel = false
+        await check(page)
+    }
+}

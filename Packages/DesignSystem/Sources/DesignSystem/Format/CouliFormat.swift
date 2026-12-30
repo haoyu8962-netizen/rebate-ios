@@ -110,6 +110,17 @@ public enum CouliFormat {
         return isoDate
     }
 
+    /// LinkLanding 取价时刻（D-26）。按上海日历，当天仅显示时分，其他日期加月日。
+    public static func linkQuote(_ text: String?, nowMillis: Int64) -> String? {
+        guard let text, let epoch = ProductCardMapper.epochMillis(text) else { return nil }
+        let time = fields(epoch)
+        let hm = "\(pad2(time.hour)):\(pad2(time.minute))"
+        if time.dayNumber == fields(nowMillis).dayNumber {
+            return hm
+        }
+        return "\(pad2(time.month))-\(pad2(time.day)) " + hm
+    }
+
     /// 时间线写法「YYYY-MM-DD HH:mm」。
     public static func timeMinute(epochMillis: Int64) -> String {
         let time = fields(epochMillis)

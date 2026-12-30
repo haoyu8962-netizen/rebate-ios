@@ -56,47 +56,15 @@ struct NoticeBar: View {
     }
 }
 
-/// 筛选胶囊：视觉约 36 高，命中区 44（A11yHitSearch）。
-struct FilterChip: View {
-    let title: String
-    let selected: Bool
-    let showsChevron: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: CouliSpacing.s1) {
-                Text(verbatim: title)
-                    .fixedSize(horizontal: false, vertical: true)
-                if showsChevron {
-                    CouliIconView(.chevronDown, size: CouliComponentMetric.iconSmall, relativeTo: .footnote)
-                        .accessibilityHidden(true)
-                }
-            }
-            .couliFont(.footnote, weight: selected ? .couliSemibold : .regular)
-            .foregroundColor(selected ? CouliColor.brandEmphasis : CouliColor.textPrimary)
-            .padding(.horizontal, CouliSpacing.s3)
-            .padding(.vertical, CouliSpacing.s2)
-            .background(Capsule().fill(selected ? CouliColor.brandSubtle : CouliColor.backgroundSurface))
-            .overlay(
-                Capsule().strokeBorder(selected ? CouliColor.brandPrimary : CouliColor.borderSubtle, lineWidth: 1)
-            )
-            .frame(minWidth: CouliHitTarget.minimum, minHeight: CouliHitTarget.minimum)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? [.isSelected] : [])
-    }
-}
-
 /// 搜索历史与热词共用关键词提交入口。热词只在输入态存活，不写入页面恢复数据。
 struct SearchHistoryView: View {
     let texts: SearchTexts
     @ObservedObject var history: SearchHistory
     let canSearch: Bool
-    let loadHotWords: @MainActor () async -> SearchHotWords?
+    let hotWords: SearchHotWords?
     let onPick: (String) -> Void
-    @State private var hotWords: SearchHotWords?
+    @State private var confirmClear = false
+    @State private var revision = 0
 
     var body: some View {
         ScrollView {
@@ -109,22 +77,24 @@ struct SearchHistoryView: View {
                             .accessibilityAddTraits(.isHeader)
                         Spacer()
                         CouliButton(texts.text(SearchKeys.historyClear), kind: .text, size: .compact) {
-                            history.clear()
+                            revision = history.revision
+                            confirmClear = true
                         }
                         .accessibilityIdentifier("search.history.clear")
                     }
                     CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: CouliSpacing.s1) {
                         ForEach(history.keywords, id: \.self) { keyword in
-                            FilterChip(title: keyword, selected: false, showsChevron: false) {
+                            FilterChip(title: keyword) {
                                 onPick(keyword)
                             }
                         }
                     }
                 }
                 .padding(CouliSpacing.s4)
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("search.history")
             }
-            if canSearch, let words = hotWords, words.isCurrent() {
+            if canSearch, let words = hotWords, !words.keywords.isEmpty, words.isCurrent() {
                 VStack(alignment: .leading, spacing: CouliSpacing.s2) {
                     Text(verbatim: texts.text(SearchKeys.hotWordsTitle))
                         .couliFont(.body, weight: .couliSemibold)
@@ -133,7 +103,7 @@ struct SearchHistoryView: View {
                     CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: CouliSpacing.s1) {
                         ForEach(words.keywords.indices, id: \.self) { index in
                             let word = words.keywords[index]
-                            FilterChip(title: word, selected: false, showsChevron: false) {
+                            FilterChip(title: word) {
                                 guard hotWords === words, words.isCurrent() else { return }
                                 onPick(word)
                             }
@@ -146,11 +116,19 @@ struct SearchHistoryView: View {
                 .accessibilityIdentifier("search.hotWords")
             }
         }
-        .task(id: canSearch) {
-            hotWords = nil
-            guard canSearch, let result = await loadHotWords(), !Task.isCancelled, result.isCurrent() else { return }
-            hotWords = result
+        .alert(Text(verbatim: texts.text("search.history.clear_confirm.title")), isPresented: $confirmClear) {
+            Button(role: .cancel) {} label: {
+                Text(verbatim: texts.text("common.cancel"))
+            }
+            Button(role: .destructive) {
+                guard revision == history.revision else { return }
+                history.clear()
+            } label: {
+                Text(verbatim: texts.text(SearchKeys.historyClear))
+            }
+        } message: {
+            Text(verbatim: texts.text("search.history.clear_confirm.desc"))
         }
-        .onDisappear { hotWords = nil }
+        .onChange(of: history.revision) { _ in confirmClear = false }
     }
 }

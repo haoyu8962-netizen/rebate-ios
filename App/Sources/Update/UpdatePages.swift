@@ -51,7 +51,7 @@ struct ForceUpdateScreen: View {
 
     private var header: some View {
         VStack(spacing: CouliSpacing.s4) {
-            BrandTile()
+            CouliLogo.appIcon(.update)
             VStack(spacing: CouliSpacing.s2) {
                 Text(verbatim: UpdateDraftTexts.title(version: update.ui.result?.latest))
                     .couliFont(.title, weight: .couliSemibold)
@@ -137,9 +137,8 @@ struct ForceUpdateScreen: View {
                 link(DefaultTexts.text("app_update.privacy_policy") ?? "", id: "update.force.privacy") {
                     router.openFromForceUpdatePage(RouteRequest(route: "PrivacyCenter", from: .inApp))
                 }
-                Text(verbatim: "|")
-                    .couliFont(.footnote)
-                    .foregroundColor(CouliColor.borderSubtle)
+                Divider()
+                    .frame(height: CouliSpacing.s4)
                     .accessibilityHidden(true)
                 // 「注销账号 / 撤销注销」：标签按 getDeletion（与注销页共用读取闸门）；点击一律经 Router（APP-13a-1）
                 ForceUpdateDeletionLink(label: wallet.forceUpdateDeletion) {
@@ -166,13 +165,8 @@ struct ForceUpdateScreen: View {
     }
 
     /// 「注销账号 / 撤销注销」：经 Router 从强更页次要入口打开；游客先进受限登录（03 §4.1）。
-    /// DeleteAccount 的 since.ios 还是 null（未发布，rule-gaps G02 / N-14）：已登录时守卫给升级提示（与别处点到未发布路由相同，
-    /// 强更页留在下面，D10-1562 过渡）；N-14 上线后守卫自然放行进 DeleteAccount（注销页已在 RouteViewRegistry 登记）。
-    /// TODO(N-14): 过渡期保留「游客 → Login」的写法（守卫在 since=null 时先给升级提示、不会先要求登录；过渡用例 UpdateSmokeTests 断言
-    /// 游客进受限登录），since 填上后改为一律请求 DeleteAccount、由守卫按 login 要求先进受限登录（13a-3）。
     private func openDeleteAccount() {
-        let route = router.currentGuardState.session == .guest ? RoutePolicy.login : "DeleteAccount"
-        router.openFromForceUpdatePage(RouteRequest(route: route, from: .inApp))
+        router.openFromForceUpdatePage(RouteRequest(route: "DeleteAccount", from: .inApp))
     }
 }
 
@@ -198,53 +192,67 @@ private struct ForceUpdateDeletionLink: View {
     }
 }
 
-/// 品牌图形占位（与启动底同一画法；设计稿 80×80、圆角 20）。TODO: 正式品牌图形由设计提供后换成图片资源。
-private struct BrandTile: View {
-    var body: some View {
-        Text(verbatim: LaunchBackdropView.brandTileText)
-            .font(.system(size: 22, weight: .bold))
-            .tracking(2)
-            .foregroundColor(CouliColor.textInverse)
-            .frame(width: 80, height: 80)
-            .background(
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(CouliColor.brandPrimary)
-            )
-            .dynamicTypeSize(.large)
-            .accessibilityHidden(true)
-    }
-}
-
 /// 可关闭更新提示（设计稿 MainUpdatePrompt）：标题取 update_title（没有时用强更页标题），说明取 update_notes
 /// （没有时用「当前版本过低，请更新后继续使用」）；【暂不更新】【去更新】。点遮罩不关闭。
 @MainActor
-struct UpdatePromptDialog {
-    let result: UpdateCheckResultView
-    let onLater: () -> Void
-    let onGo: () -> Void
+struct UpdatePromptDialog: ViewModifier {
+    @ObservedObject var update: AppUpdate
+    @EnvironmentObject private var permissions: AppPermissions
+    let eligible: () -> Bool
 
-    var dialog: CouliDialog {
-        CouliDialog(
-            title: result.title,
-            centeredTitle: true,
-            primary: CouliDialogAction(DefaultTexts.text("app_update.go_store") ?? "", action: onGo),
-            secondary: CouliDialogAction(DefaultTexts.text("app_update.later") ?? "", action: onLater)
-        ) {
-            Text(verbatim: result.body)
-                .couliFont(.footnote)
-                .foregroundColor(CouliColor.textPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("update.prompt.body")
+    private var current: UpdateCheckResultView? {
+        guard eligible(), permissions.rationale == nil, permissions.settingsGuide == nil else { return nil }
+        return update.promptRequest
+    }
+
+    func body(content: Content) -> some View {
+        // 用系统的 item 弹窗。前台复查换了版本或文案时，系统替换旧内容。
+        // 仅按钮显式写入关闭记录。强更、打开其他页面等撤下提示都不记作「暂不更新」。
+        content.alert(item: .constant(current)) { item in
+            Alert(title: Text(verbatim: item.title), message: Text(verbatim: item.body),
+                  primaryButton: .default(Text(verbatim: DefaultTexts.text("app_update.go_store") ?? "")) {
+                      if current == item {
+                          update.answerPrompt(item, goToStore: true)
+                      }
+                  },
+                  secondaryButton: .cancel(Text(verbatim: DefaultTexts.text("app_update.later") ?? "")) {
+                      if current == item {
+                          update.answerPrompt(item, goToStore: false)
+                      }
+                  })
+        }
+    }
+}
+
+extension AppUpdate {
+    var promptRequest: UpdateCheckResultView? {
+        guard canCheck, showsPrompt else { return nil }
+        return UpdateCheckResultView(title: ui.result?.updateTitle, notes: ui.result?.updateNotes,
+                                     latest: ui.targetVersion)
+    }
+
+    func answerPrompt(_ request: UpdateCheckResultView, goToStore: Bool) {
+        guard promptRequest == request else { return }
+        if goToStore {
+            promptGoStore()
+        } else {
+            dismissPrompt()
         }
     }
 }
 
 /// 提示里要显示的两段文字。
-struct UpdateCheckResultView: Equatable {
+struct UpdateCheckResultView: Hashable, Identifiable {
+    var id: Self {
+        self
+    }
+
+    let version: String?
     let title: String
     let body: String
 
     init(title: String?, notes: String?, latest: String?) {
+        version = latest
         self.title = title.flatMap { $0.isEmpty ? nil : $0 } ?? UpdateDraftTexts.title(version: latest)
         body = notes.flatMap { $0.isEmpty ? nil : $0 } ?? UpdateDraftTexts.subtitle
     }

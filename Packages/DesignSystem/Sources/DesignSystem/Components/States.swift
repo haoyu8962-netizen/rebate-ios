@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import UIKit
 
@@ -11,14 +12,23 @@ public struct ErrorState: View {
     private let title: String
     private let message: String?
     private let retryTitle: String
+    private let completions: AnnouncementCompletions?
+    private let canAnnounce: Bool
+    private let retryFocusID: String?
+    @Environment(\.couliLayoutProbe) private var probe
     private let retry: () -> Void
     @AccessibilityFocusState private var retryFocused: Bool
     @State private var coordinator = ErrorStateFocusCoordinator()
 
-    public init(title: String, message: String? = nil, retryTitle: String, retry: @escaping () -> Void) {
+    public init(title: String, message: String? = nil, retryTitle: String, canAnnounce: Bool = true,
+                completions: AnnouncementCompletions? = nil, retryFocusID: String? = nil,
+                retry: @escaping () -> Void) {
         self.title = title
         self.message = message
         self.retryTitle = retryTitle
+        self.completions = completions
+        self.canAnnounce = canAnnounce
+        self.retryFocusID = retryFocusID
         self.retry = retry
     }
 
@@ -36,7 +46,12 @@ public struct ErrorState: View {
             actionFocus: $retryFocused
         )
         // 标题 / 说明变化（换了一次错误）视为新的错误态：重新播报、重新移焦；同一错误重绘不重复。
-        .task(id: announcement) {
+        .task(id: canAnnounce ? announcement : nil) {
+            guard !Task.isCancelled else { return }
+            guard canAnnounce else {
+                coordinator.cover()
+                return
+            }
             let effects = coordinator.appear(
                 announcement: announcement,
                 voiceOverRunning: UIAccessibility.isVoiceOverRunning
@@ -51,89 +66,43 @@ public struct ErrorState: View {
             }
             apply(coordinator.fallbackElapsed())
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIAccessibility.announcementDidFinishNotification)) {
-            let finished = $0.userInfo?[UIAccessibility.announcementStringValueUserInfoKey] as? String
-            apply(coordinator.announcementFinished(finished))
+        .onReceive(finishedAnnouncements) { result in
+            guard canAnnounce else { return }
+            apply(coordinator.announcementFinished(result.text, completed: result.completed))
         }
+    }
+
+    private var finishedAnnouncements: AnyPublisher<AnnouncementCompletions.Outcome, Never> {
+        if let completions {
+            return completions.outcomes.eraseToAnyPublisher()
+        }
+        // 没有跨轮次登记的页面沿用原本的单条播报规则。
+        return NotificationCenter.default.publisher(for: UIAccessibility.announcementDidFinishNotification)
+            .compactMap { note -> AnnouncementCompletions.Outcome? in
+                guard let text = note.userInfo?[UIAccessibility.announcementStringValueUserInfoKey] as? String else {
+                    return nil
+                }
+                return .init(text: text, completed: true)
+            }
+            .eraseToAnyPublisher()
     }
 
     private func apply(_ effects: [ErrorStateFocusCoordinator.Effect]) {
         for effect in effects {
             switch effect {
             case let .announce(text):
+                if coordinator.isWaitingForAnnouncement {
+                    completions?.begin(text)
+                }
                 // 默认（非排队）播报：立即读，打断当前朗读。
                 UIAccessibility.post(notification: .announcement, argument: text)
             case .focusRetry:
                 retryFocused = true
+                if let retryFocusID {
+                    probe?.focus?(retryFocusID)
+                }
             }
         }
-    }
-}
-
-/// ErrorState 的播报与移焦顺序（纯逻辑，单测覆盖）：
-/// 1. 出现（或换成新的错误内容）：播报一次「标题，说明」；读屏没开时同时移焦（无需等待）。
-/// 2. 读屏开着：等本条播报的「播报结束」通知再移焦到【重试】（不认别的播报的结束通知）；
-///    通知丢失时兜底时长到了也移焦。移焦只做一次，之后的通知 / 兜底都不再动焦点。
-/// 3. 同一内容重绘不重复播报、不重复移焦。
-struct ErrorStateFocusCoordinator: Equatable {
-    enum Effect: Equatable {
-        case announce(String)
-        case focusRetry
-    }
-
-    enum Phase: Equatable {
-        case idle
-        case waitingForAnnouncement(String)
-        case focused(String)
-    }
-
-    /// 兜底：播报结束通知迟迟不来时（被系统丢弃等），过这么久也把焦点移到【重试】。
-    static let fallbackDelayNanos: UInt64 = 8_000_000_000
-
-    private(set) var phase: Phase = .idle
-
-    static func announcement(title: String, message: String?) -> String {
-        [title, message].compactMap(\.self).joined(separator: PriceTerms.spokenPause)
-    }
-
-    var isWaitingForAnnouncement: Bool {
-        if case .waitingForAnnouncement = phase {
-            return true
-        }
-        return false
-    }
-
-    mutating func appear(announcement: String, voiceOverRunning: Bool) -> [Effect] {
-        switch phase {
-        case let .waitingForAnnouncement(current) where current == announcement:
-            return []
-        case let .focused(current) where current == announcement:
-            return []
-        default:
-            break
-        }
-        if voiceOverRunning {
-            phase = .waitingForAnnouncement(announcement)
-            return [.announce(announcement)]
-        }
-        phase = .focused(announcement)
-        return [.announce(announcement), .focusRetry]
-    }
-
-    mutating func announcementFinished(_ finished: String?) -> [Effect] {
-        guard case let .waitingForAnnouncement(current) = phase, finished == current else {
-            return []
-        }
-        phase = .focused(current)
-        return [.focusRetry]
-    }
-
-    mutating func fallbackElapsed() -> [Effect] {
-        guard case let .waitingForAnnouncement(current) = phase else {
-            return []
-        }
-        phase = .focused(current)
-        return [.focusRetry]
     }
 }
 

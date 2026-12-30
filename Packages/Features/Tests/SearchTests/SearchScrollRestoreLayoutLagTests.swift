@@ -184,4 +184,48 @@ final class SearchScrollRestoreLayoutLagTests: XCTestCase {
             XCTAssertNil(rebuilt.restoreTarget, "\(phase)：重建后不在新查询里恢复旧目标")
         }
     }
+
+    /// 小屏上末页新加的卡片都在懒加载区外，最后一次布局可能早于 UIScrollView 接线，之后再无卡片框变化。
+    private func layoutBeforeScrollView() async -> (Scenario, SearchScrollViewLocator.LocatorView) {
+        let scenario = Scenario(anchor: 3, offset: -14, cardHeight: 150, pages: [PageSpec(count: 8, more: false)])
+        let sim = scenario.sim
+        sim.tracker.scrollView = nil
+        sim.layoutBeforeTurn = false
+        sim.tracker.nextFrame = { _ in }
+        await eventually { scenario.api.count == 1 }
+        await scenario.respondNext()
+        sim.layoutOnce()
+        XCTAssertTrue(sim.tracker.restoring)
+        XCTAssertEqual(sim.scrollToCalls, 0)
+        let locator = SearchScrollViewLocator.LocatorView()
+        locator.tracker = sim.tracker
+        sim.scroll.addSubview(locator)
+        locator.locate()
+        locator.locate()
+        return (scenario, locator)
+    }
+
+    func testLocatorResumesAfterOnlyLayoutArrivedFirst() async {
+        let (scenario, _) = await layoutBeforeScrollView()
+        let sim = scenario.sim
+        await eventually { sim.scrollToCalls == 1 }
+        XCTAssertEqual(sim.offset(of: 3), 0, accuracy: 0.5)
+        sim.layoutOnce()
+        XCTAssertFalse(sim.tracker.restoring)
+        XCTAssertEqual(sim.tracker.lastEndReason, .aligned)
+        XCTAssertEqual(sim.tracker.moveCount, 1)
+        XCTAssertEqual(sim.scrollToCalls, 1)
+    }
+
+    func testLateLocatorCannotStealScroll() async {
+        let (scenario, locator) = await layoutBeforeScrollView()
+        let sim = scenario.sim
+        sim.scroll.contentOffset.y = 40
+        await settle()
+        XCTAssertEqual(sim.tracker.lastEndReason, .userTookOver)
+        locator.locate()
+        await settle()
+        XCTAssertEqual(sim.scrollToCalls, 0)
+        XCTAssertEqual(sim.scroll.contentOffset.y, 40)
+    }
 }

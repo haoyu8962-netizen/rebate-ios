@@ -127,11 +127,14 @@ final class BindPhoneControllerTests: XCTestCase {
         XCTAssertEqual(harness.phone.bound(generation: generation), true, "旧查询不覆盖")
     }
 
-    /// 30411 mergeable → 并号确认弹窗（凭据只在内存）；【并入】锁定契约没有并号接口：不发任何请求、提示暂不可用；【取消】保留输入。
-    func testMergeConfirmUnavailableAndCancelKeepsInputs() async throws {
+    /// #24 test-change：并号接口已锁定。取消保留输入，用户确认后仅发送一次 merge，不再次发送绑定请求。
+    func testMergeConfirmOnceAndCancelKeepsInputs() async throws {
         LoginStubProtocol.install { request in
-            request.path == Paths.bindPhone
-                ? failReply(30411, data: "{\"reason\":\"mergeable\",\"merge_ticket\":\"ticket-demo\"}") : okReply()
+            if request.path == "/v1/auth/merge" {
+                return failReply(30411)
+            }
+            return request.path == Paths.bindPhone
+                ? failReply(30411, data: #"{"reason":"mergeable","merge_ticket":"ticket-demo"}"#) : okReply()
         }
         let fixture = try make()
         let log = fixture.log
@@ -154,10 +157,12 @@ final class BindPhoneControllerTests: XCTestCase {
         await waitUntil { controller.dialog != nil }
         let second = try XCTUnwrap(controller.dialog?.id)
         controller.confirmMerge(dialogId: second)
-        XCTAssertEqual(controller.toast?.text, BindPhoneKeys.mergeUnavailable)
-        XCTAssertEqual(LoginStubProtocol.requests(path: Paths.bindPhone).count, before + 1, "确认后不另发请求")
-        XCTAssertTrue(LoginStubProtocol.requests(path: "/v1/auth/merge").isEmpty, "不伪造并号请求")
+        await waitUntil { !controller.submitting }
+        XCTAssertEqual(controller.notice?.text, "error.30411")
+        XCTAssertEqual(LoginStubProtocol.requests(path: Paths.bindPhone).count, before + 1, "确认后不重发短信或绑定请求")
+        XCTAssertEqual(LoginStubProtocol.requests(path: "/v1/auth/merge").count, 1)
         controller.confirmMerge(dialogId: second)
+        XCTAssertEqual(LoginStubProtocol.requests(path: "/v1/auth/merge").count, 1)
         XCTAssertEqual(LoginStubProtocol.requests(path: Paths.bindPhone).count, before + 1, "旧弹窗编号无效")
     }
 
@@ -388,12 +393,4 @@ final class BindPhoneControllerTests: XCTestCase {
         controller.appeared()
         XCTAssertNil(controller.dialog, "原许可已失效：回到页面不补弹")
     }
-}
-
-/// 一个绑手机页执行器的测试组合。
-@MainActor
-struct BindFixture {
-    let harness: OAuthHarness
-    let log: BindHooksLog
-    let controller: BindPhoneController
 }

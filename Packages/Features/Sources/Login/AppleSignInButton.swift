@@ -40,12 +40,12 @@ struct AppleSignInButton: View {
                     .accessibilityIdentifier(Self.identifier)
                     .disabled(true)
                 } else {
-                    // 样式只能在创建时给：外观变了换一个新的。系统按钮不可用时外观不变，这里统一变淡（与微信按钮同值）
+                    // 外观切换时重建系统按钮。禁用交给系统控件与读屏容器，不在按钮上叠透明度。
                     OfficialAppleButton(
                         style: colorScheme == .dark ? .white : .black, isEnabled: isEnabled, action: action
                     )
                     .id(colorScheme)
-                    .opacity(isEnabled ? 1 : 0.5)
+                    .allowsHitTesting(isEnabled)
                 }
             }
     }
@@ -60,9 +60,9 @@ private struct OfficialAppleButton: UIViewRepresentable {
         AppleButtonContainer(style: style)
     }
 
-    func updateUIView(_ view: AppleButtonContainer, context _: Context) {
+    func updateUIView(_ view: AppleButtonContainer, context: Context) {
         view.action = action
-        view.setEnabled(isEnabled)
+        view.setEnabled(isEnabled && context.environment.isEnabled)
     }
 }
 
@@ -80,7 +80,10 @@ final class AppleButtonContainer: UIView {
         isAccessibilityElement = true
         accessibilityLabel = button.accessibilityLabel
         accessibilityIdentifier = AppleSignInButton.identifier
-        button.addAction(UIAction { [weak self] _ in self?.action() }, for: .touchUpInside)
+        button.addAction(UIAction { [weak self] _ in
+            guard let self, button.isEnabled else { return }
+            action()
+        }, for: .touchUpInside)
         addSubview(button)
     }
 

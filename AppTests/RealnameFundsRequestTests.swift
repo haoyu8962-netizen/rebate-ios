@@ -54,6 +54,7 @@ final class RealnameFundsRequestTests: RealnameFundsTestCase {
         XCTAssertEqual(json["channel"] as? String, "realname_sheet")
         let version = json["version"] as? Int
         XCTAssertTrue((version ?? 0) >= 1, "version 是正整数")
+        XCTAssertEqual(version, fixture.routing.privacy.consentedVersion, "离线时按用户已经同意的版本上报")
         XCTAssertFalse((json["client_at"] as? String ?? "").isEmpty, "client_at 是点击时刻")
         XCTAssertFalse(leaks(consent.body), "同意记录不带姓名 / 身份证号")
         let post = try XCTUnwrap(realnamePosts.first)

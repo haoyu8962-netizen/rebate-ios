@@ -3,9 +3,9 @@ import Foundation
 import Generated
 import Session
 
-/// 短信登录的执行器（APP-05a；03 §4.2、§4.4；BR-ID-04、BR-ID-05、BR-ID-10）：
+/// 手机号登录的执行器（APP-05a、APP-18；03 §4.2、§4.4；BR-ID-04、BR-ID-05、BR-ID-10）：
 /// - 发码：先规范化，不合法本地给 20001 同一文案、不发出；同一号码截止前不再发出；成功 60 秒倒计时，42901 按 Retry-After；
-/// - 登录：手机号、6 位码、协议勾选时刻齐全才发；带包内协议版本与勾选 / 确认时刻；ApiClient 保存会话成功才算登录成功，
+/// - 登录：手机号、6 位码、协议勾选时刻齐全才发；带本次展示的协议版本与勾选 / 确认时刻；ApiClient 保存会话成功才算登录成功，
 ///   之后按 AfterLogin.plan 依次执行；
 /// - 邀请码（APP-17c，BR-INV-06）：只带待绑定码 `pendingInvite`，本地校验与 BUSY 都通过、即将发出时当场取走；从没发出、
 ///   验证码错误或过期时放回（BR-INV-04，2026-12-23），其余不再带；在途期间新到的码不受影响；受限登录不读不清（G07）；
@@ -17,10 +17,27 @@ import Session
 public final class LoginService {
     let client: ApiClient
     let host: LoginHost
-    let legal: LegalVersions
+    private let initialLegal: LegalVersions
+    public var displayedLegal: (@MainActor () -> LegalVersions?)?
+    var legal: LegalVersions {
+        displayedLegal?() ?? initialLegal
+    }
+
     let clock: () -> Int64
     public internal(set) var deadlines = SmsSendDeadlines()
     var owner = AttemptOwner()
+    /// 跟踪已由一个登录页占用的尝试。Route 出栈已换过 owner 时，无须在下一页初始化时再取消一次。
+    private weak var pageAttempt: AttemptOwner?
+
+    func beginPageAttempt() -> AttemptOwner {
+        if pageAttempt === owner {
+            invalidateAttempt()
+        }
+        pageAttempt = owner
+        return owner
+    }
+
+    weak var activeCarrier: CarrierLoginSession?
     private var tasks: [UUID: () -> Void] = [:]
     private var sending = false
     private var loggingIn = false
@@ -32,18 +49,24 @@ public final class LoginService {
     public var phoneBinding: PhoneBindingStore?
     /// 待绑定码（APP-17c）：App 注入进程内唯一的一份（AppLogin，G21）；nil = 没接，登录不带邀请码。
     public var pendingInvite: PendingInviteCode?
+    /// 已保存普通手机号新账号、恢复来源页之前，让 App 按 BR-INV-03 决定是否暂缓待办。
+    public var onNewPhoneAccount: ((UInt64, Int?, Int64?) -> Void)?
+    /// 已成功保存的登录。只交付方式和会话世代，不保留验证码或第三方授权资料。
+    public var onLoginMethod: ((UInt64, String) -> Void)?
+    /// 只在登录提交时由 App 提供，受限登录不带设备侧业务偏好。
+    public var personalization: (@MainActor () -> LoginPersonalization?)?
     /// 本次尝试作废时（换号、取消、登录页出栈、登出）同步调用（APP-05b：第三方授权的等待随之终止）。
     var onAttemptInvalidated: [() -> Void] = []
 
     public init(
         client: ApiClient,
         host: LoginHost,
-        legal: LegalVersions = .bundled,
+        legal: LegalVersions,
         clock: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
     ) {
         self.client = client
         self.host = host
-        self.legal = legal
+        initialLegal = legal
         self.clock = clock
         // 共性 25：Router 登记待办、发起推送回查时记下此刻的会话世代，登出收尾只清原会话归属的那些。
         host.bindSessionTag { [client] in client.sessionGeneration }
@@ -74,6 +97,8 @@ public final class LoginService {
         let current = owner
         client.withLoginCommitLock { current.invalidate() }
         owner = AttemptOwner()
+        activeCarrier?.cancel()
+        activeCarrier = nil
         let cancels = tasks.values
         tasks = [:]
         cancels.forEach { $0() }
@@ -118,7 +143,7 @@ public final class LoginService {
         let remaining = deadlines.remainingSec(normalized, now: clock())
         if gate.kind == SmsCountdown.stateSent {
             return SendCodeOutcome(SendCodeOutcome.countdownActive, countdownSec: remaining, phone: normalized,
-                                   hasReceivedCode: true)
+                                   hasReceivedCode: deadlines.hasReceivedCode(normalized, now: clock()))
         }
         return SendCodeOutcome(SmsCountdown.stateRateLimited, countdownSec: remaining, textKey: "error.42901",
                                phone: normalized, hasReceivedCode: deadlines.hasReceivedCode(normalized, now: clock()))
@@ -178,41 +203,52 @@ public final class LoginService {
             // 未勾选协议不能登录（BR-ID-04）：页面先弹确认框。
             return LoginOutcome(LoginOutcome.agreementRequired)
         }
+        return await submitPhone(.sms(phone: phone, code: code, consent: consentAtMillis, restricted: restricted))
+    }
+
+    func submitPhone(_ form: PhoneLoginForm) async -> LoginOutcome {
+        if form.isCarrier, !ApiClient.supportsCarrierLogin || busy || isLoggingOut {
+            return LoginOutcome(LoginOutcome.useSMS)
+        }
         guard !loggingIn else {
             return LoginOutcome(LoginOutcome.busy)
         }
         let attempt = owner
-        var body: [String: Any] = [
-            "phone": phone,
-            "code": code,
-            "legal_versions": ["privacy": legal.privacy, "agreement": legal.agreement],
-            "consent_at": Self.isoTime(consentAtMillis),
-        ]
+        let restricted = form.restricted
+        let operation = form.operation
+        let currentLegal = form.isCarrier ? carrierLegal : legal
+        guard let currentLegal, var body = form.fields(legal: currentLegal) else {
+            return LoginOutcome(LoginOutcome.useSMS)
+        }
         // 本地校验与 BUSY 都已通过、下面就发出：此刻取走本次提交的那一份（只清这一份，在途期间新写入的码保留到下一次）
         if !restricted, let invite = pendingInvite?.consumeForRequest(),
            let wire = InviteField.wireValue(invite, restricted: false) {
             body["invite_code"] = wire
         }
-        let text = Self.json(body)
+        let submission = LoginSubmission(body, personalization: restricted ? nil : personalization?())
         loggingIn = true
         let client = client
         let saved = SavedGeneration()
         let written = RequestWritten()
         let result = await run {
-            await client.send(ApiCall(operationId: LoginErrorMapper.loginBySms, body: text),
+            await client.send(ApiCall(operationId: operation, body: submission.body),
                               isValid: { attempt.isValid }, onSessionSaved: { saved.record($0) },
-                              onWritten: { written.record() })
+                              onInviteRetryAfter: { saved.recordInviteDelay($0) }, onWritten: { written.record() })
         }
         loggingIn = false
         // BR-INV-04：只有从没发出、验证码错误或过期这两种确定没有建号的才放回；页面已离开也一样
-        pendingInvite?.settleRequest(putBack: !written.value || Self.codeRejected(result))
-        // APP-05b：短信登录的账号一定绑了手机号（守卫按已绑手机，共性第 13 条「本次短信登录完成」）
-        recordCommit(saved.value, phoneBound: true)
+        pendingInvite?.settleRequest(putBack: !written.value || form.keepInvite(after: result))
+        // APP-05b / APP-18：两种手机号登录的账号都已绑定手机号（守卫按已绑手机，共性第 13 条「本次短信登录完成」）
+        recordCommit(saved.value, phoneBound: true, method: !restricted && attempt.isValid ? form.method : nil)
         switch result {
         case let .success(data, _, _):
-            return await loggedIn(Self.object(data), attempt: attempt, restricted: restricted)
+            let object = submission.response(data, saved: saved.value)
+            return await loggedIn(object, attempt: attempt, restricted: restricted, phoneLogin: saved)
         case let .failure(code, _, _, traceId, effect, _):
             guard attempt.isValid else { return LoginOutcome(LoginOutcome.stale) }
+            if form.returnsToSMS(code: code) {
+                return LoginOutcome(LoginOutcome.useSMS)
+            }
             let mapped = LoginErrorMapper.ofEffect(op: LoginErrorMapper.loginBySms, code: code, effect: effect)
             return LoginOutcome(mapped.stateRaw, textKey: mapped.textKey, field: mapped.field,
                                 disableMillis: mapped.disableMillis, trace6: Self.trace6(traceId))
@@ -264,16 +300,22 @@ public final class LoginService {
     // MARK: - 登录成功
 
     /// 会话确已由这次登录保存（不论之后是否被作废）：记下保存后的世代，先于关闭登录页（APP-04 共性 68）。
-    func recordCommit(_ generation: UInt64?, phoneBound: Bool? = nil) {
+    func recordCommit(_ generation: UInt64?, phoneBound: Bool? = nil, method: String? = nil) {
         guard let generation else { return }
         if let phoneBound {
             phoneBinding?.record(phoneBound, generation: generation)
         }
+        if let method {
+            onLoginMethod?(generation, method)
+        }
         commitSerial &+= 1
         lastCommit = LoginCommit(serial: commitSerial, generation: generation)
     }
+}
 
-    func loggedIn(_ data: [String: Any], attempt: AttemptOwner, restricted: Bool) async -> LoginOutcome {
+extension LoginService {
+    func loggedIn(_ data: [String: Any], attempt: AttemptOwner, restricted: Bool,
+                  phoneLogin: SavedGeneration? = nil) async -> LoginOutcome {
         guard attempt.isValid else {
             // 保存之后、这里之前被作废：会话确已建立，只同步会话状态，不关页、不恢复待办（共性 10）。
             host.sessionSynced()
@@ -307,13 +349,16 @@ public final class LoginService {
             }
             actions = replanned
         }
-        execute(actions)
         var inviteResult: String?
         var inviteCode: Int?
         if !restricted, let bind = data["invite_bind"] as? [String: Any] {
             inviteResult = bind["result"] as? String
             inviteCode = (bind["code"] as? NSNumber)?.intValue
         }
+        if let phoneLogin, isNew, !restricted, scope == Session.SessionScope.full {
+            offerInvite(phoneLogin, result: inviteResult, code: inviteCode)
+        }
+        execute(actions)
         return LoginOutcome(LoginOutcome.loggedIn, actions: actions, inviteResult: inviteResult, inviteCode: inviteCode)
     }
 }

@@ -20,35 +20,38 @@ public enum SearchKeys {
     public static let filterCoupon = "search.filter.coupon"
     public static let filterPrice = "search.filter.price"
     public static let filterPriceRange = "search.filter.price_range"
-    public static let filterPriceMinOnly = "search.filter.price_min_only"
-    public static let filterPriceMaxOnly = "search.filter.price_max_only"
-    public static let sheetMin = "search.filter.sheet.min"
-    public static let sheetMax = "search.filter.sheet.max"
-    public static let sheetNote = "search.filter.sheet.note"
+    public static let filterPriceMinOnly = "search.price.at_least"
+    public static let filterPriceMaxOnly = "search.price.at_most"
+    public static let sheetMin = "search.price.min_label"
+    public static let sheetMax = "search.price.max_label"
+    public static let sheetNote = "search.price.note"
     public static let sheetReset = "search.filter.sheet.reset"
     public static let sheetConfirm = "search.filter.sheet.confirm"
-    public static let sheetInvalid = "search.filter.sheet.invalid"
+    public static let sheetInvalid = "search.price.error.min_gt_max"
+    public static let sheetOutOfRange = "search.price.error.out_of_range"
     public static let sheetClose = "search.filter.sheet.close"
+    public static let keyboardDone = "search.price.keyboard_done"
     public static let emptyTitle = "search.empty.title"
-    public static let emptyMessage = "search.empty.message"
-    public static let fallbackTitle = "search.fallback.title"
-    public static let fallbackNote = "search.fallback.note"
+    public static let emptyMessage = "search.empty.desc"
+    static let emptyFiltered = "search.empty_filtered.title"
+    static let currentConditions = "filter.current"
+    static let priceSummary = "search.filter.price_summary"
+    static let clearFilters = "filter.clear"
+    public static let fallbackTitle = "search.recommend.title"
+    public static let fallbackNote = "search.recommend.note"
     public static let unavailableTitle = "search.unavailable.title"
     public static let loadMore = "search.load_more"
-    public static let loading = "search.loading"
-    public static let end = "search.end"
+    public static let loading = "state.loading"
+    public static let end = "list.no_more"
     public static let staleNotice = "search.stale_notice"
     public static let disclaimerTitle = "card.disclaimer_title"
     public static let disclaimerClose = "card.disclaimer_close"
-    public static let retry = "external_page.retry"
-    /// 比价原因行与相似商品入口（APP-06b，契约 no_rebate.price_compare*）。
-    public static let compareReason = "no_rebate.price_compare"
-    public static let similar = "no_rebate.price_compare.similar"
+    public static let retry = "state.retry"
     /// 购买超时条（ProductBuyTimeout，契约 buy.timeout；APP-06b 共性第 29 条）。
     public static let buyTimeout = "buy.timeout"
 
     public static func sort(_ raw: String) -> String {
-        "search.sort." + raw
+        raw == "relevance" ? "search.sort.default" : "search.sort." + raw
     }
 }
 
@@ -115,13 +118,55 @@ public final class SearchPageConfig: ObservableObject {
     public let restored: SearchPageState?
     /// 输入框文字与价格区间面板未提交的草稿：放在随路由目的地存活的配置里，返回本页、界面重建后不丢（共性 17），
     /// 并随页面状态持久化（共性 20）。
-    @Published public var input = ""
+    @Published public var input = "" {
+        didSet {
+            guard oldValue != input else { return }
+            fieldRevision += 1
+            if input.isEmpty {
+                isPastedDraft = false
+            }
+            onInputEdited()
+        }
+    }
+
+    public private(set) var fieldRevision = 0
+    var isPastedDraft = false
+    @Published public private(set) var recognizing = false
+    public var allowsKeyword: (String) -> Bool = { _ in true }
+    public var submitExternal: (String) -> Void = { _ in }
+    public var onInputEdited: () -> Void = {}
+    @Published public var basicMode = false
+    public var requestFullFunction: () -> Void = {}
+    /// 搜索框的系统粘贴控件只负责填入，链接识别需要再点搜索。
+    public var fieldPaste: AnyView?
+
+    public func observeParsing(_ changes: AnyPublisher<Bool, Never>) {
+        changes.removeDuplicates().assign(to: &$recognizing)
+    }
+
+    /// 交付时仍是原输入框。粘贴的草稿不存盘，直到作为普通关键词提交。
+    public func acceptPaste(_ value: String?, revision: Int) {
+        guard let value, !value.isEmpty, !departed, revision == fieldRevision, input.isEmpty,
+              !recognizing, controller.snapshot.phase == .idle else { return }
+        isPastedDraft = true
+        input = value
+    }
+
     @Published var prefersGrid = false
     var layoutAnchor: SearchResultAnchor?
     var detailAnchor: SearchResultAnchor?
     @Published public var priceDraftMin: String?
     @Published public var priceDraftMax: String?
     @Published public var showsPriceSheet = false
+    public var pricePresets: [SearchPricePreset] = SearchPricePreset.allCases
+
+    /// 关闭、点遮罩、读屏返回都舍弃未提交的输入。进程回收时面板仍开着才能恢复草稿。
+    func closePriceSheet() {
+        showsPriceSheet = false
+        priceDraftMin = nil
+        priceDraftMax = nil
+    }
+
     /// 视口顶部那张结果卡的序号（页面按实际视口记录，随页面状态持久化）。
     @Published public var scrollAnchor: Int?
     /// 锚点卡顶边相对视口顶边的偏移（pt，R3-01）。滚动中每帧都会变：不发布（不让整页每帧重画），变化后稍后合并保存。
@@ -133,13 +178,16 @@ public final class SearchPageConfig: ObservableObject {
     private var restoreRound: Int?
     /// 页面已真正出栈（`leave()`）：之后不再记录视口顶部的卡。
     private var departed = false
-    public var onBack: () -> Void = {}
+    /// 独立置顶内容，不进入商品索引、排序、分页、曝光或状态恢复。
+    public var topContent: AnyView?
+    public var openShortcut: @MainActor ([String: Any]) -> Bool = { _ in false }
     public var loadHotWords: @MainActor () async -> SearchHotWords? = { nil }
     /// 打开商品详情（经 Router 打开 ProductDetail：platform、product_key、item_ref）。
     public var onOpenProduct: (_ platform: String, _ productKey: String, _ itemRef: String?) -> Void = { _, _, _ in }
     /// 列表卡的【购买】（APP-06b：App 交给本页的 OpenPurchaseController.buy；点击前已核对平台购买状态）。
     public var onBuy: (_ item: [String: Any]) -> Void = { _ in }
     /// 【看看相似商品】（BR-PRICE-08；比价无返利弹窗关闭后卡片原因行上的入口，共性第 15 条）。
+    @Published public var stopped: ProductStop?
     public var onSimilar: (_ item: [String: Any]) -> Void = { _ in }
     /// 本页的购买执行器（APP-06b）：卡片按钮的加载 / 限流、超时条（共性第 29 条）；浮层由 App 盖在页面之上。
     /// 它的每次发布都转成本页的发布，让卡片按钮跟着重画。
@@ -152,8 +200,7 @@ public final class SearchPageConfig: ObservableObject {
     }
 
     private var purchaseRelay: AnyCancellable?
-    /// 剪贴板粘贴入口（APP-07，SearchTyping「粘贴查返利」：系统粘贴控件 + 说明文字；App 给）。输入态、无可搜平台、search_disabled
-    /// 回落提示期间显示（共性第 11 条）。nil = 不显示。
+    /// 三家都关时的「粘贴链接查返利」。此时没有搜索输入框。
     public var pasteEntry: AnyView?
     /// 剪贴板粘贴结果（30132 与【用商品名搜索】、轻提示、邀请确认；App 给）：固定在头部下方，不随搜索 phase 隐藏（共性第 10 条）。
     public var pasteResult: AnyView?
@@ -161,8 +208,10 @@ public final class SearchPageConfig: ObservableObject {
     public var pendingTrack: AnyView?
     /// 30132【用商品名搜索】填进本页搜索框并搜索（A15）。
     public func searchByName(_ query: String) {
+        guard !recognizing, allowsKeyword(query) else { return }
         input = query
         guard !SearchQuery.normalizeKeyword(query).isEmpty, controller.submit(query) else { return }
+        isPastedDraft = false
         input = controller.snapshot.keyword
         history.record(input)
     }
@@ -176,7 +225,7 @@ public final class SearchPageConfig: ObservableObject {
     private var purchaseObservation: SearchObservation?
     /// 最近一次记下滚动锚点时的查询轮次（新一轮查询开始时重置锚点，R2-02）。
     private var anchorRound: Int?
-    private var started = false
+    private(set) var started = false
     private var lastSaved: SearchPageState?
     private var observation: AnyCancellable?
     private var offsetSave: DispatchWorkItem?
@@ -215,10 +264,10 @@ public final class SearchPageConfig: ObservableObject {
     public func start() -> Bool {
         guard !started else { return false }
         started = true
-        if let restored {
-            input = restored.input
-            priceDraftMin = restored.priceDraftMin
-            priceDraftMax = restored.priceDraftMax
+        if let restored, allowsKeyword(restored.conditions.keyword) {
+            input = allowsKeyword(restored.input) ? restored.input : ""
+            priceDraftMin = restored.priceSheetOpen ? restored.priceDraftMin : nil
+            priceDraftMax = restored.priceSheetOpen ? restored.priceDraftMax : nil
             showsPriceSheet = restored.priceSheetOpen
             scrollAnchor = restored.scrollAnchor
             scrollOffset = restored.scrollOffset
@@ -231,6 +280,7 @@ public final class SearchPageConfig: ObservableObject {
             persist()
             return false
         }
+        let initialQuery = initialQuery.flatMap { allowsKeyword($0) ? $0 : nil }
         input = initialQuery ?? ""
         controller.open(query: initialQuery, platform: initialPlatform)
         persist()
@@ -245,7 +295,7 @@ public final class SearchPageConfig: ObservableObject {
     public func state() -> SearchPageState {
         SearchPageState(
             conditions: controller.snapshot.conditions,
-            input: input,
+            input: isPastedDraft || !allowsKeyword(input) ? "" : input,
             priceDraftMin: priceDraftMin,
             priceDraftMax: priceDraftMax,
             priceSheetOpen: showsPriceSheet,

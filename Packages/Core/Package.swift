@@ -16,10 +16,12 @@ let placeholderModules: [String] = []
 let generated: Target.Dependency = .product(name: "Generated", package: "Generated")
 
 let coreTargets: [Target] = [
-    .target(name: "AgentCore", dependencies: ["CouliNetwork", generated]),
+    .target(name: "CashierCore", dependencies: ["CouliNetwork", generated]),
+    .testTarget(name: "CashierCoreTests", dependencies: ["CashierCore", "CouliNetwork", generated]),
+    .target(name: "AgentCore", dependencies: ["CouliNetwork", "ProductSearch", generated]),
     .testTarget(
         name: "AgentCoreTests",
-        dependencies: ["AgentCore", "CouliNetwork", generated],
+        dependencies: ["AgentCore", "CouliNetwork", "ProductSearch", generated],
         resources: [.copy("Fixtures")]
     ),
     .target(
@@ -62,7 +64,7 @@ let coreTargets: [Target] = [
     ),
     // APP-04：桥协议（信封、级别、白名单、事件）、BridgeHost 分派与第三方页导航判定。纯逻辑，不依赖 WebKit；
     // 容器（WKWebView）在 Features/Web。
-    .target(name: "BridgeHost", dependencies: [generated]),
+    .target(name: "BridgeHost", dependencies: ["Config", generated]),
     // N-22：三端共用的 bridge_origins 验签向量与公钥（原样拷自 couli-runs/NATIVE/N22-VECTORS，不改内容）。
     .testTarget(name: "BridgeHostTests", dependencies: ["BridgeHost"], resources: [.copy("Resources/N22")]),
     // APP-06a：搜索与商品详情的纯逻辑（SearchQuery、SearchTabs、SearchPager、SearchResultState、SearchSession、
@@ -78,11 +80,11 @@ let coreTargets: [Target] = [
     // Product / Search / Purchase 功能模块都用它（Feature 之间不互相依赖）。测试在 Features/Tests/TradeTests（Codex 先写的位置）。
     .target(name: "Trade", dependencies: ["CouliNetwork", "TradeJump", generated]),
     // APP-07：剪贴板识别的纯逻辑（读取判定、分类、邀请码抽取、自写记录与提示记录、parse 结果映射，向量
-    // specs/clipboard-vectors.json）与执行端口（ClipboardWatcher、ClipboardWriter、ParseInputService）。不读 UIPasteboard：
+    // clipboard-vectors.json）与执行端口（ClipboardWatcher、ClipboardWriter、ParseInputService）。不读 UIPasteboard：
     // 系统剪贴板经 App 给的 SystemClipboard 端口。
     .target(name: "Clipboard", dependencies: ["CouliNetwork"]),
     .testTarget(name: "ClipboardTests", dependencies: ["Clipboard", "CouliNetwork"]),
-    // APP-08：订单列表与详情、待跟单卡的纯逻辑（查询参数、显示规则、错误 → 动作、待跟单卡、断网缓存策略，向量 specs/order-vectors.json）
+    // APP-08：订单列表与详情、待跟单卡的纯逻辑（查询参数、显示规则、错误 → 动作、待跟单卡、断网缓存策略，向量 order-vectors.json）
     // 与执行器（OrderListController、PendingTrackService、OrderSessionHub、OrderCacheStore 等）。
     // 金额隐藏偏好 AmountMaskStore 已挪到 ClientCore（APP-09 G24），这里保留同名 typealias。
     // Orders 功能模块用它；待跟单卡也给商品详情 / 搜索页用。Router 只用参数校验与 JSONValue。
@@ -99,7 +101,7 @@ let coreTargets: [Target] = [
         dependencies: ["WalletCore", "CouliNetwork", "OrderCore", "Session", generated]
     ),
     // APP-12：「我的」、设置、隐私中心、关于、封禁说明与申诉、统一客服出口的纯逻辑（Me 解析、显示规则、设置条目、隐私中心分节、个性化、
-    // 撤回同意、昵称、RiskNotice、申诉、客服决策、诊断信息、10006 落点、推送上报策略，向量 specs/me-vectors.json）与执行器（Me 快照、
+    // 撤回同意、昵称、RiskNotice、申诉、客服决策、诊断信息、10006 落点、推送上报策略，向量 me-vectors.json）与执行器（Me 快照、
     // 各页执行器、撤回 / 退出交给 App 的协调器）。时间文本不依赖 DesignSystem（Core 无 UI）：按 CouliFormat 同一写法在本模块实现，
     // 向量测试逐字比对（鸿蒙 H02 同口径）。复用 APP-09 的 WalletCore（WithdrawalText、错误分类、FieldErrorCue）。
     .target(
@@ -126,6 +128,7 @@ let placeholderTargets: [Target] = placeholderModules.map {
 }
 
 let coreProducts: [Product] = [
+    .library(name: "CashierCore", targets: ["CashierCore"]),
     .library(name: "AgentCore", targets: ["AgentCore"]),
     .library(name: "HomeCore", targets: ["HomeCore"]),
     .library(name: "Config", targets: ["Config"]),

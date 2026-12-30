@@ -55,20 +55,17 @@ final class PrivacyVisualAdaptTests: PrivacyVisualTestCase {
         }
     }
 
-    /// 确认框：按钮整块换行（`确认撤回` 在下、`取消` 在上，DS 现状，主按钮不换到下方看不见）、正文完整。
+    /// #24 test-change：系统决定按钮排布。逐档核对正文和两个按钮同时可见且互不重叠。
     func testDialog() async throws {
+        try A11yTree.enable(self)
         for width in widths {
             try await openPrivacy(Scene(canvas: large(width, height: 1400)))
             try askWithdraw()
-            _ = try await privacyFrame("privacy.dialog.withdraw.panel")
-            let id = "privacy.dialog.withdraw"
-            let panel = try rect(id + ".panel")
-            let primary = try rect(id + ".primary")
-            let secondary = try rect(id + ".secondary")
-            XCTAssertFalse(sameRow(primary, secondary), "\(width) 放不下整块换行")
-            assertInside(primary, panel, "\(width) 取消在面板内")
-            assertInside(secondary, panel, "\(width) 确认在面板内")
-            try assertLarge(id + ".message", "\(width) 正文")
+            let alert = try await confirmation("撤回同意", action: "确认撤回")
+            XCTAssertTrue(alert.controller.traitCollection.preferredContentSizeCategory.isAccessibilityCategory)
+            XCTAssertEqual(alert.controller.message, try center.deps.texts.text("privacy.withdraw.confirm.body"))
+            XCTAssertFalse(alert.primary.intersects(alert.cancel), "\(width) 取消与确认不重叠")
+            XCTAssertNil(alert.controller.preferredAction, "不把危险操作设为默认")
         }
     }
 

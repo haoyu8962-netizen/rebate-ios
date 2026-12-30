@@ -126,6 +126,27 @@ final class RecordsVisualPagingTests: RecordsVisualTestCase {
         await assertAnchor(page, "R10", -11, "同月前插后")
     }
 
+    /// #24 test-change：R09 已在透明导航栏下，仍与滚动视图相交。R09 变高必须保持真正露出的 R10 原位。
+    func testRowBehindNavigationBarCannotMoveFirstVisibleRecord() async throws {
+        let page = try await openSameMonth(20, next: nil)
+        try await bring(page, "R10", toTopOffset: 0)
+        await assertAnchor(page, "R10", 0, "前提")
+        let previous = try XCTUnwrap(page.frame(of: "R09"))
+        let scroller = try XCTUnwrap(page.scroller)
+        XCTAssertLessThan(previous.maxY, try viewport().minY)
+        XCTAssertGreaterThan(previous.maxY, scroller.convert(scroller.bounds, to: nil).minY)
+        var items = try RecordsVisualData.sameMonth(20)
+        var failed = try XCTUnwrap((RecordsVisualData.page("failed")["items"] as? [[String: Any]])?.first)
+        failed["withdrawal_id"] = "R09"
+        failed["created_at"] = items[8]["created_at"]
+        items[8] = failed
+        try page.server.setPage(items: items, next: nil)
+        XCTAssertEqual(page.controller?.refresh(), true)
+        await waitUntil("刷新上一单") { page.controller?.state.items[8].status == "FAILED" }
+        await assertAnchor(page, "R10", 0, "导航栏下的记录变高后")
+        XCTAssertGreaterThan(try XCTUnwrap(page.frame(of: "R09")).height, previous.height)
+    }
+
     /// Android r2 S2-1：刷新返回同样的 ID / 顺序 / 月份，只是上方 R05 由审核中变成带长原因的打款未成功（首句变长换行、行变高）——
     /// 当前那张单仍停在原位置。
     func testRefreshSameIdsTallerRowAboveKeepsAnchor() async throws {

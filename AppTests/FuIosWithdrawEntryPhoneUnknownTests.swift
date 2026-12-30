@@ -225,7 +225,6 @@ final class FuIosWithdrawEntryPhoneUnknownTests: FuIosWithdrawEntrySilentTestCas
         model.requestCode()
         await waitUntil("\(name)：没有进验证码步") { model.step == .code }
         model.setCode("123456")
-        model.submit()
         await waitUntil("\(name)：短信登录没有结算") {
             !model.submitting && fixture.network.client.isolatedSessionScope == SessionScope.full
         }

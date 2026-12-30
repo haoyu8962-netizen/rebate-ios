@@ -47,12 +47,8 @@ struct WalletRouteView: View {
     @EnvironmentObject private var wallet: AppWallet
 
     var body: some View {
-        Group {
-            if let entry = wallet.entry(for: destination) {
-                entry.screen()
-            }
+        if let entry = wallet.entry(for: destination) {
+            entry.presented(on: destination.id)
         }
-        .toolbar(.hidden, for: .navigationBar)
-        .navigationBarBackButtonHidden(true)
     }
 }

@@ -9,8 +9,11 @@ public struct EntryGridItem: Sendable, Hashable, Identifiable {
     public let icon: CouliIcon
     /// 读屏与 UI 测试的稳定标识（APP-12「我的」宫格：me.wallet、me.authManage…）；nil 时不设。
     public let accessibilityIdentifier: String?
+    public let spokenLabel: String?
 
-    public init(id: String, title: String, icon: CouliIcon, accessibilityIdentifier: String? = nil) {
+    public init(id: String, title: String, icon: CouliIcon, accessibilityIdentifier: String? = nil,
+                spokenLabel: String? = nil) {
+        self.spokenLabel = spokenLabel
         self.id = id
         self.title = title
         self.icon = icon
@@ -31,6 +34,7 @@ public struct EntryGrid: View {
     private let titleSpacing: CGFloat
     private let probeID: String?
     private let cellProbePrefix: String?
+    private let iconContent: ((EntryGridItem) -> AnyView)?
     private let onSelect: (EntryGridItem) -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -53,6 +57,7 @@ public struct EntryGrid: View {
         titleSpacing: CGFloat = CouliSpacing.s3,
         probeID: String? = nil,
         cellProbePrefix: String? = nil,
+        iconContent: ((EntryGridItem) -> AnyView)? = nil,
         onSelect: @escaping (EntryGridItem) -> Void
     ) {
         self.title = title
@@ -65,6 +70,7 @@ public struct EntryGrid: View {
         self.titleSpacing = titleSpacing
         self.probeID = probeID
         self.cellProbePrefix = cellProbePrefix
+        self.iconContent = iconContent
         self.onSelect = onSelect
     }
 
@@ -116,8 +122,14 @@ public struct EntryGrid: View {
             onSelect(item)
         } label: {
             VStack(spacing: CouliSpacing.s1) {
-                CouliIconView(item.icon)
-                    .modifier(EntryGridProbe(id: cellProbePrefix.map { "\($0).\(item.id).icon" }, role: "icon"))
+                Group {
+                    if let iconContent {
+                        iconContent(item)
+                    } else {
+                        CouliIconView(item.icon)
+                    }
+                }
+                .modifier(EntryGridProbe(id: cellProbePrefix.map { "\($0).\(item.id).icon" }, role: "icon"))
                 Text(verbatim: item.title)
                     .couliFont(.footnote)
                     .multilineTextAlignment(.center)
@@ -130,7 +142,7 @@ public struct EntryGrid: View {
             .modifier(EntryGridProbe(id: cellProbePrefix.map { "\($0).\(item.id)" }, role: "hit"))
         }
         .buttonStyle(CouliPlainButtonStyle(cornerRadius: CouliRadius.button))
-        .accessibilityLabel(Text(verbatim: item.title))
+        .accessibilityLabel(Text(verbatim: item.spokenLabel ?? item.title))
         .modifier(OptionalIdentifier(identifier: item.accessibilityIdentifier))
     }
 }

@@ -1,4 +1,5 @@
 import Combine
+import Config
 import CouliNetwork
 import DesignSystem
 import Foundation
@@ -17,14 +18,17 @@ final class AppLogin: ObservableObject {
     @Published private(set) var sessionVersion = 0
     /// 页顶轻提示（邀请绑定结果、10405 提示等：登录页已关闭后仍要显示的）。
     @Published var toast: CouliToastMessage?
-    /// 登录成功后的邀请码未生效弹窗（LoginInviteFailed）：值为正文键。
-    @Published var inviteFailedKey: String?
+    /// 第三方新账号从引导进入的绑定实例，普通绑定、并号和购买登录均不出补填步骤。
+    @Published var guidedBinding: UUID?
+    var offerAfterBind: ((UInt64) -> Bool)?
 
     let service: LoginService
     let host: RouterLoginHost
     let client: ApiClient
     let routing: AppRouting
     let texts = AppLoginTexts()
+    weak var appConfig: AppConfig?
+    var previousMethod: (() -> String?)?
     private var sessionExpiredPending = false
     /// 剪贴板识别（APP-07）：登录页邀请码【粘贴】（CouliApp 创建后接上）。
     weak var clipboard: AppClipboard?
@@ -38,7 +42,7 @@ final class AppLogin: ObservableObject {
         )
     }
 
-    /// 待绑定码（APP-17c）：进程内唯一的一份（G21）。剪贴板确认、邀请链接分流、登录页小字行、短信登录请求（以后一键登录）都用它；
+    /// 待绑定码（APP-17c）：进程内唯一的一份（G21）。剪贴板确认、邀请链接分流、登录页小字行、手机号登录请求都用它；
     /// 撤回同意、基本模式、切换环境时由剪贴板接线清除（AppClipboard+Wiring）。
     let pendingInvite = PendingInviteCode()
     /// 手机号绑定状态与查询、第三方登录、绑手机（APP-05b）。
@@ -46,7 +50,7 @@ final class AppLogin: ObservableObject {
     let phoneSync: PhoneBindingSync
     let oauth: OAuthLoginService
     let bind: BindPhoneService
-    /// 第三方新号的绑手机引导（LoginBindPhoneGuide）：盖在恢复页上；nil = 不显示。
+    /// 第三方新号登录后待推入的绑手机引导实例，登录页离栈后交给路由。
     @Published var bindGuide: BindGuide?
     /// 绑手机页的导航实例（按 RouteDestination.id）。
     var bindEntries: [UUID: BindPhoneEntry] = [:]
@@ -55,7 +59,14 @@ final class AppLogin: ObservableObject {
     /// 绑定成功后刷新共享 Me 资料（AppMe 接：按固定归属发新一轮 getMe，R1-02）。
     var onBoundRefresh: ((BindPhoneOwner) -> Void)?
     /// 场景在前台（scenePhase active）。
-    var sceneActive = true
+    var sceneActive = true {
+        didSet {
+            if !sceneActive {
+                routing.privacy.carrierLogin.cancelPage()
+            }
+        }
+    }
+
     var guideSerial = 0
     /// 手机号状态查询失败的会话世代：之后只在会话状态变化、进绑手机页时再查（不在每次启动协调里重试）。
     var phoneQueryFailed: UInt64?
@@ -63,10 +74,26 @@ final class AppLogin: ObservableObject {
     var phoneSyncAttempted: UInt64?
     let network: AppNetwork
     var pathWatch: AnyCancellable?
+    private var agreementWatch: AnyCancellable?
     /// 真实登录成功（登录页拿到 logged_in，新会话已保存）：带此刻的会话世代通知（APP-12 推送上报只认这个信号，共性第 3 条）。
     var onLoginCompleted: ((UInt64) -> Void)?
     /// 统一客服出口（APP-12 AppMe.cs；没接时打开帮助中心，与接入前一致）。
     var customerService: ((String) -> Void)?
+
+    private static func observeAgreements(routing: AppRouting, service: LoginService) -> AnyCancellable? {
+        guard let library = routing.privacy.agreements else { return nil }
+        service.displayedLegal = { [weak library] in library?.versions }
+        return routing.router.$path
+            .map { $0.contains { $0.route == RoutePolicy.login } }
+            .removeDuplicates()
+            .sink { [weak library] shown in
+                if shown {
+                    library?.pin(for: .login)
+                } else {
+                    library?.unpin(.login)
+                }
+            }
+    }
 
     init(network: AppNetwork, routing: AppRouting, update: AppUpdate) {
         client = network.client
@@ -78,9 +105,10 @@ final class AppLogin: ObservableObject {
             markBelow: { update.on10405(minSupported: nil) },
             stateChanged: { [weak routing] resume in routing?.sessionStateChanged(resumePending: resume) }
         )
-        service = LoginService(client: network.client, host: host)
+        service = LoginService(client: network.client, host: host, legal: BundledLegal.loginVersions)
         // 共性 9：登录页确定出栈的同步出口立即作废本次尝试。
         host.watchLoginPage(service)
+        agreementWatch = Self.observeAgreements(routing: routing, service: service)
         let client = network.client
         let phone = PhoneBindingStore()
         // phone_bound 另按持久化登录世代分区（FU-IOS-0712）：与会话可用性同口径，凭据不可读 / 隔离 / 读不出时为未知；按调用方固定的
@@ -190,7 +218,7 @@ final class AppLogin: ObservableObject {
     private func openSessionExpiredLogin() {
         let router = routing.router
         if router.path.last?.route == RoutePolicy.login {
-            toast = CouliToastMessage(LoginDraftTexts.text(LoginKeys.sessionExpired))
+            toast = CouliToastMessage(LoginDraftTexts.text(LoginKeys.sessionExpired), icon: .warning)
             return
         }
         sessionExpiredPending = true
@@ -211,9 +239,20 @@ final class AppLogin: ObservableObject {
         config.oauth = oauth
         let router = routing.router
         config.onClose = { router.removeRoute(RoutePolicy.login) }
-        config.onSettings = { router.open(RouteRequest(route: "Settings", from: .inApp)) }
-        // login.help_entry：help_links.login_help 未配置时打开帮助中心首页（BR-TEXT-14 表 C）。TODO(N-26)：接 help_links。
-        config.onHelp = { router.open(RouteRequest(route: "Help", from: .inApp)) }
+        if !restricted {
+            config.previousMethod = previousMethod?()
+            config.carrier = carrierSession()
+            config.inviteRewards = appConfig?.$snapshotJson
+                .map { AppLogin.inviteReward(in: $0) }
+                .removeDuplicates()
+                .eraseToAnyPublisher()
+            config.onHelp = { [weak self] in
+                guard let self, sceneActive, !routing.mustShowForceUpdate, router.path.last?.route == RoutePolicy.login
+                else { return }
+                let article = Self.helpParams(in: appConfig?.store.value(key: "help_links.login_help"))
+                router.open(RouteRequest(route: "Help", values: article, from: .inApp))
+            }
+        }
         config.onAgreement = { type in
             let request = RouteRequest(route: "Agreement", values: ["type": .string(type)], from: .inApp)
             if restricted {
@@ -242,30 +281,17 @@ final class AppLogin: ObservableObject {
         }
         config.onForceUpdate = { [weak self] key in
             // 10405：提示先更新（error.10405.no_account 等），关闭登录页回到强更页（BR-ID-01 细则「受限登录」）。
-            self?.toast = CouliToastMessage(LoginDraftTexts.text(key ?? "error.10405"))
+            self?.toast = CouliToastMessage(LoginDraftTexts.text(key ?? "error.10405"), icon: .warning)
             router.removeRoute(RoutePolicy.login)
             self?.routing.sessionStateChanged(resumePending: false)
         }
         return config
     }
 
-    /// 登录成功后的邀请绑定结果（LoginInviteBound / LoginInviteFailed；BR-INV-06 细则）：bound → 轻提示；failed → 弹窗，
-    /// 【去补填】打开「我的」（补填页另有任务）；ignored_existing_user 不提示。不改变登录后的路由计划（AFTER-03）。
+    /// 已绑定只给一次轻提示。失败由注册引导按服务器资格决定页内说明或轻提示。
     private func showInviteResult(_ outcome: LoginOutcome) {
-        switch outcome.inviteResult {
-        case "bound":
-            toast = CouliToastMessage(LoginDraftTexts.text("login.invite_bound"))
-        case "failed":
-            inviteFailedKey = outcome.inviteCode == 42901
-                ? "login.invite_failed.rate_limited" : "login.invite_failed.body"
-        default:
-            break
-        }
-    }
-
-    func openInviteBackfill() {
-        inviteFailedKey = nil
-        routing.router.open(RouteRequest(route: "Me", from: .inApp))
+        guard outcome.inviteResult == "bound" else { return }
+        toast = CouliToastMessage(LoginDraftTexts.text("invite.bound_toast"))
     }
 
     /// 设置页【退出登录】确认之后。返回 true = 已回到游客。
@@ -277,5 +303,24 @@ final class AppLogin: ObservableObject {
         let service = service
         let task = Task { @MainActor in await service.logout(owner: owner) }
         return await task.value
+    }
+}
+
+extension AppLogin {
+    /// 下发的求助入口只接受 Help.article_id，失效或未配置时仍可访问帮助中心。不执行其它目标和参数。
+    static func helpParams(in link: String?) -> [String: JSONValue] {
+        guard let link,
+              let object = try? JSONSerialization.jsonObject(with: Data(link.utf8)) as? [String: Any],
+              object["route"] as? String == "Help",
+              let params = object["params"] as? [String: Any], let id = params["article_id"] as? String,
+              !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [:] }
+        return ["article_id": .string(id)]
+    }
+
+    /// BR-INV-24 ⑨。开关和金额必须来自同一份配置，布尔、字符串或小数都不能当作整数分。
+    static func inviteReward(in snapshot: String) -> String? {
+        guard let config = try? JSONSerialization.jsonObject(with: Data(snapshot.utf8)) as? [String: Any],
+              case let .active(fen, _) = InviteRewardDisplay(config["invite"]) else { return nil }
+        return LoginDraftTexts.format("invite.reward.tip", ["amount": CouliFormat.money(fen: fen)])
     }
 }

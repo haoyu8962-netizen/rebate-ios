@@ -11,7 +11,9 @@ final class FX25FailureTests: FX25TestCase {
         for kind in FX25CleanupProbe.kinds {
             for mode in FX25CleanupProbe.Fault.allCases {
                 let app = make()
-                let web = makeWeb(app, timeout: mode == .timeout ? 0.2 : 30)
+                // #24 test-change：挂起的端口永不自行恢复。此时限也管重试中的真实 WebKit 清理与卸载。
+                // 200ms 会把正常重试误判为第二次注入。保留外层五秒的结算上限，生产时限不变。
+                let web = makeWeb(app, timeout: mode == .timeout ? 1 : 30)
                 let path = "/fault-\(kind)-\(mode)"
                 let controller = try page(web, path: path)
                 try await loaded(path)
@@ -28,10 +30,12 @@ final class FX25FailureTests: FX25TestCase {
                     XCTAssertEqual(journal.documents(path).count, documents)
                     XCTAssertTrue(FileManager.default.fileExists(atPath: pending.path))
                     // 超时后的迟到成功不能翻转已失败事务或偷偷重载。
-                    probe.release()
+                    try await releaseAndConfirmLateCallbacks(kind, mode, previousCalls: calls)
                     await settled(web, succeeds: false)
                     XCTAssertEqual(journal.documents(path).count, documents)
                     XCTAssertTrue(controller.isAuthIsolated)
+                    XCTAssertTrue(controller.loadFailed)
+                    XCTAssertTrue(FileManager.default.fileExists(atPath: pending.path))
                     probe.fault = nil
                     controller.retry()
                     await settled(web)
@@ -43,6 +47,21 @@ final class FX25FailureTests: FX25TestCase {
                 probe.resetCounts()
             }
         }
+    }
+
+    /// 旧文档卸载前后各有一次清理机会。必须等实际挂起的每一次旧回调都回来再断言，不能只等到第一条。
+    private func releaseAndConfirmLateCallbacks(
+        _ kind: TrustedWebDataKind, _ mode: FX25CleanupProbe.Fault, previousCalls: Int
+    ) async throws {
+        let completed = probe.completed.count
+        let requests = probe.entered.filter { $0 == kind }.count - previousCalls
+        probe.release()
+        guard mode == .timeout else { return }
+        XCTAssertGreaterThan(requests, 0)
+        try await until("超时后应收到原端口的全部迟到确认") {
+            self.probe.completed.count >= completed + requests
+        }
+        XCTAssertEqual(Array(probe.completed.dropFirst(completed)), Array(repeating: kind, count: requests))
     }
 
     func testI4R103PagesOpenedDuringCleanupAndFailureRecoverTogether() async throws {

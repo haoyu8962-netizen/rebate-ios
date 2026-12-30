@@ -1,6 +1,8 @@
+import Clipboard
 import Combine
 import Foundation
 import Router
+import Search
 
 /// 搜索与详情页的进程回收恢复（APP-06a 共性 20）：按路由身份（RouteDestination.id）保存页面状态，连同导航栈里从栈底起
 /// 连续的 Search / ProductDetail 目的地（路由名 + 字符串参数）一起编码，随时写进本机持久化（UserDefaults，与 SceneStorage
@@ -28,6 +30,16 @@ final class SearchRouteRestoration: ObservableObject, LaunchAutoAction {
 
     struct Saved: Codable, Equatable {
         let entries: [Entry]
+        var loginPurchase: SearchPurchaseRestoration.Snapshot?
+    }
+
+    let purchases = SearchPurchaseRestoration()
+
+    var canContinueLoginPurchase: Bool {
+        guard let state = guardState?() else { return false }
+        return state.environmentSettled && state.privacy == .consented &&
+            (state.update == .ok || state.update == .belowRecommended) &&
+            (state.session == .loggedIn || state.session == .phoneBound)
     }
 
     static let dataKey = "couli.search.restoration.v1"
@@ -70,8 +82,20 @@ final class SearchRouteRestoration: ObservableObject, LaunchAutoAction {
 
     /// 页面状态变化时由页面配置调用。
     func save(_ data: Data?, for id: UUID) {
-        pageStates[id] = data
+        pageStates[id] = Self.validPage(data)
         recompute()
+    }
+
+    /// 链接、口令和邀请文字不能经曾保存的路由参数、旧版本草稿或查询条件进入恢复文件。
+    /// 已校验的正常场景保持原编码，不影响滚动恢复。
+    private static func validPage(_ data: Data?) -> Data? {
+        guard let page = SearchPageState.decode(data), SearchInput.isKeyword(page.input),
+              SearchInput.isKeyword(page.conditions.keyword) else { return nil }
+        return data
+    }
+
+    private static func validParams(_ params: [String: String]) -> [String: String] {
+        params.filter { key, text in key != "q" || SearchInput.isKeyword(text) }
     }
 
     /// 页面登记「立即保存最新状态」的入口（出栈时随页面状态一起丢掉）。
@@ -100,7 +124,8 @@ final class SearchRouteRestoration: ObservableObject, LaunchAutoAction {
             return committed(background: previousEndedInBackground, data: nil)
         }
         defaults.set(true, forKey: Self.backgroundKey)
-        store()
+        // 登录页可能刚盖住来源页，路径通知还在主队列，按此刻实际的栈与有效待办保存。
+        recompute(force: true)
         return committed(background: true, data: encoded)
     }
 
@@ -138,29 +163,42 @@ final class SearchRouteRestoration: ObservableObject, LaunchAutoAction {
     /// （此时外壳已进强更页）；其余按保存的内容恢复，每一页仍过守卫。
     func launchSettled(update: UpdateState) {
         guard !replayed else { return }
-        if update == .belowMin {
-            replay(Data())
-            return
-        }
-        replay(previousEndedInBackground ? defaults.data(forKey: Self.dataKey) ?? Data() : Data())
+        let data = previousEndedInBackground ? defaults.data(forKey: Self.dataKey) ?? Data() : Data()
+        replay(data, update: update)
     }
 
     /// 导航栈为空时按保存的条目依次重开：每一页以自动来源先过守卫，放行才经 Router 打开，守卫不放行就停。只做一次。
-    func replay(_ data: Data) {
+    func replay(_ data: Data, update: UpdateState? = nil) {
         guard !replayed else { return }
         replayed = true
         defer {
             // 不论恢复与否都发布一次当前内容：没恢复（栈不空、解不出、守卫不放行）时用它覆盖旧的场景状态。
             recompute(force: true)
         }
-        guard router.path.isEmpty, !data.isEmpty, let saved = try? JSONDecoder().decode(Saved.self, from: data) else {
+        guard !data.isEmpty, let saved = try? JSONDecoder().decode(Saved.self, from: data) else { return }
+        // 强更或版本未知时丢弃这一次写操作。未知时仍由守卫逐页决定能否只读打开。
+        let blocked = update == .belowMin || update == .unknown || !router.path.isEmpty
+        if blocked, let mark = saved.loginPurchase {
+            purchases.discard(mark)
+        }
+        guard update != .belowMin, router.path.isEmpty else { return }
+        reopen(saved.entries)
+        guard !blocked, let mark = saved.loginPurchase else { return }
+        guard router.path.count == saved.entries.count, let last = router.path.last, !last.readonly,
+              !last.fromForceUpdatePage else {
+            purchases.discard(mark)
             return
         }
-        for entry in saved.entries where Self.restorableRoutes.contains(entry.route) {
+        purchases.restore(mark, on: last)
+    }
+
+    private func reopen(_ entries: [Entry]) {
+        for entry in entries where Self.restorableRoutes.contains(entry.route) {
             // 自动恢复不是用户在 App 内的操作：按 pending_action 来源过守卫（检查中等待、unknown 只开只读清单、
             // below_min 进强更页），不按 in_app 跳过检查等待（R2-03）。先只判定，不放行就停，不让守卫把它排进启动队列。
             let request = RouteRequest(
-                route: entry.route, values: entry.params.mapValues(JSONValue.string), from: .pendingAction
+                route: entry.route, values: Self.validParams(entry.params).mapValues(JSONValue.string),
+                from: .pendingAction
             )
             if let guardState {
                 let decision = EntryGuard.decide(request: request, state: guardState(), routes: router.routes)
@@ -171,7 +209,7 @@ final class SearchRouteRestoration: ObservableObject, LaunchAutoAction {
             guard router.path.count == before + 1, let destination = router.path.last,
                   destination.route == entry.route
             else { break }
-            if let page = entry.page {
+            if let page = Self.validPage(entry.page) {
                 pageStates[destination.id] = page
             }
         }
@@ -180,6 +218,7 @@ final class SearchRouteRestoration: ObservableObject, LaunchAutoAction {
     /// 栈变化：已出栈的页面状态丢掉（出栈即结束，不再恢复），再重算保存内容。
     private func pathChanged() {
         let alive = Set(router.path.map(\.id))
+        purchases.prune(alive)
         pageStates = pageStates.filter { alive.contains($0.key) }
         flushers = flushers.filter { alive.contains($0.key) }
         recompute()
@@ -195,9 +234,10 @@ final class SearchRouteRestoration: ObservableObject, LaunchAutoAction {
                     params[key] = text
                 }
             }
-            entries.append(Entry(route: route, params: params, page: pageStates[destination.id]))
+            entries.append(Entry(route: route, params: Self.validParams(params), page: pageStates[destination.id]))
         }
-        let data = entries.isEmpty ? Data() : (try? JSONEncoder().encode(Saved(entries: entries))) ?? Data()
+        let saved = Saved(entries: entries, loginPurchase: purchases.savedMark(in: router.path))
+        let data = entries.isEmpty ? Data() : (try? JSONEncoder().encode(saved)) ?? Data()
         if force || data != encoded {
             encoded = data
             store()

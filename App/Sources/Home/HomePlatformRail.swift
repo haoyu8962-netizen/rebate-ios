@@ -22,6 +22,7 @@ struct HomePlatformRail: View {
     @ObservedObject var config: AppConfig
     @ObservedObject var clipboard: AppClipboard
     @Environment(\.dynamicTypeSize) private var typeSize
+    @AccessibilityFocusState private var focused: String?
 
     private var stores: [HomeItemUi] {
         var seen: Set<String> = []
@@ -79,6 +80,12 @@ struct HomePlatformRail: View {
                 }
             }
             .padding(.bottom, CouliSpacing.s2)
+            .onChange(of: home.lesson?.id) { [previous = home.lesson] next in
+                if next == nil, let previous, previous.exit == .close,
+                   stores.contains(where: { $0.tap == previous.tap }) {
+                    focused = previous.code
+                }
+            }
         }
     }
 
@@ -95,8 +102,9 @@ struct HomePlatformRail: View {
         ForEach(items, id: \.lessonPlatform) { item in
             if let code = item.lessonPlatform, let tap = item.tap {
                 Button {
-                    guard HomePlatformPolicy.active(code, config, clipboard) else { return }
-                    home.lesson = tap
+                    guard home.lesson == nil, clipboard.homeRoot(),
+                          stores.contains(where: { $0.tap == tap && $0.lessonPlatform == code }) else { return }
+                    home.lesson = HomeLessonRequest(tap: tap, code: code, origin: clipboard.currentOrigin())
                 } label: {
                     VStack(spacing: CouliSpacing.s1) {
                         PlatformIcon(platformCode: code, size: .grid)
@@ -125,49 +133,106 @@ struct HomePlatformRail: View {
                     controller.text("platform." + code), controller.text("home.rail.lookup"),
                 ].joined(separator: ", ")))
                 .accessibilityIdentifier("home.platform." + code)
+                .accessibilityFocused($focused, equals: code)
             }
         }
     }
 }
 
-/// 使用下发的原始平台动作。搜索开关独立判断，搜索关闭仍可从平台教程显式进入链接查询。
+/// 教程关闭时保留首页的屏蔽信号，等系统完成收起动画再决定是否打开下一页。
+struct HomeLessonRequest: Identifiable, Equatable {
+    enum Exit { case close, lookup, search }
+
+    let id = UUID()
+    let tap: HomeTap
+    let code: String
+    let origin: String
+    var exit: Exit?
+}
+
 struct HomeLessonSheet: ViewModifier {
     @ObservedObject var home: AppHome
     @ObservedObject var controller: HomeController
     @ObservedObject var config: AppConfig
     @ObservedObject var clipboard: AppClipboard
+    @Environment(\.dynamicTypeSize) private var typeSize
 
-    private var selected: HomeItemUi? {
-        guard let lesson = home.lesson, clipboard.homeRoot(),
-              let entry = controller.state.homeShortcuts.first(where: { $0.tap == lesson }),
-              let code = entry.lessonPlatform, HomePlatformPolicy.active(code, config, clipboard)
-        else { return nil }
-        return entry
+    /// 使用下发的原始动作。刷新、退出首页、切换隐私状态或者平台下线时作废。
+    private var selected: HomeLessonRequest? {
+        guard let item = home.lesson, clipboard.homeRoot(), item.origin == clipboard.currentOrigin(),
+              controller.state.homeShortcuts.contains(where: { $0.tap == item.tap && $0.lessonPlatform == item.code }),
+              HomePlatformPolicy.active(item.code, config, clipboard) else { return nil }
+        return item
     }
 
     func body(content: Content) -> some View {
-        let entry = selected
-        // 点遮罩、下滑都能关；读屏用面板的【关闭】键与「返回」手势（CouliSheet 内置）
-        return content.couliSheet(isPresented: entry != nil, dismissOnScrim: { home.lesson = nil },
-                                  dismissal: CouliSheetDismissal(dismissOnSwipe: true), sheet: {
-                                      if let code = entry?.lessonPlatform, let tap = entry?.tap {
-                                          lesson(code, tap: tap)
-                                      }
-                                  })
-                                  .onChange(of: entry?.tap) {
-                                      if $0 == nil {
-                                          home.lesson = nil
-                                      }
-                                  }
-                                  .onDisappear { home.lesson = nil }
+        let current = home.lesson
+        let valid = selected
+        let visible = valid?.exit == nil ? valid : nil
+        let presentation = Binding(get: { visible }, set: { value in
+            if value == nil, let visible {
+                queue(.close, for: visible)
+            }
+        })
+        return content
+            .sheet(item: presentation, onDismiss: { finish(current) }, content: { item in
+                HomeLessonContents(controller: controller, config: config, clipboard: clipboard, code: item.code,
+                                   exit: { queue($0, for: item) })
+                    .dynamicTypeSize(typeSize)
+            })
+            .onChange(of: valid?.id) { id in
+                if id == nil {
+                    discard(current)
+                }
+            }
+            .onDisappear { discard(current) }
     }
 
-    private func lesson(_ code: String, tap: HomeTap) -> some View {
+    private func discard(_ item: HomeLessonRequest?) {
+        if let item, home.lesson?.id == item.id {
+            home.lesson = nil
+        }
+    }
+
+    private func queue(_ action: HomeLessonRequest.Exit, for item: HomeLessonRequest) {
+        guard selected?.id == item.id, home.lesson?.exit == nil else { return }
+        home.lesson?.exit = action
+    }
+
+    private func finish(_ shown: HomeLessonRequest?) {
+        guard let shown, home.lesson?.id == shown.id else { return }
+        defer { discard(shown) }
+        guard let selected else { return }
+        switch selected.exit {
+        case .lookup:
+            if clipboard.pasteEnabled {
+                clipboard.beginLookup()
+            }
+        case .search:
+            if HomePlatformPolicy.searchable(selected.code, config) {
+                controller.open(selected.tap)
+            }
+        case .close, nil:
+            break
+        }
+    }
+}
+
+/// 搜索开关独立判断，搜索关闭仍可从平台教程显式进入链接查询。
+private struct HomeLessonContents: View {
+    @ObservedObject var controller: HomeController
+    @ObservedObject var config: AppConfig
+    @ObservedObject var clipboard: AppClipboard
+    let code: String
+    let exit: (HomeLessonRequest.Exit) -> Void
+
+    var body: some View {
         let name = controller.text("platform." + code)
         return CouliSheet(
             title: name, closeLabel: controller.text("home.rail.close"),
             titleLeading: AnyView(PlatformIcon(platformCode: code, size: .sheet)),
-            closeID: "home.lesson.close", onClose: { home.lesson = nil },
+            closeID: "home.lesson.close", alwaysScrollBody: true, systemPresentation: true,
+            onClose: { exit(.close) },
             content: {
                 Text(verbatim: controller.text("home.rail.steps"))
                     .couliFont(.title, weight: .couliBold)
@@ -186,20 +251,17 @@ struct HomeLessonSheet: ViewModifier {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("home.lesson.step.\(index + 1)")
                 }
             }, actions: {
                 CouliButton(controller.text("home.rail.lookup"), isEnabled: clipboard.pasteEnabled, fillsWidth: true) {
-                    guard selected?.tap == tap else { return }
-                    home.lesson = nil
-                    clipboard.beginLookup()
+                    exit(.lookup)
                 }
                 .accessibilityIdentifier("home.lesson.lookup")
                 if HomePlatformPolicy.searchable(code, config) {
                     let title = HomeDraftTexts.text("home.rail.search", ["platform": name])
                     CouliButton(title, kind: .secondary, fillsWidth: true) {
-                        guard selected?.tap == tap, HomePlatformPolicy.searchable(code, config) else { return }
-                        home.lesson = nil
-                        controller.open(tap)
+                        exit(.search)
                     }
                     .accessibilityIdentifier("home.lesson.search")
                 }

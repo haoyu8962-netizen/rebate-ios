@@ -5,7 +5,7 @@ import XCTest
 
 /// FU-LOGIN-RATE-LIMIT-WAIT-ios（D10-2767 ①）读屏播报，ViewModel 层：生产 LoginViewModel + 同一个假时钟 LoginService。
 /// 页面据 `announcementCount` 的变化发系统播报（LoginView.onChange），这里直接看计数与文字：
-/// - 同一号码限流期内逐秒不播；走完恰好播一次「可以重新获取验证码」（bind_phone.can_resend）；
+/// - 同一号码限流期内逐秒不播；走完恰好播一次「可以重新获取验证码」（login.code.can_resend）；
 /// - 换号先清零：换走后旧号走完、再换回来都不播。
 @MainActor
 final class LoginRateLimitWaitAnnounceTests: MeTestCase {
@@ -109,6 +109,7 @@ final class LoginRateLimitWaitAnnounceTests: MeTestCase {
         await waitUntil("验证码步 42901 照旧轻提示") { model.toast != nil }
         XCTAssertTrue(model.sendRateLimited)
         XCTAssertEqual(model.step, .code)
+        XCTAssertEqual(model.toast?.icon, .warning)
         XCTAssertEqual(model.announcementCount, before, "验证码步不播收到时的常驻说明")
     }
 

@@ -1,3 +1,4 @@
+import Combine
 import DesignSystem
 import ProductSearch
 import SwiftUI
@@ -53,7 +54,7 @@ public enum ProductShareKeys {
     public static let previewClose = "share.preview.close"
     public static let previewPosition = "share.preview.position"
     /// 30101 / 30111 以外、只给【知道了】的明确拒绝：重试也只会得到同样的结论（下架、失效、不支持、停用、未成年、不可转链）。
-    static let finalRefusals: Set<Int> = [30121, 30131, 30141, 30143, 30153, 30413]
+    static let finalRefusals: Set<Int> = [30121, 30131, 30141, 30143, 30148, 30153, 30413]
     /// 勾选名（契约 share.include.*）。有券时价格段叫「券后价」，无券叫「售价」（BR-PRICE-17）。
     static func include(_ part: ShareCopyPart, hasCoupon: Bool) -> String {
         switch part {
@@ -74,38 +75,47 @@ public final class ProductSharePageConfig: ObservableObject {
     public let texts: SearchTexts
     /// 详情交来的商品卡（摘要用）；nil 时摘要只写平台与文案标题段。
     public let product: [String: Any]?
-    /// 页顶轻提示（已复制）。
+    /// 页顶轻提示（写入、手动打开和保存结果）。
     @Published public var toast: CouliToastMessage?
+    /// 权限被系统拒绝且已有设置引导时，不再叠一条通用保存失败。
+    public var showingPhotoGuide: () -> Bool = { false }
     /// 【知道了】【取消】：离开本页（回到详情）。
     public var onBack: () -> Void = {}
     /// 30101 / 30111【去授权】：打开授权（App 接授权管理页）；回来后本页【重试】是新请求。
     public var onAuthorize: (_ code: Int) -> Void = { _ in }
-    /// 写剪贴板（App 的唯一写入口）；写成返回 true。
+    /// 未接入 SDK 时不探测安装状态，不提供打开入口。
+    public var wechatStatus: () -> ShareWechatStatus = { .disabled }
+    public var onOpenWechat: () -> Bool = { false }
+    public var copyContextCurrent: () -> Bool = { true }
+    @Published public internal(set) var copyReceipt: ShareCopyReceipt?
+    var copyBusy = false
+    var copyRevision = UUID()
+    var copyWarningID: UUID?
+    var openingWechatID: UUID?
+    var copyLifetime: AnyCancellable?
+    /// 写剪贴板（App 的唯一写入口），写成返回 true。
     public var onCopy: (_ text: String) -> Bool = { _ in false }
 
     public init(controller: ShareController, texts: SearchTexts, product: [String: Any]?) {
         self.controller = controller
         self.texts = texts
         self.product = product
-    }
-
-    /// 复制一段文字：写成功给「已复制」轻提示（复制是本机结果，不代表已发给好友）。
-    func copy(_ text: String) {
-        guard !text.isEmpty, onCopy(text) else { return }
-        toast = CouliToastMessage(texts.text(ProductShareKeys.copied))
+        observeCopyLifetime()
     }
 }
 
 /// 分享商品页（ProductShare-v2 / Jd / Edit / Edited / EditOverwriteConfirm / NoImage；APP-13s）：系统导航栏（标题 + 系统返回，可侧滑）→
 /// 可滚内容（预估推广收益提示 → 商品摘要 → 商品图网格 → 分享文案 → 口令 / 链接卡）→ 固定底栏（只复制口令 / 链接、复制文案、主按钮【分享】）。
 /// 生成中按本端整页加载（转圈 + 说明 +【取消】）；生成失败用系统弹窗【知道了】【重试】（ProductShareUnavailable-v2 的按钮）。
-/// 本切片不画：微信好友 / 朋友圈（未接微信 SDK，按本机没有微信处理）、保存图片 / 保存到手机（相册权限另单）、查看分享订单。
-public struct ProductShareScreen: View {
+/// 微信只支持从复制确认页手动打开，未配置时不显示入口。
+public struct ProductShareScreen<PreviewModifier: ViewModifier>: View {
+    private let previewModifier: PreviewModifier
     private let config: ProductSharePageConfig
     @ObservedObject private var controller: ShareController
     @State private var failure: ShareController.ShareFailure?
 
-    public init(config: ProductSharePageConfig) {
+    public init(config: ProductSharePageConfig, previewModifier: PreviewModifier) {
+        self.previewModifier = previewModifier
         self.config = config
         controller = config.controller
     }
@@ -118,8 +128,7 @@ public struct ProductShareScreen: View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(CouliColor.backgroundCanvas.ignoresSafeArea())
-            .navigationTitle(Text(verbatim: texts.text(ProductShareKeys.title)))
-            .navigationBarTitleDisplayMode(.inline)
+            .couliInlineTitle(texts.text(ProductShareKeys.title))
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("share.page")
             .task { controller.start() }
@@ -159,12 +168,16 @@ public struct ProductShareScreen: View {
                 }
             )) {
                 ProductSharePreview(config: config, controller: controller)
+                    .modifier(previewModifier)
             }
             .background(
-                SystemShareSheetHost(request: controller.handoff) { [controller] id, outcome in
+                SystemShareSheetHost(request: controller.handoff, isCurrent: { [weak controller] id in
+                    controller?.handoff?.id == id && controller?.sessionCurrent == true
+                }, onFinish: { [controller] id, outcome in
                     controller.finishHandoff(id, outcome: outcome)
-                }
+                })
             )
+            .modifier(ShareCopyPresentation(config: config))
     }
 
     @ViewBuilder private var content: some View {
@@ -175,7 +188,12 @@ public struct ProductShareScreen: View {
             failedView(reason)
         case .ready:
             if let materials = controller.materials {
-                ProductShareContent(config: config, controller: controller, materials: materials)
+                ProductShareContent(
+                    config: config,
+                    controller: controller,
+                    materials: materials,
+                    album: controller.album
+                )
             }
         }
     }
@@ -190,8 +208,11 @@ public struct ProductShareScreen: View {
                 .foregroundColor(CouliColor.textPrimary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-            CouliButton(texts.text(ProductShareKeys.cancel), kind: .text, action: config.onBack)
-                .accessibilityIdentifier("share.generating.cancel")
+            CouliButton(texts.text(ProductShareKeys.cancel), kind: .text) {
+                controller.cancelGeneration()
+                config.onBack()
+            }
+            .accessibilityIdentifier("share.generating.cancel")
         }
         .padding(CouliSpacing.s6)
         .accessibilityElement(children: .contain)
@@ -259,7 +280,7 @@ public struct ProductShareScreen: View {
         case .authRequired:
             return texts.format(ProductShareKeys.authRequired, ["platform_name": platformName])
         case let .refused(code, _):
-            let text = texts.text("error.\(code)")
+            let text = texts.text(code == 30148 ? "no_rebate.notice" : "error.\(code)")
             return text.isEmpty ? texts.text(ProductShareKeys.generateFailed) : text
         case let .unavailable(code, reason):
             if code == 50301, let reason, reason == "not_launched" || reason == "maintenance" {

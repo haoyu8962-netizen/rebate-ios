@@ -6,6 +6,8 @@ final class WalletStubProtocol: URLProtocol, @unchecked Sendable {
     enum Reply {
         /// 统一外壳：code、data 的 JSON 文本、响应头。
         case envelope(code: Int, data: String, headers: [String: String])
+        /// 指定真实的 HTTP 状态与响应体，区分 HTTP 状态、业务错误及没有外壳的网关错误。
+        case http(status: Int, body: String, headers: [String: String])
         /// 传输失败（断连）：没有统一外壳。
         case disconnect
         /// 挂起，等 `release` 给出真正的回答。
@@ -32,6 +34,9 @@ final class WalletStubProtocol: URLProtocol, @unchecked Sendable {
     }
 
     private static let lock = NSLock()
+    // 旧组合在用例结束后仍可能发起实名状态复查。只在本地假传输层标识会话所属的轮次。
+    private static let roundHeader = "X-Wallet-Stub-Round"
+    private nonisolated(unsafe) static var round = UUID().uuidString
     private nonisolated(unsafe) static var handler: ((Recorded) -> Reply)?
     private nonisolated(unsafe) static var recorded: [Recorded] = []
     private nonisolated(unsafe) static var held: [Int: WalletStubProtocol] = [:]
@@ -42,11 +47,13 @@ final class WalletStubProtocol: URLProtocol, @unchecked Sendable {
     static func configuration() -> URLSessionConfiguration {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [WalletStubProtocol.self]
+        config.httpAdditionalHeaders = [roundHeader: lock.withLock { round }]
         return config
     }
 
     static func reset() {
         lock.withLock {
+            round = UUID().uuidString
             handler = nil
             recorded = []
             held = [:]
@@ -87,20 +94,27 @@ final class WalletStubProtocol: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         let url = request.url ?? URL(fileURLWithPath: "/")
         let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
-        let entry: Recorded = Self.lock.withLock {
+        var original = request
+        let round = original.value(forHTTPHeaderField: Self.roundHeader)
+        original.setValue(nil, forHTTPHeaderField: Self.roundHeader)
+        let body = Self.body(original)
+        let reply: Reply? = Self.lock.withLock {
+            guard round == Self.round else { return nil }
             Self.next += 1
-            return Recorded(
+            let entry = Recorded(
                 method: request.httpMethod ?? "GET", path: components?.path ?? url.path,
-                query: components?.percentEncodedQuery ?? "", body: Self.body(request),
-                headers: request.allHTTPHeaderFields ?? [:], id: Self.next, host: url.host ?? ""
+                query: components?.percentEncodedQuery ?? "", body: body,
+                headers: original.allHTTPHeaderFields ?? [:], id: Self.next, host: url.host ?? ""
             )
-        }
-        let reply: Reply = Self.lock.withLock {
             Self.recorded.append(entry)
-            return Self.handler?(entry) ?? .envelope(code: 0, data: "{}", headers: [:])
+            let result = Self.handler?(entry) ?? .envelope(code: 0, data: "{}", headers: [:])
+            if case .hold = result {
+                Self.held[entry.id] = self
+            }
+            return result
         }
-        if case .hold = reply {
-            Self.lock.withLock { Self.held[entry.id] = self }
+        guard let reply else {
+            client?.urlProtocol(self, didFailWithError: URLError(.cancelled))
             return
         }
         answer(reply)
@@ -114,7 +128,9 @@ final class WalletStubProtocol: URLProtocol, @unchecked Sendable {
             client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
         case let .envelope(code, data, headers):
             let text = "{\"code\":\(code),\"msg\":\"\",\"data\":\(data),\"trace_id\":\"stub-trace-0123456789ab\"}"
-            let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers)
+            answer(.http(status: 200, body: text, headers: headers))
+        case let .http(status, text, headers):
+            let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)
             client?.urlProtocol(self, didReceive: response ?? URLResponse(), cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: Data(text.utf8))
             client?.urlProtocolDidFinishLoading(self)

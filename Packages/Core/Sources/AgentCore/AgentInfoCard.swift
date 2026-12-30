@@ -35,6 +35,14 @@ public enum AgentInfoCard: Hashable, Sendable {
         }
     }
 
+    /// BR-ID-10 只记录禁用路由或夹带参数。未知字符串可能是链接、用户输入，不能当成路由名上报。
+    static func blockedGuide(type: String, data: [String: Any]) -> String? {
+        guard type == "page_guide", let route = data["route"] as? String,
+              let spec = Routes.spec(route), !spec.debugOnly,
+              !spec.agentGuide || !Set(data.keys).isSubset(of: ["route", "text_key"]) else { return nil }
+        return spec.name
+    }
+
     /// 多带任何字段都按不认识处理：引导卡不带链接、参数和数字。
     private static func guide(_ data: [String: Any]) -> AgentInfoCard? {
         guard Set(data.keys) == ["route", "text_key"], let route = text(data["route"]),

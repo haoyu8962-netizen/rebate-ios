@@ -3,9 +3,9 @@ import XCTest
 /// 桥一致性页（03 §5.5）：用真实点击提供用户手势，读取 `window.__RESULT__`（App 的调试浮层 `conformance.result` 以无障碍
 /// 标签暴露精简后的逐项结果）。先按 `BridgeConformanceCaseList` 校验结果的用例 ID 完整、无重复、无清单外用例（共性第 55 条），
 /// 再按清单逐项断言（`BridgeConformanceExpectations`）：
-/// - 本任务已实现的方法：必须 passed；
-/// - 本任务不实现的方法（trade.*、share.open、media.*、ext.*、cs.open）的 normal 用例：断言规定错误码 90001；其余用例
-///   （bad_params、no_gesture、trade_only、platform_link 等协议判定）必须 passed；
+/// - 本机页没有业务路由归属。默认跑真实服务，缺少归属时须按清单逐项拒绝。
+/// - 用模拟器内存端口再跑同一页，要求正常响应全部通过，并逐项复核端口调用次数，拒绝响应不能替代成功。
+/// - 参数、手势与链接限制等协议判定在两种模式下都须通过。
 /// - 受环境限制的用例：只认 `environmentExceptions` 里登记的错误码（登记为未完成）；清单里的 harness 用例由测试桩控制，
 ///   一致性页本身不跑，必须保持待定；
 /// - 清单外的任何失败、待定或错误码不符，测试失败。
@@ -34,10 +34,20 @@ final class BridgeConformanceUITests: XCTestCase {
     // MARK: - 用例
 
     func testTapCasesInOneSession() throws {
-        let app = launch()
+        try runTapCases(inMemory: false)
+    }
+
+    func testSimulatedPageActionsMustAllPassAndDispatchOnce() throws {
+        try runTapCases(inMemory: true)
+    }
+
+    private func runTapCases(inMemory: Bool) throws {
+        let app = launch(inMemory: inMemory)
         let web = app.webViews.firstMatch
         let ids = web.buttons.allElementsBoundByIndex.map(\.label).filter { !Self.separate.contains($0) }
         XCTAssertFalse(ids.isEmpty)
+        XCTAssertEqual(ids.count, 17)
+        XCTAssertEqual(Set(ids).count, ids.count)
         // 先通过本页的真实写入用例准备探针。否则上个用例留下的跨应用内容可能弹出粘贴确认，
         // 读按钮的 tap 会一直等 App 空闲，后面的 allowPaste 赶不上桥接超时。
         let writeID = "clipboard.write/normal"
@@ -52,7 +62,7 @@ final class BridgeConformanceUITests: XCTestCase {
             let button = web.buttons[id]
             guard button.exists else { continue }
             button.tap()
-            if id.hasPrefix("clipboard.read") {
+            if !inMemory, id.hasPrefix("clipboard.read") {
                 allowPaste(app)
             }
             sleep(1)
@@ -64,8 +74,13 @@ final class BridgeConformanceUITests: XCTestCase {
                     || item.outcome != nil
             }
         }
-        attach("logged-in-after-taps")
-        assertCases(report, skipping: Self.separate)
+        attach(inMemory ? "simulated-after-taps" : "logged-in-after-taps")
+        assertCases(report, skipping: Self.separate, inMemory: inMemory)
+        if inMemory {
+            assertDispatchCounts(app)
+        } else {
+            XCTAssertFalse(app.staticTexts["conformance.calls"].exists)
+        }
     }
 
     func testNavOpen() throws {
@@ -124,8 +139,22 @@ final class BridgeConformanceUITests: XCTestCase {
     // MARK: - 断言
 
     /// 先校验用例 ID 完整，再逐项断言（见类注释）。
-    private func assertCases(_ report: ConformanceReport, skipping: Set<String>) {
-        for failure in BridgeConformanceExpectations.failures(report, skipping: skipping) {
+    private func assertDispatchCounts(_ app: XCUIApplication) {
+        let methods = [
+            "auth.getUser", "auth.getH5Token", "clipboard.read", "clipboard.write", "clipboard.setAutoDetect",
+            "cs.open", "ext.openBrowser", "media.previewImage", "media.saveImage", "net.signedRequest",
+            "share.open", "track.event", "trade.authorize", "trade.convertAndOpen", "trade.openProduct",
+        ]
+        let calls = app.staticTexts["conformance.calls"]
+        XCTAssertTrue(calls.waitForExistence(timeout: 5))
+        XCTAssertEqual(calls.label, methods.sorted().map { "\($0)=1" }.joined(separator: " "))
+    }
+
+    private func assertCases(_ report: ConformanceReport, skipping: Set<String>, inMemory: Bool) {
+        XCTAssertEqual(report.cases.filter { $0.trigger == "tap" }.count, 21)
+        XCTAssertEqual(report.cases.filter { $0.trigger == "auto" }.count, 51)
+        XCTAssertEqual(report.cases.filter { $0.trigger == "harness" }.count, 30)
+        for failure in BridgeConformanceExpectations.failures(report, skipping: skipping, inMemory: inMemory) {
             XCTFail(failure)
         }
     }
@@ -195,12 +224,15 @@ final class BridgeConformanceUITests: XCTestCase {
         return fields
     }
 
-    private func launch() -> XCUIApplication {
+    private func launch(inMemory: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments += [
             "-CouliPrivacyPreset", "consented", "-CouliBridgeConformance", "logged_in",
-            "-CouliUpdateScenario", "normal",
+            "-CouliUpdateScenario", "normal", "-CouliFakeLoginServer", "-CouliConformanceOffline",
         ]
+        if inMemory {
+            app.launchArguments += ["-CouliConformanceProbe", "local"]
+        }
         app.launch()
         let summary = app.staticTexts["conformance.summary"]
         XCTAssertTrue(summary.waitForExistence(timeout: 30))

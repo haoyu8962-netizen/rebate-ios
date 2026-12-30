@@ -1,3 +1,4 @@
+import Combine
 import CouliNetwork
 import OrderCore
 import SwiftUI
@@ -10,6 +11,14 @@ public final class OrderListPageConfig: ObservableObject {
     public let mask: AmountMaskStore
     /// 自购子 Tab 顶部的待跟单卡（G07 ①，显示全部未关闭的卡）；nil = 不显示。
     public let pendingTrack: PendingTrackService?
+    private var trackObservation: AnyCancellable?
+
+    // 采用已扣除关闭记录的卡，而不是原始下发或惰性列表中某一帧量到的卡高。
+    var visibleTracks: [PendingTrackCardView] {
+        guard controller.snapshot.query.scope == OrderQuery.selfScope else { return [] }
+        return pendingTrack?.state.cards ?? []
+    }
+
     /// 滚动锚点（进程回收恢复的一次性顶对齐与视口顶部记录）。
     public let anchor: OrderAnchorKeeper
     /// 打开详情（经 Router：OrderDetail {order_id}）。
@@ -37,8 +46,43 @@ public final class OrderListPageConfig: ObservableObject {
     /// 已失效（会话 / 环境 / 页面失效的同步出口 `invalidate` 之后）：不再滚动、不再记录。
     public private(set) var invalidated = false
 
-    /// 半屏筛选（平台 / 月份）。
-    @Published public var sheet: OrderFilterSheet?
+    /// 同一筛选项每次打开都生成新的标识，避免前一次弹层结束时误关新弹层。
+    @Published private(set) var filterPresentation: OrderFilterRequest?
+    public var sheet: OrderFilterSheet? {
+        get { filterPresentation?.kind }
+        set {
+            guard let newValue else {
+                filterPresentation = nil
+                return
+            }
+            guard pageCheck() != .stale, !controller.snapshot.blocked else { return }
+            filterPresentation = .init(kind: newValue, round: controller.snapshot.query.round)
+        }
+    }
+
+    var filterSheet: Binding<OrderFilterRequest?> {
+        let presented = filterPresentation
+        return Binding(get: { presented }, set: { [weak self] value in
+            if value == nil, let presented {
+                self?.closeFilter(presented)
+            }
+        })
+    }
+
+    func closeFilter(_ request: OrderFilterRequest) {
+        guard filterPresentation == request else { return }
+        filterPresentation = nil
+    }
+
+    func selectFilter(_ option: String?, in request: OrderFilterRequest) {
+        guard filterPresentation == request, request.round == controller.snapshot.query.round,
+              pageCheck() != .stale else { return }
+        let accepted = request.kind == .platform ? controller.setPlatform(option) : controller.setMonth(option)
+        if accepted {
+            closeFilter(request)
+        }
+    }
+
     /// 复制等页顶轻提示。
     @Published public var toastKey: OrderToast?
     private var toastSeq = 0
@@ -52,6 +96,8 @@ public final class OrderListPageConfig: ObservableObject {
         self.mask = mask
         self.pendingTrack = pendingTrack
         self.anchor = anchor
+        trackObservation = pendingTrack?.$state.map(\.cards).removeDuplicates().dropFirst()
+            .sink { [weak self] _ in self?.objectWillChange.send() }
     }
 
     /// 进程恢复的一次性顶对齐（共性第 10、17、21、24、35 条）：目标未加载时翻页等待；对齐放到下一轮主循环，执行前复核页面有效、
@@ -149,6 +195,8 @@ public final class OrderListPageConfig: ObservableObject {
     /// 页面失效的同步出口（会话换代、撤回同意、切换环境；App 在换掉这一份时调用）：取消恢复任务、冻结记录（共性第 35 条）。
     public func invalidate() {
         invalidated = true
+        trackObservation = nil
+        filterPresentation = nil
         anchor.cancel()
     }
 
@@ -198,6 +246,12 @@ public struct OrderCopyTicket: Equatable, Sendable {
     let scope: String
     public let orderId: String
     public let orderNo: String
+}
+
+struct OrderFilterRequest: Identifiable, Equatable {
+    let id = UUID()
+    let kind: OrderFilterSheet
+    let round: Int
 }
 
 /// 半屏筛选。

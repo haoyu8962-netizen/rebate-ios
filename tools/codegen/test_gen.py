@@ -250,6 +250,28 @@ class ProbeSnapshot(unittest.TestCase):
 
     # ---- 现有快照 ----
 
+    def test_bundled_host_rules_use_locked_contract_and_reject_broken_tables(self):
+        path = os.path.join(self.snapshot, "specs", "link-patterns.json")
+        table = gen.bundled_link_patterns()
+        self.assertTrue(any(rule["category"] == "promo" for rule in table["rules"]))
+        hosts = {"platform": "jd", "category": "union_host", "hosts": ["jd.com"], "path_patterns": []}
+        product = dict(hosts, category="product", hosts=["item.jd.com"], path_patterns=["/*.html"])
+        for bad in [
+            {}, {"version": "1", "rules": []},
+            *[{"version": "1", "rules": [hosts, rule]} for rule in (
+                dict(product, hosts=["jd.com.example.org"]), dict(product, category="not_a_category"),
+                dict(product, platform="taobao"), dict(product, path_patterns=["bad"]),
+                dict(product, path_patterns=["/path?user=1"]), dict(hosts, hosts=["127.0.0.1"]),
+                dict(hosts, hosts=["jd.com", "jd.com"]), dict(hosts, path_patterns=["/item"]),
+                dict(hosts, hosts=["/"]), dict(hosts, hosts=["localhost"]), dict(product, path_patterns=[]),
+            )],
+        ]:
+            with self.subTest(table=bad):
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump(bad, f)
+                with self.assertRaises(gen.GenError):
+                    gen.bundled_link_patterns()
+
     def test_real_snapshot_typechecks_and_marks_debug_only_table(self):
         files = gen.generate()
         self.assertIn(gen.DEBUG_ONLY_ROUTE_MARKER, files["Routes.swift"])
@@ -259,6 +281,15 @@ class ProbeSnapshot(unittest.TestCase):
         self.assertGreater(len(gen.DEBUG_ONLY_ROUTE_MARKER.encode()), 15, "标记必须长于 15 字节，避免被内联")
         self.assertIn("public static func appLaunch(", files["TrackerEvents.swift"])
         self.assertNotRegex(files["DefaultConfig.swift"], r"https?://|example\\.test")
+        sample = files[gen.APP_PREFIX + "DebugConfigExample.swift"]
+        self.assertEqual(sample.splitlines()[3], "#if DEBUG")
+        self.assertTrue(sample.rstrip().endswith("#endif"))
+        self.assertNotIn("consent_version", sample)
+        self.assertNotIn("consent_version", files["DefaultConfig.swift"])
+        self.assertNotRegex(sample, r"https?://|example\.test")
+        for name in ("bridge_origins", "help_links", "example-article-one", "aGVhZGVy.", "guest_daily_quota"):
+            self.assertIn(name, sample)
+            self.assertNotIn(name, files["DefaultConfig.swift"])
         self.typecheck(files)
 
 
@@ -525,12 +556,16 @@ class TokenSegments(unittest.TestCase):
         with open(self.tokens_path(), encoding="utf-8") as f:
             doc = json.load(f)
         body = self.tokens_swift()
-        self.assertIn('public static let version: Swift.String = "0.5.3"', body)
+        self.assertIn('public static let version: Swift.String = "0.5.4"', body)
         colors, dark = swift_table(body, "colors"), swift_table(body, "colorsDark")
         self.assertIsNotNone(dark, "缺 colorsDark 段")
         self.assertEqual(set(colors), set(dark))
         self.assertEqual(colors["overlay.scrim"], "#28251F66")
         self.assertEqual(dark["overlay.scrim"], "#0000008C")
+        # #24 DSX-140。新版只新增十个首页叠卡色，固定插画底深浅色相同。
+        self.assertEqual(sum(key.startswith("deck.") for key in colors), 10)
+        self.assertEqual(colors["deck.lookup.start"], "#073D39")
+        self.assertEqual(dark["deck.lookup.start"], "#073D39")
         ints, numbers = swift_table(body, "component"), swift_table(body, "componentNumber")
         self.assertIsNotNone(numbers, "缺 componentNumber 段")
         self.assertEqual(numbers, {"checkbox.max-scale": 1.5})
@@ -636,6 +671,20 @@ class TokenSegments(unittest.TestCase):
         self.edit_tokens(change)
         with self.assertRaisesRegex(gen.GenError, r"foo"):
             gen.generate()
+
+
+class ContractScalarTests(unittest.TestCase):
+    def test_yaml12_preserves_personalization_required_names_and_boolean_types(self):
+        # CT-02ze 的 required 列表里有不带引号的 off。按 YAML 1.1 它会静默变成 false。
+        with open(os.path.join(REAL_SNAPSHOT, "contracts", "openapi.json"), encoding="utf-8") as handle:
+            schemas = json.load(handle)["components"]["schemas"]
+        prefs = schemas["LoginPersonalization"]
+        self.assertCountEqual(prefs["required"], ["off", "switched_at"])
+        self.assertEqual(prefs["properties"]["off"]["type"], "boolean")
+        self.assertIs(prefs["additionalProperties"], False)
+        for name, value in schemas.items():
+            if isinstance(value.get("required"), list):
+                self.assertTrue(all(isinstance(key, str) for key in value["required"]), name)
 
 
 if __name__ == "__main__":

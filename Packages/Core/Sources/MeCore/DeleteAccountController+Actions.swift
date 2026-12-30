@@ -41,16 +41,16 @@ public extension DeleteAccountController {
     }
 
     /// 二次确认里【确定放弃】。
-    func abandon(key: String, owner: WalletOwner) {
+    func abandon(_ prompt: PendingAbandonPrompt?, owner: WalletOwner) {
         guard alive, owner == identity.owner, scopeHolds else {
-            flow.cancelAbandon()
+            flow.cancelAbandon(prompt)
             return
         }
-        flow.abandon(key: key, owner: owner)
+        flow.abandon(prompt, owner: owner)
     }
 
-    func cancelAbandon() {
-        flow.cancelAbandon()
+    func cancelAbandon(_ prompt: PendingAbandonPrompt?) {
+        flow.cancelAbandon(prompt)
     }
 
     /// 读取失败态 / 30416 之后的【重试】：用户主动刷新，资格按新读取更新（explicit，共性第 42 条）。

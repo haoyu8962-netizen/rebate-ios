@@ -5,6 +5,7 @@ import CouliNetwork
 import DesignSystem
 import Foundation
 import Generated
+import Router
 import Session
 import SwiftUI
 import UIKit
@@ -279,5 +280,67 @@ extension AgentCardTests {
     func testClosingTheSheetWithoutConsentTextSendsNoRecord() async throws {
         _ = try await leaveSheet(consent: [:], tapping: text("agent.report.close"))
         XCTAssertEqual(consentRequests, 0, "没看到同意正文，不能算表态")
+    }
+}
+
+@MainActor
+final class AgentDiagnosticWiringTests: XCTestCase {
+    func testOnlyContractFieldsGoToAgentEvents() {
+        let run = UUID().uuidString
+        let message = UUID().uuidString
+        func event(_ issue: AgentStreamDiagnostic.Issue) -> TrackEvent {
+            let diagnostic = AgentStreamDiagnostic(runID: run, messageID: message, issue: issue)
+            let value = AppAgentSession.event(diagnostic, configVersion: "47")
+            XCTAssertEqual(value.page, "AgentChat")
+            XCTAssertEqual(value.fields["config_version"], .string("47"))
+            XCTAssertEqual(value.fields["run_id"], .string(run))
+            XCTAssertEqual(value.fields["message_id"], .string(message))
+            XCTAssertTrue(value.missingRequired.isEmpty)
+            return value
+        }
+        let gap = event(.sequenceGap(expected: 3, received: 5))
+        XCTAssertEqual(gap.name, "agent_stream_seq_gap")
+        XCTAssertEqual(gap.fields["expected"], .integer(3))
+        XCTAssertEqual(gap.fields["received"], .integer(5))
+        XCTAssertEqual(gap.fields.count, 8)
+        let oversize = event(.frameTooLarge)
+        XCTAssertEqual(oversize.name, "agent_stream_frame_too_large")
+        XCTAssertEqual(Set(oversize.fields.keys), ["run_id", "message_id", "schema_version",
+                                                   "bridge_version", "config_version", "h5_release"])
+        for kind in [AgentStreamDiagnostic.Limit.cards, .frames, .text] {
+            let limit = event(.limit(kind))
+            XCTAssertEqual(limit.name, "agent_stream_limit")
+            XCTAssertEqual(limit.fields["kind"], .string(String(describing: kind)))
+            XCTAssertEqual(limit.fields.count, 7)
+        }
+        let unknown = event(.unknownEvent("new.event"))
+        XCTAssertEqual(unknown.name, "agent_stream_unknown_event")
+        XCTAssertEqual(unknown.fields["type"], .string("new.event"))
+        XCTAssertEqual(unknown.fields.count, 7)
+    }
+}
+
+extension AppClientCoreWiringTests {
+    func testOnlyCurrentAgentSessionMayReportAndWithdrawalRemovesDiagnostics() {
+        let fixture = makeFixture(consented: true)
+        let client = fixture.network.client
+        let owner = client.currentOwnership(credentialsReadable: true)
+        let session = AppAgentSession(tracker: fixture.tracker)
+        let enabled = AgentAvailability(config: """
+        {"agent":{"enabled":true,"whitelist_only":true},
+         "features":{"flags":{"agent.entry.visible":true}},"legal":{"ai_third_party":{"version":1}}}
+        """)
+        let chat = session.resolve(client: client, owner: owner, availability: enabled,
+                                   entry: RouteDestination(route: "AgentChat"))
+        let issue = AgentStreamDiagnostic(runID: nil, messageID: nil, issue: .limit(.text))
+        chat.onStreamDiagnostic?(issue)
+        XCTAssertEqual(fixture.tracker.queue?.queueSize, 1)
+        client.invalidateSessions()
+        XCTAssertNotEqual(client.currentOwnership(credentialsReadable: true), owner)
+        chat.onStreamDiagnostic?(issue)
+        XCTAssertEqual(fixture.tracker.queue?.queueSize, 1)
+        fixture.privacy.withdraw()
+        chat.onStreamDiagnostic?(issue)
+        XCTAssertEqual(fixture.tracker.queue?.queueSize, 0)
     }
 }

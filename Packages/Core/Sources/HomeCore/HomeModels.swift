@@ -100,8 +100,16 @@ public struct HomeFailureUi: Equatable, Sendable {
     }
 }
 
-public struct HomeToast: Sendable { public let id = UUID()
+public struct HomeToast: Sendable {
+    public let id = UUID()
+    /// 原因对应的文案。下拉失败时界面有独立提示，不能把没有拿到整页数据当成服务端业务码。
     public let message: String
+    public let displayMessage: String
+
+    init(message: String, displayMessage: String? = nil) {
+        self.message = message
+        self.displayMessage = displayMessage ?? message
+    }
 }
 
 public struct HomeDrop: Sendable {
@@ -114,6 +122,14 @@ public struct HomeDrop: Sendable {
 public struct HomeProductUi: Sendable {
     public let productKey: String
     public let fields: [String: JSONValue]
+
+    /// 只允许移除或刷新同一个商品，坑位、原链接与详情引用都属于本页原卡片。
+    func projecting(_ apply: ([String: JSONValue]) -> [String: JSONValue]?) -> HomeProductUi? {
+        guard let updated = apply(fields), updated["product_key"] == fields["product_key"],
+              updated["platform"] == fields["platform"], updated["item_ref"] == fields["item_ref"],
+              updated["link_id"] == fields["link_id"] else { return nil }
+        return HomeProductUi(productKey: productKey, fields: updated)
+    }
 }
 
 public struct HomeItemUi: Identifiable, Sendable {
@@ -162,9 +178,15 @@ public struct HomePopupUi: Identifiable, Sendable {
 
     public let ticket: HomePopupTicket
     public let sectionId: String
-    public let image: String
+    public let fallback: any HomePopupImage
+    public var image: String {
+        fallback.url
+    }
+
     public let clickable: Bool
     public let adLabel: String?
+    public let alt: String?
+    public let animation: HomePopupAnimation?
 }
 
 public enum HomeRowKey {

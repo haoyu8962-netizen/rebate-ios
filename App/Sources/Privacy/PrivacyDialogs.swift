@@ -2,8 +2,7 @@ import DesignSystem
 import Generated
 import SwiftUI
 
-/// 协议链接要打开的 Agreement 类型（routes.json Agreement.params.type：agreement / privacy / sdk_list）。
-/// 《个人信息收集清单》在枚举里没有对应取值：TODO(N-16) 契约补类型前不带 type 打开 Agreement（页面默认）。
+/// 四份文档各自对应契约中的 Agreement.params.type。
 enum AgreementLink: CaseIterable {
     case privacyPolicy
     case userAgreement
@@ -19,11 +18,11 @@ enum AgreementLink: CaseIterable {
         }
     }
 
-    var agreementType: String? {
+    var agreementType: String {
         switch self {
         case .privacyPolicy: "privacy"
         case .userAgreement: "agreement"
-        case .collectionList: nil
+        case .collectionList: "collect_list"
         case .sdkList: "sdk_list"
         }
     }
@@ -45,17 +44,18 @@ struct LaunchPrivacyDialog {
     let onAgree: () -> Void
     let onDisagree: () -> Void
     let onOpen: (AgreementLink) -> Void
+    var renewing = false
 
     var dialog: CouliDialog {
         CouliDialog(
-            title: ShellDraftTexts.launchTitle,
+            title: renewing ? ShellDraftTexts.renewalTitle : ShellDraftTexts.launchTitle,
             centeredTitle: true,
             primary: CouliDialogAction(DefaultTexts.text("privacy.btn.agree") ?? "", action: onAgree),
             secondary: CouliDialogAction(DefaultTexts.text("privacy.btn.disagree") ?? "", action: onDisagree)
         ) {
             VStack(alignment: .leading, spacing: CouliSpacing.s4) {
                 VStack(alignment: .leading, spacing: CouliSpacing.s2) {
-                    BodyText(ShellDraftTexts.launchIntro)
+                    BodyText(renewing ? ShellDraftTexts.renewalIntro : ShellDraftTexts.launchIntro)
                     ForEach(ShellDraftTexts.launchPoints, id: \.self) { point in
                         HStack(alignment: .top, spacing: CouliSpacing.s2) {
                             BulletDot()

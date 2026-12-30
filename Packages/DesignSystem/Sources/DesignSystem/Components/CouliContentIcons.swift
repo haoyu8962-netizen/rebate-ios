@@ -188,11 +188,12 @@ enum SVGPathParser {
 }
 
 /// 按 SVG 命令逐组画路径（大写绝对、小写相对）。
-private struct SVGPathBuilder {
+struct SVGPathBuilder {
     var path = Path()
     private var current = CGPoint.zero
     private var start = CGPoint.zero
     private var lastControl: CGPoint?
+    private var lastQuad: CGPoint?
 
     private func point(_ px: CGFloat, _ py: CGFloat, relative: Bool) -> CGPoint {
         relative ? CGPoint(x: current.x + px, y: current.y + py) : CGPoint(x: px, y: py)
@@ -201,6 +202,7 @@ private struct SVGPathBuilder {
     mutating func apply(_ command: Character, _ args: [CGFloat]) {
         let rel = command.isLowercase
         var control: CGPoint?
+        var quadratic: CGPoint?
         switch command.uppercased() {
         case "M":
             current = point(args[0], args[1], relative: rel)
@@ -226,9 +228,13 @@ private struct SVGPathBuilder {
             current = point(args[2], args[3], relative: rel)
             path.addCurve(to: current, control1: c1, control2: control ?? current)
         case "Q":
-            let quad = point(args[0], args[1], relative: rel)
+            quadratic = point(args[0], args[1], relative: rel)
             current = point(args[2], args[3], relative: rel)
-            path.addQuadCurve(to: current, control: quad)
+            path.addQuadCurve(to: current, control: quadratic ?? current)
+        case "T":
+            quadratic = lastQuad.map { CGPoint(x: 2 * current.x - $0.x, y: 2 * current.y - $0.y) } ?? current
+            current = point(args[0], args[1], relative: rel)
+            path.addQuadCurve(to: current, control: quadratic ?? current)
         case "A":
             let end = point(args[5], args[6], relative: rel)
             SVGArc(start: current, end: end, radii: CGSize(width: args[0], height: args[1]), rotation: args[2],
@@ -239,6 +245,7 @@ private struct SVGPathBuilder {
             current = start
         }
         lastControl = control
+        lastQuad = quadratic
     }
 }
 
@@ -261,7 +268,9 @@ private struct SVGArc {
     }
 
     func add(to path: inout Path) {
-        guard abs(radii.width) > 0, abs(radii.height) > 0, start != end, let center = center() else {
+        guard abs(radii.width) > 0, abs(radii.height) > 0, start != end, let center = center(),
+              [center.cx, center.cy, center.rx, center.ry, center.theta, center.delta].allSatisfy(\.isFinite)
+        else {
             path.addLine(to: end)
             return
         }

@@ -81,26 +81,17 @@ final class A11yLoginTests: MeTestCase {
         await canvas.pump(0.3)
     }
 
-    /// 填验证码（v5）：页面上可能不止一个数字键盘框；逐个试，直到树里 `login.code` 的值就是这串码。
-    private func enterCode(_ code: String, in canvas: A11yCanvas, file: StaticString = #filePath,
-                           line: UInt = #line) async {
-        func fields(_ view: UIView) -> [UITextField] {
-            ((view as? UITextField).map { [$0] } ?? []) + view.subviews.flatMap(fields)
+    /// 直接操作系统验证码输入框。输满后格子可能已清空，用实际请求次数验证提交。
+    func enterCode(_ code: String, in canvas: A11yCanvas, file: StaticString = #filePath,
+                   line: UInt = #line) async throws {
+        let before = requests("POST", "/v1/auth/login/sms").count
+        try await type(code, keyboard: .numberPad, in: canvas)
+        await waitUntil("输满后应当自动且只提交一次", file: file, line: line) {
+            requests("POST", "/v1/auth/login/sms").count == before + 1
         }
-        for field in fields(canvas.window) where field.keyboardType == .numberPad {
-            _ = field.becomeFirstResponder()
-            field.insertText(code)
-            await canvas.pump(0.3)
-            if A11yTree.node("login.code", in: canvas.root)?.value == code {
-                break
-            }
-        }
-        canvas.window.endEditing(true)
-        let filled = await canvas.wait(3) { $0.contains { $0.id == "login.code" && $0.value == code } }
-        XCTAssertTrue(filled, "验证码没有填进 login.code\(scene(canvas))", file: file, line: line)
     }
 
-    /// 同意协议、获取验证码、进验证码步、填 6 位码。
+    /// 同意协议、获取验证码、进验证码步。
     func codeStep(_ fixture: MeAppFixture, phone: String = A11yLoginTests.phone) async throws -> A11yCanvas {
         let canvas = await mount(fixture)
         try await type(phone, keyboard: .phonePad, in: canvas)
@@ -111,7 +102,6 @@ final class A11yLoginTests: MeTestCase {
         try await tap("login.getCode", in: canvas)
         let entered = await canvas.wait(8) { $0.contains { $0.id == "login.code" } }
         XCTAssertTrue(entered, "前提：发码成功进验证码步\(scene(canvas))")
-        await enterCode("123456", in: canvas)
         return canvas
     }
 
@@ -194,14 +184,50 @@ final class A11yLoginTests: MeTestCase {
             let fixture = make(account: nil)
             let canvas = try await codeStep(fixture, phone: phone)
             let paths = fixture.router.path.count
-            let before = headers(canvas)
-            try await tap("login.submit", in: canvas)
-            let title = try await dialogTitle(after: before, in: canvas)
-            await assertEscapeCloses(title, in: canvas, name)
+            XCTAssertNil(A11yTree.node("login.submit", in: canvas.root))
+            try await enterCode("123456", in: canvas)
+            // #24 test-change：两个提示现在由系统显示，须在实际呈现的控制器上验证角色、范围与取消行为。
+            let host = try XCTUnwrap(canvas.window.rootViewController)
+            await waitUntil("应弹出系统提示") {
+                guard let alert = host.presentedViewController as? UIAlertController else { return false }
+                return !alert.isBeingPresented && alert.view.window != nil
+            }
+            let alert = try XCTUnwrap(host.presentedViewController as? UIAlertController)
+            XCTAssertEqual(alert.preferredStyle, .alert)
+            XCTAssertEqual(alert.title, fixture.login.texts.text("error.\(code)"))
+            let key = code == 44001 ? "login.risk_blocked.desc" : "login.deletion.body"
+            XCTAssertEqual(alert.message, fixture.login.texts.text(key))
+            XCTAssertEqual(alert.actions.count, 2)
+            XCTAssertEqual(alert.actions.filter { $0.style == .cancel }.map(\.title), ["知道了"])
+            let contact = code == 44001 ? "联系客服申诉" : "联系客服"
+            XCTAssertEqual(alert.actions.filter { $0.style == .default }.map(\.title), [contact])
+            let nodes = A11yTree.elements(alert.view)
+            for label in ["知道了", contact] {
+                let button = try XCTUnwrap(nodes.first { $0.label == label && $0.traits.contains(.button) })
+                XCTAssertGreaterThanOrEqual(button.frame.height, 44)
+                XCTAssertGreaterThanOrEqual(button.frame.width, 44)
+            }
+            let title = try XCTUnwrap(nodes.first { $0.label == alert.title })
+            XCTAssertTrue(A11yTree.escape(from: title.object) || alert.accessibilityPerformEscape())
+            await waitUntil("返回应关闭系统提示") { host.presentedViewController == nil }
+            XCTAssertNotNil(A11yTree.node("login.page", in: canvas.root), "\(name)：仍在登录页")
             await quietWindow(0.6)
             XCTAssertEqual(fixture.router.path.count, paths, "\(name)：返回手势等同【我知道了】，不跳客服 / 申诉")
             canvas.close()
             self.canvas = nil
         }
+    }
+}
+
+extension A11yLoginTests {
+    func testCodeErrorIsAnnouncedAndFocusesCodeField() async throws {
+        // #24 test-change：恢复 FU-IOS-A11Y-CODE-ERROR-FOCUS，输满直接提交，保留首次错误的播报与焦点断言。
+        A11yAudit.installTap(self, voiceOver: true)
+        script.fail("POST /v1/auth/login/sms", 20002)
+        let fixture = make(account: nil)
+        let canvas = try await codeStep(fixture)
+        probes.clearFocus()
+        try await enterCode("123456", in: canvas)
+        try await assertAnnouncedAndFocused("login.codeError", targets: ["login.code", "login.codeError"], in: canvas)
     }
 }

@@ -16,6 +16,7 @@ public final class MeRequests {
     @discardableResult
     public func send(
         _ api: MeApi, _ call: ApiCall, probe: SendProbe, expected: RequestOwnership?,
+        joined: Task<ApiResult, Never>? = nil,
         settle: @escaping @MainActor (ApiResult) -> Void
     ) -> Int {
         next += 1
@@ -26,7 +27,12 @@ public final class MeRequests {
         settling.begin()
         let task = Task { @MainActor [weak self] in
             defer { settling.end() }
-            let result = await api.send(call, isValid: { flag.isValid }, sendAllowed: allowed, expected: expected)
+            let result: ApiResult = if let joined {
+                // 仅复用已发出的读取。离开页面时作废本次结算，不能取消登录模块自己的读取。
+                await joined.value
+            } else {
+                await api.send(call, isValid: { flag.isValid }, sendAllowed: allowed, expected: expected)
+            }
             self?.entries[id] = nil
             guard flag.isValid else { return }
             settle(result)

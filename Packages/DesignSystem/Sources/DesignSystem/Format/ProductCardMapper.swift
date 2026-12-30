@@ -61,8 +61,10 @@ public enum ProductCardMapper {
         let buyState = buttonState(unavailable: unavailable, buyEnabled: buyEnabled, buyBase: buyBase, texts: texts)
         let tags = (card["benefit_tags"] as? [Any])?.compactMap { $0 as? String }
             .filter { !$0.isEmpty && $0 != PriceTerms.presale }.map { ProductCardTag($0) } ?? []
-        let data = ProductCardData(
-            platformName: texts(ProductCardKeys.platform(platform)),
+        let tmall = platform == "taobao" && card["shop_type"] as? String == "tmall"
+        var data = ProductCardData(
+            platformName: tmall ? (DefaultTexts.text("platform.tag.tmall") ?? texts("platform.tag.tmall"))
+                : texts(ProductCardKeys.platform(platform)),
             platformCode: platform,
             title: card["title"] as? String ?? "",
             tags: tags,
@@ -71,7 +73,8 @@ public enum ProductCardMapper {
             estNet: unavailable ? nil : EstNetModel.make(basis: basis, minFen: minFen, estNetPriceFen: estFen),
             estNetAccessibility: unavailable ? nil
                 : EstNetModel.accessibilityText(basis: basis, minFen: minFen, estNetPriceFen: estFen),
-            notes: [],
+            notes: !unavailable && card["price_spec_hint"] as? String == "spec_uncertain"
+                ? [PriceTerms.specNote] : [],
             settlementNote: !unavailable && (keys.contains("rebate_compare") || rebate.kind == .range)
                 ? PriceTerms.settlementNote : nil,
             buyBase: buyBase,
@@ -80,6 +83,7 @@ public enum ProductCardMapper {
             priceUnavailableText: unavailable ? texts(ProductCardKeys.priceUnavailable) : nil,
             buyState: buyState
         )
+        data.isTMall = tmall
         var quoted: String?
         if !unavailable, let text = card["quoted_at"] as? String, let millis = epochMillis(text) {
             quoted = CouliFormat.timeListPast(epochMillis: millis, nowEpochMillis: nowMillis)
@@ -91,13 +95,26 @@ public enum ProductCardMapper {
         )
     }
 
+    /// 分享报价没有购买者的返利、优惠归因或 cta。只展示可核实的价格信息。
+    public static func linkPrice(_ card: [String: Any]) -> PriceTagContent? {
+        guard !priceUnavailable(card), let platform = card["platform"] as? String else { return nil }
+        return priceTag(card, platform: platform, unavailable: false)
+    }
+
     private static func priceTag(_ card: [String: Any], platform: String, unavailable: Bool) -> PriceTagContent {
         let presale = bool(card["is_presale"]) == true
         if !unavailable, let priceFen = int64(card["price_fen"]), let couponFen = int64(card["coupon_fen"]),
            let finalFen = int64(card["final_price_fen"]) {
-            return PriceTagModel.make(
+            let price = PriceTagModel.make(
                 platform: platform, priceFen: priceFen, couponFen: couponFen, finalPriceFen: finalFen,
                 isPresale: presale
+            )
+            guard card["price_spec_hint"] as? String == "price_from" else { return price }
+            return PriceTagContent(
+                mainLabel: price.mainLabel, mainAmount: price.mainAmount + " " + PriceTerms.priceFrom,
+                subLine: price.subLine, noCoupon: price.noCoupon, presaleLabel: price.presaleLabel,
+                mainAccessibilityText: price.mainAccessibilityText + " " + PriceTerms.priceFrom,
+                subLineAccessibilityText: price.subLineAccessibilityText
             )
         }
         // 新券后价已知、口径与券前价待补齐（APP-06b 共性第 34、37 条）：只显示已知的新价，不带口径词、不写「无券」。
@@ -155,7 +172,7 @@ public enum ProductCardMapper {
     ) -> ProductCardData {
         var data = data
         data.buyState = purchaseButtonState(
-            data.buyState, statusRaw: statusRaw, platformName: data.platformName, texts: texts
+            data.buyState, statusRaw: statusRaw, platformName: data.purchasePlatformName(texts: texts), texts: texts
         )
         if statusRaw == "not_launched" {
             data.rebateNotLaunched = true

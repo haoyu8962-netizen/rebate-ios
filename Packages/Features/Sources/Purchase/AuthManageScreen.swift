@@ -8,7 +8,6 @@ import Trade
 public final class AuthManagePageConfig: ObservableObject {
     public let controller: AuthManageController
     public let texts: SearchTexts
-    public var onBack: () -> Void = {}
     /// 【联系客服】（统一客服出口未接入前经 Router 打开帮助中心，TODO(N-28) A03 同口径）。
     public var onContact: () -> Void = {}
     private var started = false
@@ -44,23 +43,20 @@ public struct AuthManageScreen: View {
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            NavBar(
-                title: text.text(PurchaseKeys.manageTitle), backLabel: text.text(PurchaseKeys.back),
-                onBack: config.onBack
-            )
-            .background(CouliColor.backgroundCanvas)
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .background(CouliColor.backgroundCanvas.ignoresSafeArea())
-        .couliToast($toast)
-        .task { config.start() }
-        .onChange(of: controller.state.toast) { value in
-            guard let value else { return }
-            toast = CouliToastMessage(text.withTrace(value.key, platform: "", traceId: value.traceId))
-            controller.consumeToast()
-        }
+        content
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(CouliColor.backgroundCanvas.ignoresSafeArea())
+            .couliInlineTitle(text.text(PurchaseKeys.manageTitle))
+            .couliToast($toast)
+            .task { config.start() }
+            .onChange(of: controller.state.toast) { value in
+                guard let value else { return }
+                toast = CouliToastMessage(
+                    text.withTrace(value.key, platform: "", traceId: value.traceId),
+                    icon: .warning
+                )
+                controller.consumeToast()
+            }
     }
 
     @ViewBuilder private var content: some View {

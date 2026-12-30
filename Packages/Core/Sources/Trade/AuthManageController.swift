@@ -85,6 +85,10 @@ public final class AuthManageController: ObservableObject {
     private let stillOwned: (@MainActor () -> Bool)?
     /// 已因会话变化作废（r3f NEW-04）：A 的授权状态已清空，之后的迟到响应零展示、零外跳，本页不再发请求（要重进）。
     public private(set) var revoked = false
+    var pageAuthorization: PageAuthorization?
+    var canBeginPageAuthorization: Bool {
+        pageAuthorization == nil && generation == 0 && authGen == 0 && foreground && !left && !gate.active && owned()
+    }
 
     public init(
         api: TradeApi,
@@ -123,10 +127,12 @@ public final class AuthManageController: ObservableObject {
             guard !left, gen == generation, owned() else { return }
             switch result {
             case let .success(data, _, _):
-                state.rows = Self.rows(TJSON.objects(TJSON.parse(data)?["items"]))
+                let items = TJSON.objects(TJSON.parse(data)?["items"])
+                state.rows = Self.rows(items)
                 state.phase = .content
                 state.errorKey = nil
                 state.errorTraceId = nil
+                pageAuthorization?.loaded(items, mayLaunch: foreground && backgroundCount == 0, launch: authorize)
             case let .failure(rawCode, _, data, traceId, effect, _):
                 // 按实际错误码选文案（共性第 23 条）：42901 用 error.42901 并按 Retry-After 禁用；5xxxx 用对应文案并带 trace6。
                 // 非强更的 10405 按 50001（F-X-09，FU-IOS-0712）
@@ -135,12 +141,14 @@ public final class AuthManageController: ObservableObject {
                     .genericKey
                 state.errorTraceId = (50000...59999).contains(code) ? traceId : nil
                 state.phase = .error
+                pageAuthorization?.finish(.failed)
                 rateLimit(result)
             default:
                 // 传输失败（断网、超时）：网络错误文案，不冒充服务端错误
                 state.errorKey = Self.networkKey
                 state.errorTraceId = nil
                 state.phase = .error
+                pageAuthorization?.finish(.failed)
             }
         }
     }
@@ -199,6 +207,7 @@ public final class AuthManageController: ObservableObject {
     private func revoke() {
         guard !revoked else { return }
         revoked = true
+        pageAuthorization?.finish(.failed)
         generation += 1
         authGen += 1
         authPermit = false
@@ -264,6 +273,7 @@ public final class AuthManageController: ObservableObject {
             state.busyPlatform = nil
             load()
         case .cancelled, .launchBlocked:
+            pageAuthorization?.finish(.cancelled)
             // 用户取消，或 auth-url 回来后首次拉起前被拦（D10-3931 ②）：不提示，按钮回到可点，不自动补拉
             state.busyPlatform = nil
         case .failed:
@@ -275,7 +285,7 @@ public final class AuthManageController: ObservableObject {
                 done(Self.networkKey)
             }
         case .abandoned:
-            break
+            pageAuthorization?.finish(.failed)
         }
     }
 
@@ -285,6 +295,7 @@ public final class AuthManageController: ObservableObject {
         let outcome = OpenErrorAction.map(code: code, data: TJSON.parse(data) ?? [:])
         rateLimit(result)
         if code == 30153 {
+            pageAuthorization?.finish(.binding(.blocked))
             // 授权管理页的 30153：只给联系客服（error-codes 30153）
             state.busyPlatform = nil
             state.rows = state.rows.map { row in
@@ -298,9 +309,11 @@ public final class AuthManageController: ObservableObject {
         }
         done(outcome.textKey ?? Self.genericKey, traceId: outcome.showTrace6 ? traceId : nil)
     }
+}
 
+public extension AuthManageController {
     /// 回到前台：拼多多授权跳转之后刷新本页。
-    public func onForeground() {
+    func onForeground() {
         foreground = true
         // 换号后返回（r3f NEW-04）：先比较归属，不是当前的就清空 A 的状态
         guard owned(), awaitingReturn, !left else { return }
@@ -309,26 +322,28 @@ public final class AuthManageController: ObservableObject {
     }
 
     /// 页面被盖住或 App 进入后台：授权跳转的续执行许可作废（共性第 25 条）。不收授权会话：系统授权页自己就可能使场景 inactive。
-    public func onBackground() {
+    func onBackground() {
         foreground = false
         authPermit = false
         backgroundCount += 1
     }
 
     /// 页面出栈：作废在途授权，收掉本页自己的授权会话，取消在途请求。
-    public func leave() {
+    func leave() {
         left = true
+        pageAuthorization?.finish(.cancelled)
         authGen += 1
         authFlow?.cancelSession()
         gate.cancelTimer()
         calls.cancel()
     }
 
-    public func consumeToast() {
+    func consumeToast() {
         state.toast = nil
     }
 
     private func done(_ key: String, traceId: String? = nil) {
+        pageAuthorization?.finish(.failed)
         toastSeq += 1
         state.busyPlatform = nil
         state.toast = PurchaseToast(key: key, traceId: traceId, id: toastSeq)

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>相册联调</title>
+  <link rel="stylesheet" href="assets/photo.css">
+  <script defer src="assets/photo.js"></script>
+</head>
+<body>
+  <main hidden>
+    <small id="host"></small>
+    <h1>批量保存图片</h1>
+    <p>3 张本地样例，使用模拟授权，不写入相册。</p>
+    <div class="previews" aria-hidden="true"><span>01</span><span>02</span><span>03</span></div>
+    <button id="save" aria-label="photo.save">保存 3 张图片</button>
+    <button id="close" aria-label="photo.close" hidden>关闭页面</button>
+    <p id="feedback" role="status"></p>
+  </main>
+</body>
+</html>

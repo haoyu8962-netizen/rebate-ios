@@ -1,0 +1,98 @@
+name: CouliLocalCheck
+options:
+  deploymentTarget:
+    iOS: "16.0"
+  developmentLanguage: zh-Hans
+  createIntermediateGroups: true
+  xcodeVersion: "16.0"
+configs:
+  Debug: debug
+  LocalOnly: release
+settings:
+  configs:
+    Debug:
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) DEBUG"
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    TARGETED_DEVICE_FAMILY: "1"
+    PRODUCT_NAME: "$(TARGET_NAME)"
+    SUPPORTS_MACCATALYST: NO
+    SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: 1
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    ENABLE_TESTABILITY: YES
+    SKIP_INSTALL: YES
+    CODE_SIGNING_ALLOWED[sdk=iphoneos*]: NO
+packages:
+  Core:
+    path: ../../Packages/Core
+targets:
+  LocalCheck:
+    type: application
+    platform: iOS
+    sources:
+      - path: Host
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.couli.localchecks.sample
+        INFOPLIST_FILE: Host/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: LocalCheckIcon
+    dependencies:
+      - target: LocalEcho
+        embed: true
+      - package: Core
+        product: Clipboard
+      - package: Core
+        product: Router
+      - package: Core
+        product: Trade
+      - package: Core
+        product: TradeJump
+  LocalEcho:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Echo
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.couli.localchecks.sample.echo
+        APPLICATION_EXTENSION_API_ONLY: YES
+        INFOPLIST_FILE: Echo/Info.plist
+  LocalCheckTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.couli.localchecks.sample.tests
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - target: LocalCheck
+  LocalCheckUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.couli.localchecks.sample.uitests
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - target: LocalCheck
+schemes:
+  LocalCheck:
+    build:
+      targets:
+        LocalCheck: all
+        LocalCheckTests: [test]
+        LocalCheckUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - LocalCheckTests
+        - LocalCheckUITests

@@ -1,6 +1,7 @@
 import Combine
 import Config
 import Foundation
+import Router
 
 /// 当前环境。Debug 默认 test、Staging 默认 staging，可在调试面板切换；Release 固定 prod，没有切换代码。
 ///
@@ -18,6 +19,15 @@ final class EnvironmentStore: ObservableObject {
     @Published private(set) var switchAttempts = 0
     /// 最近一次对账结果。
     private(set) var launchOutcome: EnvironmentApplier.LaunchOutcome
+
+    /// 只用于 BR-ID-10 的待办计时和 BR-ID-18 的授权提示次数。
+    private(set) lazy var actionClock: () -> Int64 = {
+        #if DEBUG
+        DebugClientClock.make(environment: self)
+        #else
+        PendingActionStore.wallClockMillis
+        #endif
+    }()
 
     private let applier: EnvironmentApplier
 

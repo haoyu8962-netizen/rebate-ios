@@ -1,7 +1,9 @@
 import BridgeHost
 @testable import Couli
 import Foundation
+import Generated
 import Router
+import SwiftUI
 @testable import Web
 import XCTest
 
@@ -230,9 +232,48 @@ final class WebRouteLifetimeTests: WebViewTestCase {
             productIntercept: { true },
             navHostSampleBp: { 0 },
             track: { _ in },
-            onProductIntent: { _, _ in false },
+            onProductIntent: { _, _ in Task { .unresolved } },
             onSearch: {},
             searchLabel: "search"
         )
+    }
+}
+
+extension WebRouteLifetimeTests {
+    func testTrustedWebBackAndCloseUseDictionaryLabelsAndFullTargets() async throws {
+        let controller = makeTrusted(FakeBridgeServices())
+        defer { controller.teardown() }
+        try await assertWebControls(TrustedWebScreen(controller: controller), close: "web.trusted.close")
+    }
+
+    func testExternalWebBackAndCloseUseDictionaryLabelsAndFullTargets() async throws {
+        let dependencies = ExternalWebContainerTests.ExternalRecorder()
+        let controller = ExternalWebController(url: nil, appVersion: AppWeb.appVersion, deps: dependencies.deps()) {}
+        defer { controller.teardown() }
+        try await assertWebControls(ExternalWebScreen(controller: controller, subtitle: nil, navStyle: .dark),
+                                    close: "web.external.close")
+    }
+
+    private func assertWebControls(_ screen: some View, close: String) async throws {
+        try A11yTree.enable(self)
+        let host = UIHostingController(rootView: screen)
+        hostController(host)
+        let root = try XCTUnwrap(host.view)
+        let backName = try XCTUnwrap(DefaultTexts.text("web_page.back"))
+        let closeName = try XCTUnwrap(DefaultTexts.text("external_page.close"))
+        XCTAssertFalse(backName.isEmpty)
+        XCTAssertNotEqual(backName, closeName)
+        try await waitUntil { A11yTree.elements(root).filter(\.isButton).count >= 2 }
+        let buttons = A11yTree.elements(root).filter(\.isButton).sorted { $0.frame.minX < $1.frame.minX }
+        let back = try XCTUnwrap(buttons.first)
+        let exit = try XCTUnwrap(buttons.last)
+        XCTAssertEqual(back.label, backName)
+        XCTAssertEqual(exit.label, closeName)
+        XCTAssertEqual(exit.id, close)
+        XCTAssertLessThanOrEqual(back.frame.maxX, exit.frame.minX)
+        for control in [back, exit] {
+            XCTAssertGreaterThanOrEqual(control.frame.width, 44, control.description)
+            XCTAssertGreaterThanOrEqual(control.frame.height, 44, control.description)
+        }
     }
 }

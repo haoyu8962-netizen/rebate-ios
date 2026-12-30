@@ -3,7 +3,7 @@
 
 /// 设计令牌原始常量；SwiftUI 映射在 DesignSystem。
 public enum DesignTokens {
-    public static let version: Swift.String = "0.5.3"
+    public static let version: Swift.String = "0.5.4"
 
     /// 颜色（浅色，tokens.color.*.value）：去掉 tokens.color. 前缀的点分路径 → "#RRGGBB" 或 "#RRGGBBAA"（CSS 顺序，末两位透明度；保留源字符串）。
     public static let colors: [Swift.String: Swift.String] = [
@@ -29,6 +29,16 @@ public enum DesignTokens {
         "button.primary.pressed.background": "#A83B1F",
         "button.primary.pressed.text": "#FFFFFF",
         "control.checked": "#C44820",
+        "deck.guide.end": "#94220E",
+        "deck.guide.glow": "#DB531C",
+        "deck.guide.start": "#55220D",
+        "deck.line": "#FFFFFF1A",
+        "deck.lookup.end": "#086054",
+        "deck.lookup.glow": "#3CAD94",
+        "deck.lookup.start": "#073D39",
+        "deck.orders.end": "#11314B",
+        "deck.orders.glow": "#39789E",
+        "deck.orders.start": "#14344E",
         "focus.ring": "#26735B",
         "overlay.on-image": "#0000008C",
         "overlay.scrim": "#28251F66",
@@ -82,6 +92,16 @@ public enum DesignTokens {
         "button.primary.pressed.background": "#A83B1F",
         "button.primary.pressed.text": "#FFFFFF",
         "control.checked": "#C44820",
+        "deck.guide.end": "#94220E",
+        "deck.guide.glow": "#DB531C",
+        "deck.guide.start": "#55220D",
+        "deck.line": "#FFFFFF1A",
+        "deck.lookup.end": "#086054",
+        "deck.lookup.glow": "#3CAD94",
+        "deck.lookup.start": "#073D39",
+        "deck.orders.end": "#11314B",
+        "deck.orders.glow": "#39789E",
+        "deck.orders.start": "#14344E",
         "focus.ring": "#5DBB97",
         "overlay.on-image": "#0000008C",
         "overlay.scrim": "#0000008C",

@@ -10,7 +10,7 @@ public extension OpenPurchaseController {
         guard let context = authContext, case let .authSheet(platform, busy) = state.dialog, !busy,
               !left else { return }
         // 先比较来源（iOS RC-06）：旧账号 / 旧环境的 AuthSheet 不拉起授权、不发授权请求
-        guard originCurrent(context.origin) else {
+        guard originCurrent(context.origin), mayExecute(context.attempt) else {
             dropStaleAuth(context)
             return
         }
@@ -32,7 +32,7 @@ public extension OpenPurchaseController {
         guard case let .authCheckFailed(_, _, _, afterBind) = state.dialog, let context = authContext, !left,
               !gate.active
         else { return }
-        guard originCurrent(context.origin) else {
+        guard originCurrent(context.origin), mayExecute(context.attempt) else {
             dropStaleAuth(context)
             return
         }
@@ -75,7 +75,7 @@ public extension OpenPurchaseController {
 
     /// 被拦下的授权码（30101 / 30102 / 30111；AuthSheet 标题用 error.<code>）；没有为 nil。
     var pendingAuthCode: Int? {
-        authContext?.code
+        authContext?.purchaseAbandoned == true ? nil : authContext?.code
     }
 
     /// 比价说明入口是否可见。
@@ -99,8 +99,13 @@ extension OpenPurchaseController {
                     } ?? false
                 }
             )
-            guard authCurrent(context, gen) else { return }
             let launched = outcome.run.final == JumpTypes.finalOpened || outcome.run.final == JumpTypes.finalBrowser
+            if context.purchaseAbandoned {
+                // 系统已接收本次拉起时，晚到的回调和早到的一样仅查一次状态，不能继续旧购买。
+                guard launched, authLive(context, gen), originCurrent(context.origin) else { return }
+            } else if !authCurrent(context, gen) {
+                return
+            }
             if launched || outcome.stopped {
                 // 拉起了，或跳转途中进入后台：回来后由服务端确认（查到未授权即给二选一）。拉起的异步回调晚于回前台通知时
                 // （已进过后台、此刻已在前台），立即补查（共性第 38 条）
@@ -154,7 +159,8 @@ extension OpenPurchaseController {
                 clearOwnPending(context.attempt)
                 let outcome = OpenErrorAction.map(code: code, data: object)
                 showDialog(
-                    .notice(textKey: outcome.textKey, traceId: nil, noRebate: true, contact: true, retry: false),
+                    .notice(textKey: outcome.textKey, traceId: nil, noRebate: context.attempt.shop == nil,
+                            contact: true, retry: false),
                     from: context.attempt
                 )
                 return
@@ -208,13 +214,13 @@ extension OpenPurchaseController {
         // 每次查询一个新世代：同一授权上下文的旧查询（重试之前的）也作废（共性第 20 条）
         authGen += 1
         let gen = authGen
-        calls.cancel(group: Self.authGroup)
+        calls.cancel(group: context.group)
         Task { @MainActor [weak self] in
             guard let self else { return }
             // 带授权上下文固定的请求归属：查询排队期间换号由网络层比较拒绝（第五次修复 RC-06 残余）
             let result = await calls.send(
                 ApiCall(operationId: TradeOperations.listUnionBindings),
-                group: Self.authGroup, expected: context.request
+                group: context.group, expected: context.request
             )
             // 返回时核对仍属当前购买尝试与本次查询：新点击之后到达的旧查询只丢弃，不清待办、不关弹窗、不自动 open。
             // 别的页面（同一份待办记录）之后登记的待办不归本页：下面的清除、消费都先核对归属（共性第 44 条）
@@ -244,6 +250,7 @@ extension OpenPurchaseController {
     /// 有效期内（BR-ID-10，10 分钟）且仍是本页这次尝试登记的（没被别的页面的新待办取代，共性第 44 条），通过后才消费一次；过期或被
     /// 取代即放弃（过期的由待办记录自己删除，被取代的是别人的不动）。恢复用原点击的卡（报价基准与 link_id，共性第 24 条）。
     func authorized(_ context: AuthContext, _ gen: Int) {
+        defer { endConversionIfIdle() }
         guard authCurrent(context, gen) else { return }
         authContext = nil
         authGen += 1
@@ -258,25 +265,7 @@ extension OpenPurchaseController {
         guard let record, TJSON.string(record["link_id"]) == context.linkId,
               TJSON.string(target["link_id"]) == context.linkId else { return }
         authResume = context
-        whenForeground(.auth) { [weak self] in
-            guard let self, authResume === context else { return }
-            authResume = nil
-            guard resumeStillMine(context, resumeGen) else {
-                dropAuthPending(context)
-                return
-            }
-            // 执行前再核待办：过期（peek 不再返回）或被新待办取代 → 放弃，不自动 open（共性第 46 条）
-            guard let live = ownPending(context.attempt, kind: PurchasePendingKeys.kindAuth),
-                  TJSON.string(live["link_id"]) == context.linkId else { return }
-            pending.clear()
-            // 授权后再发是新请求、新键（BR-ID-10 细则）；平台状态在 send 里再核对（共性第 27 条）
-            guard purchasable(target, notify: true) else { return }
-            // 沿用授权上下文（即原尝试）的固定来源与请求归属，不在执行时重新读当前会话（APP-09 共性第 65 条）
-            startClick(
-                target, key: keys.resendAfterAuth(), noRebate: false, noRebateReason: nil, userAuthRetry: false,
-                source: context.attempt.source
-            )
-        }
+        resumeAfterAuthorization(context, generation: resumeGen, target: target)
     }
 
     func authFailed(_ context: AuthContext) {
@@ -292,41 +281,48 @@ public extension OpenPurchaseController {
     /// 10001 不写幂等记录，BR-ID-10 细则）。外跳类动作恢复执行仍视为用户点击触发；页面不在前台（登录页还盖着）时等回到前台再执行。
     func resumeAfterLogin() {
         guard !left else { return }
-        // 暂缓中（第三方新号登录后、引导未结束，APP-05b 共性第 3、9 条）：不读取、不清除、不重放，记录原样保留；释放时 App 经
-        // Router.pendingHoldReleased 再调一次，届时重新核对归属、前置与页面许可（R1-01）
-        guard !pending.held else { return }
+        if !pending.held {
+            continueDeferredPurchase()
+        }
+        guard loginRecovery != nil || current?.awaitingLogin == true else { return }
+        // 暂缓期间只固定或撤销归属，不消费有效记录。释放后经 pendingHoldReleased 再复核（R1-01）。
+        bindLoginRecoverySession()
+        guard mayResumeLoginPurchase(), !pending.held else { return }
         guard foreground else {
             deferred[.login] = { [weak self] in self?.resumeAfterLogin() }
             return
         }
-        guard !busy, env.loggedIn(), let attempt = current,
+        guard !busy, env.loggedIn() else { return }
+        if loginRecovery != nil {
+            resumeRestoredLogin()
+            return
+        }
+        guard let attempt = current, attempt.awaitingLogin,
               let record = ownPending(attempt, kind: PurchasePendingKeys.kindLogin),
               TJSON.string(record["link_id"]) == attempt.linkId,
               TJSON.string(record["idempotency_key"]) == attempt.key
         else { return }
         pending.clear()
-        click += 1
-        let replay = attempt.replay(click: click)
-        current = replay
-        ready = nil
-        grantPermit(replay)
-        send(replay)
+        replayLogin(attempt, source: attempt.signedLoginSource)
     }
 
     /// 补同意完成（隐私变为已同意时 App 调）：本页登记的购买待办仍有效 → 删除并按原点击的那张卡执行一次购买（还没发过请求，新键；
     /// 报价基准与 link_id 都是原点击的，共性第 24 条）；不在前台时等回到前台。仍不同意时 Router 删除待办，这里什么都不做。
     func resumeAfterConsent() {
         guard !left else { return }
-        guard !pending.held else { return }
+        guard let consent = consentCard, !env.basicMode() else { return }
+        consentGranted = true
+        guard mayResumeLoginPurchase(), !pending.held else { return }
         guard foreground else {
             deferred[.consent] = { [weak self] in self?.resumeAfterConsent() }
             return
         }
-        guard let consent = consentCard, let record = ownPending(kind: PurchasePendingKeys.kindConsent),
+        guard let record = ownPending(kind: PurchasePendingKeys.kindConsent),
               TJSON.string(record["link_id"]) == TJSON.string(consent.card["link_id"])
         else { return }
         pending.clear()
         consentCard = nil
+        consentGranted = false
         guard !env.basicMode() else { return }
         buy(consent.card, spm: consent.spm)
     }
@@ -349,6 +345,9 @@ public extension OpenPurchaseController {
            TJSON.string(record["link_id"]) == attempt.linkId {
             pending.clear()
         }
+        if loginRecovery != nil {
+            resumeAfterLogin()
+        }
         guard awaitingAuthReturn else { return }
         awaitingAuthReturn = false
         guard let context = authContext else { return }
@@ -359,6 +358,7 @@ public extension OpenPurchaseController {
     func onBackground() {
         guard foreground else { return }
         foreground = false
+        pageEnteredBackground()
         backgroundCount += 1
         authPermit = false
         revokePermit()
@@ -374,6 +374,8 @@ public extension OpenPurchaseController {
     func leave() {
         guard !left else { return }
         left = true
+        cancelLoginRecovery()
+        conversion?.finish(.cancelled)
         interrupt = LateResponsePolicy.leave
         revokePermit()
         deferred.removeAll()

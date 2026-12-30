@@ -116,6 +116,7 @@ public extension BindPhoneController {
             armDeadline(normalized, deadline)
         }
         if announce {
+            enterCodeStep(normalized)
             hooks.announce(texts.format(LoginKeys.codeSentTo, ["phone": PhoneNumber.masked(normalized)]))
         }
     }
@@ -185,8 +186,13 @@ public extension BindPhoneController {
         case let .field(field, textKey, clearCode):
             // 换号后的旧字段错误丢弃（20003 不清掉新号码的验证码）；同号换码后，旧码的验证码错误不显示在新码上、不清新码（R2-03）
             if sameForm, field != "code" || codeCurrent(form), permitted(ticket) {
-                fieldError(field, textKey, clearCode: clearCode)
+                fieldError(field, textKey, clearCode: clearCode || enteringCode)
             }
+        case let .notice(key, _) where key == "error.30411" && enteringCode && form != nil:
+            if sameForm, permitted(ticket) {
+                fieldError("phone", key, clearCode: true)
+            }
+            refreshPending()
         default:
             applyOther(action, ticket: ticket)
         }
@@ -213,7 +219,7 @@ public extension BindPhoneController {
             if allowed {
                 pending = nil
                 code = ""
-                toast = CouliToastMessage(text(textKey))
+                toast = CouliToastMessage(text(textKey), icon: .info)
             }
         default:
             break
@@ -236,6 +242,9 @@ public extension BindPhoneController {
                 code = ""
             }
         } else {
+            if enteringCode {
+                returnToPhone()
+            }
             phoneError = text(key)
         }
         fieldEvent = BindFieldEvent(id: nextId(), field: field)
@@ -260,6 +269,9 @@ public extension BindPhoneController {
                 pendingUnreadable = false
                 pendingBusy = false
                 let summary = LoginService.object(record.summary.data(using: .utf8))
+                if enteringCode {
+                    returnToPhone()
+                }
                 pending = BindPendingCard(
                     key: record.key, maskedPhone: summary["phone"] as? String ?? "",
                     submittedAtMillis: record.createdAtMillis
@@ -302,7 +314,7 @@ public extension BindPhoneController {
 
     /// 【放弃上一次提交】：先弹二次确认（绑定点击时的原键）。
     func askAbandon(key: String) {
-        guard alive, let card = pending, card.key == key, !pendingBusy else { return }
+        guard visibleNow, dialog == nil, let card = pending, card.key == key, !pendingBusy else { return }
         guard !service.writeGated(owner) else {
             pendingNotice = show(SensitiveTexts.retryLater, trace6: "")
             return
@@ -312,7 +324,8 @@ public extension BindPhoneController {
 
     /// 二次确认里【确定放弃】：核对弹窗实例编号与原键。
     func confirmAbandon(dialogId: Int) {
-        guard alive, case let .abandon(key, id) = dialog, id == dialogId, pending?.key == key else { return }
+        guard visibleNow, service.isCurrent(owner), case let .abandon(key, id) = dialog, id == dialogId,
+              pending?.key == key, !pendingBusy else { return }
         dialog = nil
         pendingBusy = true
         pendingNotice = nil
@@ -326,39 +339,53 @@ public extension BindPhoneController {
 
     // MARK: - 并号确认（BindPhoneMerge）
 
-    /// 【并入】：锁定契约没有 POST /v1/auth/merge（TODO(N-29) MERGE-SUCCESS）——不发请求、不并号、不保存会话，提示暂不可用；凭据作废。
+    /// 【并入】：仅接受当前页面、当前会话中该次弹窗的明确确认。先销毁凭据，再启动一次写入。
     func confirmMerge(dialogId: Int) {
-        guard alive, case let .merge(_, _, id) = dialog, id == dialogId else { return }
+        guard visibleNow, !submitting, case let .merge(mergeTicket, _, id) = dialog, id == dialogId,
+              let issued = mergeIssued else { return }
         dialog = nil
-        let result = MergeDecision.apply(decision: MergeDecision.confirm, response: nil)
-        if result.resultRaw == MergeDecision.unavailable {
-            toast = CouliToastMessage(text(BindPhoneKeys.mergeUnavailable))
+        guard service.isCurrent(owner) else { return }
+        let time = service.clock()
+        guard time >= issued, time - issued < 300_000 else {
+            code = ""
+            notice = show("error.30411", trace6: "")
+            return
+        }
+        let ticket = visibleTicket
+        submitting = true
+        notice = nil
+        code = ""
+        service.merge(owner, ticket: mergeTicket) { [weak self] action in
+            guard let self, alive else { return }
+            submitting = false
+            guard service.isCurrent(owner) else { return }
+            apply(action, ticket: ticket, phone: nil)
         }
     }
 
     /// 【取消】：不并号、不保存会话，留在本页，手机号与验证码保留。
     func cancelMerge(dialogId: Int) {
         guard alive, case let .merge(_, _, id) = dialog, id == dialogId else { return }
+        if enteringCode {
+            code = ""
+        }
         dialog = nil
     }
 
     /// 关闭其他弹窗（风控【知道了】、放弃确认【再想想】）。
     func dismissDialog(dialogId: Int) {
         guard dialog?.id == dialogId else { return }
+        if case .merge = dialog {
+            return
+        }
         dialog = nil
     }
 
     /// 风控弹窗【联系客服申诉】（统一客服出口）。
     func appeal(dialogId: Int) {
-        guard alive, dialog?.id == dialogId else { return }
+        guard visibleNow, service.isCurrent(owner), case let .risk(_, id) = dialog, id == dialogId else { return }
         dialog = nil
         hooks.contactService()
-    }
-
-    /// 并号正文（{provider_name}：本会话最近一次第三方登录的方式；不知道时用契约 fallback）。
-    func mergeBody() -> String {
-        let name = hooks.providerName(owner.request.generation) ?? ""
-        return texts.format(BindPhoneKeys.mergeBody, ["provider_name": name])
     }
 
     /// 左上角返回。

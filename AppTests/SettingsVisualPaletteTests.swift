@@ -54,18 +54,14 @@ final class SettingsVisualPaletteTests: SettingsVisualTestCase {
     }
 
     private func assertScrim(dark: Bool, file: StaticString = #filePath, line: UInt = #line) async throws {
-        let ground = Judge.hex(dark ? "#171513" : "#F6F5F3")
-        let expected = dark ? Judge.blend(Judge.hex("#000000"), opacity: 0x8C / 255, over: ground)
-            : Judge.blend(Judge.hex("#28251F"), opacity: 0.4, over: ground)
-        try await open(Setup(canvas: .init(dark: dark)), file: file, line: line)
-        try actions.askLogout()
-        let image = try await frame(file: file, line: line) { $0.controller?.state.dialog != nil }
-        let margin = CGRect(x: 2, y: 300, width: 8, height: 40)
-        XCTAssertGreaterThan(share(image, in: margin, near: expected, tolerance: 4), 0.9,
-                             "遮罩 overlay.scrim（\(dark ? "深" : "浅")）", file: file, line: line)
+        let (_, initial) = try await open(Setup(canvas: .init(dark: dark)), file: file, line: line)
+        try await assertNativeScrim(initial, dark: dark, file: file, line: line) {
+            try actions.askLogout()
+            return try await alertFrame("确定退出登录？", file: file, line: line)
+        }
     }
 
-    /// G-S07：遮罩走令牌（iOS 现状已是 `CouliScrim`，加守卫）。
+    /// G-S07：浅深色均与系统同外观的确认框一致。
     func testScrimLight() async throws {
         try await assertScrim(dark: false)
     }

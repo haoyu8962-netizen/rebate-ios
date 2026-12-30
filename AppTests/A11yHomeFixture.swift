@@ -153,10 +153,11 @@ private struct A11yHomeImages: HomeImageLoader {
 }
 
 extension A11yHomeFixture {
-    /// 三端同一份首页 goldenPages（specs/home-sdui-vectors.json，同 HomeTests 的 SnapshotKit.goldenPages）。
+    /// 三端同一份首页 goldenPages（contracts/snapshot/specs/client/home-sdui-vectors.json，同 HomeTests 的
+    /// SnapshotKit.goldenPages）。
     static func goldenPages() throws -> [String: Any] {
         let data = try Data(contentsOf: A11yAudit.repositoryRoot()
-            .appendingPathComponent("specs/home-sdui-vectors.json"))
+            .appendingPathComponent("contracts/snapshot/specs/client/home-sdui-vectors.json"))
         let root = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         return try XCTUnwrap(root["goldenPages"] as? [String: Any])
     }

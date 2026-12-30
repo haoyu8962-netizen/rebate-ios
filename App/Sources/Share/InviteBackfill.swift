@@ -34,6 +34,13 @@ struct InviteBackfillRouteView: View {
         return field.valid == true && !field.normalized.isEmpty ? field.normalized : nil
     }
 
+    /// 不凭外部传来的 source 参数读游客邀请码。只有真实的新号步骤可以使用登录来源文案。
+    private var registration: RegistrationInvite? {
+        guard let step = me.registrationInvite, step.page == destination.id, step.owner == owner,
+              me.isCurrent(step.owner) else { return nil }
+        return step
+    }
+
     private var eligible: Bool {
         guard let owner, !destination.readonly, owner.member, me.isCurrent(owner), me.sessionScope() == "full",
               me.router.path.last?.id == destination.id else { return false }
@@ -51,11 +58,18 @@ struct InviteBackfillRouteView: View {
                         .background(CouliColor.brandSubtle,
                                     in: RoundedRectangle(cornerRadius: CouliRadius.card, style: .continuous))
                         .accessibilityHidden(true)
-                    Text(verbatim: texts.text("invite.post_login.title")).couliFont(.title, weight: .couliBold)
+                    Text(verbatim: texts.text(registration == nil ? "hub.backfill" : "invite.post_login.title"))
+                        .couliFont(.title, weight: .couliBold)
                         .foregroundColor(CouliColor.textPrimary)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
+                    if let failure = registration?.message {
+                        Text(verbatim: failure).couliFont(.body)
+                            .foregroundColor(CouliColor.brandEmphasis)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("invite.backfill.failure")
+                    }
                     HStack {
                         TextField(texts.text("invite.backfill.placeholder"), text: Binding(get: { input }, set: edit))
                             .textInputAutocapitalization(.characters)
@@ -72,10 +86,15 @@ struct InviteBackfillRouteView: View {
                     }
                     .padding(CouliSpacing.s3)
                     .background(CouliColor.backgroundCanvas, in: RoundedRectangle(cornerRadius: CouliRadius.card))
-                    Text(verbatim: texts.text("invite.notice_inviter")).couliFont(.footnote)
-                        .foregroundColor(CouliColor.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if registration != nil {
+                        // BR-INV-07 默认 168 小时，实际开放仍由 getMe 的 eligible 与 deadline_at 决定。
+                        Text(verbatim: texts.format("invite.post_login.optional_hint", ["backfill_days": "7"]))
+                            .couliFont(.footnote)
+                            .foregroundColor(CouliColor.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityIdentifier("invite.backfill.optional")
+                    }
                     if !message.isEmpty || (!input.isEmpty && code == nil) {
                         Text(verbatim: message.isEmpty ? texts.text("error.30401") : message).couliFont(.footnote)
                             .foregroundColor(CouliColor.brandEmphasis)
@@ -94,8 +113,11 @@ struct InviteBackfillRouteView: View {
                     Text(verbatim: texts.text("hub.ineligible")).couliFont(.body)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                CouliButton(texts.text("invite.post_login.skip"), kind: .text, isEnabled: !busy) {
-                    _ = me.close(page: destination.id)
+                if registration != nil {
+                    CouliButton(texts.text("invite.post_login.skip"), kind: .text, isEnabled: !busy) {
+                        _ = me.close(page: destination.id)
+                    }
+                    .accessibilityIdentifier("invite.backfill.skip")
                 }
             }
             .couliCard(padding: CouliSpacing.s4)
@@ -104,14 +126,14 @@ struct InviteBackfillRouteView: View {
             .frame(maxWidth: .infinity)
         }
         .background(CouliColor.backgroundCanvas.ignoresSafeArea())
-        .navigationTitle(texts.text("hub.backfill"))
-        .navigationBarTitleDisplayMode(.inline)
+        .couliInlineTitle(texts.text(registration == nil ? "hub.backfill" : "invite.post_login.title"))
         .onReceive(me.inviteBindGate.$blocked) { blocked = $0 }
         .onAppear {
             guard owner == nil else { return }
             owner = me.currentIdentity
-            if eligible, destination.params["source"]?.stringValue == "login" {
-                edit(login.pendingInvite.peek() ?? "")
+            guard eligible else { return }
+            if let code = me.consumeInvitePrefill(destination.id) {
+                edit(code)
             }
         }
     }
@@ -141,43 +163,22 @@ struct InviteBackfillRouteView: View {
     }
 
     private func submit() {
-        guard !busy, let owner, let request = owner.request, let code,
-              me.sceneActive, eligible, !me.inviteBindGate.active,
-              let data = try? JSONEncoder().encode(["invite_code": code]),
-              let body = String(data: data, encoding: .utf8) else { return }
+        guard !busy, let owner, let code, me.sceneActive, eligible, !me.inviteBindGate.active else { return }
         revision = UUID()
         busy = true
         message = ""
-        let call = ApiCall(operationId: "bindInviter", body: body, idempotencyKey: key)
         Task { @MainActor in
             defer { busy = false }
             guard me.sceneActive, eligible else { return }
-            let result = await me.client.send(
-                call,
-                isValid: { true },
-                sendAllowed: me.inviteBindGate.sendAllowed,
-                expected: request
-            )
-            guard me.isCurrent(owner) else { return }
+            let result = await me.bindInviter(code, key: key, owner: owner)
+            guard me.isCurrent(owner), me.router.path.last?.id == destination.id else { return }
             switch result {
-            case .success:
-                me.ensurePromotionStatus(force: true)
-                if login.pendingInvite.peek() == code {
-                    login.pendingInvite.remove()
-                }
+            case .bound:
                 if me.close(page: destination.id) {
                     login.toast = CouliToastMessage(texts.text("invite.bound_toast"))
                 }
-            case let .failure(error, _, _, _, effect, _):
-                if error == 42901 {
-                    me.inviteBindGate.start(effect.disableMillis ?? 5000)
-                }
-                if [30402, 30404, 30409].contains(error) {
-                    me.ensurePromotionStatus(force: true)
-                }
-                let reason = texts.text("error.\(error)")
-                message = reason.isEmpty ? texts.text("login.network_retry") : reason
-            default: message = texts.text("login.network_retry")
+            case let .failure(reason): message = reason
+            case .discarded: break
             }
         }
     }

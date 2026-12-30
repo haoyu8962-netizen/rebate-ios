@@ -7,6 +7,7 @@ import XCTest
 ///   白名单里的文件不再命中、或登记的符号不再出现，也要报，免得名单过期。
 /// - SessionRevocation：fstat 的结果只取 st_mode（判断是否普通文件）。
 /// - MeSystem：attributesOfItem 只取 `.size`（设置页显示的缓存大小）。
+/// - CopyFileTransfer：导出前只核对 App 临时目录中副本的文件保护级别。
 /// - 隐私清单里登记了 FileTimestamp + C617.1。
 final class FileTimestampSourceGuardTests: XCTestCase {
     /// Apple「NSPrivacyAccessedAPIType」列出的 FileTimestamp API，加上同一数据的其他取法（URL 资源键、FileAttributeKey、
@@ -43,6 +44,10 @@ final class FileTimestampSourceGuardTests: XCTestCase {
         "Packages/Core/Sources/Session/SessionRevocation.swift": Allowed(
             symbols: ["stat", "fstat"],
             reason: "读撤销标记文件（Application Support/com.couli.app/session.revoked 与 .tmp）时 fstat 只取 st_mode 判断普通文件"
+        ),
+        "App/Sources/Me/CopyFileTransfer.swift": Allowed(
+            symbols: ["attributesOfItem"],
+            reason: "只读本 App 临时目录中待导出压缩包的 .protectionKey，在设备上核对文件保护级别"
         ),
         "App/Sources/Me/MeSystem.swift": Allowed(
             symbols: ["attributesOfItem"],
@@ -157,6 +162,17 @@ final class FileTimestampSourceGuardTests: XCTestCase {
         XCTAssertEqual(occurrences(of: "attributesOfItem(atPath: url.path)[.size]", in: text), calls,
                        "attributesOfItem 只取 .size，不取时间戳")
         XCTAssertTrue(text.contains(".cachesDirectory, in: .userDomainMask"), "统计的是本 App 容器 Caches 下的目录")
+    }
+
+    func testDataCopyChecksOnlyProtectionInPrivateTempFolder() throws {
+        let text = try code("App/Sources/Me/CopyFileTransfer.swift")
+        XCTAssertEqual(occurrences(of: "attributesOfItem(", in: text), 1)
+        XCTAssertEqual(occurrences(of: "attributesOfItem(atPath: target.path)[.protectionKey]", in: text), 1)
+        XCTAssertTrue(text.contains("let target = CopyExportFile.destination()"))
+        XCTAssertTrue(text.contains("applied as? FileProtectionType == .complete"))
+        let store = try code("Packages/Core/Sources/MeCore/DataCopy/DataCopyController.swift")
+        XCTAssertTrue(store.contains("FileManager.default.temporaryDirectory.appendingPathComponent"))
+        XCTAssertTrue(store.contains("folder.appendingPathComponent("))
     }
 
     func testPrivacyManifestDeclaresFileTimestamp() throws {

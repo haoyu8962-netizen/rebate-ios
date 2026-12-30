@@ -9,49 +9,6 @@ import Foundation
 /// - 选图、文案勾选与编辑、大图预览、系统分享都只改本地状态，复用这一次生成的物料（同一个 link），不再发请求。
 @MainActor
 public final class ShareController: ObservableObject {
-    public enum Phase: Equatable, Sendable {
-        case generating
-        case failed(ShareFailure)
-        case ready
-    }
-
-    /// 生成失败的分类（页面据此选文案与按钮）。
-    public enum ShareFailure: Equatable, Sendable {
-        /// 30101 / 30111：先完成平台授权；之后的重试用新键。
-        case authRequired(code: Int)
-        /// 服务端明确拒绝（3xxxx 等；同键会被原样重放，重试换新键）。
-        case refused(code: Int, reason: String?)
-        /// 暂时失败或结果未明（5xxxx、42901、传输失败、本地拒绝、回包解析不了）：本页重试沿用原键。
-        case unavailable(code: Int?, reason: String?)
-    }
-
-    /// 本页的请求参数（路由参数 + 详情交来的 item_ref；整页固定，同键同体）。
-    public struct Request: Equatable, Sendable {
-        public let platform: String
-        public let productKey: String
-        public let itemRef: String?
-        public let sourceLinkId: String?
-
-        public init(platform: String, productKey: String, itemRef: String? = nil, sourceLinkId: String? = nil) {
-            self.platform = platform
-            self.productKey = productKey
-            self.itemRef = itemRef
-            self.sourceLinkId = sourceLinkId
-        }
-
-        /// 请求体（键排序的稳定字节；同一个键重试发同一份）。
-        var body: String {
-            var fields: TradeObject = ["platform": platform, "product_key": productKey]
-            if let itemRef, !itemRef.isEmpty {
-                fields["item_ref"] = itemRef
-            }
-            if let sourceLinkId, !sourceLinkId.isEmpty {
-                fields["source_link_id"] = sourceLinkId
-            }
-            return TJSON.encode(fields)
-        }
-    }
-
     static let group = "share"
 
     @Published public private(set) var phase: Phase = .generating
@@ -72,6 +29,8 @@ public final class ShareController: ObservableObject {
     public private(set) var lastHandoffOutcome: ShareHandoffOutcome?
 
     public let images: ShareImageStore
+    public let album = ShareAlbum()
+    public var onInteraction: @MainActor (ShareInteraction) -> Void = { _ in }
     public let request: Request
     /// 本页此刻的幂等键。
     public private(set) var idempotencyKey: String
@@ -86,6 +45,9 @@ public final class ShareController: ObservableObject {
     /// 下一次重试要换新键（上次是服务端会重放的明确拒绝，或归属已变）。
     private var renewKey = false
     public var onMinor: @MainActor () -> Void = {}
+    /// 检查本页原来的身份、商品和平台，包括生成前、回包后和交接操作。
+    public var accessFailure: @MainActor () -> ShareFailure? = { nil }
+    public var onRefusal: @MainActor (Int) -> Void = { _ in }
     private var attempt = 0
     private var started = false
     private var left = false
@@ -144,13 +106,36 @@ public final class ShareController: ObservableObject {
         left = true
         calls.cancel()
         images.cancel()
+        album.leave()
         if let lastBatch {
             files.remove(batch: lastBatch)
         }
         lastBatch = nil
     }
 
+    /// 外部已确认停购。作废在途任务，清掉已经生成的推广物料，关闭编辑、预览或尚未交接的面板。
+    public func stopSharing(code: Int) {
+        guard !left else { return }
+        leave()
+        materials = nil
+        selection = ShareSelection(count: 0)
+        copy = nil
+        editing = false
+        editBuffer = ""
+        pendingOverwrite = nil
+        previewIndex = nil
+        handoff = nil
+        phase = .failed(.refused(code: code, reason: nil))
+    }
+
+    private func checkAccess() -> Bool {
+        guard let failure = accessFailure() else { return true }
+        fail(failure, renew: false)
+        return false
+    }
+
     private func send() {
+        guard checkAccess() else { return }
         attempt += 1
         let mine = attempt
         phase = .generating
@@ -162,9 +147,9 @@ public final class ShareController: ObservableObject {
             operationId: ShareOperations.createShare, body: request.body, idempotencyKey: idempotencyKey
         )
         Task { @MainActor [weak self] in
-            guard let self else { return }
+            guard let self, !left, mine == attempt, checkAccess() else { return }
             let result = await calls.send(call, group: Self.group, expected: fixed)
-            guard !left, mine == attempt else { return }
+            guard !left, mine == attempt, checkAccess() else { return }
             settle(result, fixed: fixed)
         }
     }
@@ -205,6 +190,7 @@ public final class ShareController: ObservableObject {
             fail(.authRequired(code: code), renew: true)
         } else if (30000..<40000).contains(code) {
             fail(.refused(code: code, reason: reason), renew: true)
+            onRefusal(code)
         } else {
             fail(.unavailable(code: code, reason: reason), renew: false)
         }
@@ -221,6 +207,9 @@ public final class ShareController: ObservableObject {
             renewKey = true
         }
         phase = .failed(failure)
+        if sessionCurrent {
+            onInteraction(.generated(success: false))
+        }
     }
 
     private func ready(_ parsed: ShareMaterials) {
@@ -233,6 +222,7 @@ public final class ShareController: ObservableObject {
         pendingOverwrite = nil
         phase = .ready
         images.load(parsed.materials)
+        onInteraction(.generated(success: true))
     }
 }
 
@@ -299,6 +289,9 @@ public extension ShareController {
 
     func cancelEdit() {
         guard editing else { return }
+        if sessionCurrent {
+            onInteraction(.cancelled(.edit))
+        }
         editing = false
         editBuffer = ""
     }
@@ -322,7 +315,12 @@ public extension ShareController {
 
     /// 复制、分享可用（已生成、不在编辑）。
     var canAct: Bool {
-        !left && phase == .ready && !editing && (ownership == nil || ownershipNow() == ownership)
+        phase == .ready && !editing && sessionCurrent
+    }
+
+    /// 后台保存过程中用户可进入编辑，但退出本页或身份变更均立即停止。
+    var sessionCurrent: Bool {
+        !left && (ownership == nil || ownershipNow() == ownership) && accessFailure() == nil
     }
 
     // MARK: - 大图预览（F4）
@@ -359,9 +357,12 @@ public extension ShareController {
     /// 返回 false = 这次没有交接（不可用、面板已开、写文件失败）。
     @discardableResult
     func startHandoff() -> Bool {
-        guard handoff == nil, let recipient else { return false }
+        guard handoff == nil, !album.saving, let recipient else { return false }
         let data = recipient.order.compactMap { images.data($0) }
-        guard data.count == recipient.order.count else { return false }
+        guard data.count == recipient.order.count else {
+            onInteraction(.handoff(.failed))
+            return false
+        }
         handoffSeq += 1
         let batch = "h\(handoffSeq)-\(UUID().uuidString.lowercased())"
         let urls: [URL]
@@ -369,6 +370,7 @@ public extension ShareController {
             urls = data.isEmpty ? [] : try files.write(data, batch: batch)
         } catch {
             files.remove(batch: batch)
+            onInteraction(.handoff(.failed))
             return false
         }
         if let lastBatch {
@@ -383,6 +385,15 @@ public extension ShareController {
     func finishHandoff(_ id: Int, outcome: ShareHandoffOutcome) {
         guard handoff?.id == id else { return }
         handoff = nil
+        if outcome != .completed, let lastBatch {
+            files.remove(batch: lastBatch)
+            self.lastBatch = nil
+        }
+        guard sessionCurrent else { return }
         lastHandoffOutcome = outcome
+        onInteraction(.handoff(outcome))
+        if outcome == .cancelled {
+            onInteraction(.cancelled(.handoff))
+        }
     }
 }

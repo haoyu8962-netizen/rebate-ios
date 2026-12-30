@@ -117,7 +117,7 @@ final class ClipboardVectorTests: XCTestCase {
     }
 
     /// 负责人 2026-12-18 决定：三端不再提供「找回订单」，FindOrder 在 Router 里一律改落 Help、不会再成为当前页面，已移出敏感页面名单
-    /// （ClipboardSensitive.routes）。共用向量 specs/clipboard-vectors.json 三端同一份、本端不改，向量文件随三端同步更新前，
+    /// （ClipboardSensitive.routes）。共用向量 contracts/snapshot/specs/client/clipboard-vectors.json 三端同一份、本端不改，向量文件随三端同步更新前，
     /// 只在这里替换 AC-S1-03.d.<平台>.FindOrder 三行的期望：先核对向量原期望确实是 skip / sensitive（向量改了这里会失败，届时删掉
     /// 本函数和上面的分支），再断言 FindOrder 与同一状态下的普通页面 Help 判定完全相同、且不是 sensitive。其余行照常逐项全等。
     private func assertFindOrderNotSensitive(
@@ -363,7 +363,7 @@ final class ClipboardVectorTests: XCTestCase {
         }
 
         let file = directory.appendingPathComponent(
-            "specs/clipboard-vectors.json"
+            "contracts/snapshot/specs/client/clipboard-vectors.json"
         )
         let decoded = try JSONSerialization.jsonObject(
             with: Data(contentsOf: file)

@@ -4,6 +4,66 @@ import Session
 
 /// 登录响应的令牌保存与清会话（10404）。
 extension ApiClient {
+    /// APP-18。仅在共享契约生成了正式、签名且不可重试的未登录写操作后开放。
+    public static let carrierLoginOperation = "loginOneTap"
+
+    public static var supportsCarrierLogin: Bool {
+        guard let operation = ApiOperations.byId(carrierLoginOperation) else { return false }
+        return !operation.planned && operation.method == "POST" && operation.signed
+            && operation.auth == "none" && !operation.idempotent && !operation.sensitiveOperation
+            && operation.stepUp == nil && operation.minVersionGate == .exempt
+            && Set(operation.sessionScopes) == ["full", "deletion_only"]
+            && Set(operation.errorCodes).isSuperset(of: [20001, 20004, 50305, 44001, 10405])
+    }
+
+    // MARK: - 设备还没注册（BR-ID-11）
+
+    /// 用户点登录或获取验证码会发的操作。与 `loginOperations`（响应里带登录令牌、要保存会话的操作）不是同一份清单。
+    /// `loginOneTap`（本机号码一键登录）在当前锁定的契约里还没有，契约接入后自动生效。
+    static let loginTapOperations: Set<String> = [
+        "sendSmsCode", "createOauthAttempt",
+        "loginBySms", "loginByWechat", "loginByApple", "loginByHuawei", carrierLoginOperation,
+    ]
+
+    /// 本地结束的调用原样返回；登录类操作因设备还没注册而没发出时先通知一次（`NetworkHooks.loginDeviceMissing`）。
+    func notingMissingDevice(_ result: ApiResult, _ operation: ApiOperation) -> ApiResult {
+        if result == .localReject(reason: LocalRejectReason.deviceNotReady),
+           Self.loginTapOperations.contains(operation.operationId) {
+            hooks.loginDeviceMissing()
+        }
+        return result
+    }
+
+    /// 成功回包先结束敏感请求的未决键。登录和并号还需在原归属下保存令牌。
+    func finishSuccess(_ operation: ApiOperation, _ envelope: Envelope, _ ready: Ready,
+                       _ options: RunOptions, headers: [String: String]) async -> ApiResult {
+        if let held = options.held {
+            pendingKeys.onResponse(
+                key: held.key, kind: PendingKeyStore.envelopeSuccess, account: held.account, callOwner: held.owner
+            )
+        }
+        // 登录：会话保存成功才算登录成功（R1-11）。
+        if case let .notSaved(reason) = await captureLogin(
+            operation, envelope.data, epoch: options.epoch, generation: ready.generation, valid: options.callValid,
+            saved: options.onSessionSaved, sourceAccount: ready.account
+        ) {
+            return .sessionNotSaved(reason: reason, traceId: envelope.traceId)
+        }
+        if ["loginBySms", Self.carrierLoginOperation].contains(operation.operationId),
+           let data = envelope.data as? [String: Any],
+           let invite = data["invite_bind"] as? [String: Any], JSONFields.string(invite, "result") == "failed",
+           JSONFields.int(invite, "code") == 42901 {
+            options.onInviteRetryAfter?(ErrorActionMapper.retryAfterMillis(headers))
+        }
+        return .success(
+            data: JSONFields.encode(envelope.data), traceId: envelope.traceId, idempotencyKey: ready.idempotencyKey
+        )
+    }
+
+    static let loginOperations: Set<String> = [
+        "loginBySms", "loginByWechat", "loginByApple", "loginByHuawei", carrierLoginOperation, mergeOperation,
+    ]
+
     // MARK: - 登录响应
 
     /// 登录响应的令牌保存结果。
@@ -16,6 +76,35 @@ extension ApiClient {
         case notSaved(String)
     }
 
+    private struct LoginPayload {
+        let access: String
+        let refresh: String
+        let scope: String
+        let account: String?
+    }
+
+    private static func loginPayload(_ operation: ApiOperation, _ data: Any?, sourceAccount: String?)
+        -> LoginPayload? {
+        guard let object = data as? [String: Any],
+              let pair = object["tokens"] as? [String: Any],
+              let access = JSONFields.string(pair, "access_token"), !access.isEmpty,
+              let refresh = JSONFields.string(pair, "refresh_token"), !refresh.isEmpty,
+              let scope = JSONFields.string(pair, "session_scope"), !scope.isEmpty
+        else {
+            return nil
+        }
+        if operation.operationId == Self.mergeOperation,
+           !Self.validMergeDestination(object, sourceAccount: sourceAccount, scope: scope) {
+            return nil
+        }
+        return LoginPayload(
+            access: access,
+            refresh: refresh,
+            scope: scope,
+            account: JSONFields.string(object, "user_id")
+        )
+    }
+
     /// 登录成功：令牌在 data.tokens（LoginResponse），账号是 data.user_id；保存成功才换代、才算登录成功（R1-11）。
     /// 只在请求所属的作废世代与会话世代仍是当前、凭据可读时保存（lessons 23）：作废、退出、换账号之后到达的结果丢弃，
     /// 不覆盖新会话；调用方给了有效性（`send(_:isValid:)`）时在同一把锁里一并核对（APP-05a 共性 1）。强更状态按处理响应这一刻的最新值判断（lessons 28）：未知期间拿到 deletion_only
@@ -26,24 +115,20 @@ extension ApiClient {
         epoch started: UInt64,
         generation session: UInt64,
         valid callValid: (@Sendable () -> Bool)? = nil,
-        saved onSaved: (@Sendable (UInt64) -> Void)? = nil
+        saved onSaved: (@Sendable (UInt64) -> Void)? = nil,
+        sourceAccount: String? = nil
     ) async -> LoginCapture {
         guard Self.loginOperations.contains(operation.operationId) else {
             return .notLogin
         }
-        guard let object = data as? [String: Any],
-              let pair = object["tokens"] as? [String: Any],
-              let access = JSONFields.string(pair, "access_token"), !access.isEmpty,
-              let refresh = JSONFields.string(pair, "refresh_token"), !refresh.isEmpty,
-              let scope = JSONFields.string(pair, "session_scope"), !scope.isEmpty
-        else {
+        guard let payload = Self.loginPayload(operation, data, sourceAccount: sourceAccount) else {
             return .notSaved(LocalRejectReason.invalidSessionTokens)
         }
+        let account = payload.account
         let state = await readContext()
         guard state.privacy == PrivacyRaw.full, state.credentialsReadable else {
             return .notSaved(LocalRejectReason.callCancelled)
         }
-        let account = JSONFields.string(object, "user_id")
         let saved: LoginCapture = lock.withLock {
             guard epoch == started else {
                 return .notSaved(LocalRejectReason.callCancelled)
@@ -59,7 +144,12 @@ extension ApiClient {
             }
             do {
                 // 四项写入 = 一次新登录：生成新的持久化登录世代，与令牌同一个条目、同一次写入（FU-IOS-0712）
-                try tokens.save(access: access, refresh: refresh, scope: scope, account: account)
+                try tokens.save(
+                    access: payload.access,
+                    refresh: payload.refresh,
+                    scope: payload.scope,
+                    account: account
+                )
             } catch {
                 return .notSaved(LocalRejectReason.sessionSaveFailed)
             }
@@ -79,7 +169,7 @@ extension ApiClient {
         } else {
             pendingKeys.signOut()
         }
-        if scope == SessionScope.deletionOnly, state.update == UpdateRaw.unknown {
+        if payload.scope == SessionScope.deletionOnly, state.update == UpdateRaw.unknown {
             await hooks.onForceUpdate(nil)
         }
         return .saved
@@ -147,6 +237,7 @@ public extension ApiClient {
         _ call: ApiCall,
         isValid: @escaping @Sendable () -> Bool,
         onSessionSaved: @escaping @Sendable (UInt64) -> Void,
+        onInviteRetryAfter: (@Sendable (Int64) -> Void)? = nil,
         onWritten: (@Sendable () -> Void)? = nil
     ) async -> ApiResult {
         guard let operation = ApiOperations.byId(call.operationId) else {
@@ -156,6 +247,7 @@ public extension ApiClient {
         options.callValid = isValid
         options.onSessionSaved = onSessionSaved
         options.onWritten = onWritten
+        options.onInviteRetryAfter = onInviteRetryAfter
         return await run(call, operation, isReplay: false, options: options)
     }
 

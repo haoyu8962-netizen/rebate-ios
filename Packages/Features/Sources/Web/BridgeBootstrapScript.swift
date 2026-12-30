@@ -47,6 +47,7 @@ enum BridgeBootstrapScript {
     }
 
     /// 启动脚本（document start、只注入主框架、页面内容世界）。
+    @MainActor
     static func userScript(version: Int, methods: [String], token: String) -> WKUserScript {
         WKUserScript(
             source: source(version: version, methods: methods, token: token),

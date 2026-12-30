@@ -5,13 +5,14 @@ import MeCore
 import UIKit
 import XCTest
 
-/// APP-12w-a（设置一族视觉）三端同一份数据：`specs/me-vectors.json` 的 `visualSettings`（G-S18；取自 Android 合入版，逐字节相同）。
+/// APP-12w-a（设置一族视觉）三端同一份数据：`contracts/snapshot/specs/client/me-vectors.json` 的 `visualSettings`（G-S18；取自 Android
+/// 合入版，逐字节相同）。
 /// 固定时钟 2026-10-12 10:30 +08:00。两处 iOS 口径与这份数据不同，用例按 iOS 现状写：
 /// - 剪贴板开关默认开启、无用途说明（D10-423、BR-ID-16 2026-10-30），`clipboardSwitch` / `clipboardConsent` 不用；
 /// - 系统权限原始值是 `permanently_denied` / `not_asked`（`notify.denied` / `notDetermined` 按此换算）。
 enum SettingsVisualData {
     static func root() throws -> [String: Any] {
-        let url = WalletVisualData.repo().appendingPathComponent("specs/me-vectors.json")
+        let url = WalletVisualData.repo().appendingPathComponent("contracts/snapshot/specs/client/me-vectors.json")
         let vectors = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
         return try XCTUnwrap(vectors["visualSettings"] as? [String: Any], "共用向量文件缺 visualSettings 组（G-S18）")
     }

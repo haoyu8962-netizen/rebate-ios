@@ -2,6 +2,7 @@ import ClientCore
 import CouliNetwork
 import Foundation
 import Generated
+import Privacy
 import SecureStore
 import Session
 import XCTest
@@ -289,6 +290,161 @@ final class DeviceRegistryTests: XCTestCase {
         let registry = makeDeviceFixture().registry
         let name = await MainActor.run { DeviceRegistryCleaner(registry: registry).cleanerName }
         XCTAssertEqual(name, "DeviceIdentity")
+    }
+}
+
+/// BR-ID-11「设备注册提前补一次」：隐私闸门的退避等待接真实的设备注册表与请求管线（只有定时器、网络监听是假的）。
+@MainActor
+final class DeviceEarlyRetryTests: XCTestCase {
+    private final class Scheduler: RetryScheduler {
+        var delays: [Int64] = []
+
+        func schedule(delayMillis: Int64, action _: @escaping () -> Void) {
+            delays.append(delayMillis)
+        }
+    }
+
+    private final class Recovery: NetworkRecoveryMonitoring {
+        var onRecovered: (() -> Void)?
+
+        func start(onRecovered: @escaping () -> Void) {
+            self.onRecovered = onRecovered
+        }
+
+        func stop() {
+            onRecovered = nil
+        }
+    }
+
+    private let scheduler = Scheduler()
+    private let recovery = Recovery()
+    private var started = 0
+    private var finished: CheckedContinuation<Void, Never>?
+
+    private var registerRequests: Int {
+        CoreStubProtocol.requests(path: ClientCoreFixtures.devicesPath).count
+    }
+
+    private func makeGate(_ registry: DeviceRegistry) -> PrivacyGate {
+        let store = MemoryPrivacyStore()
+        store.commitConsent(version: "1", atMillis: 0)
+        let gate = PrivacyGate(store: store, clock: { 0 }, bundledPolicyVersion: "1")
+        gate.retryScheduler = scheduler
+        gate.networkRecovery = recovery
+        gate.deviceRetryHeld = { registry.rateLimited }
+        // 与 AppNetwork.registerDevice(done:) 同一形状
+        gate.registerDeviceRegistration { [unowned self] done in
+            started += 1
+            Task { @MainActor in
+                let outcome = await registry.registerIfNeeded()
+                done(outcome.hasCredentials)
+                self.finished?.resume()
+                self.finished = nil
+            }
+        }
+        return gate
+    }
+
+    /// 执行 `action` 并等它发起的那次注册有结果。
+    private func registration(_ action: () -> Void) async {
+        await withCheckedContinuation { continuation in
+            finished = continuation
+            action()
+        }
+    }
+
+    func testOfflineFirstLaunchRegistersWhenTheNetworkRecovers() async {
+        let fixture = makeDeviceFixture()
+        CoreStubProtocol.install { _ in .error(.notConnectedToInternet) }
+        let gate = makeGate(fixture.registry)
+        await registration { gate.onConsented(now: 0) }
+        XCTAssertNil(fixture.registry.deviceId)
+        XCTAssertEqual(scheduler.delays, [1000])
+
+        CoreStubProtocol.install { _ in coreOK(ClientCoreFixtures.registered("device-1", "test-only.install.one")) }
+        await registration { recovery.onRecovered?() }
+
+        XCTAssertEqual(registerRequests, 1)
+        XCTAssertEqual(fixture.registry.deviceId, "device-1", "没有等定时器")
+        XCTAssertEqual(scheduler.delays, [1000])
+        let result = await fixture.client.send(ApiCall(operationId: "sendSmsCode", body: "{\"purpose\":\"login\"}"))
+        XCTAssertTrue(result.isSuccessResult, "马上能获取验证码")
+    }
+
+    func testEarlyRetryNeverResendsAHashRejectedWith20001() async {
+        let fixture = makeDeviceFixture()
+        CoreStubProtocol.install { _ in coreFail(20001, data: "{\"fields\":[\"device_hash\"]}") }
+        let gate = makeGate(fixture.registry)
+        await registration { gate.onConsented(now: 0) }
+        XCTAssertEqual(registerRequests, 1)
+
+        await registration { recovery.onRecovered?() }
+        await registration { gate.retryDeviceRegistrationEarly(.loginTap) }
+
+        XCTAssertEqual(started, 3, "两种时机都补过")
+        XCTAssertEqual(registerRequests, 1, "被拒收的同一标识不重发")
+    }
+
+    func testNoEarlyRetryAfter42901() async {
+        let fixture = makeDeviceFixture()
+        CoreStubProtocol.install { _ in coreFail(42901, status: 429) }
+        let gate = makeGate(fixture.registry)
+        await registration { gate.onConsented(now: 0) }
+        XCTAssertTrue(fixture.registry.rateLimited)
+
+        recovery.onRecovered?()
+        gate.retryDeviceRegistrationEarly(.loginTap)
+
+        XCTAssertEqual(started, 1)
+        XCTAssertEqual(registerRequests, 1)
+        XCTAssertEqual(scheduler.delays, [1000], "照原退避等")
+    }
+
+    func testRateLimitedFollowsTheLatestResultAndIsClearedWithTheCredentials() async throws {
+        let fixture = makeDeviceFixture()
+        let registry = fixture.registry
+        let replies: [(CoreStubProtocol.Reply, Bool)] = [
+            (coreFail(42901, status: 429), true), (coreFail(50001, status: 500), false),
+            (coreFail(42901, status: 429), true), (.error(.notConnectedToInternet), false),
+            (coreFail(42901, status: 429), true),
+        ]
+        XCTAssertFalse(registry.rateLimited)
+        for (index, (reply, limited)) in replies.enumerated() {
+            CoreStubProtocol.install { _ in reply }
+            let outcome = await registry.registerIfNeeded()
+            XCTAssertEqual(outcome, .requestFailed)
+            XCTAssertEqual(registry.rateLimited, limited, "第 \(index + 1) 次")
+            XCTAssertEqual(registerRequests, 1, "确实发出了注册请求")
+        }
+        try withExtendedLifetime(fixture) { try registry.invalidateAndClear() }
+        XCTAssertFalse(registry.rateLimited, "清凭据时清掉")
+    }
+
+    func testOnlyLoginCallsReportTheMissingDevice() async {
+        let reported = Counter()
+        let fixture = makeDeviceFixture(loginDeviceMissing: { _ = reported.next() })
+        CoreStubProtocol.install { _ in coreOK(ClientCoreFixtures.registered("device-1", "test-only.install.one")) }
+        let missing = ApiResult.localReject(reason: LocalRejectReason.deviceNotReady)
+        let logins = [
+            "sendSmsCode", "createOauthAttempt", "loginBySms", "loginByWechat", "loginByApple", "loginByHuawei",
+        ]
+        for operation in logins {
+            let result = await fixture.client.send(ApiCall(operationId: operation, body: "{}"))
+            XCTAssertEqual(result, missing, operation)
+        }
+        XCTAssertEqual(reported.next(), logins.count + 1, "每次调用各通知一次")
+
+        let other = await fixture.client.send(ApiCall(operationId: "openLink", pathParams: ["link_id": "a"]))
+        XCTAssertEqual(other, missing)
+        XCTAssertEqual(reported.next(), logins.count + 2, "其他请求不通知")
+        XCTAssertTrue(CoreStubProtocol.requests.isEmpty, "都没有发出")
+
+        let outcome = await fixture.registry.registerIfNeeded()
+        XCTAssertEqual(outcome, .registered)
+        _ = await fixture.client.send(ApiCall(operationId: "sendSmsCode", body: "{}"))
+        XCTAssertEqual(CoreStubProtocol.requests(path: ClientCoreFixtures.devicesPath).count, 1)
+        XCTAssertEqual(CoreStubProtocol.requests.count, 2, "注册好之后照常发出")
+        XCTAssertEqual(reported.next(), logins.count + 3, "也不再通知")
     }
 }
 

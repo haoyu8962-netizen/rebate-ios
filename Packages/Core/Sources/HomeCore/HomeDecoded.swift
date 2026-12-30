@@ -1,13 +1,14 @@
 import Foundation
 import Router
 
-// TODO(N-35): SDUI 正式 schema 尚未进契约；仅接受任务书列出的静态结构，不解释额外字段。
+/// 契约发布页与包内保底页共用的展示模型。
 public struct HomePage: Sendable {
     let key: String
     public let version: Int
     let sections: [HomeSection]
     let dropped: [HomeDrop]
     let skipped: [HomeSkip]
+    let published: Bool
 }
 
 struct HomeSkip: Sendable { let id: String
@@ -18,6 +19,8 @@ struct HomeSection: Sendable {
     let id: String
     let type: String
     let source: String
+    var version = 1
+    var declaredItems = 0
     var title: String?
     var adLabel: String?
     var more: RouteTarget?
@@ -27,6 +30,7 @@ struct HomeSection: Sendable {
     var items: [HomeItem] = []
     var notices: [HomeNotice] = []
     var popup: HomePopup?
+    var schedule = HomeSchedule()
 }
 
 struct HomeItem: Sendable {
@@ -39,6 +43,7 @@ struct HomeItem: Sendable {
     var adLabel: String?
     var action: RouteTarget?
     var product: HomeProductUi?
+    var schedule = HomeSchedule()
 }
 
 struct HomeNotice: Sendable {
@@ -64,6 +69,9 @@ struct HomePopup: Sendable {
     let endMinute: Int
     let action: RouteTarget?
     let adLabel: String?
+    var alt: String?
+    var animation: HomePopupAnimation?
+    var schedule = HomeSchedule()
     func inWindow(_ millis: Int64) -> Bool {
         let minute = Int(((millis / 1000 + 8 * 3600) % 86400) / 60)
         return startMinute <= minute && minute < endMinute

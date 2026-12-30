@@ -86,6 +86,7 @@ extension AppWallet {
     private func rebuild(_ snapshot: IdentitySnapshot, reconcile: Bool = true) {
         deps.settlement.sessionChanged()
         gates.reset()
+        reverification.reset()
         deps.tokens.onSessionChanged()
         deps.sms.clear()
         realnameState = nil

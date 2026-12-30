@@ -43,6 +43,12 @@ final class SettingsVisualGuardTests: XCTestCase {
     /// test-change（第 4 批界面，负责人 2026-12-18 同意更新基线）：MeDeps（MeEnv 加 hidesPromotion，BR-INV-19）与 AppMe
     /// （收藏 / 分享 / 补填邀请码要登录、推广状态读取与节流门）换成第 4 批合入后的哈希；其余六个文件哈希不变。
     func testLogicFilesByteIdentical() throws {
+        // #24 test-change：会员邀请码临时预填及会话清理，不改变设置页状态或金额。
+        // #24 test-change：接入登录时的个性化偏好提供器，保留原设置页与账号状态清理。
+        // #24 test-change：登录补填资格查询和出栈恢复由会话统一处理；设置项、读取和资金页面未改。
+        // #24 test-change：仅更新换号版本覆盖的注释，读取条件不变，真实配置与版本见 App13a2EntryTests。
+        // #24 test-change：冷启动绑定状态查询和首屏共用一次读取，原有页面作废、身份校验、设置刷新和金额口径不变。见 StartupProfileReadTests。
+        // #24 test-change：副本独立限流，允许本人在受限会话下载，身份变化立即清理文件并出栈。原设置控制器未改。
         let pinned: [String: String] = [
             "Packages/Core/Sources/MeCore/SettingsController.swift":
                 "b44ec705274ea024a157f9aad274ad29eea7cbe79a8f44176921a208b0771bd4",
@@ -51,13 +57,13 @@ final class SettingsVisualGuardTests: XCTestCase {
             "Packages/Core/Sources/MeCore/NicknameRules.swift":
                 "3978bb5552a6447a2141242688085b92f971d03df8ed761c69b9ac1f9c7cac8c",
             "Packages/Core/Sources/MeCore/MeDeps.swift":
-                "904c77c8221b5185a0d3d3f537aa33eee1683c8c47a89eded3fea8b5b1fb9b47",
+                "06a9d4509b782c33c8b92d260bb75f55616d53056c0fb765e32a176f985c8a1f",
             "Packages/Core/Sources/MeCore/MeSupport.swift":
-                "5ac5f71f68c7450b7e3c0aca9d129186334a0ff47e0b6f7de9d6ab6b266773d1",
+                "01e865ef37dfe30339140572caa2963feab35936c297ab8facbeb180c1b6a703",
             "Packages/Core/Sources/MeCore/MePageHost.swift":
                 "6fde193124dc276c23ebb436a26eae5fc2e90e7f0b8b5639361b51632351f843",
-            "App/Sources/Me/AppMe.swift": "ca09020eb95950844e51775ff2ee1fc9cc9c9dc34dc69d2ebb83a7851dbd7787",
-            "App/Sources/Me/AppMe+Pages.swift": "258a377fc15a7c401034b51d31d58439af45b2a018d3b092d6b22905dbc6abe9",
+            "App/Sources/Me/AppMe.swift": "a0b5dfaf94ffd38a426e8c3ef19544db399918e1248901306fd9edb626833503",
+            "App/Sources/Me/AppMe+Pages.swift": "f5b229bad9c73b0eb29dd3c146fc69abd818cffd89cbef22df6d6b417ee915bc",
         ]
         for (path, expected) in pinned.sorted(by: { $0.key < $1.key }) {
             XCTAssertEqual(digest(try read(path)), expected, "\(path) 被改（brief §0）")
@@ -76,13 +82,14 @@ final class SettingsVisualGuardTests: XCTestCase {
     }
 
     /// 已有向量（含 visualMe）逐字节不变；visualSettings 与 Android 合入版逐字节相同。
+    /// #24 DSX-140 各段改按三端同一清单的字节格式计摘要，visualSettings 值未变。
     func testVectorsByteIdentical() throws {
-        let data = try read("specs/me-vectors.json")
+        let data = try read("contracts/snapshot/specs/client/me-vectors.json")
         let cut = try XCTUnwrap(data.range(of: Data("  \"visualSettings\": {".utf8)), "缺 visualSettings").lowerBound
         XCTAssertEqual(digest(data[data.startIndex..<cut]),
-                       "17aaa182f561c50793f5b8ec241c2e9dd3c1a1b859d8492bea70d0f984144e0b", "已有向量被改（G-S18）")
+                       "66423f94a0b6eb994ace23be595e5ef4eb1eac765e63ba8dee72a0bf333b2c40", "已有向量被改（G-S18）")
         XCTAssertEqual(digest(data[cut..<data.endIndex]),
-                       "700839b8500a1a2627fa6c3280de450d5c1bfc7f9c27ec6eb8fc3894ac40695b",
+                       "4b43df58ac91767709f8314ab3704b8df8dd9dadd45f306891cf54a2b3a65d68",
                        "visualSettings 与 Android 不一致")
     }
 
@@ -103,16 +110,27 @@ final class SettingsVisualGuardTests: XCTestCase {
     func testViewWiringKept() throws {
         let source = folded(try featureSource())
         let kept = [
-            // 换身份整页重建；撤回中整页禁用；有弹层时藏返回
+            // #24 test-change 半屏和两种确认均由系统接管返回，打开时隔离设置页，关闭恢复来源焦点。
             ".id(host.serial)",
             ".disabled(withdraw.busy)",
-            ".navigationBarBackButtonHidden(state.dialog != nil || state.sheet != nil)",
-            // 半屏遮罩按一次性编号关闭；三处弹层关闭后焦点回触发行
-            "dismissOnScrim: { state.sheet.map(actions.closeSheet) }",
-            "restoreFocusTo: $agreementFocused",
-            "restoreFocusTo: $logoutFocused",
-            "restoreFocusTo: $clearFocused",
-            // 子页返回只关子页
+            ".allowsHitTesting(state.sheet == nil && state.dialog == nil)",
+            ".accessibilityHidden(state.sheet != nil || state.dialog != nil)",
+            "item: agreementBinding(state, actions)",
+            "current.actions.closeSheet(current.id)",
+            "onDismiss: { agreementFocused = true }",
+            "isPresented: presentation, presenting: item",
+            "actions.confirmClear(current)",
+            "actions.confirmLogout(current)",
+            "Button(role: .destructive)",
+            "Button(role: .cancel) { actions.cancelDialog(current) }",
+            "Task { @MainActor in actions.cancelDialog(item) }",
+            "restore(source)",
+            "logoutFocused = true",
+            "clearFocused = true",
+            // 侧滑或箭头只关闭同一子页，换手机号的返回还要遵守两步流程。
+            "close: controller.close(nickname:)",
+            "close: controller.close(notify:)",
+            "if !presented, active, let page { close(page) }",
             ".meSubpageBack(texts.text(\"me.back\"), action: actions.closeSub)",
             // 42901 页面层
             "retryEnabled: !controller.readBlocked",
@@ -127,9 +145,6 @@ final class SettingsVisualGuardTests: XCTestCase {
             "MeAnnounce.post(error.message(texts), assertive: true)",
             "guard event != announced, let error = controller.state.error else { return }",
             "MeAnnounceProbe.focused?(\"nickname.error\")",
-            // 退出、清缓存确认只走编号回调
-            "actions.confirmLogout(dialog)",
-            "actions.confirmClear(dialog)",
             // 通知 Release 分支（G-S13）
             "if controller.hasSwitch, let service = state.service {",
         ]

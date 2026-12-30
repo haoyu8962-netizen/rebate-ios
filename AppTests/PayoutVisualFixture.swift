@@ -164,6 +164,15 @@ final class VisualLaborBackend: LaborBackend, @unchecked Sendable {
         lock.withLock { content = failed }
     }
 
+    /// 签过 v1、因 v2 要重签而进来。
+    func resign() throws {
+        var agreement = try PayoutVisualData.laborFirst()
+        agreement["version"] = "v2"
+        agreement["signed_version"] = "v1"
+        let data = try Data(WithdrawVisualData.json(agreement).utf8)
+        lock.withLock { content = .success(data: data, traceId: "visual", idempotencyKey: nil) }
+    }
+
     func failSign(_ code: Int) {
         let failed = visualFailure(code)
         lock.withLock { signReply = failed }

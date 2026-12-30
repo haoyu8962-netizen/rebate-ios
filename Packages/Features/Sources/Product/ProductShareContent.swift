@@ -6,9 +6,10 @@ import UIKit
 
 /// 分享页已生成时的内容（ProductShare-v2）：可滚内容列 + 固定底栏。
 struct ProductShareContent: View {
-    let config: ProductSharePageConfig
+    @ObservedObject var config: ProductSharePageConfig
     @ObservedObject var controller: ShareController
     let materials: ShareMaterials
+    @ObservedObject var album: ShareAlbum
     /// 键盘弹起（编辑文案）时收起底栏：编辑期间底栏的按钮本来都不可用，让出高度给编辑框（键盘弹起时编辑区可见，规格 §6）。
     @State private var keyboardShown = false
 
@@ -44,6 +45,7 @@ struct ProductShareContent: View {
                 .padding(.bottom, CouliSpacing.s4)
                 .frame(maxWidth: .infinity)
             }
+            .clipped()
             .scrollDismissesKeyboard(.interactively)
             .accessibilityIdentifier("share.scroll")
             if !keyboardShown {
@@ -73,7 +75,7 @@ struct ProductShareContent: View {
             let mapping = ProductCardMapper.map(product, texts: texts.text)
             ShareProductSummary(
                 imageURL: ProductImageSource.url(product["image"]), platformName: mapping.data.platformName,
-                platformCode: mapping.data.platformCode, title: mapping.data.title, price: mapping.data.price,
+                platformCode: mapping.data.titleCode, title: mapping.data.title, price: mapping.data.price,
                 priceUnavailableText: mapping.data.priceUnavailableText
             )
             .accessibilityIdentifier("share.summary")
@@ -120,7 +122,8 @@ struct ProductShareContent: View {
                 VStack(spacing: CouliSpacing.s2) { secondaryButtons }
             }
             CouliButton(
-                texts.text(ProductShareKeys.systemShare), isEnabled: controller.canAct && controller.handoff == nil,
+                texts.text(ProductShareKeys.systemShare),
+                isEnabled: controller.canAct && controller.handoff == nil && !album.saving,
                 fillsWidth: true, leadingIcon: .link
             ) {
                 controller.startHandoff()
@@ -144,14 +147,14 @@ struct ProductShareContent: View {
     @ViewBuilder private var secondaryButtons: some View {
         CouliButton(
             texts.text(materials.tpwd != nil ? ProductShareKeys.copyTpwdOnly : ProductShareKeys.copyLinkOnly),
-            kind: .secondary, isEnabled: controller.canAct, fillsWidth: true, mutedWhenDisabled: true
+            kind: .secondary, isEnabled: config.canCopy, fillsWidth: true, mutedWhenDisabled: true
         ) {
-            config.copy(controller.code)
+            config.copy(fullText: false)
         }
         .accessibilityIdentifier("share.copyCode")
-        CouliButton(texts.text(ProductShareKeys.copyText), kind: .secondary, isEnabled: controller.canAct,
+        CouliButton(texts.text(ProductShareKeys.copyText), kind: .secondary, isEnabled: config.canCopy,
                     fillsWidth: true, mutedWhenDisabled: true) {
-            config.copy(controller.text)
+            config.copy(fullText: true)
         }
         .accessibilityIdentifier("share.copyText")
     }
@@ -236,6 +239,7 @@ private struct ShareImagesSection: View {
                     ShareMaterialCell(texts: texts, controller: controller, store: store, material: material)
                 }
             }
+            ProductShareSave(config: config)
             Text(verbatim: texts.text(ProductShareKeys.imagesNote))
                 .couliFont(.caption)
                 .foregroundColor(CouliColor.textSecondary)

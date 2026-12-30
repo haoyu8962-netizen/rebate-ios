@@ -117,20 +117,47 @@ final class FuIosAgreementRouteTests: MeTestCase {
         XCTAssertEqual(decision.kind, .open)
         let destination = try XCTUnwrap(router.path.last)
         XCTAssertEqual(destination.params["version"], .integer(3), "Router 落点保留整数 version")
-        // 已知缺口：H5RouteURL 只把字符串参数放进查询串，整数 version 被丢（三端同，FU-3END-H5-ROUTE-INT-PARAMS，D10-3558）。
-        // strict：三端修好后这里转绿会报红，届时去掉标记。
-        XCTExpectFailure("FU-3END-H5-ROUTE-INT-PARAMS（D10-3558）：H5 路由地址丢整数参数", strict: true) {
-            XCTAssertEqual(
-                H5RouteURL.make(route: Self.agreement, params: destination.params, configJson: Self.config)?
-                    .absoluteString,
-                Self.base + "?type=privacy&version=3", "type + version"
-            )
-            XCTAssertEqual(
-                H5RouteURL.make(route: Self.agreement, params: ["version": .integer(1)], configJson: Self.config)?
-                    .absoluteString,
-                Self.base + "?version=1", "只带 version"
-            )
+        // #24 test-change：FU-3END-H5-ROUTE-INT-PARAMS 已修复，以下两条均须通过。
+        XCTAssertEqual(
+            H5RouteURL.make(route: Self.agreement, params: destination.params, configJson: Self.config)?.absoluteString,
+            Self.base + "?type=privacy&version=3", "type + version"
+        )
+        XCTAssertEqual(
+            H5RouteURL.make(route: Self.agreement, params: ["version": .integer(1)], configJson: Self.config)?
+                .absoluteString,
+            Self.base + "?version=1", "只带 version"
+        )
+    }
+
+    func testH5NeverDropsOrRoundsRequestedRevision() {
+        func address(_ version: JSONValue) -> String? {
+            H5RouteURL.make(route: Self.agreement, params: ["version": version], configJson: Self.config)?
+                .absoluteString
         }
+        XCTAssertEqual(address(.number(7.0)), Self.base + "?version=7")
+        XCTAssertEqual(address(.integer(Int64.max)), Self.base + "?version=9223372036854775807")
+        for rejected: JSONValue in [.number(2.5), .number(.infinity), .integer(0), .string("7"), .bool(true)] {
+            XCTAssertNil(address(rejected))
+        }
+    }
+
+    func testAllReleasedH5RoutesHaveScreensAndKeepNoticeIdentifiers() {
+        for (name, route) in Routes.all where route.kind == .h5 && route.sinceIOS != nil {
+            if let target = RoutePolicy.retiredRoutes[name] {
+                XCTAssertNotNil(RouteViewRegistry.builders[target], name)
+            } else {
+                XCTAssertNotNil(RouteViewRegistry.builders[name], name)
+            }
+        }
+        let notice = H5RouteURL.make(
+            route: "Notice", params: ["article_id": .string("A+B &C#2")], configJson: Self.config
+        )
+        XCTAssertEqual(notice?.absoluteString, "https://h5.example.invalid/app/notice?article_id=A%2BB%20%26C%232")
+        XCTAssertEqual(H5RouteURL.make(route: "Rules", params: [:], configJson: Self.config)?.absoluteString,
+                       "https://h5.example.invalid/app/rules")
+        XCTAssertNil(H5RouteURL.make(route: "Rules", params: ["article_id": .string("123")], configJson: Self.config))
+        XCTAssertNil(H5RouteURL.make(route: "Rules", params: [:],
+                                     configJson: #"{"h5_base_url":"https://user@h5.example.invalid/app/"}"#))
     }
 
     // MARK: - 各状态经 Router 打开

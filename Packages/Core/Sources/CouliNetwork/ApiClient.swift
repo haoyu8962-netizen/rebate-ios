@@ -41,7 +41,6 @@ import Session
 public final class ApiClient: @unchecked Sendable {
     static let refreshOperation = "refreshToken"
     static let abandonOperation = "abandonIdempotencyKey"
-    static let loginOperations: Set<String> = ["loginBySms", "loginByWechat", "loginByApple", "loginByHuawei"]
     static let maxSkewMillis: Int64 = 300_000
     /// 签名校验失败（BR-ID-09）：时钟偏差超过 300 秒时校时重签 1 次。
     static let invalidSignatureCode = 10401
@@ -92,6 +91,7 @@ public final class ApiClient: @unchecked Sendable {
     /// （取快照前后作废世代未变）表明完整模式且撤回清理已完成时才放下（`readContext`）。网络层每一处令牌读取——包括没有状态快照的
     /// 登出、刷新入队、后台删除重试、Restricted 刷新后的读取、对外的隔离账号 / 作用域 / 请求归属——都先在锁里比较它，竖着时不读令牌。
     var readBarrier = false
+    var privacyPaused: Bool
     /// 会话变化的观察者（F-X-25 可信容器切号，锁外调用，见 `observeSessionChanges`）、待发通知与损坏条目标记（D10-1716）。
     var sessionChanges = SessionChangeState()
 
@@ -117,6 +117,7 @@ public final class ApiClient: @unchecked Sendable {
         self.tokens = tokens
         self.pendingKeys = pendingKeys
         self.hooks = hooks
+        privacyPaused = hooks.startsPrivacyPaused
         transport = HttpTransport(configuration: configuration)
         self.clock = clock
         self.sleeper = sleeper
@@ -268,8 +269,6 @@ public final class ApiClient: @unchecked Sendable {
         Task { await self.refreshRestrictedSessionNow() }
     }
 
-    // MARK: - 管线
-
     /// 本次调用占用的未决键（四个敏感操作，x-sensitive-operation；step-up 只剩三个）：键、它所属的账号与这次调用的占用标识。结算一律按这个账号与标识。
     struct PendingHold: Equatable {
         let key: String
@@ -288,8 +287,11 @@ public final class ApiClient: @unchecked Sendable {
         var boundAccount: String?
         /// 作废请求：10001 / 10004 / 10005 只引导。
         var guideOnlyPrerequisites = false
+        var privacyRetried = false
         /// 本次逻辑调用已用掉 10401 校时重签（至多 1 次；与前置动作重放的预算 isReplay 分开计，R2-05）。
         var resigned = false
+        /// 并号是用户确认后才可执行的会话切换。普通 send 和桥不能代发。
+        var confirmedMerge = false
         /// 调用方给的有效性（桥调用：页面关闭、导航后为假）；nil = 只看作废世代。
         var callValid: (@Sendable () -> Bool)?
         /// APP-08 ⑬㉗ 每次写出（含重试和重放）前核对，为假则 send_blocked。已写出请求照常接收结果，归属不变。
@@ -303,6 +305,8 @@ public final class ApiClient: @unchecked Sendable {
         /// 每次请求确实写出后回调（含重放；只做记录）。本地拒绝不等于没发出：收到响应后又被作废的也按本地拒绝结束，
         /// 要判断「从没发出」只能看它（BR-INV-04 待绑定码放回）。nil = 不需要。
         var onWritten: (@Sendable () -> Void)?
+        /// 短信登录成功但附带的邀请码被限流时，只传递 Retry-After 时长。
+        var onInviteRetryAfter: (@Sendable (Int64) -> Void)?
         /// 后台单次发送（`sendDetached`）；nil = 普通调用。
         var detached: DetachedOwner?
         /// 逻辑调用开始时取的导航票据（APP-12 G09）：只在第一次 `run` 取一次，重放、续发沿用。
@@ -364,7 +368,7 @@ public final class ApiClient: @unchecked Sendable {
         // 撤回禁读屏障只由「作废之后取得、期间没有再作废」的可读快照放下（APP-08 iOS r3f NEW-01）；切换环境期间（环境未就绪）
         // 的快照不放下（FU-IOS-0711）
         lock.withLock {
-            if readBarrier, epoch == before, state.environmentSettled, state.privacy == PrivacyRaw.full,
+            if readBarrier, !privacyPaused, epoch == before, state.environmentSettled, state.privacy == PrivacyRaw.full,
                state.credentialsReadable {
                 readBarrier = false
             }

@@ -122,7 +122,7 @@ final class OrderVectorTests: XCTestCase {
     }
 
     /// 负责人 2026-12-18 决定：三端不再提供「找回订单」（未转链等原因没跟踪到的订单无法找回，联盟订单跟踪已足够）。
-    /// 详情 reason_action 里的 CLAIM 和其他不认识的动作一样忽略，不再出 claim → FindOrder 按钮。共用向量 specs/order-vectors.json
+    /// 详情 reason_action 里的 CLAIM 和其他不认识的动作一样忽略，不再出 claim → FindOrder 按钮。共用向量 contracts/snapshot/specs/client/order-vectors.json
     /// 三端同一份、本端不改，向量文件随三端同步更新前，只在这里从 detailActions 的期望里剔除这一个按钮：
     /// claim_action_route 必须恰好含一个 {claim, FindOrder, primary=true}，其他行一个也没有；剔除后其余按钮仍逐项全等
     /// （buttons 是精确比较）。实际结果多出任何按钮（含 claim / FindOrder）都会失败。向量文件更新后这里会失败，届时删掉本函数。
@@ -335,7 +335,7 @@ final class OrderVectorTests: XCTestCase {
     }
 
     private func vectors() throws -> JSONObject {
-        let file = try repositoryRoot().appendingPathComponent("specs/order-vectors.json")
+        let file = try repositoryRoot().appendingPathComponent("contracts/snapshot/specs/client/order-vectors.json")
         return try XCTUnwrap(
             JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? JSONObject,
             "\(file.path): 根必须为对象"

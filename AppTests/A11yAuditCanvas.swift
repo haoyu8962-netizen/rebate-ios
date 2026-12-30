@@ -1,5 +1,6 @@
 import DesignSystem
 import Foundation
+import SnapshotTesting
 import SwiftUI
 import UIKit
 import XCTest
@@ -126,5 +127,24 @@ enum A11yAudit {
     static func source(_ path: String) throws -> String {
         let text = try String(contentsOf: repositoryRoot().appendingPathComponent(path), encoding: .utf8)
         return ShellSystemTabBarSourceTests.stripComments(text)
+    }
+}
+
+/// DSX-63。与设置等页面相同，font200 用 AX3，正文超过两倍，导航控件保留各自的字号上限。
+/// 只录缺少的基准，不覆盖已有图片。默认在 CI 和本机都只比对。
+extension A11yCanvas {
+    static let font200 = DynamicTypeSize.accessibility3
+
+    func compareFont200(_ name: String, file: StaticString = #filePath, test: String = #function, line: UInt = #line) {
+        let image = ProductVisualRender.image(window)
+        XCTAssertEqual(image.size, window.bounds.size, name, file: file, line: line)
+        let problems = WithdrawVisualRenderJudge.problems(image)
+        XCTAssertTrue(problems.isEmpty, "\(name) 画面为空 \(problems)", file: file, line: line)
+        guard problems.isEmpty else { return }
+        let recording = ProcessInfo.processInfo.environment["COULI_RECORD_SNAPSHOTS"] == "1"
+        withSnapshotTesting(record: recording ? .missing : .never) {
+            assertSnapshot(of: image, as: .image(precision: 0.99, perceptualPrecision: 0.98), named: name,
+                           file: file, testName: test, line: line)
+        }
     }
 }

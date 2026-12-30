@@ -233,7 +233,11 @@ extension FollowupIos0712FixR1ColdStartTests {
             of: "\"next_cursor\":null", with: "\"next_cursor\":\"c2\""
         )
         let secondPage = ReworkOrderStubs.listBody.replacingOccurrences(of: "\"o1\"", with: "\"o2\"")
-        AppStubProtocol.install { _ in
+        AppStubProtocol.install { request in
+            // 同一会话会并行读取待跟踪订单，不能让它消耗列表的第一张响应。
+            guard request.path == "/v1/orders" else {
+                return ReworkOrderStubs.envelope(#"{"items":[]}"#)
+            }
             if counter.next() == 1 {
                 return ReworkOrderStubs.envelope(firstPage)
             }

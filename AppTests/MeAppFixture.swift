@@ -73,12 +73,28 @@ struct MeAppFixture {
         return (tokens, privacyStore)
     }
 
+    private static func makePrivacy(
+        _ privacyStore: MemoryPrivacyStore, _ agreements: AgreementLibrary?,
+        _ runner: WithdrawalCleanupRunner, _ push: TestPushSource
+    ) -> PrivacyController {
+        if agreements != nil, privacyStore.decisionRaw == "consented" {
+            privacyStore.consentedAgreementVersion = "1"
+        }
+        return PrivacyController(
+            store: privacyStore, agreements: agreements, clock: { 1 }, bundledPolicyVersion: "1",
+            withdrawalRunner: runner,
+            pushStart: { push.start() }
+        )
+    }
+
     /// `account` 为 nil 时是游客；`decision` 为 basic_mode 时是基本模式。
     static func make(
         suiteName: String, defaults: UserDefaults, account: String? = "user-a", scope: String = "full",
         decision: String = "consented", pushToken: String? = nil, registered: Bool = true,
         update checker: StubUpdateChecker = StubUpdateChecker(.success(UpdateFixtures.ok)), phoneKnown: Bool = true,
+        device: (any DeviceCredentials)? = nil, agreements: AgreementLibrary? = nil,
         configSignKeys: ConfigSignKeys = AppConfig.bundledSignKeys,
+        shellReady: Bool = true,
         configEnvironmentId: @escaping () -> String = { EnvironmentStore.runtimeEnvironmentId() }
     ) -> MeAppFixture {
         let (tokens, privacyStore) = session(account: account, scope: scope, decision: decision)
@@ -88,16 +104,14 @@ struct MeAppFixture {
         let push = TestPushSource(token: pushToken)
         let store = CountingSessionTokens(tokens)
         let network = AppNetwork(
-            tokens: store, pendingBackend: MemoryPendingKeyBackend(), device: Device(), withdrawalRegistry: withdrawal,
+            tokens: store, pendingBackend: MemoryPendingKeyBackend(), device: device ?? Device(),
+            withdrawalRegistry: withdrawal,
             environmentRegistry: environmentSwitch, credentialsReadable: { runner.credentialsReadable },
             configuration: WalletStubProtocol.configuration()
         )
         let update = UpdateFixtures.makeUpdate(checker: checker)
         let environment = EnvironmentStore(defaultEnvironment: .test, defaults: defaults, registry: environmentSwitch)
-        let privacy = PrivacyController(
-            store: privacyStore, clock: { 1 }, bundledPolicyVersion: "1", withdrawalRunner: runner,
-            pushStart: { push.start() }
-        )
+        let privacy = makePrivacy(privacyStore, agreements, runner, push)
         let routing = AppRouting(environment: environment, privacy: privacy, update: update)
         let config = AppConfig(
             client: network.client, file: ClientFile(name: suiteName + ".config.json"),
@@ -106,7 +120,9 @@ struct MeAppFixture {
         let login = AppLogin(network: network, routing: routing, update: update)
         network.attach(environment: environment, privacy: privacy, update: update)
         seedPhoneBound(login, network.client, when: account != nil && phoneKnown)
-        routing.shellAppeared()
+        if shellReady {
+            routing.shellAppeared()
+        }
         let localFile = FlakyMeFile(ClientFile(name: MeLocalStore.fileName, baseDirectory: localDirectory(suiteName)))
         let local = MeLocalStore(file: localFile, pending: localFile.sibling(MeLocalStore.pendingFileName))
         let cleaner = MeLocalCleaner(store: local)
@@ -223,7 +239,8 @@ enum MeSamples {
     static let kf = "https://kf.example.test/kfid/test?x=%2F&entry=config#help"
 
     static var config: String {
-        var object = (try? JSONSerialization.jsonObject(with: Data(DefaultConfig.json.utf8))) as? [String: Any] ?? [:]
+        var object = (try? JSONSerialization.jsonObject(with: Data(DebugConfigExample.json.utf8))) as? [String: Any] ??
+            [:]
         object["kf"] = ["url": kf]
         var agent = object["agent"] as? [String: Any] ?? [:]
         agent["filing_text"] = "测试模型名称\n测试登记编号：TEST-001"

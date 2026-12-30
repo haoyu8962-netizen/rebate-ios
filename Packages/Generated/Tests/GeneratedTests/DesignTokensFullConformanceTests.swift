@@ -5,7 +5,8 @@ import XCTest
 
 /// DS-02-iOS-1（brief §3.1–§3.2）：生成物与锁定令牌源逐值比对，补上 ContractConformanceTests 不比的段
 /// （深色、组件整数 / 非整数、阴影浅深、行高、字重、焦点、命中区）。既有 ContractConformanceTests 不动（brief §4-2）。
-/// 钉 0.5.3 与 couli c404003 的断言（#24，D10-3148；原 0.5.1 / f088f04）：DSX-120 升 v0.6.0 时按 #24 换值（只换值，判据不放宽）。
+/// #24 test-change：DSX-140 更新 10 个叠卡颜色与对应版本，保留浅深色双向逐值校验。
+/// 钉 0.5.4 与 couli 07d8543 的断言（#24，D10-3148；原 0.5.1 / f088f04）：DSX-120 升 v0.6.0 时按 #24 换值（只换值，判据不放宽）。
 final class DesignTokensFullConformanceTests: XCTestCase {
     private typealias JSONObject = [String: Any]
 
@@ -20,10 +21,10 @@ final class DesignTokensFullConformanceTests: XCTestCase {
     }
 
     /// D10-665 ①：iOS 令牌锁直接升到 v0.5.1（couli #276）。
-    private static let lockedCommit = "c404003bbecdff2c67f3e744d81a5ee92e5043ce"
-    /// `git -C couli show c404003:design/tokens/design-tokens.json | shasum -a 256`（测试作者实测，交回 §2 附原始输出）。
-    private static let lockedBlobSHA256 = "58b5e1ff8a0481381cf428b284d38b2a96b5128641912acf37d54e7e6cf63c93"
-    private static let lockedVersion = "0.5.3"
+    private static let lockedCommit = "07d85430b3e07ea1419ec2e6f3e26eae97b6507a"
+    /// `git -C couli show 07d8543:design/tokens/design-tokens.json | shasum -a 256`（测试作者实测，交回 §2 附原始输出）。
+    private static let lockedBlobSHA256 = "2b01a9da691021ede617de57ab9ab0bd030fe7028ae3954a977ad9fd8d42b8ea"
+    private static let lockedVersion = "0.5.4"
 
     // 先去掉文件名，再从 GeneratedTests 向上四级到仓库根。
     private var repoRoot: URL {
@@ -44,13 +45,13 @@ final class DesignTokensFullConformanceTests: XCTestCase {
     func testVersionIsLockedReleaseAndMatchesMetadata() throws {
         let metadata = try object(try root()["metadata"], "design.metadata")
         XCTAssertEqual(DesignTokens.version, try string(metadata["version"], "metadata.version"))
-        XCTAssertEqual(DesignTokens.version, Self.lockedVersion, "令牌锁应在 v0.5.3（D10-3148）")
+        XCTAssertEqual(DesignTokens.version, Self.lockedVersion, "令牌锁应在 v0.5.4（DSX-140）")
         let parts = DesignTokens.version.split(separator: ".").compactMap { Int($0) }
         XCTAssertEqual(parts.count, 3, "版本号应是三段数字：\(DesignTokens.version)")
         XCTAssertFalse(parts.lexicographicallyPrecedes([0, 5, 1]), "DesignTokens.version 应 ≥ 0.5.1")
     }
 
-    /// brief §3.2：contract.lock 的 design_tokens 指向 c404003；快照与 lock files 哈希都等于该提交里 blob 的 sha256。
+    /// brief §3.2：contract.lock 的 design_tokens 指向 07d8543；快照与 lock files 哈希都等于该提交里 blob 的 sha256。
     func testLockPinsReleaseCommitAndSnapshotBlob() throws {
         let lockData = try Data(contentsOf: repoRoot.appendingPathComponent("contract.lock"))
         let lock = try XCTUnwrap(try JSONSerialization.jsonObject(with: lockData) as? JSONObject)
@@ -75,7 +76,7 @@ final class DesignTokensFullConformanceTests: XCTestCase {
             light[path] = try string(leaf["value"], "tokens.color.\(path).value")
             dark[path] = try string(leaf["dark"], "tokens.color.\(path).dark（缺 dark 必须生成失败，不回落浅色）")
         }
-        XCTAssertEqual(leaves.count, 49, "f088f04 共 49 个颜色叶子")
+        XCTAssertEqual(leaves.count, 59, "07d8543 保留 49 个原色并新增 10 个首页叠卡颜色")
         assertTable(DesignTokens.colors, equals: light, context: "DesignTokens.colors")
         assertTable(DesignTokens.colorsDark, equals: dark, context: "DesignTokens.colorsDark")
         XCTAssertEqual(Set(DesignTokens.colors.keys), Set(DesignTokens.colorsDark.keys), "colors 与 colorsDark 键集合必须相同")

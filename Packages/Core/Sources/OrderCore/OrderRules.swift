@@ -151,6 +151,15 @@ public enum OrderErrorAction {
         return effect.disableMillis ?? ErrorActionMapper.defaultRetryAfterMillis
     }
 
+    /// 仅翻页时把通用错误改成列表末行的标题。具体业务和限流提示不变，追踪号仍按同一规则处理。
+    public static func nextPageMessage(_ texts: OrderTexts, _ view: OrderErrorView) -> String {
+        var display = view
+        if view.actionRaw == OrderErrorKind.pageError, (view.textKey ?? genericKey) == genericKey {
+            display.textKey = "state.load_failed.title"
+        }
+        return message(texts, display)
+    }
+
     /// 错误正文 + 追踪编号统一生成（APP-08 共性第 8、16 条）：正文按 format 去掉填不上的占位符（{platform_name} 等），有 trace_id 时
     /// 末 6 位由这里独立追加（文案里有 {trace6} 占位就填进去，没有的如 50301、50303 补「（xxxxxx）」，不依赖占位符）；没有 trace_id 时
     /// 用无编号的 fallback。

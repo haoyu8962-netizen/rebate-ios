@@ -169,22 +169,32 @@ final class LoginVectorTests: XCTestCase {
         }
     }
 
+    /// DSX-140 共享清单核对全部 14 条规范化结果。iOS 可见性与告知另验，受限状态不能泄漏已有输入。
     func testInviteVectors() throws {
         try each("invite") { row, expected, label in
             let raw: String = try self.value(row, "raw")
-            let context: LoginJSONObject = try self.value(row, "context")
-            let actual = InviteField.decide(raw, context: context)
-            let visible: Bool = try self.value(expected, "showInviteField")
-            XCTAssertEqual(
-                actual.showInviteField,
-                visible,
-                "\(label).showInviteField"
-            )
-            if expected.keys.contains("valid") {
-                let valid: Bool = try self.value(expected, "valid")
-                XCTAssertEqual(actual.valid, valid, "\(label).valid")
-            }
-            try self.assertText(expected, "noticeKey", actual.noticeKey, label)
+            let actual = InviteField.decide(raw, context: ["restricted": false])
+            let valid: Bool = try self.value(expected, "valid")
+            let normalized: String = try self.value(expected, "normalized")
+            XCTAssertEqual(actual.valid, valid, "\(label).valid")
+            XCTAssertEqual(actual.normalized, normalized, "\(label).normalized")
+            XCTAssertTrue(actual.showInviteField, "\(label).showInviteField")
+            XCTAssertEqual(actual.noticeKey, "invite.notice_inviter", "\(label).noticeKey")
+        }
+    }
+
+    func testInviteVisibilityWhenLaunchedViaLinkOrRestricted() {
+        let raw = "K7M2QX"
+        let link = InviteField.decide(raw, context: ["restricted": false, "fromInviteLink": true])
+        XCTAssertTrue(link.showInviteField)
+        XCTAssertEqual(link.valid, true)
+        XCTAssertEqual(link.noticeKey, "invite.notice_inviter")
+        for (input, fromLink) in [("", false), (raw, false), (raw, true)] {
+            let result = InviteField.decide(input, context: ["restricted": true, "fromInviteLink": fromLink])
+            XCTAssertFalse(result.showInviteField)
+            XCTAssertNil(result.valid)
+            XCTAssertNil(result.noticeKey)
+            XCTAssertTrue(result.normalized.isEmpty)
         }
     }
 
@@ -217,7 +227,7 @@ final class LoginVectorTests: XCTestCase {
             }
             directory = parent
         }
-        let url = directory.appendingPathComponent("specs/login-vectors.json")
+        let url = directory.appendingPathComponent("contracts/snapshot/specs/client/login-vectors.json")
         return try XCTUnwrap(
             JSONSerialization.jsonObject(with: Data(contentsOf: url))
                 as? LoginJSONObject,

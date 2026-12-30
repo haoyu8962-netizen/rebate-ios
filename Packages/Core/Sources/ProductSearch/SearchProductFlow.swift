@@ -31,6 +31,14 @@ enum JSON {
         return number.boolValue
     }
 
+    // NSNumber 会把布尔值和浮点数桥接成整数。金额只接受未溢出的 JSON 整数。
+    static func nonnegativeFen(_ value: Any?) -> Int64? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+              !["d", "f"].contains(String(cString: number.objCType)),
+              let amount = Int64(number.stringValue), amount >= 0 else { return nil }
+        return amount
+    }
+
     /// 真正的 JSON 整数（不把布尔、小数当整数）。
     static func int64(_ value: Any?) -> Int64? {
         guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else {
@@ -247,6 +255,21 @@ public struct SearchPager {
 
     public var stateRaw: String {
         items.isEmpty ? SearchStateRaw.empty : SearchStateRaw.content
+    }
+
+    /// 复核后链接只对发起它的列表有效。后续追加页不能把这一页的链接换回旧值。
+    mutating func retainUpdates(key: String, matches: [[String: Any]], fallback: [[String: Any]]) {
+        func retain(_ rows: inout [[String: Any]], from projected: [[String: Any]]) {
+            var candidates = projected.filter { $0["product_key"] as? String == key }
+            for index in rows.indices where rows[index]["product_key"] as? String == key {
+                guard let next = candidates.firstIndex(where: {
+                    $0["platform"] as? String == rows[index]["platform"] as? String
+                }) else { continue }
+                rows[index] = candidates.remove(at: next)
+            }
+        }
+        retain(&items, from: matches)
+        retain(&fallbackItems, from: fallback)
     }
 
     /// 追加一页（完整成功 envelope）。

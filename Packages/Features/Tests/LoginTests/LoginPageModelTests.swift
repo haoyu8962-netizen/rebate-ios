@@ -38,7 +38,9 @@ final class LoginPageModelTests: XCTestCase {
         XCTAssertEqual(model.step, .code)
         XCTAssertEqual(LoginStubProtocol.requests(path: Paths.sms).count, 2)
         model.setCode(code)
-        XCTAssertTrue(model.canSubmit)
+        XCTAssertTrue(model.submitting, "输满后立即发起登录")
+        await waitUntil { !model.submitting }
+        XCTAssertEqual(LoginStubProtocol.requests(path: Paths.login).count, 1)
     }
 
     /// 共性 8：确认框里的协议链接打开协议正文、关闭确认框，不算同意。
@@ -91,7 +93,9 @@ final class LoginPageModelTests: XCTestCase {
         model.continueCode()
         XCTAssertEqual(model.step, .code)
         model.setCode(code)
-        XCTAssertTrue(model.canSubmit)
+        XCTAssertTrue(model.submitting, "输满后立即发起登录")
+        await waitUntil { !model.submitting }
+        XCTAssertEqual(LoginStubProtocol.requests(path: Paths.login).count, 1)
     }
 
     /// 共性 15：手机号输入不先删字符或截断，统一走 normalize：含字母时保留原样并报 phone_invalid，不发码。
@@ -117,5 +121,138 @@ final class LoginPageModelTests: XCTestCase {
         XCTAssertTrue(RouterLoginHost.removesLogin(from: [login], to: []))
         XCTAssertFalse(RouterLoginHost.removesLogin(from: [login], to: [login, other]))
         XCTAssertFalse(RouterLoginHost.removesLogin(from: [], to: [login]))
+    }
+}
+
+extension LoginPageModelTests {
+    private func start(_ env: LoginHarness) async -> LoginViewModel {
+        env.guestOpensOrders()
+        let model = LoginViewModel(config: LoginPageConfig(service: env.service, texts: KeyTexts()))
+        model.setPhone(phone)
+        model.toggleAgreement()
+        env.advance(seconds: 7)
+        model.requestCode()
+        await waitUntil { model.step == .code }
+        return model
+    }
+
+    func testCompleteInputSendsOnceWithOriginalConsentAndRetryNeedsFreshInput() async throws {
+        LoginStubProtocol.install { request in
+            request.path == Paths.sms ? okReply(#"{"resend_after_sec":60,"expires_in_sec":300}"#) : .hold("filled")
+        }
+        let env = LoginHarness()
+        let model = await start(env)
+        model.setCode("1")
+        model.setCode("12-345")
+        XCTAssertTrue(LoginStubProtocol.requests(path: Paths.login).isEmpty)
+        XCTAssertEqual(model.codeText, "12345")
+        env.advance(seconds: 13)
+        model.setCode(code)
+        model.setCode("1234567")
+        model.requestCode()
+        await waitUntil { LoginStubProtocol.isHeld("filled") }
+        XCTAssertTrue(model.submitting)
+        XCTAssertEqual(LoginStubProtocol.requests(path: Paths.sms).count, 1)
+        let sent = LoginStubProtocol.requests(path: Paths.login)
+        XCTAssertEqual(sent.count, 1)
+        let body = bodyObject(try XCTUnwrap(sent.first?.body))
+        XCTAssertEqual(body["consent_at"] as? String, "2023-11-14T22:13:20.000Z")
+        XCTAssertEqual(body["code"] as? String, code)
+        LoginStubProtocol.release("filled", with: failReply(20002))
+        await waitUntil { !model.submitting }
+        XCTAssertEqual(model.codeText, "")
+        XCTAssertFalse(model.codeError.isEmpty)
+        XCTAssertNil(model.dialog)
+        XCTAssertEqual(model.step, .code)
+        model.setCode(code)
+        await waitUntil { LoginStubProtocol.isHeld("filled") }
+        XCTAssertEqual(LoginStubProtocol.requests(path: Paths.login).count, 2)
+        LoginStubProtocol.release("filled", with: okReply(loginData(scope: "full")))
+        await waitUntil { !model.submitting }
+        XCTAssertEqual(env.router.tabRoot.route, "OrderList")
+    }
+
+    func testBackOrLeaveBeforeTaskRunsCannotSendNewCode() async {
+        LoginStubProtocol.install { request in
+            request.path == Paths.sms ? okReply(#"{"resend_after_sec":60,"expires_in_sec":300}"#)
+                : okReply(loginData(scope: "full"))
+        }
+        let env = LoginHarness()
+        let model = await start(env)
+        model.setCode(code)
+        model.backToPhone()
+        model.setCode(code)
+        model.requestCode()
+        XCTAssertEqual(model.step, .code)
+        model.setCode(code)
+        model.disappeared()
+        model.setCode(code)
+        for _ in 0..<20 {
+            await Task.yield()
+        }
+        XCTAssertTrue(LoginStubProtocol.requests(path: Paths.login).isEmpty)
+        XCTAssertTrue(model.codeText.isEmpty)
+        XCTAssertFalse(model.submitting)
+        XCTAssertNil(env.client.isolatedSessionScope)
+        XCTAssertTrue(env.router.hasPendingAction)
+    }
+
+    func testReenterValidCodeRequiresCurrentPageConsentBeforeShowingInput() async {
+        LoginStubProtocol.install { _ in okReply(#"{"resend_after_sec":60,"expires_in_sec":300}"#) }
+        let env = LoginHarness()
+        let first = await start(env)
+        first.disappeared()
+        let next = LoginViewModel(config: LoginPageConfig(service: env.service, texts: KeyTexts()))
+        next.setPhone(phone)
+        XCTAssertTrue(next.canContinueCode)
+        next.continueCode()
+        XCTAssertEqual(next.step, .phone)
+        XCTAssertEqual(next.dialog, .agreeConfirm)
+        next.cancelAgreement()
+        next.setCode(code)
+        XCTAssertFalse(next.agreed)
+        XCTAssertTrue(LoginStubProtocol.requests(path: Paths.login).isEmpty)
+        next.requestCode()
+        XCTAssertEqual(next.dialog, .agreeConfirm)
+        next.confirmAgreement()
+        XCTAssertEqual(next.step, .code)
+        XCTAssertTrue(next.agreed)
+        XCTAssertEqual(LoginStubProtocol.requests(path: Paths.sms).count, 1)
+    }
+
+    func testBlockedRegistrationRequiresNewCodeBeforeRetry() async {
+        LoginStubProtocol.install { request in
+            request.path == Paths.sms ? okReply(#"{"resend_after_sec":60,"expires_in_sec":300}"#) : failReply(44001)
+        }
+        let env = LoginHarness()
+        let model = await start(env)
+        model.setCode(code)
+        await waitUntil { !model.submitting }
+        XCTAssertTrue(model.resendNeeded)
+        XCTAssertEqual(model.dialog, .blocked("error.44001"))
+        model.dialog = nil
+        model.setCode(code)
+        XCTAssertEqual(model.codeText, "")
+        XCTAssertEqual(LoginStubProtocol.requests(path: Paths.login).count, 1)
+        env.advance(seconds: 61)
+        model.requestCode()
+        await waitUntil { !model.sending }
+        XCTAssertFalse(model.resendNeeded)
+        XCTAssertEqual(LoginStubProtocol.requests(path: Paths.sms).count, 2)
+    }
+
+    func testBlockedSendingNeverOpensVerificationOrSubmits() async {
+        LoginStubProtocol.install { _ in failReply(44001) }
+        let env = LoginHarness()
+        let model = LoginViewModel(config: LoginPageConfig(service: env.service, texts: KeyTexts()))
+        model.setPhone(phone)
+        model.requestCode()
+        model.confirmAgreement()
+        await waitUntil { !model.sending }
+        XCTAssertEqual(model.dialog, .blockedSending("error.44001"))
+        XCTAssertEqual(model.step, .phone)
+        XCTAssertFalse(model.resendNeeded)
+        XCTAssertEqual(model.phoneText, phone)
+        XCTAssertTrue(LoginStubProtocol.requests(path: Paths.login).isEmpty)
     }
 }

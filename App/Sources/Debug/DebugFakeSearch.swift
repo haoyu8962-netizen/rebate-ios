@@ -14,7 +14,7 @@ import UIKit
 ///   已下架 30141、信息失效 30143、缓存降级、价格不可用；拼多多 Tab 另有金额未知卡）。只看有券、价格区间、券后价排序在本机执行。
 /// - 详情：`tb:milk` 回 Product 画板的数据；`*:offshelf` → 30141；`*:expired` → 30143；其余按搜索卡数据。
 /// - 商品图（共性 22）：卡片 image 指向本机假图片地址（`DebugFakeSearchImages` 在本机生成图片回答，不连网）；
-///   「状态」样例里无返利卡的图片地址回 404（失败占位）、价格不可用卡 image 为 null（空占位）。
+///   「状态」样例先放一张应被过滤的无返利卡。保温杯图片回 404（失败占位），卷纸图片为 null（空占位）。
 enum DebugFakeSearch {
     static let marker = "COULI_FAKE_SEARCH_SERVER_APP06A_IOS_7c2d94"
 
@@ -27,8 +27,9 @@ enum DebugFakeSearch {
     }
 
     static func config() -> String {
-        guard var object = (try? JSONSerialization.jsonObject(with: Data(DefaultConfig.json.utf8))) as? [String: Any]
-        else { return DefaultConfig.json }
+        guard var object = (try? JSONSerialization
+            .jsonObject(with: Data(DebugConfigExample.json.utf8))) as? [String: Any]
+        else { return DebugConfigExample.json }
         var features = object["features"] as? [String: Any] ?? [:]
         var status = features["search_status"] as? [String: Any] ?? [:]
         // `-CouliFakeSearchAllOff`：三个平台都关（截「无可搜索平台」用，共性 26）。
@@ -37,6 +38,7 @@ enum DebugFakeSearch {
             status[platform] = value
         }
         features["search_status"] = status
+        DebugFakeFeedback.overrideFlags(&features)
         DebugRouteAvailability.configureRankings(&features)
         DebugFakeFlags.apply(to: &features)
         // `-CouliFakePlatformStatus taobao=maintenance,jd=not_launched`：改平台购买状态（R2-01 截图用；其余平台按包内配置）。
@@ -50,13 +52,17 @@ enum DebugFakeSearch {
             }
             features["platform_status"] = purchase
         }
+        DebugAgentEntryFixture.apply(to: &object, features: &features)
         object["features"] = features
         return json(object)
     }
 
     static func answer(path: String, query: [String: String]) -> Answer? {
-        if let response = discovery(path, query) {
+        if let response = path == "/v1/search/hot-words" ? words() : discovery(path, query) {
             return response
+        }
+        if path.hasPrefix("/v1/products/"), path.hasSuffix("/price-trend") {
+            return priceTrend(path: path, platform: query["platform"])
         }
         if path == "/v1/products/search" {
             return search(query)
@@ -125,7 +131,7 @@ enum DebugFakeSearch {
         return result
     }
 
-    private static func first(_ platform: String) -> [[String: Any]] {
+    static func first(_ platform: String) -> [[String: Any]] {
         let pre = prefix(platform)
         return [
             card(platform, key: "\(pre):milk", title: "全脂纯牛奶 250ml × 24 盒 整箱装 早餐奶 学生奶 送礼礼盒款 生产日期新鲜",
@@ -140,7 +146,7 @@ enum DebugFakeSearch {
         ]
     }
 
-    private static func second(_ platform: String) -> [[String: Any]] {
+    static func second(_ platform: String) -> [[String: Any]] {
         let pre = prefix(platform)
         return [
             card(platform, key: "\(pre):paper", title: "抽纸 3 层 120 抽 × 24 包 家用整箱装",
@@ -157,9 +163,12 @@ enum DebugFakeSearch {
     private static func states(_ platform: String) -> [[String: Any]] {
         let pre = prefix(platform)
         var items: [[String: Any]] = [
-            card(platform, key: "\(pre):norebate", title: "无返利商品：家用保温杯 500ml",
+            card(platform, key: "\(pre):norebate", title: "无返利商品：过滤对照",
                  price: 5900, coupon: 1000, rebate: (0, 0), estNet: nil, tags: ["有券"], keys: ["price_basis"],
-                 basis: "no_rebate", cta: "btn.buy.no_rebate", image: DebugFakeSearchImages.brokenURL),
+                 basis: "no_rebate", cta: "btn.buy.no_rebate"),
+            card(platform, key: "\(pre):broken", title: "家用保温杯 500ml",
+                 price: 5900, coupon: 1000, rebate: (100, 100), estNet: 4800, tags: ["有券"],
+                 keys: ["price_basis", "rebate_estimate"], image: DebugFakeSearchImages.brokenURL),
             card(platform, key: "\(pre):offshelf", title: "已下架商品：电动牙刷", price: 19900, coupon: 0,
                  rebate: (500, 500), estNet: 19400, tags: [], keys: ["price_basis.general"]),
             card(platform, key: "\(pre):expired", title: "信息已失效的商品：猫粮 2kg", price: 6900, coupon: 0,
@@ -220,7 +229,11 @@ enum DebugFakeSearch {
         milk["link_id"] = "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a99"
         let hit: [String: Any] = ["platform": "taobao", "kind": "url", "raw": "https://e.tb.cn/h.Demo01?tk=Sample"]
         var results: [[String: Any]] = [["hit": hit, "card": milk]]
-        if has("multi30132") {
+        if text == "https://e.tb.cn/h.Demo01?tk=batch\nhttps://item.jd.com/123.html", let paper = second("jd").first {
+            // X-74：用实际送达的两行候选触发多卡，漏传商品或夹带线报文字都不会命中。
+            results.append(["hit": ["platform": "jd", "kind": "url", "raw": "https://item.jd.com/123.html"],
+                            "card": paper])
+        } else if has("multi30132") {
             results.append(["hit": ["platform": "taobao", "kind": "text", "raw": "「全脂纯牛奶 250ml」"], "error_code": 30132])
         } else if has("multi") {
             results.append(["hit": ["platform": "taobao", "kind": "url", "raw": "https://e.tb.cn/unsupported"],
@@ -246,6 +259,7 @@ enum DebugFakeSearch {
             var product = card(platform, key: key, title: "全脂纯牛奶 250ml × 24 盒 整箱装 早餐奶 学生奶", price: 5678,
                                coupon: 1000, rebate: (123, 234), estNet: 4555, tags: ["有券"],
                                keys: ["price_basis", "rebate_estimate"])
+            product["favorited"] = DebugFakeFavorites.shared.saved(key)
             product["shop_name"] = "乳品生活旗舰店"
             product["shop_type"] = "tmall"
             return Answer(code: 0, data: json(product))
@@ -254,12 +268,15 @@ enum DebugFakeSearch {
         guard var product = all.first(where: { ($0["product_key"] as? String) == key }) else {
             return Answer(code: 30143, data: "{}")
         }
+        product["favorited"] = DebugFakeFavorites.shared.saved(key)
         product["shop_name"] = "示例旗舰店"
         return Answer(code: 0, data: json(product))
     }
+}
 
-    // MARK: - 工具
+// MARK: - 工具
 
+extension DebugFakeSearch {
     // swiftlint:disable:next function_parameter_count
     private static func card(
         _ platform: String, key: String, title: String, price: Int, coupon: Int, rebate: (Int, Int), estNet: Int?,
@@ -346,48 +363,26 @@ private extension DebugFakeSearch {
     private static func prefix(_ platform: String) -> String {
         ["taobao": "tb", "jd": "jd", "pdd": "pdd"][platform] ?? platform
     }
+}
 
-    static func discovery(_ path: String, _ query: [String: String]) -> Answer? {
-        guard path == "/v1/rank/hot" || path == "/v1/me/favorites" else { return nil }
-        let rank = path == "/v1/rank/hot"
-        let mode = UserDefaults.standard.string(forKey: "CouliFakeDiscovery")
-        if mode == "unavailable" {
-            return Answer(code: 50304, data: json(["reason": "rank_unavailable"]))
+extension DebugFakeSearch {
+    private static func words() -> Answer {
+        guard UserDefaults.standard.bool(forKey: "CouliFakeSearchWords") else {
+            return Answer(code: 0, data: json(["hot_words": [], "keyword_routes": []]))
         }
-        if mode == "error" {
-            return Answer(code: 50401, data: "{}")
-        }
-        let platform = query["platform"] ?? "taobao"
-        let page2 = query["cursor"] != nil
-        let cards = page2 ? second(platform) : first(platform)
-        var data: [String: Any] = ["next_cursor": NSNull()]
-        if !page2, mode != "empty" {
-            data["next_cursor"] = "debug-page-two"
-        }
-        if rank {
-            data["channel"] = "debug_" + platform
-            data["notice_key"] = "rank.notice"
-            data["categories"] = [["category_id": "daily", "name": "日常好物"]]
-            let offset = page2 ? first(platform).count : 0
-            data["items"] = cards.enumerated().map { index, card -> [String: Any] in
-                var value = card
-                if index == 1 {
-                    value["availability"] = "off_shelf"
-                }
-                return ["rank": offset + index + 1, "sales_text": NSNull(), "product_card": value]
-            }
-        } else {
-            data["items"] = cards.enumerated().map { index, card -> [String: Any] in
-                let invalid = index == 1
-                let selected = invalid ? card.filter { ["title", "image"].contains($0.key) } : card
-                return ["platform": platform, "product_key": card["product_key"] ?? "", "invalid": invalid,
-                        "favorited_at": "2026-12-05T01:00:00Z", "product_card": selected]
-            }
-        }
-        if mode == "empty" {
-            data["items"] = []
-        }
-        return Answer(code: 0, data: json(data), delay: mode == "slow" ? 3 : 0.3)
+        let routes: [[String: Any]] = [
+            ["keyword": "Milk tea", "target": ["route": "ProductDetail", "params": [
+                "platform": "taobao", "product_key": "tb:t-price",
+            ]]],
+            ["keyword": "badtarget", "target": ["route": "ProductDetail"]],
+            ["keyword": "coupon", "target": ["route": "ExternalPage", "params": [
+                "url": "https://item.taobao.com/item.htm?id=1111111111",
+            ]]],
+        ]
+        return Answer(code: 0, data: json([
+            "hot_words": [["text": "Milk tea"], ["text": "Milk coffee"], ["text": "木质杯架"]],
+            "keyword_routes": routes, "default_word": "秋冬水杯",
+        ]))
     }
 }
 #endif

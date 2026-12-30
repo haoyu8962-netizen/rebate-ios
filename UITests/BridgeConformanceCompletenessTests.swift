@@ -11,7 +11,10 @@ final class BridgeConformanceCompletenessTests: XCTestCase {
 
     func testCaseListIsWellFormed() {
         let all = BridgeConformanceCaseList.required + BridgeConformanceCaseList.harness
-        XCTAssertEqual(all.count, 91, "9cd1e6f 一致性页在 iOS 上的用例数")
+        XCTAssertEqual(all.count, 102, "170d8fa 一致性页在 iOS 上的用例数")
+        XCTAssertEqual(BridgeConformanceCaseList.required.count, 72)
+        XCTAssertEqual(BridgeConformanceCaseList.harness.count, 30)
+        XCTAssertTrue(BridgeConformanceCaseList.harness.contains("nav.close/negative/close_while_pending"))
         XCTAssertEqual(Set(all).count, all.count, "清单本身无重复")
         XCTAssertTrue(BridgeConformanceCaseList.required.contains("clipboard.write/no_gesture"))
         XCTAssertTrue(BridgeConformanceCaseList.required.contains("frame/negative/subframe"))
@@ -78,6 +81,39 @@ final class BridgeConformanceCompletenessTests: XCTestCase {
         XCTAssertTrue(failures.contains { $0.contains("auth.getUser/timeout") }, "\(failures)")
     }
 
+    func testMissingOwnerAndSimulatedSuccessCannotSubstituteForEachOther() {
+        let denials = BridgeConformanceExpectations.detached
+        XCTAssertEqual(denials.count, 9)
+        for (id, code) in denials {
+            XCTAssertTrue(BridgeConformanceCaseList.required.contains(id))
+            XCTAssertNil(BridgeConformanceExpectations.failure(coded(id, code)))
+            XCTAssertNotNil(BridgeConformanceExpectations.failure(coded(id, code + 1)))
+            XCTAssertNotNil(BridgeConformanceExpectations.failure(passed(id)))
+            XCTAssertNotNil(BridgeConformanceExpectations.failure(coded(id, code), inMemory: true))
+            XCTAssertNil(BridgeConformanceExpectations.failure(passed(id), inMemory: true))
+        }
+        for id in ["auth.getUser/normal", "auth.getH5Token/normal", "net.signedRequest/normal"] {
+            XCTAssertNotNil(BridgeConformanceExpectations.failure(coded(id, 90003), inMemory: true))
+        }
+    }
+
+    func testPendingNormalAndExecutedHarnessFailInBothModes() throws {
+        for memory in [true, false] {
+            var cases = conformingCases()
+            let id = "media.saveImage/negative/photos_denied"
+            let index = try XCTUnwrap(cases.firstIndex { $0.id == id })
+            cases[index] = passed(id)
+            let report = ConformanceReport(status: "done", cases: cases)
+            let errors = BridgeConformanceExpectations.failures(report, skipping: separate, inMemory: memory)
+            XCTAssertTrue(errors.contains { $0.contains(id) })
+            let empty = ConformanceCase(
+                id: "app.getEnv/normal", method: "app.getEnv", category: "normal",
+                trigger: "auto", pass: true, outcome: nil
+            )
+            XCTAssertNotNil(BridgeConformanceExpectations.failure(empty, inMemory: memory))
+        }
+    }
+
     // MARK: - 构造
 
     /// 清单里每条用例都按预期给出结果：harness 待定，预期例外与未实现方法给规定错误码，其余 passed。
@@ -86,6 +122,9 @@ final class BridgeConformanceCompletenessTests: XCTestCase {
             ConformanceCase(id: id, method: method(of: id), category: "", trigger: "harness", pass: nil, outcome: nil)
         }
         let required = BridgeConformanceCaseList.required.map { id -> ConformanceCase in
+            if let code = BridgeConformanceExpectations.detached[id] {
+                return coded(id, code)
+            }
             if let exception = BridgeConformanceExpectations.environmentExceptions[id] {
                 return coded(id, exception.code)
             }

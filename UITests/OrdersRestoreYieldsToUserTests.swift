@@ -42,6 +42,31 @@ final class OrdersRestoreYieldsToUserTests: XCTestCase, TradeUITest {
         try assertStaysAtTop(app, since: seen, signal: top, anchor: anchor, how: "点状态栏回顶")
     }
 
+    // #24 test-change：下钻详情后，真机手势从左缘滑回。顶部订单和原来一样，不能掉回第一张。
+    func testDetailEdgeSwipePreservesOrderAtTopOfViewport() {
+        let app = launch(["-CouliStartTab", "orders"])
+        XCTAssertTrue(element(app, first).waitForExistence(timeout: 30))
+        let anchor = scrollAway(app)
+        let viewport = element(app, "orders.list").frame.intersection(app.frame)
+        let visible = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'order.card.ord-'")).allElementsBoundByIndex
+        guard let card = visible.first(where: { viewport.contains($0.frame) && $0.isHittable }) else {
+            return XCTFail("没有可进入详情的完整订单卡")
+        }
+        card.tapCardBody()
+        let bar = app.navigationBars["订单详情"].firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, "orderDetail.product").waitForExistence(timeout: 10))
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.003, dy: 0.5))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5))
+        edge.press(forDuration: 0.08, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(bar.waitForNonExistence(timeout: 6), "系统边缘右滑应退出订单详情")
+        XCTAssertTrue(element(app, "orders.list").waitForExistence(timeout: 8))
+        UIWait.until("原列表锚点恢复", ceiling: 8) { self.topCard(app) == anchor }
+        XCTAssertFalse(element(app, first).isHittable)
+        XCTAssertTrue(element(app, card.identifier).isHittable)
+    }
+
     /// 3. Tab 切回订单（非冷启动，列表重建后做一次性顶对齐）后立即真拖回顶部：2 秒后仍在顶部。
     func testTabSwitchBackThenDragToTopIsNotPulledBack() {
         let app = launch(["-CouliStartTab", "orders"])

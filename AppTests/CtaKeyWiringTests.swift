@@ -23,7 +23,7 @@ final class CtaKeyWiringTests: XCTestCase {
 
     private static let now: Int64 = 1_794_022_200_000
 
-    /// 契约锁升到 a89c1ec3a（D10-857 三端统一）。
+    /// #24 test-change：170d8faec 的 ProductCta 和购买文案逐项未变，向量不变。
     func testLockIsCt26t() throws {
         var directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         while !FileManager.default.fileExists(atPath: directory.appendingPathComponent("contract.lock").path) {
@@ -34,7 +34,7 @@ final class CtaKeyWiringTests: XCTestCase {
         let data = try Data(contentsOf: directory.appendingPathComponent("contract.lock"))
         let lock = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         let platform = try XCTUnwrap(lock["rebate_platform"] as? [String: Any])
-        XCTAssertEqual(platform["commit"] as? String, "6c97062570dadce304821b905e5a31a5c40acbe2")
+        XCTAssertEqual(platform["commit"] as? String, "170d8faec424d338cf1a80ce7b037ff9048eb417")
     }
 
     /// 搜索 / 详情的文案函数：契约字典优先，升锁后 btn.buy 取契约新值「购买」（草稿「去购买」被覆盖）。

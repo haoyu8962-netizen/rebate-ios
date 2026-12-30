@@ -7,11 +7,11 @@ import MeCore
 import Router
 import XCTest
 
-/// APP-12v（「我的」视觉）三端同一份截图数据：`specs/me-vectors.json` 的 `visualMe`（G-M18；取自 Android 合入版，逐字节相同，
+/// APP-12v（「我的」视觉）三端同一份截图数据：`contracts/snapshot/specs/client/me-vectors.json` 的 `visualMe`（G-M18；取自 Android 合入版，逐字节相同，
 /// 只在根末尾多这一组，原 25 组不动）。固定时钟 2026-10-12 10:30 +08:00。只读，不写回共用文件。
 enum MeVisualData {
     static func root() throws -> [String: Any] {
-        let url = WalletVisualData.repo().appendingPathComponent("specs/me-vectors.json")
+        let url = WalletVisualData.repo().appendingPathComponent("contracts/snapshot/specs/client/me-vectors.json")
         let vectors = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
         return try XCTUnwrap(vectors["visualMe"] as? [String: Any], "共用向量文件缺 visualMe 组（G-M18）")
     }

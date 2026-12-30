@@ -14,6 +14,8 @@ public enum PriceTerms {
     public static let beforeCoupon = "券前"
     /// 无券主价口径词。
     public static let salePrice = "售价"
+    /// BR-PROD-04 价格区间或最低规格的金额后缀。只按 price_spec_hint 给出。
+    public static let priceFrom = "起"
     /// 副行里的券额词。
     public static let coupon = "券"
     /// 拼多多有券主价口径词。

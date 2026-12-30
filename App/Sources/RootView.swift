@@ -18,14 +18,13 @@ struct RootView: View {
     @EnvironmentObject private var router: Router
     @EnvironmentObject private var privacy: PrivacyController
     @EnvironmentObject private var update: AppUpdate
-    @EnvironmentObject private var permissions: AppPermissions
     @EnvironmentObject private var login: AppLogin
     @EnvironmentObject private var search: AppSearch
     @EnvironmentObject private var clipboard: AppClipboard
     @EnvironmentObject private var me: AppMe
     @EnvironmentObject private var home: AppHome
     @EnvironmentObject private var config: AppConfig
-    @StateObject private var agent = AppAgentSession()
+    @StateObject private var agent: AppAgentSession
 
     #if DEBUG
     @State private var showsDebugPanel = false
@@ -39,6 +38,11 @@ struct RootView: View {
         } else if let width = DebugLayoutWidth.value {
             // 截图用（APP-05a）：`-CouliDebugLayoutWidth 320` 把根布局限制为窄屏宽度（模拟器没有 320pt 宽机型）。
             gatedByEnvironment.frame(width: width).frame(maxWidth: .infinity)
+                .overlay(alignment: .topLeading) {
+                    if DebugFakeProductCards.isActive {
+                        DebugPurchaseLogReadout()
+                    }
+                }
         } else if DebugMeVisual.isActive {
             // APP-12v：「我的」视觉 UI 测试的只读记录（getMe、路由、复制、轻提示、播报），见 DebugMeVisual
             gatedByEnvironment.overlay(alignment: .topLeading) { DebugMeLogReadout(router: router, me: me) }
@@ -86,41 +90,21 @@ struct RootView: View {
             .couliDialog(isPresented: privacyDialogShown) {
                 privacyDialog()
             }
-            .couliDialog(isPresented: showsUpdatePrompt) {
-                UpdatePromptDialog(
-                    result: UpdateCheckResultView(
-                        title: update.ui.result?.updateTitle,
-                        notes: update.ui.result?.updateNotes,
-                        latest: update.ui.targetVersion
-                    ),
-                    onLater: update.dismissPrompt,
-                    onGo: update.promptGoStore
-                ).dialog
-            }
-            .couliDialog(isPresented: permissions.rationale != nil) {
-                permissions.rationaleDialog
-            }
-            .couliDialog(isPresented: permissions.settingsGuide != nil) {
-                permissions.settingsGuideDialog
-            }
-            .couliDialog(isPresented: login.inviteFailedKey != nil) {
-                InviteFailedDialog.make(login, bodyKey: login.inviteFailedKey ?? "login.invite_failed.body")
-            }
-            // APP-05b：第三方新号的绑手机引导（登录页关闭后盖在恢复页上；登录页还在栈顶时先让出）
-            .couliDialog(isPresented: login.bindGuide != nil && router.path.last?.route != RoutePolicy.login) {
-                BindGuideDialog.make(login, guide: login.bindGuide ?? BindGuide(session: 0, provider: "", id: 0))
-            }
+            .modifier(UpdatePromptDialog(update: update, eligible: { showsUpdatePrompt }))
+            .modifier(PermissionAlerts())
             .couliToast($update.toast)
             .couliToast($login.toast)
             // 剪贴板 parse 的多卡弹层（APP-07 G09）：盖在发起页上，发起页离开即消失
             .clipboardCardSheet(clipboard)
+            .modifier(ClipboardModalObserver(blocked: privacyDialogShown || showsUpdatePrompt))
             // APP-12：统一客服出口的半屏、「撤回没有生效」提示（应用级，盖在当前可见界面上）
             .modifier(MeOverlays(cs: me.cs, withdraw: me.deps.withdraw, me: me))
+            .modifier(PrivacyRenewalOverlay(renewal: privacy.renewal))
     }
 
-    /// 隐私弹窗显示条件（R1-01，判定见 `AppRouting.privacyDialogVisible`）；读发布值，界面随之刷新。
+    /// 与启动协调、强更及基本模式共用同一显示判断。RootView 已订阅隐私与导航栈的变化。
     private var privacyDialogShown: Bool {
-        AppRouting.privacyDialogVisible(isPrompting: privacy.isPrompting, path: router.path)
+        routing.showsPrivacyDialog
     }
 
     /// 可关闭更新提示（MainUpdatePrompt）：已同意隐私政策、停在 Tab 外壳（导航栈为空）、没有首启弹窗时才弹。
@@ -147,9 +131,19 @@ struct RootView: View {
     private var navigation: some View {
         NavigationStack(path: $router.path) {
             stackRoot
+                .background {
+                    if privacyDialogShown, router.path.isEmpty, privacy.routerPrivacy == .basicMode {
+                        PrivacyNavigationShield()
+                    }
+                }
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: RouteDestination.self) { destination in
                     RouteViewRegistry.view(for: destination)
+                        .background {
+                            if privacyDialogShown, router.path.last?.id == destination.id {
+                                PrivacyNavigationShield()
+                            }
+                        }
                 }
         }
         .environmentObject(agent)
@@ -339,6 +333,15 @@ enum DebugStartTab {
     static var applied = false
 }
 #endif
+
+extension RootView {
+    init(routing: AppRouting, tracker: AppTracker? = nil) {
+        self.routing = routing
+        _agent = StateObject(wrappedValue: AppAgentSession(
+            router: routing.router, tracker: tracker, config: routing.webConfig
+        ))
+    }
+}
 
 private extension RootView {
     func checkAgent() {

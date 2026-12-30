@@ -1,4 +1,5 @@
 import DesignSystem
+import MeCore
 import SwiftUI
 
 // 设置一族（APP-12w-a）私有的小件：版式枚举、列表行内容、提示条、文字链接。测量经 DS 的 `couliProbe` 一族上报，没有接收方时不多画视图。
@@ -128,5 +129,71 @@ struct SettingsTextLink: View {
         .padding(.top, -Self.hitTop)
         .padding(.bottom, -hitBottom)
         .padding(.horizontal, -Self.hitSide)
+    }
+}
+
+/// 清缓存、退出登录共用一个原生确认框。展示时的操作只消费当次编号，身份换代后自动失效。
+struct SettingsConfirmation: ViewModifier {
+    let dialog: MeDialog?
+    let texts: MeTexts
+    let actions: SettingsActions
+    let restore: (String) -> Void
+    @State private var source: String?
+
+    private var item: MeDialog? {
+        guard let dialog, [SettingsState.clearDialog, SettingsState.logoutDialog].contains(dialog.kind) else {
+            return nil
+        }
+        return dialog
+    }
+
+    private var title: String {
+        guard let item else { return "" }
+        return texts.text(item.kind == SettingsState.clearDialog ? "settings.clear_cache" : "settings.logout.confirm")
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .alert(Text(verbatim: title), isPresented: presentation, presenting: item) { current in
+                let clearing = current.kind == SettingsState.clearDialog
+                Button(role: .cancel) {
+                    actions.cancelDialog(current)
+                } label: {
+                    Text(verbatim: texts
+                        .text(clearing ? "settings.clear_cache.confirm_cancel" : "settings.logout.confirm_cancel"))
+                }
+                .accessibilityIdentifier("settings.confirm.cancel")
+                Button(role: .destructive) {
+                    if clearing {
+                        actions.confirmClear(current)
+                    } else {
+                        actions.confirmLogout(current)
+                    }
+                } label: {
+                    Text(verbatim: texts
+                        .text(clearing ? "settings.clear_cache.confirm_ok" : "settings.logout.confirm_ok"))
+                }
+                .accessibilityIdentifier("settings.confirm.primary")
+            } message: { current in
+                if current.kind == SettingsState.clearDialog {
+                    Text(verbatim: texts.text("settings.clear_cache.confirm"))
+                }
+            }
+            .onChange(of: item) { value in
+                if let value {
+                    source = value.kind
+                } else if let source {
+                    self.source = nil
+                    restore(source)
+                }
+            }
+    }
+
+    // 系统可能先回写 false 再执行按钮。推迟无按钮关闭的处理，避免抢先消费用户已确认的操作。
+    private var presentation: Binding<Bool> {
+        Binding(get: { item != nil }, set: { presented in
+            guard !presented, let item else { return }
+            Task { @MainActor in actions.cancelDialog(item) }
+        })
     }
 }

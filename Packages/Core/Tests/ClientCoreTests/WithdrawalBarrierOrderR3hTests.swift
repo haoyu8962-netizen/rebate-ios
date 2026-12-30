@@ -47,6 +47,7 @@ final class WithdrawalBarrierOrderR3hTests: XCTestCase {
 
     /// 隐私存储：每次写撤回记录（发布待清理标记）之后立即调 `onMarker`——此刻标记已生效、清理器尚未执行。
     private final class MarkerProbeStore: PrivacyStore {
+        var firstLaunchPending = false
         let inner = MemoryPrivacyStore()
         var onMarker: (() -> Void)?
 

@@ -98,7 +98,7 @@ final class WalletVisualHost {
         } else {
             AnyView(EmptyView())
         }
-        let root = content
+        let root = WalletNavigationCanvas(content: content, size: canvas.size)
             .safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: canvas.top) }
             .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: canvas.bottom) }
             .environment(\.couliLayoutProbe, probes.probe)
@@ -110,6 +110,7 @@ final class WalletVisualHost {
         }
         // 挂在 App 宿主的窗口场景上（不挂场景的独立 UIWindow 里 SwiftUI 不提交新一帧，APP-06v 宿主问题 1）
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        WalletNavigationCanvas.prepare(in: scene)
         let frame = scene.map { UIWindow(windowScene: $0) } ?? UIWindow()
         frame.frame = CGRect(x: 0, y: 0, width: canvas.width, height: canvas.height)
         frame.overrideUserInterfaceStyle = canvas.dark ? .dark : .light
@@ -195,5 +196,53 @@ final class WalletVisualHost {
         _ = await fixture.network.client.send(ApiCall(operationId: "getMe"))
         WalletVisualScript.offline(script)
         try await showWallet(canvas)
+    }
+}
+
+/// #24 test-change：与实际路由一样，钱包各页位于系统导航栈上一层，不能漏掉系统返回、标题与安全区。
+struct WalletNavigationCanvas: View {
+    let content: AnyView
+    let size: DynamicTypeSize
+
+    private static var prepared = false
+
+    /// #24 test-change 保持先以默认字号进系统导航、再进指定字号的顺序。iOS 26 在同一进程复用首个原生返回图标。
+    static func prepare(in scene: UIWindowScene?) {
+        guard !prepared, let scene else { return }
+        prepared = true
+        let root = WalletNavigationCanvas(
+            content: AnyView(Color.clear.couliInlineTitle("").toolbar(.visible, for: .navigationBar)),
+            size: .large
+        )
+        let host = UIHostingController(rootView: root)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = host
+        window.isHidden = false
+        window.layoutIfNeeded()
+        host.view.layoutIfNeeded()
+        window.isHidden = true
+        window.rootViewController = nil
+    }
+
+    static func navigationBarFrame(in window: UIWindow?) -> CGRect? {
+        guard let window else { return nil }
+        func walk(_ view: UIView) -> CGRect? {
+            guard !view.isHidden, view.alpha > 0 else { return nil }
+            if let bar = view as? UINavigationBar, !bar.bounds.isEmpty {
+                return bar.convert(bar.bounds, to: window)
+            }
+            return view.subviews.lazy.compactMap(walk).first
+        }
+        return walk(window)
+    }
+
+    var body: some View {
+        NavigationStack(path: .constant([true])) {
+            Color.clear
+                .toolbar(.hidden, for: .navigationBar)
+                .navigationDestination(for: Bool.self) { _ in
+                    content.environment(\.dynamicTypeSize, size)
+                }
+        }
     }
 }

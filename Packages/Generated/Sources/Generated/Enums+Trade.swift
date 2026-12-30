@@ -88,12 +88,14 @@ public enum BuyType: Swift.String, Swift.Sendable, Swift.CaseIterable, Swift.Cod
 public enum SceneBasis: Swift.String, Swift.Sendable, Swift.CaseIterable, Swift.Codable {
     case pid
     case param
+    case link
     case fallback
     case unknown = "__unknown__"
 
     public static let allCases: [SceneBasis] = [
         .pid,
         .param,
+        .link,
         .fallback,
     ]
 
@@ -190,6 +192,7 @@ public enum JumpType: Swift.String, Swift.Sendable, Swift.CaseIterable, Swift.Co
     case universalLink = "universal_link"
     case h5
     case copyTpwd = "copy_tpwd"
+    case miniProgram = "mini_program"
     case unknown = "__unknown__"
 
     public static let allCases: [JumpType] = [
@@ -198,6 +201,7 @@ public enum JumpType: Swift.String, Swift.Sendable, Swift.CaseIterable, Swift.Co
         .universalLink,
         .h5,
         .copyTpwd,
+        .miniProgram,
     ]
 
     public init(from decoder: any Swift.Decoder) throws {

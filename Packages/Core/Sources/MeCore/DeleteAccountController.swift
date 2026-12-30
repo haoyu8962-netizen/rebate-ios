@@ -36,6 +36,12 @@ public protocol DeleteAccountPorts: AnyObject, Sendable {
     func returnToSettings(page: UUID) -> Bool
     /// 注销进度变了（申请、撤回、作废得到 completed）：强更页「注销账号 / 撤销注销」标签重取。`owner` 是写请求的固定身份。
     func deletionChanged(_ owner: WalletOwner)
+    /// 仅服务端的 done 状态触发。提交、冷静期或撤销均不会清掉设备最近的登录方式。
+    func deletionCompleted(_ owner: WalletOwner)
+}
+
+public extension DeleteAccountPorts {
+    func deletionCompleted(_: WalletOwner) {}
 }
 
 /// 注销页的页面数据（读取、勾选、本页提示）。待确认、提交中、二次验证、写请求的错误条在 `flow.state`（SensitiveFlow）。
@@ -96,6 +102,7 @@ public final class DeleteAccountController: ObservableObject, FlowHost, Identity
     let deps: WalletDeps
     weak var ports: DeleteAccountPorts?
     let life: DeletionLife
+    let scopeStill: (@Sendable () -> Bool)?
     var serial = 0
     var readSerials: [String: Int] = [:]
     var readFlags: [String: RequestFlag] = [:]
@@ -110,7 +117,7 @@ public final class DeleteAccountController: ObservableObject, FlowHost, Identity
     var started = false
 
     /// `scopeNow`：此刻的会话作用域（`DeletionScope.normalized` 后的值；线程安全、任意线程可调，App 捕获 ApiClient 读
-    /// `isolatedSessionScope`）。给了就和固定身份的作用域比较，并进申请 / 确认 / 放弃的发送前闸门与 42901 结算
+    /// `isolatedSessionScope`）。给了就和固定身份的作用域比较，并进申请 / 确认 / 放弃 / 撤回的发送前闸门与 42901 结算
     /// （FU-IOS-WALLETSETTLEMENT-SCOPE）；nil = 不核对。
     public init(
         deps: WalletDeps, identity: DeletionIdentity, page: UUID, ports: DeleteAccountPorts,
@@ -127,6 +134,7 @@ public final class DeleteAccountController: ObservableObject, FlowHost, Identity
         if let scopeNow {
             scopeStill = { scopeNow() == fixed }
         }
+        self.scopeStill = scopeStill
         flow = SensitiveFlow.accountDeletion(
             deps: deps, owner: identity.owner, alive: { life.alive }, scopeStill: scopeStill
         )

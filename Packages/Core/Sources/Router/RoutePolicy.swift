@@ -50,12 +50,12 @@ public enum RoutePolicy {
     /// 不登记 pending_action 的路由：四个需二次验证的操作及其前置步骤（BR-ID-10 细则「不适用的动作」）。
     /// 缺前置时只进前置页，完成后回到发起页，由用户重新点击。
     public static let noPendingActionRoutes: Set<String> = [
-        "Withdraw", "PayoutAccount", "LaborAgreement", "RealName", "DeleteAccount",
+        "Withdraw", "PayoutAccount", "LaborAgreement", "RealName", "DeleteAccount", "Reverify",
     ]
 
-    /// 资金与实名页面：丢弃全部传入参数后照常打开（03 §4.4「资金与实名页面」，BR-WDR-01）。
+    /// 资金、身份与个人信息副本页不接受外部预填，丢弃全部参数后照常打开（03 §4.4）。
     public static let paramsDroppedRoutes: Set<String> = [
-        "Withdraw", "PayoutAccount", "LaborAgreement", "RealName",
+        "Withdraw", "PayoutAccount", "LaborAgreement", "RealName", "DataCopy", "Reverify",
     ]
 }
 

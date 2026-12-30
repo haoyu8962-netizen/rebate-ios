@@ -3,6 +3,12 @@ import Foundation
 import Generated
 
 extension OpenPurchaseController {
+    /// 03 §4.5：超时重试仍属这一次点击。已撤销的加载请求不再占住入口。
+    public var transactionBusy: Bool {
+        !left && (busy || state.phase == .timeout || executingJump != nil || (ready != nil && permit != nil)
+            || awaitingPurchaseAuthorization || authResume != nil)
+    }
+
     var busy: Bool {
         state.phase == .loading || state.dialog != nil || state.browserNotice
     }
@@ -27,23 +33,21 @@ extension OpenPurchaseController {
         return allowed(permit)
     }
 
-    func whenForeground(_ kind: DeferredResume, _ action: @escaping () -> Void) {
-        if foreground {
-            action()
-        } else {
-            deferred[kind] = action
-        }
+    private var awaitingPurchaseAuthorization: Bool {
+        guard let context = authContext, !context.purchaseAbandoned else { return false }
+        return awaitingAuthReturn || calls.count(group: context.group) > 0
     }
 
     /// 购买待办的参数。待办按发起页面与购买尝试归属（共性第 44 条）：`owner` 是本页执行器的标识，`attempt` 是登记它的那次点击编号
     /// （补同意的待办还没发请求，不带）。所有页面共用 Router 的同一份记录，清除、计时、消费前都先核对归属。
     func pendingParams(
-        _ target: TradeObject, linkId: String, key: String?, kind: String, attempt: PurchaseAttempt?
+        _ target: TradeObject, linkId: String?, key: String?, kind: String, attempt: PurchaseAttempt?
     ) -> TradeObject {
         var fields: TradeObject = [
-            "kind": kind, "link_id": linkId, "platform": TJSON.string(target["platform"]) ?? "",
+            "kind": kind, "platform": TJSON.string(target["platform"]) ?? "",
             PurchasePendingKeys.owner: pageToken,
         ]
+        fields["link_id"] = linkId
         if let attempt {
             fields[PurchasePendingKeys.attempt] = String(attempt.click)
         }
@@ -69,10 +73,14 @@ extension OpenPurchaseController {
         return record
     }
 
-    /// 删除这次授权登记的待办（本页、那次尝试、授权类、同一 link_id）；别的页面或之后登记的不动（共性第 44 条）。
+    /// 授权待办必须同时属于本页、这次尝试和同一 link_id，且未过期（共性第 44 条）。
+    func ownsAuthPending(_ context: AuthContext) -> Bool {
+        guard let record = ownPending(context.attempt, kind: PurchasePendingKeys.kindAuth) else { return false }
+        return TJSON.string(record["link_id"]) == context.linkId
+    }
+
     func dropAuthPending(_ context: AuthContext) {
-        if let record = ownPending(context.attempt, kind: PurchasePendingKeys.kindAuth),
-           TJSON.string(record["link_id"]) == context.linkId {
+        if ownsAuthPending(context) {
             pending.clear()
         }
     }
@@ -147,6 +155,7 @@ extension OpenPurchaseController {
 
     /// 旧弹窗作废（APP-08 iOS NEW-02）：只关弹窗、撤销许可、提示重新点购买；不清授权上下文与待办、不发任何请求。
     func dropStaleDialog() {
+        conversion?.finish(.failed)
         hideDialog()
         revokePermit()
         toast(PurchaseTextKeys.jumpExpired)
@@ -169,11 +178,18 @@ extension OpenPurchaseController {
         }
     }
 
-    /// 相似商品的搜索参数：同平台、原样标题（截前 60 字；排除同 product_key 待契约补参数，TODO(N-28) A04 同口径）。
+    /// BR-PRICE-08：原平台和标题，遵守 Search.q 的 100 码点上限，不拆分字符簇。原商品由会话过滤。
     public static func similarParams(_ product: TradeObject) -> [String: String] {
         var params: [String: String] = [:]
         if let title = TJSON.string(product["title"]), !title.isEmpty {
-            params["q"] = String(title.prefix(titleMax))
+            var count = 0
+            let prefix = title.prefix { character in
+                count += character.unicodeScalars.count
+                return count <= titleMax
+            }
+            if !prefix.isEmpty {
+                params["q"] = String(prefix)
+            }
         }
         if let platform = TJSON.string(product["platform"]), !platform.isEmpty {
             params["platform"] = platform

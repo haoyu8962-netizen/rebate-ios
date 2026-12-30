@@ -20,6 +20,46 @@ final class AgentConsentWithdrawalTests: XCTestCase {
                  effect: ErrorEffect(code: code, kind: kind, disableMillis: disable), idempotencyKey: nil)
     }
 
+    // #24 test-change：系统确认框捕获本次编号，校验迟到的确认、取消和重复触发。
+    func testStaleAlertCannotConsumeNewConsentOrCancelCommittedWithdrawal() async throws {
+        let remote = FakeAgent()
+        remote.answers = [ok(), ok(), ok()]
+        let row = AgentConsentWithdrawal { _ in }
+        await row.refresh(remote: remote, owner: owner, availability: enabled)
+        row.ask()
+        let old = try XCTUnwrap(row.confirmationID)
+        row.ask()
+        XCTAssertEqual(old, row.confirmationID)
+        let next = RequestOwnership(account: nil, generation: 2, epoch: 1)
+        await row.refresh(remote: remote, owner: next, availability: enabled)
+        row.ask()
+        let current = try XCTUnwrap(row.confirmationID)
+        XCTAssertNotEqual(current, old)
+        row.cancel(old)
+        XCTAssertNil(row.confirm(old))
+        XCTAssertEqual(row.confirmationID, current)
+        let sent = try XCTUnwrap(row.confirm(current))
+        row.cancel(current)
+        XCTAssertNil(row.confirm(current))
+        await sent.value
+        XCTAssertEqual(remote.operations, ["getCurrentAgentSession", "getCurrentAgentSession", "recordConsent"])
+        XCTAssertEqual(row.outcome, .done)
+    }
+
+    func testChangedSessionBeforeTaskStartSendsNothing() async throws {
+        let remote = FakeAgent()
+        remote.answers = [ok()]
+        let row = AgentConsentWithdrawal { _ in XCTFail("身份变化不得清对话") }
+        await row.refresh(remote: remote, owner: owner, availability: enabled)
+        row.ask()
+        let held = try XCTUnwrap(row.confirm(row.confirmationID))
+        row.reset()
+        await held.value
+        XCTAssertEqual(remote.operations, ["getCurrentAgentSession"])
+        XCTAssertFalse(row.busy)
+        XCTAssertNil(row.outcome)
+    }
+
     func testRowShowsOnlyAfterConsentAndNeverAsksServerWhenAssistantIsClosed() async {
         for (answer, visible) in [(ok(#"{"session":null}"#), true), (failure(10004, .consent), false),
                                   (failure(30501, .pageAction), false), (.localReject(reason: "offline"), true)] {
@@ -43,16 +83,16 @@ final class AgentConsentWithdrawalTests: XCTestCase {
         var cleared: [RequestOwnership] = []
         let row = AgentConsentWithdrawal { cleared.append($0) }
         await row.refresh(remote: remote, owner: owner, availability: enabled)
-        await row.confirm()
+        await row.confirm(row.confirmationID)?.value
         XCTAssertEqual(remote.calls.count, 1, "没出确认框不能撤回")
         row.ask()
         XCTAssertTrue(row.confirming)
-        row.cancel()
-        await row.confirm()
+        row.cancel(try XCTUnwrap(row.confirmationID))
+        await row.confirm(row.confirmationID)?.value
         XCTAssertEqual(remote.calls.count, 1)
         row.ask()
-        await row.confirm()
-        await row.confirm()
+        await row.confirm(row.confirmationID)?.value
+        await row.confirm(row.confirmationID)?.value
         XCTAssertEqual(remote.operations, ["getCurrentAgentSession", "recordConsent"])
         let sent = try XCTUnwrap(remote.calls.last?.body)
         let body = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(sent.utf8)) as? [String: Any])
@@ -71,11 +111,11 @@ final class AgentConsentWithdrawalTests: XCTestCase {
         let row = AgentConsentWithdrawal { _ in XCTFail("没撤回成功不能清对话") }
         await row.refresh(remote: remote, owner: owner, availability: enabled)
         row.ask()
-        await row.confirm()
+        await row.confirm(row.confirmationID)?.value
         XCTAssertEqual(row.outcome, .failed)
         XCTAssertTrue(row.visible)
         row.ask()
-        await row.confirm()
+        await row.confirm(row.confirmationID)?.value
         XCTAssertEqual(row.outcome, .limited)
         row.ask()
         XCTAssertFalse(row.confirming, "限流期间不能再点")
@@ -103,7 +143,7 @@ final class AgentConsentWithdrawalTests: XCTestCase {
             let row = AgentConsentWithdrawal { _ in XCTFail("没撤回成功不能清对话") }
             await row.refresh(remote: remote, owner: owner, availability: enabled)
             row.ask()
-            let sending = Task { await row.confirm() }
+            let sending = Task { await row.confirm(row.confirmationID)?.value }
             while remote.waitingForConsent == nil {
                 await Task.yield()
             }
@@ -126,7 +166,7 @@ final class AgentConsentWithdrawalTests: XCTestCase {
         let row = AgentConsentWithdrawal { _ in cleared += 1 }
         await row.refresh(remote: remote, owner: owner, availability: enabled)
         row.ask()
-        let sending = Task { await row.confirm() }
+        let sending = Task { await row.confirm(row.confirmationID)?.value }
         while remote.waitingForConsent == nil {
             await Task.yield()
         }
@@ -156,7 +196,7 @@ final class AgentConsentWithdrawalTests: XCTestCase {
             row.discardIfChanged(owner, availability: access)
             XCTAssertFalse(row.confirming)
             XCTAssertFalse(row.visible)
-            await row.confirm()
+            await row.confirm(row.confirmationID)?.value
             XCTAssertEqual(remote.calls.count, 1)
         }
     }

@@ -30,13 +30,27 @@ struct PhoneChangeView: View {
                     .padding([.horizontal, .bottom], CouliSpacing.s4)
                     .meContentWidth()
                 }
+                .scrollDismissesKeyboard(.interactively)
                 bottomBar(state, actions, safeBottom: proxy.safeAreaInsets.bottom)
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("phoneChange.page")
-        .couliDialog(isPresented: state.dialog != nil) {
-            dialog(state.dialog ?? .unavailable(id: 0), actions)
+        .couliNumericKeyboardDone(texts.text("login.keyboard.done"), active: focus != nil) { focus = nil }
+        .modifier(CouliConfirmation(
+            request: state.dialog, textFor: dialogText,
+            cancel: actions.dismissDialog,
+            confirm: { request in
+                switch request {
+                case .abandon: actions.confirmAbandon(request)
+                case .risk, .unavailable: actions.contactService(request)
+                }
+            }
+        ))
+        .onChange(of: state.dialog) {
+            if $0 != nil {
+                focus = nil
+            }
         }
         .onChange(of: state.announce?.id) { id in
             // 读执行器此刻的状态（iOS 16 的 onChange 捕获的是上一次渲染的 state）
@@ -126,20 +140,30 @@ struct PhoneChangeView: View {
                 locked: state.submitting, identifier: "phoneChange.newPhone", onClear: { actions.newPhone("") }
             ))
         } else {
-            TextField(texts.text("phone_change.new_label"), text: phone)
-                .couliFont(.body, monospacedDigits: true)
-                .focused($focus, equals: .newPhone)
-                .accessibilityLabel(Text(verbatim: texts.text("phone_change.new_label")))
-                .accessibilityHint(Text(verbatim: error ?? ""))
-                .accessibilityIdentifier("phoneChange.newPhone")
-                .padding(.horizontal, CouliSpacing.s3)
-                .frame(maxWidth: .infinity, minHeight: CouliHitTarget.minimum)
-                .background(fieldBorder(error: error != nil, focused: focus == .newPhone))
+            let label = texts.text("phone_change.new_label")
+            CouliTextField.phoneInput(
+                label,
+                text: phone,
+                prompt: Text(verbatim: label).foregroundColor(CouliColor.textSecondary)
+            )
+            .couliFont(.body, monospacedDigits: true)
+            .focused($focus, equals: .newPhone)
+            .accessibilityLabel(Text(verbatim: texts.text("phone_change.new_label")))
+            .accessibilityHint(Text(verbatim: error ?? ""))
+            .accessibilityIdentifier("phoneChange.newPhone")
+            .padding(.horizontal, CouliSpacing.s3)
+            .frame(maxWidth: .infinity, minHeight: CouliHitTarget.minimum)
+            .background(fieldBorder(error: error != nil, focused: focus == .newPhone))
         }
     }
 
-    private func codeRow(code: String, error: MeNotice?, field: PhoneChangeField, onChange: @escaping (String) -> Void,
-                         send: some View) -> some View {
+    private func codeRow(
+        code: String,
+        error: MeNotice?,
+        field: PhoneChangeField,
+        onChange: @escaping @MainActor @Sendable (String) -> Void,
+        send: some View
+    ) -> some View {
         let spoken = texts.format("step_up.code_spoken", ["n": String(code.count)])
         let message = error.map { $0.message(texts) }
         return ViewThatFits(in: .horizontal) {
@@ -155,19 +179,22 @@ struct PhoneChangeView: View {
     }
 
     private func codeField(_ code: String, field: PhoneChangeField, spoken: String, error: String?,
-                           onChange: @escaping (String) -> Void) -> some View {
-        TextField(texts.text("bind_phone.code.placeholder"), text: Binding(get: { code }, set: onChange))
-            .couliFont(.body, monospacedDigits: true)
-            .keyboardType(.numberPad)
-            .textContentType(.oneTimeCode)
-            .focused($focus, equals: field)
-            .accessibilityLabel(Text(verbatim: texts.text("step_up.code_label")))
-            .accessibilityValue(Text(verbatim: spoken))
-            .accessibilityHint(Text(verbatim: error ?? ""))
-            .accessibilityIdentifier(field == .oldCode ? "phoneChange.oldCode" : "phoneChange.newCode")
-            .padding(.horizontal, CouliSpacing.s3)
-            .frame(maxWidth: .infinity, minHeight: CouliHitTarget.minimum)
-            .background(fieldBorder(error: error != nil, focused: focus == field))
+                           onChange: @escaping @MainActor @Sendable (String) -> Void) -> some View {
+        let prompt = Text(verbatim: texts.text("bind_phone.code.placeholder")).foregroundColor(CouliColor.textSecondary)
+        return TextField(text: Binding(get: { code }, set: onChange), prompt: prompt) {
+            Text(verbatim: texts.text("step_up.code_label"))
+        }
+        .couliFont(.body, monospacedDigits: true)
+        .keyboardType(.numberPad)
+        .textContentType(.oneTimeCode)
+        .focused($focus, equals: field)
+        .accessibilityLabel(Text(verbatim: texts.text("step_up.code_label")))
+        .accessibilityValue(Text(verbatim: spoken))
+        .accessibilityHint(Text(verbatim: error ?? ""))
+        .accessibilityIdentifier(field == .oldCode ? "phoneChange.oldCode" : "phoneChange.newCode")
+        .padding(.horizontal, CouliSpacing.s3)
+        .frame(maxWidth: .infinity, minHeight: CouliHitTarget.minimum)
+        .background(fieldBorder(error: error != nil, focused: focus == field))
     }
 
     // MARK: - 底部主按钮栏（键盘弹起时随栏上移）
@@ -226,7 +253,20 @@ public struct PhoneChangeNumberInput {
     }
 }
 
+/// 由 App 在装配时构造一次，复用同一实例。避免每次设置页重绘都向环境写入新的构造闭包。
+public final class PhoneChangeNumberRenderer: Sendable {
+    private let render: @MainActor @Sendable (PhoneChangeNumberInput) -> AnyView
+
+    public init(_ render: @escaping @MainActor @Sendable (PhoneChangeNumberInput) -> AnyView) {
+        self.render = render
+    }
+
+    @MainActor public func callAsFunction(_ input: PhoneChangeNumberInput) -> AnyView {
+        render(input)
+    }
+}
+
 /// 新号输入框的构造（App 给；nil = 用子页自带的普通单行框）。
 public extension EnvironmentValues {
-    @Entry var phoneChangeNumberField: (@MainActor @Sendable (PhoneChangeNumberInput) -> AnyView)?
+    @Entry var phoneChangeNumberField: PhoneChangeNumberRenderer?
 }

@@ -31,6 +31,39 @@ final class SettingsVisualUITests: XCTestCase, MeVisualUITest {
         log.filter { $0 == entry }.count
     }
 
+    /// 下滑关闭不能触发协议路由，下一次选择只产生一次打开。
+    func testDismissAgreementSheetKeepsSettingsAndOpensOnceOnNextChoice() throws {
+        let app = try launchMe()
+        try requireMeLog(app)
+        enterSettings(app)
+        let entry = reveal(app, "settings.row.agreement")
+        let position = entry.frame.minY
+        entry.tap()
+        let close = node(app, "settings.sheet.close")
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        let first = node(app, "settings.agreement.agreement")
+        let second = node(app, "settings.agreement.privacy")
+        XCTAssertTrue(first.isHittable && second.isHittable)
+        XCTAssertGreaterThanOrEqual(first.frame.height, 43.5)
+        XCTAssertGreaterThanOrEqual(second.frame.height, 43.5)
+        XCTAssertLessThanOrEqual(first.frame.maxY, second.frame.minY + 0.5)
+        XCTAssertFalse(entry.exists && entry.isHittable)
+        XCTAssertTrue(first.label.contains("用户协议"))
+        XCTAssertTrue(second.label.contains("隐私政策"))
+        let start = close.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.96))
+        start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(UIWait.until("下滑仅关闭协议半屏", ceiling: 6) { !first.exists && entry.isHittable })
+        XCTAssertEqual(position, entry.frame.minY, accuracy: 2)
+        XCTAssertFalse(meLog(app).contains("route:Agreement"))
+        entry.tap()
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        tapEdge(first, .bottom)
+        XCTAssertEqual(count(waitMeLog(app, "route:Agreement"), "route:Agreement"), 1)
+        XCTAssertTrue(app.navigationBars["用户协议"].waitForExistence(timeout: 5))
+        XCTAssertFalse(second.exists)
+    }
+
     /// 已登录读屏顺序：标题 → 分组名 → 行 → 剪贴板 → 清缓存 → 退出；计数元素各一次。
     func testMemberReadingOrder() throws {
         let app = try launchMe()
@@ -57,18 +90,25 @@ final class SettingsVisualUITests: XCTestCase, MeVisualUITest {
         XCTAssertTrue(node(app, "settings.page").exists)
 
         reveal(app, "settings.row.clear_cache").tap()
-        XCTAssertTrue(app.buttons["取消"].firstMatch.waitForExistence(timeout: 5), "没有确认框")
-        app.buttons["取消"].firstMatch.tap()
+        let clearAlert = app.alerts["清除缓存"]
+        XCTAssertTrue(clearAlert.waitForExistence(timeout: 8))
+        XCTAssertTrue(clearAlert.staticTexts["只清除图片和网页缓存，不会退出登录，也不会清除你的设置"].exists)
+        XCTAssertEqual(Set(clearAlert.buttons.allElementsBoundByIndex.map(\.label)), ["取消", "清除"])
+        XCTAssertFalse(node(app, "settings.logout").isHittable)
+        clearAlert.buttons["取消"].firstMatch.tap()
+        XCTAssertTrue(clearAlert.waitForNonExistence(timeout: 6))
         XCTAssertFalse(meLog(app).contains("toast:已清除"), "取消零动作")
         reveal(app, "settings.row.clear_cache").tap()
-        XCTAssertTrue(app.buttons["清除"].firstMatch.waitForExistence(timeout: 5))
-        app.buttons["清除"].firstMatch.tap()
+        XCTAssertTrue(clearAlert.waitForExistence(timeout: 8))
+        clearAlert.buttons["清除"].firstMatch.tap()
         XCTAssertEqual(count(waitMeLog(app, "toast:已清除"), "toast:已清除"), 1, "清除一次")
 
         reveal(app, "settings.logout").tap()
-        XCTAssertTrue(app.buttons["取消"].firstMatch.waitForExistence(timeout: 5))
-        app.buttons["取消"].firstMatch.tap()
-        XCTAssertTrue(UIWait.until("确认框没有关", ceiling: 5) { !app.buttons["取消"].firstMatch.exists })
+        let logout = app.alerts["确定退出登录？"]
+        XCTAssertTrue(logout.waitForExistence(timeout: 8))
+        XCTAssertEqual(Set(logout.buttons.allElementsBoundByIndex.map(\.label)), ["取消", "退出登录"])
+        logout.buttons["取消"].firstMatch.tap()
+        XCTAssertTrue(logout.waitForNonExistence(timeout: 6))
 
         reveal(app, "settings.row.agreement").tap()
         let close = node(app, "settings.sheet.close")
@@ -86,6 +126,43 @@ final class SettingsVisualUITests: XCTestCase, MeVisualUITest {
         tapEdge(row, .left)
         let log = waitMeLog(app, "route:Agreement")
         XCTAssertEqual(count(log, "route:Agreement"), 1, "半屏行左缘真点，恰好一次：\(log)")
+        XCTAssertTrue(app.navigationBars["隐私政策"].waitForExistence(timeout: 5))
+    }
+
+    /// 昵称的草稿只存于本次子页。侧滑关闭后可以正常打开下一页，使用系统返回回到设置。
+    func testSubpageInteractiveBackDiscardsOnlyUnsavedDraft() throws {
+        let app = try launchMe()
+        try requireMeLog(app)
+        enterSettings(app)
+        let nickname = reveal(app, "settings.row.nickname")
+        let initial = nickname.frame.minY
+        let read = "request:GET /v1/me"
+        let reads = count(meLog(app), read)
+        nickname.tap()
+        let input = node(app, "nickname.input")
+        XCTAssertTrue(input.waitForExistence(timeout: 10))
+        let original = try XCTUnwrap(input.value as? String)
+        node(app, "nickname.clear").tap()
+        input.tap()
+        input.typeText("temp")
+        XCTAssertEqual(input.value as? String, "temp")
+        app.swipeFromLeadingEdge()
+        XCTAssertTrue(UIWait.until("侧滑关闭修改昵称", ceiling: 7) { !input.exists && nickname.isHittable })
+        XCTAssertEqual(nickname.frame.minY, initial, accuracy: 2)
+        XCTAssertEqual(count(waitMeLog(app, read, count: reads + 1), read), reads + 1)
+        nickname.tap()
+        XCTAssertTrue(input.waitForExistence(timeout: 8))
+        XCTAssertEqual(input.value as? String, original)
+        app.navigationBars["修改昵称"].buttons.firstMatch.tap()
+        let notify = reveal(app, "settings.row.notify")
+        notify.tap()
+        let page = node(app, "notify.page")
+        XCTAssertTrue(page.waitForExistence(timeout: 8))
+        app.swipeFromLeadingEdge()
+        XCTAssertTrue(UIWait.until("侧滑关闭通知设置", ceiling: 7) { !page.exists && notify.isHittable })
+        XCTAssertTrue(node(app, "settings.page").exists)
+        XCTAssertFalse(meLog(app).contains("route:Login"))
+        XCTAssertEqual(count(waitMeLog(app, read, count: reads + 3), read), reads + 3)
     }
 
     /// 昵称：标签作输入框名称、计数不进读屏（画板 aria-hidden）；敏感词错误 assertive 一次；键盘在时【保存】仍可点；改好回设置页提示一次。

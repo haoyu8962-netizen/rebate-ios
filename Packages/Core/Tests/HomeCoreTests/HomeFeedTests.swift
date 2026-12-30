@@ -219,3 +219,65 @@ final class CallCounter: @unchecked Sendable {
         }
     }
 }
+
+@MainActor
+final class HomeFeedProductSessionTests: HomeRigTestCase {
+    private var hidden = Set<String>()
+
+    private func start() async throws -> HomeController {
+        rig.port?.setPage(try HomeKit.ok(HomeVectors.golden("feed_infinite")))
+        var deps = rig.deps()
+        deps.productFields = { [weak self] fields in
+            guard let key = fields["product_key"]?.stringValue, self?.hidden.contains(key) == false else { return nil }
+            return fields
+        }
+        let controller = HomeController(identity: HomeKit.memberA, deps: deps)
+        await rig.start(controller)
+        return controller
+    }
+
+    func testStoppingProductPreservesOtherSlotsAndInvalidatesItsTap() async throws {
+        let page = try await start()
+        let prior = try XCTUnwrap(page.state.section("feed"))
+        let old = try XCTUnwrap(prior.items.first?.tap)
+        let later = try XCTUnwrap(prior.items.last?.tap)
+        hidden = ["test:p0", "test:p2"]
+        page.refreshProducts("test:p2")
+        let updated = try XCTUnwrap(page.state.section("feed"))
+        XCTAssertEqual(updated.items.compactMap(\.product?.productKey), ["test:p1", "test:p3"])
+        XCTAssertEqual(updated.items.compactMap(\.tap?.slot), [2, 4])
+        XCTAssertEqual(updated.feed?.ticket, prior.feed?.ticket)
+        page.open(old)
+        XCTAssertTrue(rig.opened.isEmpty)
+        page.open(later)
+        XCTAssertEqual(rig.opened, [later])
+        XCTAssertEqual(rig.port?.itemCalls, ["feed|"])
+    }
+
+    func testHiddenFirstPageLoadsOneContinuationWithoutWaitingForScrolling() async throws {
+        hidden = Set((0...3).map { "test:p\($0)" })
+        let page = try await start()
+        await page.whenIdle()
+        XCTAssertEqual(page.state.section("feed")?.items.compactMap(\.product?.productKey), ["test:p4", "test:p5"])
+        XCTAssertEqual(rig.port?.itemCalls, ["feed|", "feed|p2"])
+        hidden.formUnion(["test:p4", "test:p5"])
+        page.refreshProducts("test:p4")
+        await page.whenIdle()
+        XCTAssertNil(page.state.section("feed"))
+        XCTAssertEqual(rig.port?.itemCalls, ["feed|", "feed|p2"])
+    }
+
+    func testStopLastProductWhileAwayWaitsForHomeBeforeFillingEmptyFeed() async throws {
+        let page = try await start()
+        rig.signals.visible = false
+        hidden = Set((0...3).map { "test:p\($0)" })
+        page.refreshProducts("test:p3")
+        await page.whenIdle()
+        XCTAssertNil(page.state.section("feed"))
+        XCTAssertEqual(rig.port?.itemCalls, ["feed|"])
+        rig.signals.visible = true
+        await page.whenIdle()
+        XCTAssertEqual(page.state.section("feed")?.items.compactMap(\.product?.productKey), ["test:p4", "test:p5"])
+        XCTAssertEqual(rig.port?.itemCalls, ["feed|", "feed|p2"])
+    }
+}
