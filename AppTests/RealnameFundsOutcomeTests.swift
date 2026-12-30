@@ -127,6 +127,13 @@ final class RealnameFundsOutcomeTests: RealnameFundsTestCase {
         }
         // 判读都已按原时机做完；这里只收尾：等页面请求任务（含迟到的首个或第 2 个回包）落定，再释放组合
         await page.whenIdle()
+        // 首笔应失败且不再提交的向量：回包落定后再核对一次，迟到的成功不能漏过
+        if expect["nextSubmit"] == nil, expect["done"] as? Bool == false {
+            checkDone(expect, page, fixture, site)
+            if expect["autoResend"] as? Bool == false {
+                XCTAssertEqual(realnamePosts.count, 1, "\(name)：落定后仍不自动重发", file: file, line: line)
+            }
+        }
     }
 
     private func checkDone(_ expect: [String: Any], _ page: RealNameController, _ fixture: WalletAppFixture,
