@@ -17,10 +17,10 @@ package enum LinkRuleSyntax {
     /// 整条路径匹配。写法不合格时为 nil，与服务端一致。
     package static func compile(_ raw: String) -> NSRegularExpression? {
         guard isPathPattern(raw) else { return nil }
-        let parts = raw.components(separatedBy: "**").map { chunk in
-            chunk.components(separatedBy: "*").map(NSRegularExpression.escapedPattern(for:)).joined(separator: "[^/]*")
-        }
-        let body = parts.joined(separator: "(?s:.*)")
+        // 先整条转义（`*` 变成 `\*`）再逐码元替换：默认的字符串查找按 Character，会漏掉后面紧跟组合字符的星号。
+        let body = NSRegularExpression.escapedPattern(for: raw)
+            .replacingOccurrences(of: #"\*\*"#, with: "(?s:.*)", options: .literal)
+            .replacingOccurrences(of: #"\*"#, with: "[^/]*", options: .literal)
         return try? NSRegularExpression(pattern: "\\A" + body + "\\z")
     }
 

@@ -119,6 +119,24 @@ final class LinkPatternWildcardTests: XCTestCase {
         }
     }
 
+    /// 星号后面紧跟组合字符时仍是通配符，组合字符按字面匹配（按 Unicode 标量切分，不按 Swift 的 Character）。
+    func testAsteriskFollowedByACombiningScalarIsStillAWildcard() throws {
+        for mark in ["\u{301}", "\u{FE0F}", "\u{20E3}"] {
+            for (pattern, path, expected) in [
+                ("/*\(mark)", "/x\(mark)", true), ("/*\(mark)", "/x", false), ("/*\(mark)", "/a/x\(mark)", false),
+                ("/**\(mark)", "/a/x\(mark)", true), ("/**\(mark)/end", "/a/x\(mark)/end", true),
+            ] {
+                let parsed = try XCTUnwrap(LinkPatterns.parse(table([rule(
+                    LinkCategory.product,
+                    Self.host,
+                    [pattern]
+                )])))
+                let hits = parsed.matches(NormalizedURL(host: Self.host, port: nil, path: path))
+                XCTAssertEqual(!hits.isEmpty, expected, "\(pattern.debugDescription) \(path.debugDescription)")
+            }
+        }
+    }
+
     /// product、promo 的 path_patterns 为空数组时仍是整域命中。
     func testEmptyPathPatternsStillMeanTheWholeHost() throws {
         for category in [LinkCategory.product, LinkCategory.promo] {
