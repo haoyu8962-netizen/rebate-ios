@@ -210,6 +210,7 @@ final class ClipboardPurchaseWiringTests: XCTestCase {
     }
 
     private var suite = ""
+    private var configuration: AppConfig?
 
     override func setUp() {
         suite = "ClipboardPurchaseWiringTests.\(UUID().uuidString)"
@@ -217,6 +218,8 @@ final class ClipboardPurchaseWiringTests: XCTestCase {
     }
 
     override func tearDown() {
+        try? ClientFile(name: suite + ".json").write(nil)
+        configuration = nil
         UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
         AppStubProtocol.reset()
     }
@@ -246,6 +249,7 @@ final class ClipboardPurchaseWiringTests: XCTestCase {
             client: network.client, file: ClientFile(name: suite + ".json"),
             environmentRegistry: EnvironmentSwitchCleanerRegistry(cleaners: [])
         )
+        configuration = config
         network.attach(environment: environment, privacy: privacy, update: update)
         routing.shellAppeared()
         let search = AppSearch(
@@ -255,7 +259,7 @@ final class ClipboardPurchaseWiringTests: XCTestCase {
     }
 
     /// 旧逻辑：AppClipboard 没有购买状态源，多卡弹层的拼多多卡按 on 显示返利与可点按钮。
-    func testR3_01_SearchWiringSharesPurchaseStatusWithCardListAndSingleCardDetail() throws {
+    func testR3_01_SearchWiringSharesPurchaseStatusWithCardListAndSingleCardDetail() async throws {
         let (search, routing) = try makeSearch()
         let clipboard = AppClipboard(
             system: FakeSystemClipboard(), store: MemoryClipboardHashStore(), api: FakeParseApi(),
@@ -284,6 +288,9 @@ final class ClipboardPurchaseWiringTests: XCTestCase {
         if case .retryLater = hidden.buyState {} else {
             XCTFail("拼多多卡按钮置灰")
         }
+        XCTAssertNotEqual(clipboard.cardMapping(taobao).data.buyState, .normal)
+        let config = try XCTUnwrap(configuration)
+        await config.confirmPurchaseForTest()
         let shown = clipboard.cardMapping(taobao).data
         XCTAssertFalse(shown.rebateNotLaunched)
         XCTAssertEqual(shown.buyState, .normal)

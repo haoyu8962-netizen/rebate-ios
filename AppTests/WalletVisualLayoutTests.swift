@@ -114,7 +114,10 @@ final class WalletVisualLayoutTests: WalletVisualTestCase {
         let (page, image) = try await openStale("risk")
         let stale = try rect("wallet.stale")
         XCTAssertLessThanOrEqual(stale.maxY, try rect("wallet.risk").minY + 0.5, "断网条在风控条之前")
-        XCTAssertLessThanOrEqual(stale.minY, 54 + 44 + 12, "紧贴导航栏（安全区 54 + 导航栏 44 + 至多 12）")
+        // #24 test-change：系统导航栏高度随系统而变。仍要求紧贴、没有覆盖，间隔至多 12。
+        let bar = try XCTUnwrap(WalletNavigationCanvas.navigationBarFrame(in: page.window))
+        XCTAssertGreaterThanOrEqual(stale.minY, bar.maxY - 0.5)
+        XCTAssertLessThanOrEqual(stale.minY, bar.maxY + 12)
         XCTAssertTrue(try text("wallet.stale.text").contains("09:30"), "缓存时刻")
         let icon = try rect("wallet.stale.icon")
         assertNear(icon.width, 20, 1, "图标 20")

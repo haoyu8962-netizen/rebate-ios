@@ -104,16 +104,26 @@ final class IdentityVisualLayoutTests: PayoutVisualTestCase {
         XCTAssertEqual(realBackend?.calls.count, 1)
     }
 
-    /// W93：把手装饰 36×4、标题 22、三条要点（20 图标 + 17）、正文块、按钮纵排（主在上、间距 12、同宽）。
+    /// W93：系统把手、标题 22、三条要点（20 图标 + 17）、正文块、按钮纵排（主在上、间距 12、同宽）。
     func testW93ConsentLayout() async throws {
         let (host, _) = try await openRealName()
         _ = try await openConsent(host)
-        let handle = try rect("consent.handle")
-        assertNear(handle.width, 36, 0.6, "把手宽")
-        assertNear(handle.height, 4, 0.6, "把手高")
+        // #24 test-change：系统管理把手大小。核对原生档位、默认展开、禁止交互关闭及面板真实边界。
+        let window = try XCTUnwrap(host.window)
+        let controller = try XCTUnwrap(window.rootViewController?.presentedViewController)
+        let sheet = try XCTUnwrap(controller.sheetPresentationController)
+        XCTAssertTrue(sheet.prefersGrabberVisible)
+        XCTAssertTrue(controller.isModalInPresentation, "下滑或点遮罩不应代替用户决定")
+        XCTAssertEqual(Set(sheet.detents.map(\.identifier)), [.medium, .large])
+        XCTAssertEqual(sheet.selectedDetentIdentifier, .large)
+        let view = try XCTUnwrap(controller.view)
+        let screen = view.convert(view.bounds, to: window)
         let panel = try rect("consent.panel")
-        assertNear(handle.midX, panel.midX, 1, "水平居中")
-        try XCTAssertLessThan(handle.maxY, rect("consent.title").minY, "在标题上")
+        assertNear(screen.midX, window.bounds.midX, 1, "居中展示")
+        assertNear(panel.minX, screen.minX, 1, "左侧铺满")
+        assertNear(panel.maxX, screen.maxX, 1, "右侧铺满")
+        assertNear(panel.minY, screen.minY, 1, "系统面板上沿")
+        try XCTAssertLessThan(panel.minY, rect("consent.title").minY, "顶部把手留白")
         try assertBase("consent.title", 22, "标题 22")
         for index in 1...3 {
             try assertBase("consent.item.\(index)", 17, "要点 17")
@@ -128,7 +138,7 @@ final class IdentityVisualLayoutTests: PayoutVisualTestCase {
         assertNear(okay.width, cancel.width, 0.5, "同宽")
     }
 
-    /// W93：把手不是手势入口；遮罩用令牌（Android r1 同类）；底页对读屏隐藏由组件保证。
+    /// W93：系统遮罩压暗底页，另用 UI 测试确认点遮罩、侧滑和下拉都不会关闭。
     func testW93ScrimToken() async throws {
         let (host, _) = try await openRealName()
         let image = try await openConsent(host)
@@ -169,7 +179,7 @@ final class IdentityVisualLayoutTests: PayoutVisualTestCase {
     }
 }
 
-/// W96–W101（画板 LaborAgreement-v2 / LaborAgreementDark；Resign 待 FU）。
+/// W96–W101（画板 LaborAgreement-v2 / LaborAgreementDark / LaborAgreementResign）。
 @MainActor
 final class LaborVisualLayoutTests: PayoutVisualTestCase {
     /// W96：说明句 14 次文字缩进 4；首块上 8。
@@ -180,6 +190,19 @@ final class LaborVisualLayoutTests: PayoutVisualTestCase {
         assertNear(intro.minX, 20, 0.5, "缩进 4")
         try assertNear(intro.minY - pageViewport().minY, 8, 1, "上 8")
         XCTAssertTrue(inkMostly(image, in: intro, CouliColor.textSecondary, not: CouliColor.textPrimary), "次文字")
+    }
+
+    /// W97（Resign）：签过旧版的人进来，顶部是警告语气的「已更新」提示，代替首次签署的说明句；不沿用旧勾选。
+    func testW97ResignNotice() async throws {
+        let (host, image) = try await openLabor(waitFor: "labor.updated.text") { try $0.resign() }
+        try XCTAssertEqual(text("labor.updated.text"), texts.text("labor_agreement.resign_hint"))
+        XCTAssertNil(host.probes["labor.intro"], "不再显示首次签署的说明句")
+        try XCTAssertEqual(text("labor.version"), "版本 v2")
+        let notice = try rect("labor.updated")
+        try assertNear(notice.minY - pageViewport().minY, 8, 1, "上 8")
+        try XCTAssertLessThanOrEqual(notice.maxY, rect("labor.card").minY, "在协议卡上方")
+        try background(image, "labor.updated", CouliColor.token("status.warning.background"), minimum: 0.4, "警告底")
+        XCTAssertEqual(host.laborPage?.state.checked, false)
     }
 
     /// W98：文档图标 + 协议名 17 + 版本 12。画板源码图标 24（brief 写 20，Android 按画板 24，两者都接受）。
@@ -227,6 +250,21 @@ final class LaborVisualLayoutTests: PayoutVisualTestCase {
         assertNear(note.minX, 20, 0.5, "缩进 4")
         try XCTAssertGreaterThanOrEqual(note.minY, rect("labor.card").maxY, "在卡外")
         XCTAssertTrue(inkMostly(image, in: note, CouliColor.textSecondary, not: CouliColor.textPrimary), "次文字")
+    }
+
+    /// 读取时身份暂时未知（没有具体错误）：给「加载失败」与【重试】，不留空白页；身份恢复后点【重试】读到协议。
+    func testLoadStoppedByUnknownIdentityOffersRetry() async throws {
+        let (host, _) = try await openLabor(phase: .loading, motion: true) { $0.holdRead() }
+        host.fixture.store.failReads(fromNth: 1)
+        laborBackend?.release()
+        let shot = await host.stable { $0.probes["labor.error.text"] != nil }
+        XCTAssertNotNil(shot, "没有出现加载失败提示")
+        XCTAssertEqual(host.laborPage?.state.phase, .error)
+        XCTAssertNil(host.laborPage?.state.error, "前提：没有具体错误")
+        try XCTAssertEqual(text("labor.error.text"), texts.text("wallet.load_failed"))
+        host.fixture.store.stopFailing()
+        host.laborActions?.retry()
+        await waitUntil("重试没有读到协议") { host.laborPage?.state.phase == .content }
     }
 
     /// 签署失败：错误条 ERROR 语气（W92 同件）。

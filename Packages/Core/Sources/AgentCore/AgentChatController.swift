@@ -1,6 +1,7 @@
 import Combine
 import CouliNetwork
 import Foundation
+import ProductSearch
 
 @MainActor
 public final class AgentChatController: ObservableObject {
@@ -26,11 +27,21 @@ public final class AgentChatController: ObservableObject {
     }
 
     @Published public internal(set) var toolStatus: String?
+    /// 回看时保留已结束工具的展示行，回到底部后再折叠。
+    @Published public internal(set) var deferredToolStatuses: [String] = []
+    public var deferredToolStatus: String? {
+        deferredToolStatuses.last
+    }
+
     @Published public internal(set) var earlier: String?
     @Published public var draft = ""
     @Published public internal(set) var reported = Set<String>()
     @Published public internal(set) var feedbackStatus: [String: Bool] = [:]
     var inFlightActions = Set<String>()
+    public weak var productSession: ProductSession?
+    public var onBlockedGuide: (@MainActor (String) -> Void)?
+    public var onStreamDiagnostic: (@MainActor (AgentStreamDiagnostic) -> Void)?
+    private var blockedGuides = Set<GuideID>()
     public private(set) var availability: AgentAvailability
 
     // 展示文案只随配置更新，不改变这次请求的身份或同意版本。
@@ -48,6 +59,10 @@ public final class AgentChatController: ObservableObject {
     }
 
     var opening: Task<Void, Never>?
+    // 只随对话清空轮换。发消息会增加请求代次，但用户仍可停在原来的位置。
+    public private(set) var readingGeneration = UUID()
+    public private(set) var readingOffset: CGFloat?
+    public private(set) var readingAnchor: (message: ChatMessage.ID, relativeTop: CGFloat)?
     var generation = 0
     var invalid = false
     var awaitingPermission = false
@@ -121,6 +136,10 @@ public final class AgentChatController: ObservableObject {
     }
 
     func reset() {
+        readingGeneration = UUID()
+        readingOffset = nil
+        readingAnchor = nil
+        deferredToolStatuses = []
         generation += 1
         opening?.cancel()
         opening = nil
@@ -135,6 +154,7 @@ public final class AgentChatController: ObservableObject {
         draft = ""
         messages = []
         reported = []
+        blockedGuides = []
         feedbackStatus = [:]
         suggestions = []
         problem = nil
@@ -185,6 +205,7 @@ public final class AgentChatController: ObservableObject {
         guard canStart else { return }
         generation += 1
         let epoch = generation
+        deferredToolStatuses = []
         busy = true
         sending = true
         suggestions = []
@@ -271,5 +292,55 @@ extension AgentChatController {
             }
         }
         problem = "agent.action_failed"
+    }
+}
+
+extension AgentChatController {
+    private struct GuideID: Hashable {
+        let message: String
+        let card: String
+    }
+
+    /// 只在本会话接收有效帧或整页历史之后记一次，刷新、重连、视图重建都不重记。
+    func reportBlockedGuide(_ card: ChatCard, message: String) {
+        guard let route = card.blockedGuide, let onBlockedGuide,
+              blockedGuides.insert(GuideID(message: message, card: card.id)).inserted else { return }
+        onBlockedGuide(route)
+    }
+
+    func reportBlockedGuides(in page: [ChatMessage]) {
+        for message in page {
+            for card in message.cards where card.blockedGuide != nil {
+                reportBlockedGuide(card, message: message.id)
+            }
+        }
+    }
+}
+
+public extension AgentChatController {
+    /// nil 跟随最新消息，0 是正在读开头。仅在内存记录几何位置和消息 ID。
+    func rememberReadingOffset(
+        _ offset: CGFloat?, for message: ChatMessage.ID, generation: UUID, relativeTop: CGFloat? = nil
+    ) {
+        guard generation == readingGeneration, !invalid,
+              messages.last?.id == message || messages.contains(where: { $0.id == message }) else { return }
+        if let offset, !offset.isFinite || offset < 0 {
+            return
+        }
+        guard relativeTop?.isFinite != false else { return }
+        readingOffset = offset
+        readingAnchor = offset == nil ? nil : relativeTop.map { (message, $0) }
+        if offset == nil, deferredToolStatus != nil {
+            deferredToolStatuses = []
+        }
+    }
+}
+
+extension AgentChatController {
+    func discardMissingReadingAnchor() {
+        guard let readingAnchor, !messages.contains(where: { $0.id == readingAnchor.message }) else { return }
+        self.readingAnchor = nil
+        readingOffset = nil
+        deferredToolStatuses = []
     }
 }

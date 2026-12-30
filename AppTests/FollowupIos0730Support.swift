@@ -172,6 +172,11 @@ final class FollowupIos0730ParseApi: ParseApi, @unchecked Sendable {
     private var replies = 0
     var fallback: ApiResult = .localReject(reason: LocalRejectReason.callCancelled)
 
+    /// 只在测试中断言实际发出的解析请求，避免用本地分类结果代替网络边界。
+    var sentBodies: [String] {
+        lock.withLock { bodies }
+    }
+
     var sent: Int {
         lock.withLock { bodies.count }
     }

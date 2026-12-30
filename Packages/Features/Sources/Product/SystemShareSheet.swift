@@ -7,6 +7,7 @@ import UIKit
 /// 放在分享页的背景里：宿主是一个不参与布局与点击的空控制器，面板从它所在的层级弹出。
 struct SystemShareSheetHost: UIViewControllerRepresentable {
     let request: ShareHandoffRequest?
+    let isCurrent: @MainActor @Sendable (Int) -> Bool
     let onFinish: @MainActor @Sendable (_ id: Int, _ outcome: ShareHandoffOutcome) -> Void
 
     final class Coordinator {
@@ -32,17 +33,16 @@ struct SystemShareSheetHost: UIViewControllerRepresentable {
         let sheet = UIActivityViewController(activityItems: request.items, applicationActivities: nil)
         // 只走系统分享，不把保存图片当作分享成功。应用相册写入仍走单独的权限入口。
         sheet.excludedActivityTypes = [.saveToCameraRoll]
-        sheet.completionWithItemsHandler = { _, completed, _, _ in
-            MainActor.assumeIsolated {
-                finish(request.id, completed ? .completed : .cancelled)
-            }
+        sheet.completionWithItemsHandler = { _, completed, _, error in
+            let outcome: ShareHandoffOutcome = error == nil ? (completed ? .completed : .cancelled) : .failed
+            Task { @MainActor in finish(request.id, outcome) }
         }
         sheet.popoverPresentationController?.sourceView = host.view
         sheet.popoverPresentationController?.sourceRect = host.view.bounds
-        // 不在本次视图更新里弹：下一轮主线程再弹；宿主不在窗口里或已有弹出层时按取消结束这次交接
+        // 不在本次视图更新里弹：下一轮主线程再弹；宿主不在窗口里或已有弹出层时按失败结束这次交接
         Task { @MainActor in
-            guard host.view.window != nil, host.presentedViewController == nil else {
-                finish(request.id, .cancelled)
+            guard isCurrent(request.id), host.view.window != nil, host.presentedViewController == nil else {
+                finish(request.id, .failed)
                 return
             }
             host.present(sheet, animated: true)

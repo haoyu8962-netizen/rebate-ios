@@ -84,16 +84,13 @@ public struct RiskNoticeScreen: View {
         .navigationBarBackButtonHidden(!showBack || state.logoutDialog != nil)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("risk.page")
-        .couliDialog(isPresented: state.logoutDialog != nil, restoreFocusTo: $logoutFocused) {
-            let dialog = state.logoutDialog ?? 0
-            return CouliDialog(
+        .modifier(CouliConfirmation(
+            request: state.logoutDialog, text: .init(
                 title: texts.text("settings.logout.confirm"),
-                primary: CouliDialogAction(texts.text("settings.logout.confirm_ok")) { actions.confirmLogout(dialog) },
-                secondary: CouliDialogAction(texts.text("settings.logout.confirm_cancel")) {
-                    actions.cancelLogout(dialog)
-                }
-            )
-        }
+                cancel: texts.text("settings.logout.confirm_cancel"),
+                confirm: texts.text("settings.logout.confirm_ok")
+            ), restore: $logoutFocused, cancel: actions.cancelLogout, confirm: actions.confirmLogout
+        ))
         .task { controller.load() }
     }
 
@@ -115,6 +112,10 @@ public struct RiskNoticeScreen: View {
                     withdrawals(state, actions)
                     upheld(model, state, actions)
                     note(model)
+                    if let deadline = state.copyDeadline, RiskLayout.isBanned(model.layoutRaw) {
+                        RiskCopyButton(controller: controller, deadline: deadline)
+                            .id(deadline)
+                    }
                     CouliButton(
                         texts
                             .text(model.primaryRaw == RiskNoticeView
@@ -309,6 +310,28 @@ private struct RiskDigitsText: View {
                 .couliFont(style, monospacedDigits: true)
                 .foregroundColor(color)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+private struct RiskCopyButton: View {
+    @ObservedObject var controller: RiskNoticeController
+    let deadline: Int64
+    @State private var expired = false
+
+    var body: some View {
+        if !expired, deadline > controller.deps.env.displayNowMillis() {
+            CouliButton(controller.deps.texts.text("risk_notice.data_copy_entry"), kind: .secondary, fillsWidth: true) {
+                controller.openCopies(deadline: deadline)
+            }
+            .accessibilityIdentifier("risk.copy")
+            .task(id: deadline) {
+                let wait = max(0, deadline - controller.deps.env.displayNowMillis())
+                do { try await Task.sleep(for: .milliseconds(wait)) } catch { return }
+                if !Task.isCancelled {
+                    expired = true
+                }
+            }
         }
     }
 }

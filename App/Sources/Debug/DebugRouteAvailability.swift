@@ -33,6 +33,9 @@ enum DebugRouteAvailability {
         for name in names where [
             "ProductShare",
             "ShareHub",
+            "LinkLanding",
+            "DataCopy",
+            "Reverify",
             "InviteBackfill",
             DiscoveryFeed.ranking,
             DiscoveryFeed.favorites,

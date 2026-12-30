@@ -314,3 +314,58 @@ extension StepUpVisualUITests {
         app.terminate()
     }
 }
+
+extension StepUpVisualUITests {
+    /// 只访问本地夹具。验证请求遇到隐私补同意时仍能阅读全文。
+    private func renewalOnPayout() throws -> (XCUIApplication, Int) {
+        continueAfterFailure = false
+        let app = try panelOnPayout(extra: ["-CouliRenewalFixture", "-CouliRenewalFromSheet"])
+        let before = log(app).count
+        typeCode(app, "000000")
+        revealInSheet(app, "stepUp.submit")
+        node(app, "stepUp.submit").tap()
+        let read = node(app, "privacy.renewal.read")
+        XCTAssertTrue(read.waitForExistence(timeout: 12), "补同意不能被二次验证半屏遮挡")
+        UIWait.until("可以点击已阅读") { read.isHittable }
+        let close = node(app, "stepUp.close")
+        XCTAssertFalse(close.exists && close.isHittable)
+        XCTAssertTrue(node(app, "agreement.version").label.contains("第 2 版"))
+        let page = XCTAttachment(screenshot: app.screenshot())
+        page.name = "renewal-over-verification"
+        page.lifetime = .keepAlways
+        add(page)
+        read.tap()
+        let accept = app.buttons["同意"].firstMatch
+        UIWait.until("补同意的操作区应在最上方") { accept.exists && accept.isHittable }
+        return (app, before)
+    }
+
+    func testRenewalRefusalWhileVerifyingLeavesNoAccountWrite() throws {
+        let (app, before) = try renewalOnPayout()
+        defer { app.terminate() }
+        app.buttons["不同意"].firstMatch.tap()
+        let decline = app.buttons["仍不同意"].firstMatch
+        XCTAssertTrue(decline.waitForExistence(timeout: 8))
+        decline.tap()
+        let basic = node(app, "basic.notice")
+        UIWait.until("不同意进入基本模式") { basic.exists && basic.isHittable }
+        XCTAssertFalse(node(app, "stepUp.sheet").exists)
+        try requireLog(app)
+        let after = entries(app, after: before)
+        XCTAssertEqual(after.filter { $0 == verify }.count, 1, "拒绝后不重试")
+        XCTAssertEqual(after.filter { $0 == put }.count, 0, "拒绝后不保存")
+        node(app, "basic.enableFull").tap()
+        XCTAssertTrue(app.buttons["同意"].waitForExistence(timeout: 8), "退出提示后原窗口可以正常操作")
+    }
+
+    func testRenewalWhileVerifyingUsesFrontmostSurface() throws {
+        let (app, before) = try renewalOnPayout()
+        defer { app.terminate() }
+        app.buttons["同意"].firstMatch.tap()
+        XCTAssertTrue(node(app, "stepUp.error").waitForExistence(timeout: 10), "回到原验证半屏")
+        XCTAssertFalse(node(app, "stepUp.submit").isEnabled)
+        let after = entries(app, after: before)
+        XCTAssertEqual(after.filter { $0 == verify }.count, 2, "隐私确认后仅恢复一次验证")
+        XCTAssertEqual(after.filter { $0 == put }.count, 0, "不再提交收款账号")
+    }
+}

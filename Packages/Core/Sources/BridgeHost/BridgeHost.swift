@@ -33,51 +33,16 @@ public struct BridgeCallerState: Sendable, Equatable {
     }
 }
 
-/// 业务能力（App 实现：Router、ApiClient、Tracker、PermissionRequester 等）。没有接上的能力返回 90001，不臆造实现。
-/// 全部在主线程调用。
-@MainActor
-public protocol BridgeServices: AnyObject {
-    /// app.getEnv 的 result（不含任何「审核中」「隐藏返利」类标记）。
-    func env() -> [String: Any]
-    /// app.getConfig：只返回给 H5 白名单里的键。
-    func config(keys: [String]) -> BridgeOutcome
-    /// 以下三个经 ApiClient 发请求的能力都带上调用有效性（`validity`），请求在等待结束、重试、真正发出之前都要核对它
-    /// （APP-04 三端共性第 22 条）。
-    func user(validity: BridgeCallValidity) async -> BridgeOutcome
-    /// auth.getH5Token：readOnly 时只申请只读作用域（强更检查不是 OK / 低于推荐，BR-ID-32 细则「只读作用域」）；令牌不缓存。
-    func h5Token(readOnly: Bool, validity: BridgeCallValidity) async -> BridgeOutcome
-    /// auth.login：等登录页结束再结算；完成登录时结果带本次登录保存的会话归属键（`BridgeOutcome.boundAccountKey`，APP-04 共性 68）。
-    func login() async -> BridgeOutcome
-    /// net.signedRequest：已过 signed_paths 白名单；原生签名代发。bodyJson 是 H5 给的 body 原样序列化的 JSON（没有时为 nil）。
-    func signedRequest(
-        method: String,
-        path: String,
-        bodyJson: String?,
-        validity: BridgeCallValidity
-    ) async -> BridgeOutcome
-    /// nav.open：经 Router（in_app 入口）；readOnlyPagesOnly = 强更未知，只开只读页面，开不了以 90500 结束。
-    func navOpen(route: String, paramsJson: String, readOnlyPagesOnly: Bool) async -> BridgeOutcome
-    func clipboardWrite(text: String) -> BridgeOutcome
-    func clipboardRead() async -> BridgeOutcome
-    func setClipboardAutoDetect(enabled: Bool) -> BridgeOutcome
-    func pushStatus() async -> BridgeOutcome
-    /// perm.request：只走 PermissionRequester；isStillValid 一路传进去，出队、说明结束、调系统接口前各查一次（三端共性第 14 条）。
-    func requestPermission(type: String, isStillValid: @escaping @MainActor () -> Bool) async -> BridgeOutcome
-    /// track.event：只接受 Tracker 生成函数白名单里的事件；不在白名单的丢弃（不报错，TODO(N-22)）。
-    func track(name: String) -> BridgeOutcome
-    /// 被拒的调用记埋点 bridge_call（只记契约方法名与错误码）。
-    func reportRejected(method: String, code: Int)
-}
-
-/// 容器自身的界面能力（TrustedWebView 实现）。
-@MainActor
-public protocol BridgeUI: AnyObject {
-    func toast(text: String, long: Bool)
-    func showLoading(text: String?)
-    func hideLoading()
-    /// 应用标题栏设置。全部字段都生效才返回 true；有本端做不到的字段时什么都不改、返回 false（宿主回 90001，三端共性第 23 条）。
-    func setNavBar(_ bar: BridgeNavBar) -> Bool
-    func close()
+private struct RunningBridgeCall {
+    let token: UUID
+    let method: String
+    var generation: UInt64
+    let state: BridgeCallerState
+    let reply: @MainActor (String?) -> Void
+    let validity: BridgeCallValidity
+    let replay: BridgeCompletedCalls.Ticket?
+    var work: Task<Void, Never>?
+    var timer: Task<Void, Never>?
 }
 
 /// BridgeHost（03 §5.3）：信封 → origin 与框架 → 方法远程禁用 → 其余协议准入（`BridgeProtocol.decide`）→ 能力是否在本端提供 → 强更守卫 → 分派到能力实现 → 标准响应。
@@ -87,7 +52,7 @@ public protocol BridgeUI: AnyObject {
 ///   强更等待之后分派之前再判一次；
 ///   声明给 H5 的方法列表（`declaredMethods`，H5 has() 的依据）同时去掉它们。名单里的未知方法名无副作用。
 /// - 在途 id：与仍在处理中的调用相同的 id，后到的那次 90002、不执行（03 §5.3「信封 id」）。
-/// - 本端提供的方法见 `implemented`；契约里有、since.ios 为 null 或本任务不实现的（trade.*、media.*、ext.*、cs.open）
+/// - 本端提供的方法见 `implemented`；契约里有、since.ios 为 null 或本任务不实现的（后续能力等）
 ///   在协议准入通过后返回 90001（编排者三端裁定：先协议判定再 90001；TODO 见 `notImplementedTasks`）。
 /// - 强更守卫（03 §4.4「未知状态下的桥调用」）：检查中最多等 5 秒按未知；未知时只读方法照常、nav.open 只开只读页面、其余 90500；
 ///   低于最低版本时全部 90500（从强更页进入的页面里只读方法照常）。被拒的调用不排队、不补执行。
@@ -101,17 +66,15 @@ public final class BridgeHost {
         "app.getEnv", "app.getConfig", "auth.getUser", "auth.getH5Token", "auth.login", "net.signedRequest",
         "ui.toast", "ui.showLoading", "ui.hideLoading", "ui.setNavBar", "nav.open", "nav.close",
         "clipboard.write", "clipboard.read", "clipboard.setAutoDetect", "perm.getPushStatus", "perm.request",
-        "track.event", "share.open",
+        "track.event", "share.open", "media.saveImage", "media.previewImage",
+        "trade.openProduct", "trade.authorize", "trade.convertAndOpen", "ext.openBrowser", "cs.open",
     ]
 
     /// 本任务不实现、准入通过后返回 90001 的方法与负责的任务（不臆造实现）：
-    /// TODO(APP-07) trade.openProduct、trade.convertAndOpen、trade.authorize、ext.openApp（TradeJump 与授权）；
-    /// TODO(APP-13) media.saveImage、media.previewImage（分享与图片）；TODO(APP-14) ext.openBrowser、cs.open；
+    /// ext.openApp 当前所有目标均为 trade_only，协议层返回 90403。
     /// P1：trade.openUnionActivity、ext.openMiniProgram、media.scan、media.uploadImage（since 全为 null，不声明）。
     public static let notImplementedTasks: [String: String] = [
-        "trade.openProduct": "APP-07", "trade.convertAndOpen": "APP-07", "trade.authorize": "APP-07",
-        "ext.openApp": "APP-07", "media.saveImage": "APP-13",
-        "media.previewImage": "APP-13", "ext.openBrowser": "APP-14", "cs.open": "APP-14",
+        "ext.openApp": "APP-07",
     ]
 
     /// 强更未知时照常执行的只读方法（03 §4.4「未知状态下的桥调用」第一类）。
@@ -124,17 +87,6 @@ public final class BridgeHost {
     /// 第二类：只打开只读页面。
     public static let openPageMethods: Set<String> = ["nav.open", "trade.openProduct"]
 
-    private struct Call {
-        let token: UUID
-        let method: String
-        var generation: UInt64
-        let state: BridgeCallerState
-        let reply: @MainActor (String?) -> Void
-        let validity: BridgeCallValidity
-        var work: Task<Void, Never>?
-        var timer: Task<Void, Never>?
-    }
-
     private let protocolProvider: @MainActor () -> BridgeProtocol
     let caller: @MainActor () -> BridgeCallerState
     /// 业务能力（强引用；它不持有容器）。界面能力是容器自己，弱引用（容器持有本宿主）。
@@ -144,7 +96,8 @@ public final class BridgeHost {
     /// 远程禁用的方法名单（每次准入与读取声明列表时现取，配置更新后下一次调用即生效）。
     let disabledMethods: @MainActor () -> Set<String>
     private var generation: UInt64 = 0
-    private var inFlight: [String: Call] = [:]
+    private var inFlight: [String: RunningBridgeCall] = [:]
+    private var completed = BridgeCompletedCalls()
     private var disposed = false
     /// 正在同步执行导航（nav.open 经 Router）的那次调用的有效性（三端共性第 43 条）。导航本身可能让本容器出栈
     /// （nav.open(Home) 清栈 → teardown → `invalidate`），这次调用不在作废之列，导航完成后按自己的结果结算。
@@ -235,19 +188,22 @@ public final class BridgeHost {
         guard decision.allow else {
             let code = decision.errorCode ?? BridgeCode.notAllowed
             reject(method: method, code: code) {
-                reply(BridgeProtocol.response(id: id, code: code))
+                reply(BridgeProtocol.response(id: id, code: code, data: decision.reason.map { ["reason": $0] }))
             }
             return
         }
         guard let contract = BridgeContract.shared.methods[method], contract.sinceIOS != nil,
-              Self.implemented.contains(method)
+              Self.implemented.contains(method), supportsTrade(method)
         else {
             reject(method: method, code: BridgeCode.notSupported) {
                 reply(BridgeProtocol.response(id: id, code: BridgeCode.notSupported))
             }
             return
         }
-        start(id: id, contract: contract, params: BridgeParams(raw: params), state: state, reply: reply)
+        // 保存与外跳只由真实点击发起，即使系统权限已经授予。
+        guard allowsDeviceAction(method: method, tapped: userGesture, id: id, reply: reply) else { return }
+        let ticket = completed.ticket(id: id, method: method, params: params, origin: origin, account: state.accountKey)
+        start(id: id, contract: contract, params: BridgeParams(raw: params, replay: ticket), state: state, reply: reply)
     }
 
     /// 撤回同意、切换环境、容器销毁或页面换了文档：作废并取消全部在途调用（各回 90500，不让页面一直等）。
@@ -256,6 +212,8 @@ public final class BridgeHost {
     /// 按自己的结果结算（成功回 code=0）；其他在途调用照常立即作废。
     public func invalidate() {
         generation &+= 1
+        completed = BridgeCompletedCalls()
+        (services as? BridgeImages)?.closeImagePreview()
         var calls = inFlight
         inFlight.removeAll()
         if let navigating, let entry = calls.first(where: { ObjectIdentifier($0.value.validity) == navigating }) {
@@ -297,8 +255,9 @@ public final class BridgeHost {
         let token = UUID()
         let started = generation
         let validity = BridgeCallValidity()
-        var call = Call(
-            token: token, method: contract.name, generation: started, state: state, reply: reply, validity: validity
+        var call = RunningBridgeCall(
+            token: token, method: contract.name, generation: started, state: state, reply: reply, validity: validity,
+            replay: params.replay
         )
         // 两个任务都在主线程上、本函数返回之后才开始执行，登记总在它们之前完成。
         call.work = Task { @MainActor [weak self] in
@@ -333,6 +292,7 @@ public final class BridgeHost {
             call.reply(BridgeProtocol.response(id: id, code: BridgeCode.nativeError))
             return
         }
+        call.replay?.finish(outcome)
         if outcome.code == BridgeCode.ok {
             call.reply(BridgeProtocol.response(id: id, code: BridgeCode.ok, data: outcome.data ?? [:]))
         } else {
@@ -363,6 +323,10 @@ public final class BridgeHost {
         if disabledMethods().contains(contract.name) {
             return .disabled
         }
+        if let replay = params.replay?.previous {
+            return replay
+        }
+        params.replay?.begin()
         return await dispatch(
             contract.name, params.raw, readOnlyMode: update != BridgeUpdateState.supported,
             owner: BridgeCallOwner(generation: started, state: state, validity: validity)
@@ -386,7 +350,7 @@ public final class BridgeHost {
         if method == Self.loginMethod, let bound = outcome.boundAccountKey {
             return now.accountKey == bound && now.privacy == state.privacy
         }
-        return now.accountKey == state.accountKey
+        return now.accountKey == state.accountKey && now.privacy == state.privacy
     }
 
     static let loginMethod = "auth.login"

@@ -12,7 +12,7 @@ import Update
 /// - 检查时机：冷启动必查、回前台按间隔复查；只在「环境 settled 且已同意隐私政策」时发——同意前只允许请求协议文本与
 ///   /v1/config（BR-ID-11），基本模式不发 check（`GET /v1/app-versions/check` 不在匿名白名单）。冷启动时还不能查的，
 ///   等能查了（同意后）再补这次冷启动检查；离开基本模式后照常检查。
-/// - 检查失败不拦用户自己的操作（Gate 保持上次已知结论或 unknown）。Release 的检查器永远失败（TODO(APP-03)）。
+/// - 检查失败不拦用户自己的操作（Gate 保持上次已知结论或 unknown）。网络失败时不清除已有的强更要求。
 /// - 10405 入口 `on10405` 给网络层（APP-03）调用：直接进 below_min。
 /// - 【去更新】按 Gate 选店；一家都不行 → 强更页显示 `app_update.unavailable` 与【重试】；【重试】重新检查再选。
 @MainActor
@@ -56,7 +56,7 @@ final class AppUpdate: ObservableObject {
     private(set) var checkStartedAt: Int64?
     private var requestInFlight = false
     /// 检查请求结束后要做的事（【去更新】/【重试】的再选店）；请求已在进行时排在这里，不另发。
-    private var afterRequest: [() -> Void] = []
+    private var afterRequest: [(UpdateCheckOutcome) -> Void] = []
     /// 用户点了【去更新】但没有商店可去（或打开失败）；下一次检查有结果时清掉、重新核对。
     private var storeChoiceFailed = false
 
@@ -83,28 +83,15 @@ final class AppUpdate: ObservableObject {
         #endif
     }
 
-    /// 本构建的检查器：Debug / Staging 用调试面板的假数据（契约 openapi 示例），Release 用永远失败的占位
-    /// （TODO(APP-03)），所以 Release 一直按 unknown 处理、不会误拦用户。
+    #if DEBUG
     static func makeChecker() -> any UpdateChecker {
-        #if DEBUG
         DebugUpdateChecker()
-        #else
-        FailingUpdateChecker()
-        #endif
     }
 
     static func makeForBuild(defaults: UserDefaults = .standard) -> AppUpdate {
-        let stores = AppStoreAccess()
-        let gate = UpdateGate(
-            store: UserDefaultsUpdateStore(defaults: defaults, key: recordKey),
-            clock: PendingActionStore.wallClockMillis,
-            appVersion: AppRouting.appVersion,
-            platform: AppStoreAccess.platform,
-            channel: AppStoreAccess.channel,
-            installSource: stores.installSource
-        )
-        return AppUpdate(gate: gate, checker: makeChecker(), stores: stores, clock: PendingActionStore.wallClockMillis)
+        assemble(checker: makeChecker(), stores: AppStoreAccess(), defaults: defaults)
     }
+    #endif
 
     // MARK: - 检查时机
 
@@ -151,7 +138,7 @@ final class AppUpdate: ObservableObject {
 
     /// 发一次检查请求（同一时刻只有一个）；结果交给 Gate。`then` 在结果投递后调用一次；
     /// 已有请求在进行时不另发，`then` 跟着那一次的结果。`then` 里不得再进检查入口（R1-04：检查器可能同步回调）。
-    private func request(then: (() -> Void)? = nil) {
+    private func request(then: ((UpdateCheckOutcome) -> Void)? = nil) {
         if let then {
             afterRequest.append(then)
         }
@@ -174,8 +161,27 @@ final class AppUpdate: ObservableObject {
             let waiting = afterRequest
             afterRequest = []
             for next in waiting {
-                next()
+                next(outcome)
             }
+        }
+    }
+
+    /// 用户主动点了未知路由的更新按钮。复用在途检查，只按本次核实的推荐版本外跳。
+    /// 返回、切换页面、撤回同意后不再打开商店。强更由 Router 接管，避免强更页与这里重复打开。
+    func routeGoStore(isCurrent: @escaping @MainActor () -> Bool) {
+        guard isCurrent(), !ui.working else { return }
+        guard canCheck else {
+            toast = CouliToastMessage(DefaultTexts.text("app_update.unavailable") ?? "", icon: .warning)
+            return
+        }
+        setWorking(true)
+        request { [weak self] outcome in
+            guard let self, canCheck, isCurrent(), ui.status != .belowMin else { return }
+            guard case .success = outcome, ui.status == .belowRecommended else {
+                toast = CouliToastMessage(DefaultTexts.text("app_update.unavailable") ?? "", icon: .warning)
+                return
+            }
+            promptGoStore()
         }
     }
 
@@ -206,7 +212,7 @@ final class AppUpdate: ObservableObject {
             return
         }
         setWorking(true)
-        request { [weak self] in
+        request { [weak self] _ in
             self?.pickAfterCheck()
         }
     }
@@ -265,12 +271,12 @@ final class AppUpdate: ObservableObject {
         guard let result = gate.lastResult else { return }
         let choice = gate.pickStore(result: result, now: clock(), canOpen: stores.canOpen)
         guard let key = choice.storeKey else {
-            toast = CouliToastMessage(DefaultTexts.text("app_update.unavailable") ?? "")
+            toast = CouliToastMessage(DefaultTexts.text("app_update.unavailable") ?? "", icon: .warning)
             return
         }
         stores.open(key) { [weak self] opened in
             if !opened {
-                self?.toast = CouliToastMessage(DefaultTexts.text("app_update.unavailable") ?? "")
+                self?.toast = CouliToastMessage(DefaultTexts.text("app_update.unavailable") ?? "", icon: .warning)
             }
         }
     }
@@ -362,5 +368,32 @@ extension AppUpdate {
         if gate.lastResult == nil, canCheck {
             request()
         }
+    }
+}
+
+extension AppUpdate {
+    static func makeDistribution(network: AppNetwork, config: AppConfig,
+                                 defaults: UserDefaults = .standard) -> AppUpdate {
+        let checker = NetworkUpdateChecker(client: network.client) { [weak config] in
+            config?.store.value(key: "app_update")
+        }
+        let stores = AppStoreAccess(productID: AppStoreAccess.bundledProductID)
+        let update = assemble(checker: checker, stores: stores, defaults: defaults)
+        checker.retryAfterRegistration = { [weak update] in update?.enteredForeground() }
+        network.onRegisteredForVersionCheck = { [weak checker] in checker?.deviceRegistered() }
+        return update
+    }
+
+    private static func assemble(checker: any UpdateChecker, stores: AppStoreAccess,
+                                 defaults: UserDefaults) -> AppUpdate {
+        let gate = UpdateGate(
+            store: UserDefaultsUpdateStore(defaults: defaults, key: recordKey),
+            clock: PendingActionStore.wallClockMillis,
+            appVersion: AppRouting.appVersion,
+            platform: AppStoreAccess.platform,
+            channel: AppStoreAccess.channel,
+            installSource: stores.installSource
+        )
+        return AppUpdate(gate: gate, checker: checker, stores: stores, clock: PendingActionStore.wallClockMillis)
     }
 }

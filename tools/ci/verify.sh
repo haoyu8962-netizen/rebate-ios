@@ -274,9 +274,9 @@ feature_import_build_probe() {
 staging_has_debug_capabilities() {
     local app="$PRODUCTS/Staging-iphonesimulator/Couli.app"
     tools/ci/release-scan.sh --self-test \
-        --expect COULI_DEBUG_PANEL --expect COULI_DS_COMPONENT_CATALOG_7Q4XK2 \
+        --expect COULI_DEBUG_PANEL --expect CLIENT_CLOCK_OFFSET_SEC --expect COULI_DS_COMPONENT_CATALOG_7Q4XK2 \
         --expect COULI_DEBUG_ONLY_ROUTE_TABLE --expect COULI_UPDATE_CHECK_EXAMPLE_5B7E3D91 --expect couli-debug --expect -stg.couliapp.cn \
-        --expect COULI_BRIDGE_CONFORMANCE_APP04_7d41c2 --expect COULI_FAKE_LOGIN_SERVER_APP05A_IOS_3f8e21 --expect COULI_FAKE_OAUTH_SERVER_APP05B_IOS_4c7e1d --expect DebugFakeOAuth --expect COULI_FAKE_SEARCH_SERVER_APP06A_IOS_7c2d94 --expect COULI_FAKE_TRADE_SERVER_APP06B_IOS_5d81a7 --expect COULI_DEBUG_JUMP_PORTS_APP06B_IOS_9b3e60 --expect DebugJumpPorts --expect debugNoExternal --expect debugInstalled --expect CouliFakeTradeNoExternal \
+        --expect COULI_BRIDGE_CONFORMANCE_APP04_7d41c2 --expect COULI_FAKE_LOGIN_SERVER_APP05A_IOS_3f8e21 --expect COULI_FAKE_OAUTH_SERVER_APP05B_IOS_4c7e1d --expect DebugFakeOAuth --expect COULI_FAKE_SEARCH_SERVER_APP06A_IOS_7c2d94 --expect COULI_FAKE_TRADE_SERVER_APP06B_IOS_5d81a7 --expect COULI_DEBUG_JUMP_PORTS_APP06B_IOS_9b3e60 --expect DebugJumpPorts --expect debugNoExternal --expect debugInstalled --expect CouliFakeTradeNoExternal --expect CouliFakeRestoreClick \
         --expect COULI_HOME_PREVIEW --expect COULI_FAKE_HOME_SERVER_APP11_IOS_5e2c7a --expect DebugFakeHome "$app" || return 1
     [ "$(/usr/libexec/PlistBuddy -c "Print :CouliBuildConfiguration" "$app/Info.plist")" = "Staging" ] || {
         echo "Staging 包的 CouliBuildConfiguration 不是 Staging"
@@ -542,7 +542,7 @@ visual_groups_needed() {
     [ "${VERIFY_ALL_VISUAL:-0}" = 1 ] && return 0
     changed="$(changed_paths)" || return 0
     [ -n "$changed" ] || return 0
-    printf '%s\n' "$changed" | grep -qE "$pattern"
+    grep -qE "$pattern" <<< "$changed"  # 大改动时 grep 提前命中，避免管道写端中断使 pipefail 误判。
 }
 
 # 列出 test Debug 里失败过的用例（重试后过的也列，合并时看；D10-512）。
@@ -690,9 +690,9 @@ check_lock() {
         echo "只想核对 lock files 哈希可单独运行 tools/contracts/sync.sh --check-hashes-only（不算完整一致性检查）。" >&2
         return 1
     fi
-    echo "rebate-platform：$rp_dir"
-    echo "couli：$dt_dir"
     REBATE_PLATFORM_DIR="$rp_dir" COULI_DIR="$dt_dir" "$ROOT/tools/contracts/sync.sh" --check || return 1
+    REBATE_PLATFORM_DIR="$rp_dir" python3 "$ROOT/tools/testing/sync-home-goldens.py" --check || return 1
+    python3 -I -B "$ROOT/tools/contracts/check_lag.py" "$rp_dir" "$dt_dir" || return 1
     echo "锁定提交 $(lock_field rebate_platform.commit | cut -c1-12) 重建逐字节相同、files 哈希相同"
 }
 
@@ -772,9 +772,9 @@ if [ "$FAST" -eq 0 ]; then
         RESULTS+=("SKIP  「我的」、设置一族、隐私中心视觉第二遍（已由 test Debug 覆盖）")
     fi
     step "release-scan --self-test Debug 包" tools/ci/release-scan.sh --self-test \
-        --expect COULI_DEBUG_PANEL --expect COULI_DS_COMPONENT_CATALOG_7Q4XK2 \
+        --expect COULI_DEBUG_PANEL --expect CLIENT_CLOCK_OFFSET_SEC --expect COULI_DS_COMPONENT_CATALOG_7Q4XK2 \
         --expect COULI_DEBUG_ONLY_ROUTE_TABLE --expect COULI_UPDATE_CHECK_EXAMPLE_5B7E3D91 --expect couli-debug --expect test.couli.invalid --expect -stg.couliapp.cn \
-        --expect COULI_BRIDGE_CONFORMANCE_APP04_7d41c2 --expect COULI_FAKE_LOGIN_SERVER_APP05A_IOS_3f8e21 --expect COULI_FAKE_OAUTH_SERVER_APP05B_IOS_4c7e1d --expect DebugFakeOAuth --expect COULI_FAKE_SEARCH_SERVER_APP06A_IOS_7c2d94 --expect COULI_FAKE_TRADE_SERVER_APP06B_IOS_5d81a7 --expect COULI_DEBUG_JUMP_PORTS_APP06B_IOS_9b3e60 --expect DebugJumpPorts --expect debugNoExternal --expect debugInstalled --expect CouliFakeTradeNoExternal --expect COULI_DEBUG_CLIPBOARD_APP07_IOS_4e1b9a --expect CouliClipboardDiagnostics --expect DebugClipboardEvaluation --expect COULI_FAKE_ORDERS_SERVER_APP08_IOS_6a2f19 --expect COULI_FAKE_WALLET_SERVER_APP09_IOS_8d3c52 --expect DebugFakeWallet --expect 127.0.0.1 \
+        --expect COULI_BRIDGE_CONFORMANCE_APP04_7d41c2 --expect COULI_FAKE_LOGIN_SERVER_APP05A_IOS_3f8e21 --expect COULI_FAKE_OAUTH_SERVER_APP05B_IOS_4c7e1d --expect DebugFakeOAuth --expect COULI_FAKE_SEARCH_SERVER_APP06A_IOS_7c2d94 --expect COULI_FAKE_TRADE_SERVER_APP06B_IOS_5d81a7 --expect COULI_DEBUG_JUMP_PORTS_APP06B_IOS_9b3e60 --expect DebugJumpPorts --expect debugNoExternal --expect debugInstalled --expect CouliFakeTradeNoExternal --expect CouliFakeRestoreClick --expect COULI_DEBUG_CLIPBOARD_APP07_IOS_4e1b9a --expect CouliClipboardDiagnostics --expect DebugClipboardEvaluation --expect COULI_FAKE_ORDERS_SERVER_APP08_IOS_6a2f19 --expect COULI_FAKE_WALLET_SERVER_APP09_IOS_8d3c52 --expect DebugFakeWallet --expect 127.0.0.1 \
         --expect COULI_FAKE_ME_SERVER_APP12_IOS_2b9e47 --expect DebugFakeMe --expect DebugPushTokenSource \
         --expect COULI_HOME_PREVIEW --expect COULI_FAKE_HOME_SERVER_APP11_IOS_5e2c7a --expect DebugFakeHome \
         --expect COULI_HOME_VISUAL_UITEST_APP11V_IOS_7a3c5e --expect DebugHomeVisual \

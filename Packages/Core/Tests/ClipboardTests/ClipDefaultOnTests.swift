@@ -128,7 +128,8 @@ final class ClipDefaultOnSwitchTests: XCTestCase {
             guard parent.path != directory.path else { return XCTFail("找不到 contract.lock") }
             directory = parent
         }
-        let data = try Data(contentsOf: directory.appendingPathComponent("specs/clipboard-vectors.json"))
+        let data = try Data(contentsOf: directory
+            .appendingPathComponent("contracts/snapshot/specs/client/clipboard-vectors.json"))
         let root = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         let rows = try XCTUnwrap(root["readPolicy"] as? [[String: Any]])
         let off = rows.filter {

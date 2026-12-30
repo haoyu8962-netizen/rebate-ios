@@ -31,7 +31,10 @@ struct AgentWithdrawHost: ViewModifier {
             .onChange(of: environment.switchAttempts) { _ in check() }
             .onChange(of: privacy.state.decision) { _ in check() }
             .onChange(of: config.agentAccess) { _ in check() }
-            .couliDialog(isPresented: withdraw.confirming) { dialog }
+            .modifier(CouliConfirmation(
+                request: withdraw.confirmationID, text: confirmationText,
+                cancel: withdraw.cancel, confirm: { withdraw.confirm($0) }
+            ))
             .couliToast($toast)
             .onChange(of: withdraw.outcome) { outcome in
                 guard let outcome else { return }
@@ -68,17 +71,13 @@ struct AgentWithdrawHost: ViewModifier {
         }
     }
 
-    /// 与【撤回同意】一致：【取消】是主按钮，点遮罩不关闭。
-    private var dialog: CouliDialog {
+    private var confirmationText: CouliConfirmationText {
         let page = AgentDraftTexts.page
-        return CouliDialog(
+        return CouliConfirmationText(
             title: page["agent.draft.withdraw.confirm_title"] ?? "",
-            message: page["agent.draft.withdraw.confirm_body"] ?? "", centeredTitle: true,
-            probeID: "privacy.dialog.aiWithdraw",
-            primary: CouliDialogAction(page["agent.draft.withdraw.cancel"] ?? "") { withdraw.cancel() },
-            secondary: CouliDialogAction(page["agent.draft.withdraw.confirm"] ?? "") {
-                Task { await withdraw.confirm() }
-            }
+            message: page["agent.draft.withdraw.confirm_body"],
+            cancel: page["agent.draft.withdraw.cancel"] ?? "",
+            confirm: page["agent.draft.withdraw.confirm"] ?? ""
         )
     }
 

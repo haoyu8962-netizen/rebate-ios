@@ -1,4 +1,5 @@
 @testable import DesignSystem
+import SwiftUI
 import UIKit
 import XCTest
 
@@ -11,6 +12,27 @@ final class CouliLogoTests: XCTestCase {
     private static let brand = RGBA(red: 0xC4, green: 0x48, blue: 0x20, alpha: 0xFF)
     private static let ink = RGBA(red: 0x28, green: 0x25, blue: 0x1F, alpha: 0xFF)
     private static let white = RGBA(red: 0xFF, green: 0xFF, blue: 0xFF, alpha: 0xFF)
+
+    @MainActor
+    func testLaunchAndUpdateUseFixedDecorationAtAllTextSizes() throws {
+        for (placement, side) in [(CouliLogo.IconPlacement.launch, 88), (.update, 80)] {
+            for (style, size) in [(ColorScheme.light, DynamicTypeSize.large), (.dark, .accessibility5)] {
+                let icon = CouliLogo.appIcon(placement)
+                    .environment(\.colorScheme, style)
+                    .dynamicTypeSize(size)
+                let actual = try XCTUnwrap(ImageRenderer(content: icon).cgImage)
+                XCTAssertEqual(actual.width, side)
+                XCTAssertEqual(actual.height, side)
+                let points = CGFloat(side)
+                let reference = CouliLogo(.appIcon)
+                    .frame(width: points, height: points)
+                    .environment(\.colorScheme, style)
+                let expected = try XCTUnwrap(ImageRenderer(content: reference).cgImage)
+                let pixels = try XCTUnwrap(actual.dataProvider?.data)
+                XCTAssertEqual(pixels as Data, try XCTUnwrap(expected.dataProvider?.data) as Data)
+            }
+        }
+    }
 
     func testEveryVariantHasLightAndDarkImage() {
         for variant in CouliLogoVariant.allCases {

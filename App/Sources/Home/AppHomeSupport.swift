@@ -1,8 +1,10 @@
 import Combine
 import Config
 import CouliNetwork
+import DesignSystem
 import Foundation
 import Generated
+import Home
 import HomeCore
 import Privacy
 import UIKit
@@ -36,14 +38,29 @@ import UIKit
     }
 }
 
-struct AppHomeImages: HomeImageLoader {
+struct AppHomeImages: HomeImagePrefetching, HomePopupAnimationPreparing {
+    @MainActor func prepareAnimation(_ animation: HomePopupAnimation) {
+        HomePopupAnimations.shared.prepare(animation) { await HomeAnimationDownload.fetch($0) }
+    }
+
+    func prefetch(_ raw: String, role: HomeImageRole) async {
+        guard !Task.isCancelled, let url = ProductImageSource.url(raw) else { return }
+        let pixels = switch role {
+        case .banner: 1280
+        case .icon: 320
+        case .card: 640
+        }
+        _ = await ProductImageLoader.shared.prepare(url, pixels: pixels)
+    }
+
     func load(_ raw: String) async -> Bool {
-        guard let url = URL(string: raw), url.scheme == "https", url.host != nil else { return false }
-        do {
-            let (data, response) = try await URLSession.shared.data(from: url)
-            return UIImage(data: data) != nil && (response as? HTTPURLResponse)
-                .map { (200..<300).contains($0.statusCode) } == true
-        } catch { return false }
+        await loadPopup(raw) != nil
+    }
+
+    func loadPopup(_ raw: String) async -> (any HomePopupImage)? {
+        guard let url = ProductImageSource.url(raw),
+              let picture = await ProductImageLoader.shared.picture(url, pixels: 1280) else { return nil }
+        return HomePopupBitmap(url: raw, image: picture)
     }
 }
 
@@ -56,6 +73,8 @@ struct AppHomeImages: HomeImageLoader {
     }
 
     func cleanForEnvironmentSwitch() throws {
+        HomePopupAnimations.shared.clear()
+        ProductImageLoader.shared.clear()
         var failure: Error?
         do { try storage.lkg.clearAll() } catch { failure = error }
         do { try storage.prefs.clearAll() } catch { failure = failure ?? error }
@@ -135,6 +154,8 @@ extension AppHome {
 enum HomeDraftTexts {
     /// 交付稿 UI-r3 batch4 learn 卡（deck.js）。TODO(N-35)：随首页草稿一起转契约键。
     static let deck = [
+        "placement.new": "有新内容",
+        "placement.activity": "活动",
         "home.deck.guide": "第一单怎么省？",
         "home.deck.guide.hint": "从找优惠到核对返利",
         "home.deck.guide.action": "看教程",
@@ -143,6 +164,9 @@ enum HomeDraftTexts {
     static func text(_ key: String, _ vars: [String: String]) -> String {
         var body = DefaultTexts.text(key) ?? HomeTextDrafts.values[key] ?? deck[key] ?? SearchDraftTexts.drafts[key]
             ?? key
+        if body.contains("{trace6}"), vars["trace6"]?.isEmpty != false {
+            return DefaultTexts.fallback(key) ?? DefaultTexts.fallback("error.50001") ?? ""
+        }
         for (name, value) in vars {
             body = body.replacingOccurrences(of: "{\(name)}", with: value)
         }

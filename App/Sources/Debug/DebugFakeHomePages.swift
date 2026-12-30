@@ -2,7 +2,12 @@
 // 本机演示数据；与测试 golden 分开，Release 不携带。
 enum DebugFakeHomePages {
     static let json = #"""
-    { "default_home": { "page_key": "home", "version": 1, "sections": [ { "id": "default_icons",
+    { "rank_entry": { "page_key": "home", "version": 103, "sections": [
+      { "id": "entry", "type": "activity_entry", "version": 1, "props": {}, "data_source": {
+        "kind": "static", "items": [
+          { "title": "热销榜", "action": { "route": "HotRankList", "params": { "platform": "taobao" } } },
+          { "title": "帮助", "action": { "route": "Help" } } ] } } ] },
+      "default_home": { "page_key": "home", "version": 1, "sections": [ { "id": "default_icons",
     "type": "icon_grid", "version": 1, "props": { "columns": 5, "rows": 2 }, "data_source": {
     "kind": "static", "items": [ { "icon": "builtin:platform.taobao", "title": "淘宝", "action": {
     "route": "Search", "params": { "platform": "taobao" } } }, { "icon": "builtin:platform.jd",

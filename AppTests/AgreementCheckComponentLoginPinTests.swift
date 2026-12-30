@@ -90,14 +90,15 @@ final class AgreementCheckComponentLoginPinTests: MeTestCase {
 
     // MARK: - 用例
 
-    /// 协议行：一个读屏项「我已阅读并同意」+ 提示「未注册的手机号验证后自动创建账号」、按钮、默认未选中、命中区 ≥ 44；
+    /// 协议行：一个读屏项「我已阅读并同意」+ 提示「未注册的手机号验证后将自动注册凑狸账号」、按钮、默认未选中、命中区 ≥ 44；
     /// 《用户协议》《隐私政策》仍是两个独立读屏项（标识不变），与协议行命中区不重叠。
+    /// #24 test-change：自动注册说明取 BR-TEXT-14 整句，读屏保留同一项与双击动作。
     func testAgreementRowSpokenTextIdentifierAndHitAreaUnchanged() async throws {
         let canvas = await mount()
         let row = try checkbox(canvas)
         XCTAssertTrue(row.isElement, "协议行是一个读屏项")
         XCTAssertEqual(row.label, "我已阅读并同意")
-        XCTAssertEqual(row.object.accessibilityHint, "未注册的手机号验证后自动创建账号")
+        XCTAssertEqual(row.object.accessibilityHint, "未注册的手机号验证后将自动注册凑狸账号")
         XCTAssertTrue(row.isButton, "读屏为按钮")
         XCTAssertFalse(row.traits.contains(.selected), "默认未选中")
         // 量法与 UITests/LoginSmokeTests.swift checkHitTargetsAndOrder（:108-119）一致：焦点环在框外时读屏框每边比命中区大 4pt

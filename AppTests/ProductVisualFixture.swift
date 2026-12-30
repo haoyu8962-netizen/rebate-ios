@@ -1,3 +1,4 @@
+import DesignSystem
 import Foundation
 import UIKit
 import XCTest
@@ -92,9 +93,11 @@ final class ProductVisualImages: URLProtocol, @unchecked Sendable {
     static func install() {
         reset()
         URLProtocol.registerClass(ProductVisualImages.self)
+        configureImageFixture([ProductVisualImages.self])
     }
 
     static func uninstall() {
+        configureImageFixture([])
         URLProtocol.unregisterClass(ProductVisualImages.self)
     }
 
@@ -144,4 +147,13 @@ final class ProductVisualImages: URLProtocol, @unchecked Sendable {
     }
 
     override func stopLoading() {}
+}
+
+/// XCTest 的同步 setUp / tearDown 不保证主执行器，换图片会话完成后才能挂载下一张截图。
+func configureImageFixture(_ protocols: [URLProtocol.Type]) {
+    if Thread.isMainThread {
+        MainActor.assumeIsolated { ProductImageLoader.shared.configure(protocolClasses: protocols) }
+    } else {
+        DispatchQueue.main.sync { ProductImageLoader.shared.configure(protocolClasses: protocols) }
+    }
 }

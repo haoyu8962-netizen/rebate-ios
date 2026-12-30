@@ -32,23 +32,6 @@ final class OrdersWiringTests: XCTestCase {
         AppStubProtocol.reset()
     }
 
-    private func make() -> OrdersAppFixture {
-        OrdersAppFixture.make(suiteName: suiteName, defaults: defaults)
-    }
-
-    private func detail(_ json: String) throws -> OrderDetail {
-        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
-        return try XCTUnwrap(OrderJSON.detail(object))
-    }
-
-    private static func detailJSON(status: String, actions: String = "[]", reason: String = "null") -> String {
-        "{\"order_id\":\"o1\",\"platform\":\"taobao\",\"title\":\"t\",\"image_url\":null,\"pay_amount_fen\":100,"
-            + "\"quantity\":1,\"order_no\":\"3712\",\"display_status\":\"\(status)\",\"reason\":\(reason),"
-            + "\"est_rebate_fen\":1,\"paid_at\":null,\"is_other_product\":false,\"product_key\":\"tb:9007\","
-            + "\"reason_action\":\(actions),\"timeline\":[],\"expected_credit_period\":null,\"credit_overdue\":false,"
-            + "\"actual_fen\":null,\"clawback_fen\":null,\"appeal_pending\":true,\"is_price_compare\":null}"
-    }
-
     // MARK: - 路由
 
     func testRoutesRegisteredAndInRoutesJson() {
@@ -136,6 +119,25 @@ final class OrdersWiringTests: XCTestCase {
         XCTAssertEqual(router.lastDecision?.route.map { ["Withdraw", "BindPhone", "RealName"].contains($0) }, true)
     }
 
+    func testEveryH5RouteGetsATitleBeforeLoadAndNeverEchoesURLParameters() throws {
+        let input: [String: JSONValue] = ["title": .string("不应显示"), "url": .string("https://example.test")]
+        for route in Routes.all.values where route.kind == .h5 {
+            let title = try XCTUnwrap(H5NavigationTitle.fallback(route: route.name, params: input), route.name)
+            XCTAssertFalse(title.isEmpty, route.name)
+            XCTAssertFalse(title.contains("不应显示"))
+            XCTAssertFalse(title.contains("example.test"))
+        }
+        for route in [nil, "ExternalPage", "WebPage", "Unknown", "Home"] {
+            XCTAssertNil(H5NavigationTitle.fallback(route: route, params: input))
+        }
+        XCTAssertEqual(H5NavigationTitle.fallback(route: "Ledger", params: [:]), DefaultTexts.text("ledger.title"))
+        for type in BundledAgreements.types {
+            let document = try XCTUnwrap(BundledAgreements.current?.document(type: type))
+            XCTAssertEqual(H5NavigationTitle.fallback(route: "Agreement", params: ["type": .string(type)]),
+                           document.title)
+        }
+    }
+
     func testH5RouteAddressFromConfigBaseAndPath() {
         let config = "{\"h5_base_url\":\"https://h5.example.invalid/app/\"}"
         XCTAssertEqual(
@@ -178,6 +180,53 @@ final class OrdersWiringTests: XCTestCase {
     }
 
     // MARK: - 会话换代与出栈
+
+    func testLoadedDetailUpdatesOnlyItsOwnersList() async throws {
+        let fixture = make()
+        let waiting = #"{"items":[{"order_id":"o1","platform":"taobao","title":"t","image_url":null,"#
+            + #""pay_amount_fen":100,"quantity":1,"order_no":"3712","display_status":"WAITING","reason":null,"#
+            + #""est_rebate_fen":1,"paid_at":null,"is_other_product":false}],"#
+            + #""next_cursor":null,"earliest_visible_date":null}"#
+        let credited = Self.detailJSON(status: "CREDITED", actual: "75")
+        AppStubProtocol.install { request in
+            let data = request.path == "/v1/orders" ? waiting : credited
+            return .json(status: 200, body: #"{"code":0,"msg":"","data":\#(data),"trace_id":"t"}"#)
+        }
+
+        func loadList() async throws -> OrderListPageConfig {
+            let page = fixture.orders.listPage(RouteDestination(route: "OrderList"))
+            page.controller.start()
+            for _ in 0..<400 where page.controller.snapshot.phase != .content {
+                try await Task.sleep(nanoseconds: 5_000_000)
+            }
+            let row = try XCTUnwrap(page.controller.snapshot.items.first)
+            XCTAssertEqual(row.displayStatusRaw, "WAITING")
+            XCTAssertNil(row.actualFen)
+            return page
+        }
+
+        let list = try await loadList()
+        list.onOpenDetail("o1")
+        let page = fixture.orders.detailPage(try XCTUnwrap(fixture.routing.router.path.last))
+        let loaded = try XCTUnwrap(page.controller.onLoaded)
+        page.controller.start()
+        for _ in 0..<400 where page.controller.snapshot.detail == nil {
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        let result = try XCTUnwrap(page.controller.snapshot.detail)
+        XCTAssertEqual(list.controller.snapshot.items.first?.displayStatusRaw, "CREDITED")
+        XCTAssertEqual(list.controller.snapshot.items.first?.actualFen, 75)
+
+        // B 的列表也有 o1，重放 A 的详情回调不能改写 B 的行。
+        fixture.network.client.signOut()
+        try fixture.tokens.save(access: "at-b", refresh: "rt-b", scope: "full", account: "user-b")
+        fixture.orders.checkSession()
+        let fresh = try await loadList()
+        XCTAssertNotEqual(page.controller.owner, fresh.controller.owner)
+        let before = fresh.controller.snapshot.items
+        withExtendedLifetime(page) { loaded(result) }
+        XCTAssertEqual(fresh.controller.snapshot.items, before)
+    }
 
     func testSessionChangeClearsDetailRemovesItAndResetsList() throws {
         let fixture = make()
@@ -233,5 +282,29 @@ final class OrdersWiringTests: XCTestCase {
         XCTAssertEqual(AppOrders.notificationRaw(.denied), PendingTrackRaw.denied)
         XCTAssertEqual(AppOrders.notificationRaw(.authorized), PendingTrackRaw.granted)
         XCTAssertEqual(AppOrders.notificationRaw(.provisional), PendingTrackRaw.granted)
+    }
+}
+
+private extension OrdersWiringTests {
+    func make() -> OrdersAppFixture {
+        OrdersAppFixture.make(suiteName: suiteName, defaults: defaults)
+    }
+
+    func detail(_ json: String) throws -> OrderDetail {
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        return try XCTUnwrap(OrderJSON.detail(object))
+    }
+
+    static func detailJSON(
+        status: String,
+        actions: String = "[]",
+        reason: String = "null",
+        actual: String = "null"
+    ) -> String {
+        "{\"order_id\":\"o1\",\"platform\":\"taobao\",\"title\":\"t\",\"image_url\":null,\"pay_amount_fen\":100,"
+            + "\"quantity\":1,\"order_no\":\"3712\",\"display_status\":\"\(status)\",\"reason\":\(reason),"
+            + "\"est_rebate_fen\":1,\"paid_at\":null,\"is_other_product\":false,\"product_key\":\"tb:9007\","
+            + "\"reason_action\":\(actions),\"timeline\":[],\"expected_credit_period\":null,\"credit_overdue\":false,"
+            + "\"actual_fen\":\(actual),\"clawback_fen\":null,\"appeal_pending\":true,\"is_price_compare\":null}"
     }
 }

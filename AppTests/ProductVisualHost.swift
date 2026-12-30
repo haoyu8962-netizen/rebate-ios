@@ -119,15 +119,26 @@ final class ProductVisualHost {
         for (code, status) in statuses {
             trade.overrides.mark(code, status: status)
         }
+        // #24 test-change：每次独立截图要同时清请求记录和解码缓存，确保原有真实请求断言仍有效。
+        ProductImageLoader.shared.clear()
         ProductVisualImages.reset()
-        let root = ProductDetailRouteView(destination: destination)
+        // #24 test-change：与 App 同级的原生导航栈，实际测量系统返回和安全区，不手绘详情页顶栏。
+        let view = ProductDetailRouteView(destination: destination)
             .environmentObject(search)
-            // 安全区按画板固定（顶 54 状态栏、底 34 主屏指示条）：宿主场景窗口自带的系统安全区随模拟器机型变，先整体关掉再补。
-            .safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: canvas.top) }
-            .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: canvas.bottom) }
-            .environment(\.couliLayoutProbe, probes.probe)
-            .environment(\.colorScheme, canvas.dark ? .dark : .light)
             .environment(\.dynamicTypeSize, canvas.size)
+            // 原生导航目的页会重新读取实际机型底部安全区，在这一层改回画板的 34 或 0 两种值。
+            .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: canvas.bottom) }
+            .ignoresSafeArea(.container, edges: .bottom)
+        let root = NavigationStack(path: .constant([true])) {
+            Color.clear
+                .toolbar(.hidden, for: .navigationBar)
+                .navigationDestination(for: Bool.self) { _ in view }
+        }
+        // 画板状态栏位于系统导航栏上方。
+        .safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: canvas.top) }
+        .environment(\.couliLayoutProbe, probes.probe)
+        .environment(\.colorScheme, canvas.dark ? .dark : .light)
+        .environment(\.dynamicTypeSize, canvas.size)
         let host = UIHostingController(rootView: root)
         if #available(iOS 16.4, *) {
             host.safeAreaRegions = []

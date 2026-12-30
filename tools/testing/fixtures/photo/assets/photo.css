@@ -1,0 +1,16 @@
+:root { font: 17px/1.5 -apple-system, sans-serif; color-scheme: light dark; }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100dvh; display: grid; justify-items: center; }
+main { padding: 1.25rem; width: min(100%, 31rem); background: Canvas; color: CanvasText; }
+body.overlay { background: #635953; align-items: end; }
+.overlay main { border-radius: 1.25rem 1.25rem 0 0; }
+h1 { font-size: 1.35rem; margin: .3rem 0; }
+p { margin: .5rem 0; }
+.previews { display: flex; gap: .7rem; margin: 1rem 0; }
+span { flex: 1; padding: 1rem .6rem; border-radius: .8rem; background: #ffdfc5; color: #632d18; font-weight: 650; }
+span+span { color: #144039; background: #cae7df; }
+span:last-child { color: #322857; background: #e5e1ff; }
+button { padding: .7rem; width: 100%; margin-bottom: .6rem; border: none; border-radius: .8rem; color: white; background: #ae400c; font: inherit; font-weight: 600; }
+button:disabled { opacity: .65; }
+#close { background: #433e3c; }
+#feedback { min-height: 2.7rem; font-weight: 600; }

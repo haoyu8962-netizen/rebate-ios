@@ -258,7 +258,8 @@ func makeDeviceFixture(
     nonce: @escaping @Sendable () -> String = { "b5a8f07b9dda63c3f78ed24c341d25b3" },
     registryContext: (@Sendable (CoreTestState) async -> NetworkContext)? = nil,
     afterCredentialAdmission: @escaping @Sendable () -> Void = {},
-    clientContext: (@Sendable (CoreTestState) async -> NetworkContext)? = nil
+    clientContext: (@Sendable (CoreTestState) async -> NetworkContext)? = nil,
+    loginDeviceMissing: @escaping @Sendable () -> Void = {}
 ) -> DeviceFixture {
     let state = CoreTestState()
     let reader = ScriptedIdentifierReader(identifiers)
@@ -276,6 +277,7 @@ func makeDeviceFixture(
         deviceRejected: { rejected in registry.deviceRejected(rejectedDeviceId: rejected) }
     )
     hooks.afterCredentialAdmission = afterCredentialAdmission
+    hooks.loginDeviceMissing = loginDeviceMissing
     let client = ApiClient(
         identity: ClientIdentity(platform: "ios", appVersion: "1.2.0", build: "120", channel: "app_store"),
         context: { await clientContext?(state) ?? state.context },

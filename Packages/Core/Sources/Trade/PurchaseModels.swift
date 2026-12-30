@@ -155,7 +155,8 @@ public final class PurchaseAttempt {
     /// 点击时的卡片快照。
     public let card: TradeObject
     /// 请求路径里的 link_id。
-    public let linkId: String
+    /// 网页 convert 直到服务端登记后才有 link_id，不能用商品键代替。
+    public let linkId: String?
     /// 请求体（JSON 文本）。
     public let body: String
     public let key: String
@@ -164,14 +165,18 @@ public final class PurchaseAttempt {
     public let installed: String
     /// 用户在二选一里主动点【重试】发起的（拦下时直接给授权，不占自动弹出次数，共性第 10 条）。
     public let userAuthRetry: Bool
+    public let shop: ProductShop.Entry?
     /// 这次尝试的固定来源与请求归属（APP-08 iOS 第五次修复，APP-09 共性第 65 条）：首次发 open 时取一次（或由发起它的流程直接给出），
     /// 之后超时重试、授权查询 / 绑定 / 恢复、授权后的自动 open、它产生的弹窗都只用这一份——请求带着它交网络层比较，任何地方都不再读
     /// 当前会话来赋值。登录后重放是新尝试（`replay`），不继承。
     var source: JumpSource?
+    /// 购买触发登录时，原游客请求和首次完成登录的请求归属分开保存。只在本次尝试内有效。
+    var awaitingLogin = false
+    var signedLoginSource: JumpSource?
 
     init(
-        click: Int, card: TradeObject, linkId: String, body: String, key: String, noRebate: Bool,
-        noRebateReason: String?, installed: String, userAuthRetry: Bool
+        click: Int, card: TradeObject, linkId: String?, body: String, key: String, noRebate: Bool,
+        noRebateReason: String?, installed: String, userAuthRetry: Bool, shop: ProductShop.Entry? = nil
     ) {
         self.click = click
         self.card = card
@@ -182,6 +187,7 @@ public final class PurchaseAttempt {
         self.noRebateReason = noRebateReason
         self.installed = installed
         self.userAuthRetry = userAuthRetry
+        self.shop = shop
     }
 
     public var platform: String {
@@ -192,7 +198,7 @@ public final class PurchaseAttempt {
     func replay(click: Int) -> PurchaseAttempt {
         PurchaseAttempt(
             click: click, card: card, linkId: linkId, body: body, key: key, noRebate: noRebate,
-            noRebateReason: noRebateReason, installed: installed, userAuthRetry: userAuthRetry
+            noRebateReason: noRebateReason, installed: installed, userAuthRetry: userAuthRetry, shop: shop
         )
     }
 }

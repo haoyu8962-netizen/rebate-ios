@@ -1,5 +1,6 @@
 import Clipboard
 @testable import Couli
+import ProductSearch
 import SwiftUI
 import UIKit
 import XCTest
@@ -86,5 +87,257 @@ extension ClipboardWiringTests {
         defer { canvas.close() }
         nodes = A11yTree.elements(canvas.root)
         XCTAssertFalse(nodes.contains { $0.id == "lookup.view" }, "唯一一件已下架：没有【查看商品与购买方式】：\n\(A11yTree.dump(nodes))")
+    }
+}
+
+extension ClipboardWiringTests {
+    private func keepClipboard(_ canvas: A11yCanvas, _ name: String) {
+        let image = UIGraphicsImageRenderer(bounds: canvas.window.bounds).image { _ in
+            canvas.window.drawHierarchy(in: canvas.window.bounds, afterScreenUpdates: true)
+        }
+        let shot = XCTAttachment(image: image)
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    private func hit(_ raw: String, _ card: [String: Any]) -> [String: Any] {
+        ["hit": ["platform": "taobao", "kind": "url", "raw": raw], "card": card]
+    }
+
+    private func parse(_ rows: [[String: Any]]) -> ParseAction {
+        ParseResultAction.map(response: ["data": ["results": rows]], errorCode: nil, retryAfter: nil, traceId: nil)
+    }
+
+    func testUnpromotedPasteDoesNotOpenDetailOrShowOldPriceAndSearchIsExplicit() async throws {
+        try A11yTree.enable(self)
+        let app = make()
+        let paste = app.clipboard
+        paste.sceneActive()
+        let raw = lookupCard(["rebate_basis": "no_rebate", "final_price_fen": 999, "title": "陶瓷杯"])
+        paste.act(parse([hit(link, raw)]), origin: paste.currentOrigin())
+        let result = try XCTUnwrap(paste.result)
+        guard case let .cardList(rows, trace) = result.kind else { return XCTFail("not a lookup") }
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertTrue(app.routing.router.path.isEmpty)
+        XCTAssertNil(rows.first?.card?["link_id"])
+        XCTAssertNil(rows.first?.card?["final_price_fen"])
+        XCTAssertNil(rows.first?.hitRaw)
+        XCTAssertEqual(paste.products.stop(raw)?.reason, .noRebate)
+        XCTAssertFalse(paste.openDetail(raw))
+        let view = ClipboardCardList(clipboard: paste, id: result.id, rows: rows, traceId: trace)
+        let canvas = A11yCanvas(AnyView(view), width: 320, size: .accessibility2)
+        defer { canvas.close() }
+        await canvas.pump()
+        let nodes = A11yTree.elements(canvas.root)
+        let labels = nodes.map(\.label)
+        keepClipboard(canvas, "paste-unavailable")
+        XCTAssertTrue(labels.contains("这件商品暂无返利"), labels.description)
+        XCTAssertFalse(labels.contains("陶瓷杯"))
+        XCTAssertFalse(nodes.contains { $0.id == "product.card.summary" })
+        let button = try XCTUnwrap(nodes.first { $0.isButton && $0.label == "搜相似商品" })
+        XCTAssertGreaterThanOrEqual(button.frame.height, 43.5)
+        XCTAssertTrue(A11yTree.activate(button))
+        await canvas.pump()
+        let search = try XCTUnwrap(app.routing.router.path.last)
+        XCTAssertEqual(search.route, "Search")
+        XCTAssertEqual(search.params, ["q": .string("陶瓷杯"), "platform": .string("taobao")])
+        XCTAssertNil(paste.result)
+        XCTAssertTrue(app.api.bodies.isEmpty)
+    }
+
+    func testUnavailableWithinMixedPasteOnlyReplacesOneRowAndPreservesOtherLink() async throws {
+        try A11yTree.enable(self)
+        let app = make()
+        let paste = app.clipboard
+        paste.sceneActive()
+        app.api.reply = .multi(errorCode: 30141)
+        paste.pasted(entry: ManualPasteAction.entryHome, text: link)
+        await paste.waitForParse()
+        let result = try XCTUnwrap(paste.result)
+        guard case let .cardList(rows, trace) = result.kind else { return XCTFail("not a lookup") }
+        XCTAssertEqual(rows.count, 2)
+        let first = try XCTUnwrap(paste.availableCard(rows[0]))
+        let second = try XCTUnwrap(paste.productIssue(rows[1]))
+        XCTAssertEqual(second.reason, .offShelf)
+        XCTAssertNil(second.title)
+        XCTAssertNil(second.prefill)
+        XCTAssertEqual(second.search, ["platform": .string("taobao")])
+        let canvas = A11yCanvas(AnyView(ClipboardCardList(clipboard: paste, id: result.id, rows: rows, traceId: trace)))
+        defer { canvas.close() }
+        await canvas.pump()
+        keepClipboard(canvas, "paste-mixed")
+        let nodes = A11yTree.elements(canvas.root)
+        XCTAssertEqual(nodes.filter { $0.id == "product.card.summary" }.count, 1)
+        XCTAssertTrue(nodes.contains { $0.label == "用商品名搜索" && $0.isButton })
+        XCTAssertFalse(nodes.contains { $0.label.contains("https://") })
+        XCTAssertEqual(first["product_key"] as? String, "tb:milk")
+        let summary = try XCTUnwrap(nodes.first { $0.id == "product.card.summary" })
+        XCTAssertTrue(summary.isButton)
+        XCTAssertTrue(A11yTree.activate(summary))
+        await canvas.pump()
+        let detail = try XCTUnwrap(app.routing.router.path.last)
+        XCTAssertEqual(detail.route, "ProductDetail")
+        let seeds = paste.seeds
+        XCTAssertNil(seeds.claim(UUID(), productKey: "tb:milk"))
+        XCTAssertNil(seeds.claim(detail.id, productKey: "tb:milk", platform: "jd"))
+        XCTAssertNil(seeds.claim(detail.id, productKey: "tb:other"))
+        XCTAssertEqual(seeds.claim(detail.id, productKey: "tb:milk")?["link_id"] as? String, "link-parse-1")
+        paste.sessionChanged()
+        XCTAssertNil(seeds.claim(detail.id, productKey: "tb:milk"))
+        paste.searchSimilar(result.id, row: 1)
+        XCTAssertEqual(app.routing.router.path.count, 1)
+    }
+
+    func testUnavailableInlineKeepsOnlyLocallyExtractedTitleForManualSearch() async throws {
+        let app = make()
+        let paste = app.clipboard
+        paste.sceneActive()
+        app.api.reply = .inline(code: 30148)
+        paste.pasted(entry: ManualPasteAction.entryHome, text: link)
+        await paste.waitForParse()
+        let result = try XCTUnwrap(paste.result)
+        guard case let .cardList(rows, _) = result.kind else { return XCTFail("not a lookup") }
+        let issue = try XCTUnwrap(paste.productIssue(rows[0]))
+        XCTAssertNil(issue.title)
+        XCTAssertEqual(issue.reason, .noRebate)
+        XCTAssertEqual(issue.button, "clipboard.search_by_name")
+        XCTAssertEqual(issue.prefill, "降噪蓝牙耳机")
+        XCTAssertNil(rows[0].hitRaw)
+        app.state.overlay = "auth_jump"
+        paste.searchSimilar(result.id, row: 0)
+        XCTAssertTrue(app.routing.router.path.isEmpty)
+        app.state.overlay = nil
+        paste.searchSimilar(result.id, row: 0)
+        XCTAssertEqual(app.routing.router.path.last?.params, ["platform": .string("taobao"), "q": .string("降噪蓝牙耳机")])
+        XCTAssertEqual(app.api.bodies.count, 1)
+    }
+
+    func testRecognitionFailureRemainsSeparateFromUnpromotedProduct() async {
+        let app = make()
+        app.clipboard.sceneActive()
+        app.api.reply = .inline(code: 30132)
+        app.clipboard.pasted(entry: ManualPasteAction.entryHome, text: link)
+        await app.clipboard.waitForParse()
+        guard case let .unrecognized(_, title) = app.clipboard.result?.kind else {
+            return XCTFail("expected unrecognized")
+        }
+        XCTAssertEqual(title, "降噪蓝牙耳机")
+        XCTAssertTrue(app.routing.router.path.isEmpty)
+        XCTAssertNil(app.clipboard.products.stop(lookupCard()))
+    }
+
+    func testLookupStaleButtonCannotPurchaseOrNavigateAfterEditOrSharedStop() async throws {
+        let (app, draft) = try await lookupAfterOneQuote()
+        let paste = app.clipboard
+        let revision = draft.revision
+        let item = try XCTUnwrap(draft.rows.first?.card)
+        let stop = try XCTUnwrap(ProductStop(item: item, reason: .offShelf, duringPurchase: true))
+        paste.products.record(stop)
+        XCTAssertNil(paste.availableCard(draft.rows[0]))
+        paste.lookupDetail(draft, index: 0, revision: revision)
+        XCTAssertTrue(app.routing.router.path.isEmpty)
+        draft.edit("换了输入")
+        paste.lookupSimilar(draft, index: 0, revision: revision)
+        XCTAssertTrue(app.routing.router.path.isEmpty)
+        XCTAssertTrue(paste.lookup === draft)
+    }
+
+    func testUnknownLinkIsNeverForwardedToSearchAndJDReasonIsPlatformSpecific() async throws {
+        let app = make()
+        let paste = app.clipboard
+        paste.sceneActive()
+        app.api.reply = .inline(code: 30132)
+        paste.pasted(entry: ManualPasteAction.entryHome, text: "https://e.tb.cn/h.Demo01")
+        await paste.waitForParse()
+        XCTAssertEqual(app.api.bodies.count, 1)
+        let result = try XCTUnwrap(paste.result)
+        guard case let .unrecognized(_, title) = result.kind else { return XCTFail("expected unrecognized") }
+        XCTAssertNil(title)
+        paste.searchByName(result.id, prefill: title)
+        XCTAssertEqual(app.routing.router.path.last?.params, [:])
+        let row = ParseRow(card: nil, errorCode: 30121, hitRaw: nil, hitPlatform: "pdd")
+        XCTAssertNil(paste.productIssue(row))
+        XCTAssertNil(paste.resultRow(ParseAction(actionRaw: ParseResultAction.openDetail), title: nil))
+    }
+
+    func testProductTitleHintsNeverUseAnInputLinkOrPassword() {
+        for raw in ["https://shop.invalid/path", "「https://shop.invalid/path」", "￥a88X6￥", "M88x8ee",
+                    "123456", "a@b.test", "他的验证码 432100", "复制口令再下单", "www.example.test",
+                    "优惠 e.tb.cn/H88", "点击ｈｔｔｐｓ：／／shop.invalid", "「０１２３４５」",
+                    "邀请码 K7M2QX", "复制 htt\u{200B}ps://shop.invalid/path", "商品２１０２ ＠１２３"] {
+            XCTAssertNil(ClipboardText.productTitleHint(raw), raw)
+        }
+        XCTAssertEqual(ClipboardText.productTitleHint("陶瓷水杯\nhttps://shop.invalid/path"), "陶瓷水杯")
+        XCTAssertEqual(ClipboardText.productTitleHint("「Oats」 https://shop.invalid/path"), "Oats")
+    }
+}
+
+extension ClipboardWiringTests {
+    func testHomeLookupPasteOnlyFillsAndInviteRequiresConfirmation() throws {
+        let rig = make()
+        let app = rig.clipboard
+        app.sceneActive()
+        app.beginLookup()
+        let draft = try XCTUnwrap(app.lookup)
+        let deliver = try XCTUnwrap(app.beginPaste(entry: ManualPasteAction.entryHome))
+        deliver("邀请码 K7M2QX")
+        XCTAssertEqual(draft.input, "邀请码 K7M2QX")
+        XCTAssertNil(app.result)
+        XCTAssertTrue(app.inviteHistory.stamps().isEmpty)
+        app.queryLookup(draft)
+        XCTAssertNil(app.lookup)
+        let prompt = try XCTUnwrap(app.result)
+        guard case .inviteConfirm = prompt.kind else { return XCTFail("未提示确认") }
+        XCTAssertNil(app.pendingInvite.peek())
+        app.confirmInvite(prompt.id)
+        XCTAssertEqual(app.pendingInvite.peek(), "K7M2QX")
+        XCTAssertTrue(rig.routing.router.path.isEmpty)
+        XCTAssertTrue(rig.api.bodies.isEmpty)
+        app.beginLookup()
+        let again = try XCTUnwrap(app.lookup)
+        again.edit(draft.input)
+        app.queryLookup(again)
+        XCTAssertNil(app.result)
+        XCTAssertFalse(again.searchByName)
+        XCTAssertEqual(app.inviteHistory.stamps().count, 1)
+        XCTAssertTrue(rig.api.bodies.isEmpty)
+    }
+
+    func testHomeLookupPrioritizesItemsAndDropsInvitesFromClosedEditors() async throws {
+        let rig = make()
+        let app = rig.clipboard
+        app.sceneActive()
+        app.beginLookup()
+        let old = try XCTUnwrap(app.lookup)
+        old.edit("邀请码 K7M2QX")
+        app.closeLookup(old)
+        app.beginLookup()
+        let current = try XCTUnwrap(app.lookup)
+        app.queryLookup(old)
+        XCTAssertTrue(app.lookup === current)
+        XCTAssertNil(app.result)
+        current.edit("\(link) 邀请码 K7M2QX")
+        app.queryLookup(current)
+        await app.waitForParse()
+        XCTAssertEqual(rig.api.bodies.count, 1)
+        XCTAssertFalse(try XCTUnwrap(rig.api.bodies.first).contains("K7M2QX"))
+        XCTAssertTrue(app.inviteHistory.stamps().isEmpty)
+        XCTAssertNil(app.result)
+    }
+}
+
+extension ClipboardWiringTests {
+    func testMultiResultCaptionsNeverRepeatLinksTokensOrUnknownText() {
+        func caption(_ value: String, platform: String? = nil) -> String? {
+            ParseRow(card: nil, errorCode: 30132, hitRaw: value, hitPlatform: platform).sourceCaption
+        }
+        XCTAssertEqual(caption("https://u.jd.com/items?sample=example#end"), "u.jd.com/…")
+        XCTAssertEqual(caption("￥AbCdEfGh12￥"), "淘宝")
+        XCTAssertEqual(caption("unknown", platform: "pdd"), "拼多多")
+        XCTAssertNil(caption("https://unrelated.invalid"))
+        XCTAssertNil(caption("聊天文字 https://u.jd.com/demo"))
+        XCTAssertNil(caption("邀请码 K7M2QX", platform: "not_a_platform"))
+        XCTAssertNil(caption("https://account.taobao.com/session"))
     }
 }

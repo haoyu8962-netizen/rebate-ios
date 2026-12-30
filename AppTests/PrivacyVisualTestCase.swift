@@ -112,6 +112,8 @@ class PrivacyVisualTestCase: SettingsVisualTestCase {
     /// 出确认框。
     @discardableResult
     func askWithdraw(file: StaticString = #filePath, line: UInt = #line) throws -> MeDialog {
+        // #24 test-change：UIKit 的原生 alert 还需要从 UIWindow 继承设置的字体档。
+        prepareAlert()
         try centerActions.askWithdraw()
         return try XCTUnwrap(center.state.dialog, "确认框没有出现", file: file, line: line)
     }

@@ -19,14 +19,18 @@ public struct AccountDraftTexts: WalletTexts, MeTexts {
         "deletion.withdrawable": "可提现余额",
         "deletion.estimated": "预估收益",
         "deletion.negative_label": "待抵扣",
-        // 注销须知六条：占位（待法务定稿、不入字典，D10-2094 ③），文字取设计稿 DeleteAccount；G13：不显示「查看完整《注销须知》」。
+        // 用户协议第二稿第 9.2、9.3 条。旧版 funds.desc / negative.desc 未区分自助放弃与人工结清。
+        "deletion.funds.settle_first": "建议先提现并核对未结算订单。只有单独勾选放弃并完成注销，才会放弃未提现余额和预估收益。",
+        "deletion.funds.review_negative": "待抵扣表示余额为负。后续结算可用于抵扣，金额有疑问或无法自行处理时，可以申请人工核对。",
+        "deletion.funds.contact": "无法提现、对余额有疑问或不同意放弃时，请联系客服核对与结清，也可以发邮件至 support@couliapp.com。",
+        // 注销须知六条取用户协议第二稿第 9 条、隐私政策第二稿第 10 节（待法务定稿，D10-2094 ③）；G13：不显示「查看完整《注销须知》」。
         // 天数不写死在句子里（BR-TEXT-13）：{cooling_days} / {process_workdays} 由 `noticeVars` 填
-        "deletion.notice.1": "提交后有 {cooling_days} 天冷静期，冷静期内可以随时撤回",
-        "deletion.notice.2": "冷静期内账号只能查看，不能领券购买、提现和邀请好友",
-        "deletion.notice.3": "冷静期满后进入注销处理，自提交起 {process_workdays} 个工作日内完成",
-        "deletion.notice.4": "注销后手机号、昵称、实名信息、收款账号等会被删除，账号无法恢复",
-        "deletion.notice.5": "注销后用同一手机号可以重新注册，但不能再领新人奖励",
-        "deletion.notice.6": "有进行中的提现时不能申请，请等提现完成",
+        "deletion.notice.1": "先核对余额、提现和未结算订单，保存所需记录。提现处理中或有待抵扣金额时，暂不能自助注销。无法提现或金额有争议，请联系客服核对与结清。",
+        "deletion.notice.2": "申请成功后有 {cooling_days} 天冷静期，期间可随时撤回，不能领券购买、提现或邀请好友。",
+        "deletion.notice.3": "冷静期满时会再核对余额。若新增待抵扣金额，我们会撤销申请并通知你。进入注销处理后不能撤回。",
+        "deletion.notice.4": "符合条件的申请自提交之日起 {process_workdays} 个工作日内办结。注销后原账号无法恢复，邀请码失效。同一手机号再次注册按新账号办理。",
+        "deletion.notice.5": "注销后将删除或匿名化账号资料。依法须保留的交易、账务、涉税和安全记录按《隐私政策》处理。",
+        "deletion.notice.6": "仅在勾选放弃并完成注销后，未提现余额才转为平台收入，预估收益不再记入原账号。依法不得放弃的权益不受影响。不同意放弃，请先联系客服。",
         // 勾选句（设计稿；资金术语，BR-TEXT-12）与读屏（adaptation-a11y-spec：「…，复选框，未选中 / 已选中」）
         "deletion.waiver": "放弃未提现余额和预估收益",
         "deletion.waiver.role": "复选框",

@@ -45,7 +45,8 @@ private enum R3gKind: CaseIterable {
     case authCheckFailed
     case jumpTip
     case confirmPrice
-    case compareNoRebate
+    // #24 test-change：D-30 比价弹窗退役，保留同平台、同类型替换场景，使用券失效确认。
+    case couponGone
     case notice50303
 }
 
@@ -56,7 +57,7 @@ final class DialogTicketR3gTests: XCTestCase {
     ]
 
     private func rig(_ session: R3gSession, kind: R3gKind) -> PurchaseHarness {
-        let card = kind == .compareNoRebate ? TradeFixtures.card(key: "pdd:x", platform: "pdd") : TradeFixtures.card()
+        let card = kind == .couponGone ? TradeFixtures.card(key: "pdd:x", platform: "pdd") : TradeFixtures.card()
         let rig = PurchaseHarness(card: card, sessionKey: { session.account })
         rig.controller.jumpOrigin = { session.origin }
         rig.controller.jumpSource = { JumpSource(origin: session.origin, request: session.request) }
@@ -108,11 +109,12 @@ final class DialogTicketR3gTests: XCTestCase {
                 }
                 return false
             }
-        case .compareNoRebate:
+        case .couponGone:
             rig.replyOpen(index, TradeFixtures.ok(TradeFixtures.open(extra: [
-                "new_rebate_min_fen": 0, "new_rebate_max_fen": 0, "no_rebate_cause": "price_compare",
+                "new_rebate_min_fen": 0, "new_rebate_max_fen": 0, "availability": "coupon_gone",
             ])))
-            await eventually("\(kind)：停在比价") { rig.controller.state.dialog == .compareNoRebate }
+            let coupon = PurchaseDialog.confirmPrice(oldFen: 4678, newFen: 4678, rebateGone: false, coupon: true)
+            await eventually("\(kind)：停在券失效") { rig.controller.state.dialog == coupon }
         case .notice50303:
             rig.replyOpen(index, TradeFixtures.fail(50303))
             await eventually("\(kind)：停在 50303 提示") {
@@ -227,11 +229,18 @@ final class DialogTicketR3gTests: XCTestCase {
         let rig = rig(session, kind: .jumpTip)
         let overlay = PurchaseOverlay(controller: rig.controller, texts: R3gTexts())
         await reach(.jumpTip, rig)
+        let sheet = overlay.sheetBinding(overlay.overlayActions())
+        XCTAssertNotNil(sheet.wrappedValue)
         let oldConfirm = overlay.overlayActions().confirm
         overlay.overlayActions().dismiss()
         session.switchToB()
         await reach(.jumpTip, rig)
 
+        let current = overlay.sheetBinding(overlay.overlayActions())
+        XCTAssertNotNil(current.wrappedValue)
+        XCTAssertNotEqual(current.wrappedValue?.id, sheet.wrappedValue?.id)
+        // 旧系统半屏的交互式关闭可能在新页面出现后才送达。
+        sheet.wrappedValue = nil
         oldConfirm()
         await settle()
         XCTAssertTrue(rig.api.calls(TradeOperations.markTipRead).isEmpty, "旧确认：零已读请求")
@@ -249,12 +258,19 @@ final class DialogTicketR3gTests: XCTestCase {
         let rig = rig(session, kind: .authSheet)
         let overlay = PurchaseOverlay(controller: rig.controller, texts: R3gTexts())
         await reach(.authSheet, rig)
+        let sheet = overlay.sheetBinding(overlay.overlayActions())
+        XCTAssertNotNil(sheet.wrappedValue)
         let oldAuthorize = overlay.overlayActions().authorize
         overlay.overlayActions().dismiss()
         overlay.overlayActions().dismiss()
         session.switchToB()
         await reach(.authSheet, rig)
 
+        let current = overlay.sheetBinding(overlay.overlayActions())
+        XCTAssertNotNil(current.wrappedValue)
+        XCTAssertNotEqual(current.wrappedValue?.id, sheet.wrappedValue?.id)
+        // 旧系统半屏的交互式关闭可能在新页面出现后才送达。
+        sheet.wrappedValue = nil
         oldAuthorize()
         await settle()
         XCTAssertEqual(rig.webCode.calls, 0, "旧【去授权】：零授权")
@@ -311,5 +327,72 @@ final class DialogTicketR3gTests: XCTestCase {
 
         rig.controller.retryAfterTimeout(rig.controller.state.loadingTicket)
         await eventually { rig.opens().count == 3 }
+    }
+}
+
+extension DialogTicketR3gTests {
+    // #24 test-change：D-09 的系统取消与重试、继续购买一样，必须只作用于本次确认。
+    func testAuthorizationDismissalDoesNotDismissReplacement() async throws {
+        let session = R3gSession()
+        let rig = rig(session, kind: .authDeclined)
+        let overlay = PurchaseOverlay(controller: rig.controller, texts: R3gTexts())
+        await reach(.authDeclined, rig)
+        let old = try XCTUnwrap(overlay.confirmation(overlay.overlayActions()))
+        XCTAssertEqual(old.buttons, .authorization(retry: PurchaseKeys.retry, noRebate: PurchaseKeys.buyNoRebate))
+        XCTAssertEqual(old.cancel, PurchaseKeys.notNow)
+        old.actions.dismiss()
+        await settle()
+        XCTAssertNil(rig.controller.state.dialog)
+        session.switchToB()
+        await reach(.authDeclined, rig)
+        await settle()
+        let before = effects(rig)
+        PurchaseConfirmationAlert(item: old).presentation.wrappedValue = false
+        await settle()
+        XCTAssertEqual(effects(rig), before)
+    }
+
+    /// #24 test-change：系统关闭通知可以晚于按钮和下一张弹窗。旧确认与系统关闭都须持原票据。
+    func testSystemPriceConfirmationAndDismissalCannotUseReplacementTicket() async throws {
+        for kind in [R3gKind.confirmPrice, .couponGone] {
+            let session = R3gSession()
+            let rig = rig(session, kind: kind)
+            let overlay = PurchaseOverlay(controller: rig.controller, texts: R3gTexts())
+            XCTAssertNil(overlay.confirmation(overlay.overlayActions()))
+            await reach(kind, rig)
+            let old = try XCTUnwrap(overlay.confirmation(overlay.overlayActions()))
+            let oldBinding = PurchaseConfirmationAlert(item: old).presentation
+            XCTAssertTrue(oldBinding.wrappedValue)
+            XCTAssertTrue(old.message.contains("46.78"))
+            XCTAssertTrue(old.message.contains(kind == .confirmPrice ? "49.9" : "46.78"))
+            XCTAssertEqual(
+                old.title,
+                kind == .confirmPrice ? PurchaseKeys.priceChangedTitle : PurchaseKeys.couponGoneTitle
+            )
+            XCTAssertFalse(old.message.contains(PurchaseKeys.rebateGoneLine))
+            oldBinding.wrappedValue = false
+            await eventually { rig.controller.state.dialog == nil }
+            await settle()
+            session.switchToB()
+            await reach(kind, rig)
+            await settle()
+            let before = effects(rig)
+            old.actions.confirm()
+            oldBinding.wrappedValue = false
+            await settle()
+            XCTAssertEqual(effects(rig), before)
+            let next = try XCTUnwrap(overlay.confirmation(overlay.overlayActions()))
+            next.actions.confirm()
+            PurchaseConfirmationAlert(item: next).presentation.wrappedValue = false
+            await eventually {
+                if case .jumpTip = rig.controller.state.dialog {
+                    return true
+                }
+                return false
+            }
+            XCTAssertNil(overlay.confirmation(overlay.overlayActions()))
+            XCTAssertTrue(rig.ports.launched.isEmpty)
+            XCTAssertTrue(rig.ports.browsed.isEmpty)
+        }
     }
 }

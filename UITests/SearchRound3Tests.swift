@@ -30,7 +30,7 @@ final class SearchRound3Tests: XCTestCase {
 
     private func search(_ app: XCUIApplication, _ keyword: String) {
         element(app, "home.search").tap()
-        let field = app.textFields["search.field"]
+        let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10), "没有进搜索页")
         field.tap()
         field.typeText(keyword)
@@ -87,7 +87,9 @@ final class SearchRound3Tests: XCTestCase {
         XCTAssertFalse(element(app, "search.card.0").isHittable, "已经滚下去")
         let top = topCard(app)
         save(app, "R3-Restore-1-search-scrolled")
-        card.tapCardBody()
+        // #24 test-change：小屏滚到底时，第四张卡标题的上边缘已在筛选栏下面。点同一张卡的商品图。
+        XCTAssertTrue(card.isHittable, "第四张商品卡可点")
+        card.coordinate(withNormalizedOffset: CGVector(dx: 0.18, dy: 0.32)).tap()
         XCTAssertTrue(element(app, "product.header").waitForExistence(timeout: 10), "没有进详情")
         pause()
         save(app, "R3-Restore-2-detail-before-kill")
@@ -116,21 +118,26 @@ final class SearchRound3Tests: XCTestCase {
         let app = launch()
         let before = scrollThenOpenDetail(app)
         XCTAssertNotNil(before, "记下滚动后视口顶部的卡")
-        XCUIDevice.shared.press(.home)
-        pause(2)
+        // #24 test-change：按本次进后台的保存完成信号结束进程。
+        UIWait.pressHomeAndWaitForBackgroundSave(app)
         app.terminate()
 
         let restored = launch(waitForShell: false)
         XCTAssertTrue(element(restored, "product.header").waitForExistence(timeout: 30), "详情页恢复")
         pause()
         save(restored, "R3-Restore-3-detail-after-relaunch")
-        restored.buttons["返回"].firstMatch.tap()
-        XCTAssertTrue(restored.textFields["search.field"].waitForExistence(timeout: 10), "返回搜索页")
-        XCTAssertEqual(restored.textFields["search.field"].value as? String, "milk")
+        restored.productBack.tap()
+        XCTAssertTrue(restored.searchFields.firstMatch.waitForExistence(timeout: 10), "返回搜索页")
+        XCTAssertEqual(restored.searchFields.firstMatch.value as? String, "milk")
         XCTAssertTrue(element(restored, "search.card.3").waitForExistence(timeout: 15), "按条件重新加载到锚点")
-        pause(1)
+        UIWait.until("搜索列表补页后回到原卡片并顶对齐", ceiling: 12) {
+            guard let top = self.topCard(restored), top.index == before?.index else { return false }
+            return abs(top.offset) <= 8 && !self.element(restored, "search.card.0").isHittable
+        }
         XCTAssertFalse(element(restored, "search.card.0").isHittable, "回到原来的滚动位置，不是列表顶部")
         save(restored, "R3-Restore-4-search-after-back")
+        let field = restored.searchFields.firstMatch
+        XCTAssertFalse(field.buttons.firstMatch.exists, "恢复后未在编辑，不能意外清空已经提交的词")
         // R3-01：恢复前后视口顶部是同一张卡（不是更前面的卡）；恢复只把它顶对齐，卡内偏移不恢复（共性 43）。
         let after = topCard(restored)
         XCTAssertEqual(
@@ -148,15 +155,15 @@ final class SearchRound3Tests: XCTestCase {
     func testRelaunchWithBelowMinDoesNotRestoreBusinessPages() {
         let app = launch()
         scrollThenOpenDetail(app)
-        XCUIDevice.shared.press(.home)
-        pause(2)
+        // #24 test-change：按本次进后台的保存完成信号结束进程。
+        UIWait.pressHomeAndWaitForBackgroundSave(app)
         app.terminate()
 
         let forced = launch(["-CouliUpdateScenario", "force"], waitForShell: false)
         XCTAssertTrue(element(forced, "update.force").waitForExistence(timeout: 30), "进强更页")
         pause(1)
         XCTAssertFalse(element(forced, "product.header").exists, "详情没有被恢复")
-        XCTAssertFalse(forced.textFields["search.field"].exists, "搜索页没有被恢复")
+        XCTAssertFalse(forced.searchFields.firstMatch.exists, "搜索页没有被恢复")
         save(forced, "R3-Restore-below-min-force-update")
         forced.terminate()
         // 清掉调试强更记录，免得影响之后的用例（baseArguments 带 -CouliUpdateReset）。
@@ -172,15 +179,17 @@ final class SearchRound3Tests: XCTestCase {
         element(app, "search.card.0").tapCardBody()
         let title = element(app, "product.title")
         XCTAssertTrue(title.waitForExistence(timeout: 10), "详情标题")
-        XCTAssertTrue(title.label.hasPrefix("淘宝，"), "平台与商品名合为一项、来源在前：\(title.label)")
-        XCTAssertTrue(title.label.count > "淘宝，".count)
+        // DebugFakeSearch 的 tb:milk 详情声明了 shop_type=tmall，搜索卡未提供店铺类型。
+        XCTAssertTrue(title.label.hasPrefix("天猫，"), "平台与商品名合为一项、来源在前：\(title.label)")
+        XCTAssertTrue(title.label.hasPrefix("天猫，全脂纯牛奶"), title.label)
+        XCTAssertFalse(title.label.contains("淘宝"))
         let snapshot = try title.snapshot()
         let traits = (snapshot as? NSObject)?.value(forKey: "traits") as? UInt64
         let header = UInt64(1) << 16 // UIAccessibilityTraitHeader
         XCTAssertNotNil(traits, "读不到读屏角色")
         XCTAssertEqual((traits ?? 0) & header, header, "详情的平台 + 商品名是标题角色")
         // 列表卡里的标题不是页面标题。
-        app.buttons["返回"].firstMatch.tap()
+        app.productBack.tap()
         let card = element(app, "search.card.0")
         XCTAssertTrue(card.waitForExistence(timeout: 10))
         // 列表卡标题并进整卡一项按钮（FU-IOS-A11Y-04）

@@ -79,8 +79,7 @@ extension View {
 
     /// 二级页的系统导航栏（行内标题；返回按钮由系统给，读屏、侧滑返回照系统）。
     func meNavigation(_ title: String) -> some View {
-        navigationTitle(Text(verbatim: title))
-            .navigationBarTitleDisplayMode(.inline)
+        couliInlineTitle(title)
             .toolbar(.visible, for: .navigationBar)
     }
 
@@ -115,7 +114,8 @@ struct MeRow: View {
             Button(action: action) {
                 content(chevron: showsChevron)
             }
-            .buttonStyle(CouliPlainButtonStyle(cornerRadius: 0))
+            // 相邻行只有一道分隔线。焦点画在行内，避免读屏框向两边各扩 4 点而互相重叠。
+            .buttonStyle(CouliPlainButtonStyle(cornerRadius: 0, ringInside: true))
             .disabled(!enabled)
             .accessibilityIdentifier(identifier)
         } else {
@@ -233,9 +233,8 @@ struct MeSwitchRow: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Toggle(isOn: binding) { Text(verbatim: title) }
+            CouliSwitch(isOn: binding) { Text(verbatim: title) }
                 .labelsHidden()
-                .tint(CouliColor.brandPrimary)
                 .disabled(!enabled)
                 .fixedSize()
                 .meProbe(controlProbe, role: "switch")
@@ -246,7 +245,7 @@ struct MeSwitchRow: View {
     }
 
     private var standardRow: some View {
-        Toggle(isOn: binding) {
+        CouliSwitch(isOn: binding) {
             VStack(alignment: .leading, spacing: CouliSpacing.s1) {
                 Text(verbatim: title)
                     .couliFont(.body)
@@ -260,7 +259,6 @@ struct MeSwitchRow: View {
                 }
             }
         }
-        .tint(CouliColor.brandPrimary)
         .disabled(!enabled)
         .padding(.horizontal, CouliSpacing.s4)
         .padding(.vertical, CouliSpacing.s3)
@@ -281,7 +279,7 @@ struct MeGroup<Content: View>: View {
         VStack(alignment: .leading, spacing: CouliSpacing.s2) {
             if let title, !title.isEmpty {
                 label(title)
-                    .foregroundColor(CouliColor.textSecondary)
+                    .foregroundColor(style == .settings ? CouliColor.textPrimary : CouliColor.textSecondary)
                     .padding(.horizontal, CouliSpacing.s1)
                     .accessibilityAddTraits(.isHeader)
             }

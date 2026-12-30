@@ -155,15 +155,38 @@ final class OrderListVisualUITests: XCTestCase, OrderVisualUITest {
         XCTAssertFalse(keyboardShown(app), "收起后滚动不弹键盘")
         XCTAssertFalse(field.exists, "收起后滚动不自己展开")
         openDetail(app, "A")
-        // 详情页隐藏了系统导航栏，返回是自绘页头 NavBar 左上的按钮（读屏名取字典 order_detail.back「返回」，没有标识）；
-        // 按读屏名点，不再按「第 0 个按钮」点（层级里排在前面的按钮随版式变）。
-        let back = app.buttons["返回"].firstMatch
+        // #24 test-change：按系统导航栏查返回键，英文系统也能执行，不能误点页面里的其他按钮。
+        let bar = app.navigationBars["订单详情"].firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 5))
+        XCTAssertEqual(bar.buttons.count, 1)
+        let back = bar.buttons.firstMatch
         XCTAssertTrue(back.waitForExistence(timeout: 5), "详情页头有返回")
         back.tap()
         XCTAssertTrue(node(app, "order.card.A").waitForExistence(timeout: 10), "返回列表")
         Thread.sleep(forTimeInterval: 0.8)
         XCTAssertFalse(keyboardShown(app), "从详情返回不弹键盘")
         XCTAssertFalse(field.exists, "从详情返回搜索框仍收起")
+    }
+
+    // #24 test-change：经系统返回订单列表，保留选中的订单状态，避免切回全部订单。
+    func testDetailSystemBackKeepsActiveFilter() throws {
+        let app = try launchOrders(list: list(), details: ["A": detail("detail_price_compare_risk")], expect: "A")
+        try requireLog(app)
+        restoreDefaultsAtTeardown(app)
+        let before = log(app).count
+        XCTAssertTrue(pickStatus(app, "estimating"))
+        waitLog(app, beyond: before)
+        let status = node(app, "orders.filter.status")
+        UIWait.until("状态筛选生效") { status.label.contains("预估中") }
+        openDetail(app, "A")
+        let bar = app.navigationBars["订单详情"].firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 5))
+        bar.buttons.firstMatch.tap()
+        XCTAssertTrue(status.waitForExistence(timeout: 8))
+        XCTAssertTrue(status.label.contains("预估中"), status.label)
+        // 详情的 GET /v1/orders/A 是独立请求，只查最后一次列表条件。
+        let lastList = requests(app).last { $0.hasPrefix("request:GET /v1/orders?") }
+        XCTAssertTrue(lastList?.contains("status_group=estimating") == true, "\(requests(app))")
     }
 
     /// 金额隐藏：读屏读「金额已隐藏」，不读返利原数；实付照读（G21）。先正后反。
@@ -275,5 +298,34 @@ final class OrderListVisualUITests: XCTestCase, OrderVisualUITest {
             _ = UIWait.pressHomeAndWaitForBackgroundSave(app)
             app.terminate()
         }
+    }
+}
+
+extension OrderListVisualUITests {
+    /// 关闭和系统下滑都不提交条件，重开后仍能选平台。
+    func testFilterDismissalsDoNotSubmit() throws {
+        let app = try launchOrders(list: list(), expect: "A")
+        try requireLog(app)
+        let start = requests(app).filter { !$0.contains("cursor=") }
+        let close = node(app, "orders.filter.close")
+        let option = node(app, "orders.option.all")
+        node(app, "orders.filter.month").tap()
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        close.tap()
+        let gone = NSPredicate(format: "exists == false")
+        let closed = XCTNSPredicateExpectation(predicate: gone, object: close)
+        XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 5), .completed)
+        node(app, "orders.filter.platform").tap()
+        XCTAssertTrue(option.waitForExistence(timeout: 5))
+        let top = close.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let bottom = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.96))
+        top.press(forDuration: 0.1, thenDragTo: bottom, withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(UIWait.until("下滑关闭平台筛选", ceiling: 6) {
+            !option.exists && node(app, "orders.filter.platform").isHittable
+        })
+        XCTAssertEqual(requests(app).filter { !$0.contains("cursor=") }, start)
+        node(app, "orders.filter.platform").tap()
+        XCTAssertTrue(node(app, "orders.option.pdd").waitForExistence(timeout: 5))
+        close.tap()
     }
 }

@@ -1,6 +1,28 @@
 import CouliNetwork
 import Foundation
 
+/// 一次 `/v1/config` 拉取的结果（fetcher 回调给 ConfigStore）。
+public struct ConfigReply: Sendable, Equatable {
+    public static let ok = "ok"
+    public static let notModified = "not_modified"
+    public static let failure = "failure"
+
+    /// ok / not_modified / failure。
+    public let kindRaw: String
+    /// ok 时的 data（JSON 对象文本）。
+    public let bodyJson: String?
+    /// 响应头 ETag（原样，不拆引号或 W/ 前缀）。
+    public let etag: String?
+    /// 仍是 failure。仅无 HTTP 响应的断连或超时可以在设备首次注册成功后补拉一次。
+    fileprivate(set) var networkInterrupted = false
+
+    public init(kindRaw: String, bodyJson: String?, etag: String?) {
+        self.kindRaw = kindRaw
+        self.bodyJson = bodyJson
+        self.etag = etag
+    }
+}
+
 public extension ConfigReply {
     /// `/v1/config` 的 operationId（openapi getConfig；基本模式与隐私未决时也在白名单内）。
     static let operationId = "getConfig"
@@ -13,6 +35,11 @@ public extension ConfigReply {
             return ConfigReply(kindRaw: ok, bodyJson: body, etag: meta.header(HeaderNames.etag))
         case let .transportFailure(_, status, _, _) where status == 304:
             return ConfigReply(kindRaw: notModified, bodyJson: nil, etag: meta.header(HeaderNames.etag))
+        case let .transportFailure(kind, nil, _, _) where meta.httpStatus == nil
+            && (kind == "disconnect" || kind == "timeout"):
+            var reply = ConfigReply(kindRaw: failure, bodyJson: nil, etag: nil)
+            reply.networkInterrupted = true
+            return reply
         default:
             return ConfigReply(kindRaw: failure, bodyJson: nil, etag: nil)
         }
@@ -46,5 +73,29 @@ final class MainThreadCallback<Value>: @unchecked Sendable {
     @MainActor
     func call(_ value: Value) {
         action(value)
+    }
+}
+
+/// 首次启动时配置和设备注册各自发送。设备注册确认已经能连上服务时，处理两种返回顺序。
+/// 重复注册通知不加次数，补拉再失败也不会循环。被限流、明确关闭平台或取消的请求都不在此补拉。
+struct RegistrationConfigRefresh {
+    private var interrupted = false
+    private var consumed = false
+    private var pending: (() -> Bool)?
+
+    mutating func registered(inFlight: Bool, isCurrent: @escaping () -> Bool) -> Bool {
+        guard !consumed, isCurrent() else { return false }
+        consumed = true
+        if inFlight {
+            pending = isCurrent
+            return false
+        }
+        return interrupted
+    }
+
+    mutating func settled(_ reply: ConfigReply) -> Bool {
+        defer { pending = nil }
+        interrupted = reply.networkInterrupted
+        return interrupted && pending?() == true
     }
 }

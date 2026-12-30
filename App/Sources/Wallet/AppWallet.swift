@@ -1,9 +1,11 @@
+import ClientCore
 import Clipboard
 import Combine
 import CouliNetwork
 import Foundation
 import Generated
 import Login
+import protocol MeCore.DeleteAccountPorts
 import OrderCore
 import Privacy
 import Router
@@ -21,7 +23,7 @@ import WalletCore
 /// - 资金与实名四页带参数打开时，Router 丢弃全部参数照常打开，这里记 route_params_dropped（只有路由名与个数，AC-S1-81 ⑫）；
 /// - 页面可见性（共性第 37、41、47、57 条）：只看 Router 栈顶与场景是否在前台。
 @MainActor
-final class AppWallet: ObservableObject, WalletEnv {
+final class AppWallet: ObservableObject, WalletEnv, DeleteAccountPorts {
     let client: ApiClient
     let api: WalletApi
     let router: Router
@@ -29,6 +31,7 @@ final class AppWallet: ObservableObject, WalletEnv {
     let config: AppConfig
     let cache: WalletCacheStore
     let gates: WalletGates
+    let reverification = AppReverifySession()
     let mask: AmountMaskStore
     let lifetimes: WebRouteLifetimes
     private(set) var deps: WalletDeps!
@@ -80,6 +83,7 @@ final class AppWallet: ObservableObject, WalletEnv {
     var lastDeletionScope: String?
     /// 注销页撤回成功回到 Settings 后在那个导航实例上轻提示（App 组装时接 AppMe 的设置页执行器；G18）。
     var settingsDeletionToast: (UUID) -> Void = { _ in }
+    var onDeletionCompleted: (() -> Void)?
     /// 强更页「注销账号 / 撤销注销」标签（APP-13a-1 brief §2.8）。
     lazy var forceUpdateDeletion = ForceUpdateDeletionLabel(wallet: self)
     private var subscriptions: Set<AnyCancellable> = []
@@ -107,12 +111,13 @@ final class AppWallet: ObservableObject, WalletEnv {
         lifetimes = WebRouteLifetimes(router: routing.router)
         let router = routing.router
         customerService = { _ in router.open(RouteRequest(route: WalletRoutes.help, from: .inApp)) }
-        // 实名提交走契约（D10-856 ②）；劳务协议仍是 G02 待定接口（nil）。Debug 假登录模式与测试经 installBackends 替换
+        // 实名提交（D10-856 ②）与劳务协议（BR-WDR-31）都走契约。Debug 假登录模式与测试经 installBackends 替换
         let realname = ApiRealNameBackend(api: self.api, gate: gates.realname) { [weak self] in
             self?.idVerificationConsentVersion() ?? 1
         }
+        let labor = ApiLaborBackend(api: self.api, readGate: gates.read, signGate: gates.labor)
         deps = WalletDeps(
-            api: self.api, env: self, gates: gates, cache: cleaner.store, mask: mask, realname: realname, labor: nil
+            api: self.api, env: self, gates: gates, cache: cleaner.store, mask: mask, realname: realname, labor: labor
         )
         let binding = login.phone
         phoneBound = { generation in binding.bound(generation: generation) }
@@ -135,7 +140,8 @@ final class AppWallet: ObservableObject, WalletEnv {
         cleaner.onCleared = { [weak self] in self?.cacheCleared() }
     }
 
-    /// 换实名与劳务协议后端（Debug 假服务、测试替身；`realname: nil` = 实名「暂未开放」）。生产默认：实名为 ApiRealNameBackend，劳务为 nil（G02）。
+    /// 换实名与劳务协议后端（Debug 假服务、测试替身；`realname: nil` = 实名「暂未开放」）。生产默认：ApiRealNameBackend 与 ApiLaborBackend；
+    /// `labor: nil` = 「协议正文暂未提供」、不可签。
     func installBackends(realname: RealNameBackend?, labor: LaborBackend?) {
         let fresh = WalletDeps(
             api: api, env: self, gates: gates, cache: cache, mask: mask, realname: realname, labor: labor
@@ -265,19 +271,20 @@ final class AppWallet: ObservableObject, WalletEnv {
         refreshRealname(nil)
     }
 
-    /// 实名单独同意的 version（D10-887 ①）：/v1/config.legal.privacy.version；取不到用本机已同意的隐私政策版本，再取不到用包内默认配置。
+    /// 实名单独同意的 version（D10-887 ①）：/v1/config.legal.privacy.version；取不到用本机已同意的隐私政策版本，再取不到用包内的隐私政策副本。
     func idVerificationConsentVersion() -> Int {
-        let legal = configObject("legal")
-        if let version = ((legal?["privacy"] as? [String: Any])?["version"] as? NSNumber)?.intValue, version >= 1 {
-            return version
+        if config.store.sourceRaw != ConfigStore.sourceBundled,
+           let effective = try? JSONSerialization.jsonObject(with: Data(config.snapshotJson.utf8)) as? [String: Any],
+           let legal = effective["legal"] as? [String: Any],
+           let version = (legal["privacy"] as? [String: Any])?["version"] as? NSNumber,
+           CFGetTypeID(version) != CFBooleanGetTypeID(), !CFNumberIsFloatType(version),
+           version.int64Value >= 1, version.int64Value <= Int32.max {
+            return version.intValue
         }
         if let consented = routing.privacy.consentedVersion, consented >= 1 {
             return consented
         }
-        let bundled = DefaultConfig.json.data(using: .utf8)
-            .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
-        let privacy = (bundled?["legal"] as? [String: Any])?["privacy"] as? [String: Any]
-        return max(1, (privacy?["version"] as? NSNumber)?.intValue ?? 1)
+        return BundledLegal.loginVersions.privacy
     }
 
     func sensitiveOverlay(_ showing: Bool) {

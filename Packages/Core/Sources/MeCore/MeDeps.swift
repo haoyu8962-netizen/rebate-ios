@@ -143,6 +143,7 @@ public final class MeGates {
     public let notify: RetryAfterGate
     public let consent: RetryAfterGate
     public let resetTip: RetryAfterGate
+    public let copies: RetryAfterGate
 
     public init(clock: @escaping @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
                 read: RetryAfterGate? = nil) {
@@ -152,10 +153,11 @@ public final class MeGates {
         notify = RetryAfterGate(clock: clock)
         consent = RetryAfterGate(clock: clock)
         resetTip = RetryAfterGate(clock: clock)
+        copies = RetryAfterGate(clock: clock)
     }
 
     public func reset() {
-        for gate in [read, appeal, nickname, notify, consent, resetTip] {
+        for gate in [read, appeal, nickname, notify, consent, resetTip, copies] {
             gate.reset()
         }
     }

@@ -21,6 +21,7 @@ struct AgentRouteView: View {
     @EnvironmentObject private var me: AppMe
     @EnvironmentObject private var search: AppSearch
     @EnvironmentObject private var session: AppAgentSession
+    @EnvironmentObject private var clipboard: AppClipboard
 
     private struct PageID: Hashable {
         let entry: UUID
@@ -38,6 +39,7 @@ struct AgentRouteView: View {
                                entry: destination, trade: search.trade),
             mask: me.mask
         )
+        .background(ClipboardWindow(app: clipboard, page: destination.id).allowsHitTesting(false))
         .id(PageID(entry: destination.id, session: login.sessionVersion,
                    environment: environment.switchAttempts, availability: availability))
     }
@@ -57,7 +59,7 @@ private struct AgentRouteContent: View {
             PurchasingAgent(purchase: purchase) { state in
                 screen(state: state)
             }
-            .purchaseOverlay(purchase, texts: search.texts, host: .search)
+            .purchaseOverlay(purchase, texts: search.texts, host: .search, showsTimeoutBanner: true)
         } else {
             screen(state: nil)
         }
@@ -112,7 +114,7 @@ private struct AgentRouteContent: View {
             consent: AgentDraftTexts.consent,
             paste: AnyView(AgentPasteEntry(clipboard: clipboard)),
             pasteResult: AnyView(SearchPasteResult(clipboard: clipboard, origin: AppClipboard.agentOrigin)),
-            shortcuts: shortcuts, heroArt: heroArt, card: cards(hidden: hidden).content
+            shortcuts: shortcuts, heroArt: heroArt, card: cards(hidden: hidden).content, similar: page.similar
         ))
     }
 

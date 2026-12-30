@@ -17,13 +17,13 @@ public struct FlowActions {
     public static func make(_ flow: SensitiveFlow, _ state: FlowState) -> FlowActions {
         let key = state.pending?.key ?? ""
         let owner = state.owner
-        let confirmKey = state.abandonConfirmKey ?? ""
+        let prompt = state.abandonPrompt
         let risk = state.riskDialog?.id ?? -1
         return FlowActions(
             confirm: { [weak flow] in flow?.confirm(key: key, owner: owner) },
             askAbandon: { [weak flow] in flow?.askAbandon(key: key, owner: owner) },
-            abandon: { [weak flow] in flow?.abandon(key: confirmKey, owner: owner) },
-            cancelAbandon: { [weak flow] in flow?.cancelAbandon() },
+            abandon: { [weak flow] in flow?.abandon(prompt, owner: owner) },
+            cancelAbandon: { [weak flow] in flow?.cancelAbandon(prompt) },
             dismissRisk: { [weak flow] in flow?.dismissRisk(risk) },
             openGuide: { [weak flow] in flow?.openGuide(owner: owner) },
             recheck: { [weak flow] in flow?.recheckIdentity() }

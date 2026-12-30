@@ -274,7 +274,7 @@ final class BridgeHostBehaviorTests: XCTestCase {
 }
 
 @MainActor
-private final class Reply {
+final class Reply {
     var values: [String?] = []
 
     var code: Int? {
@@ -286,7 +286,7 @@ private final class Reply {
 }
 
 @MainActor
-private final class RecordingUI: BridgeUI {
+final class RecordingUI: BridgeUI {
     func toast(text _: String, long _: Bool) {}
     func showLoading(text _: String?) {}
     func hideLoading() {}
@@ -298,11 +298,13 @@ private final class RecordingUI: BridgeUI {
 }
 
 @MainActor
-private final class RecordingServices: BridgeServices {
+final class RecordingServices: BridgeServices {
     var calls: [String] = []
     var h5ReadOnly: [Bool] = []
     var rejected: [(String, Int)] = []
+    var imageGate: Gate?
     var loginGate: Gate?
+    var signatureGate: Gate?
     var pushGate: Gate?
     var userGate: Gate?
     var validities: [BridgeCallValidity] = []
@@ -348,7 +350,9 @@ private final class RecordingServices: BridgeServices {
         bodyJson _: String?,
         validity _: BridgeCallValidity
     ) async -> BridgeOutcome {
-        .ok()
+        calls.append("signed")
+        await signatureGate?.wait()
+        return .ok(["status": 200, "body": ["index": calls.count]])
     }
 
     func navOpen(route _: String, paramsJson _: String, readOnlyPagesOnly _: Bool) async -> BridgeOutcome {

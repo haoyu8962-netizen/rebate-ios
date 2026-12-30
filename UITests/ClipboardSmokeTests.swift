@@ -8,7 +8,8 @@ import XCTest
 /// 邀请内容出邀请提示条、确认后提示条消失并留在首页、不发请求（G19）。设置 TEST_RUNNER_COULI_SHOT_DIR 时另跑截图用例。
 @MainActor
 final class ClipboardSmokeTests: XCTestCase {
-    private let sampleLink = "【淘宝】全脂纯牛奶 https://e.tb.cn/h.Demo01?tk=Sample 「全脂纯牛奶 250ml」 复制这段话打开"
+    // #24 test-change：同一模拟器跨用例保留 24 小时提示记录。每次用例独立，同一次内原文固定，不重置去重账本。
+    private let sampleLink = "【淘宝】全脂纯牛奶 https://e.tb.cn/h.Demo01?tk=Sample 「全脂纯牛奶 250ml」 复制这段话打开 \(UUID().uuidString)"
 
     override func setUp() async throws {
         continueAfterFailure = false
@@ -113,18 +114,163 @@ final class ClipboardSmokeTests: XCTestCase {
     }
 
     func testGuestInviteFromHomeCardStaysHomeWithoutLoginOrRequest() {
-        let invite = "好友邀请你一起省钱，邀请码 K7M3QX"
+        let invite = "好友邀请你一起省钱，邀请码 K7M3QX  \(UUID().uuidString)"
         let app = launch(clip: invite)
         sleep(1)
         XCTAssertFalse(element(app, "clipboard.prompt").exists, "只有纯邀请码、没有链接时不自动提示（G07）")
-        element(app, "clipboard.homeCard.paste").tap()
+        HomeLookupAction.submitPaste(app)
         XCTAssertTrue(element(app, "clipboard.invitePrompt").waitForExistence(timeout: 10), "游客粘贴邀请内容没有出邀请提示条")
         XCTAssertTrue(app.buttons["绑定邀请人"].exists, "邀请条按钮读屏名（三端统一「绑定邀请人」）")
         element(app, "clipboard.invite.confirm").tap()
         XCTAssertTrue(element(app, "clipboard.invitePrompt").waitForNonExistence(timeout: 10), "确认后邀请提示条应消失")
-        XCTAssertTrue(element(app, "clipboard.homeCard.paste").isHittable, "确认后仍在首页")
+        XCTAssertTrue(element(app, "lookup.open").isHittable, "确认后仍在首页")
         XCTAssertFalse(element(app, "login.page").exists, "G19：确认邀请不打开登录页")
         XCTAssertTrue(diagnostics(app).contains("parse=0"), "游客确认只记录待绑定码、不上传：\(diagnostics(app))")
+        HomeLookupAction.submitPaste(app)
+        XCTAssertFalse(element(app, "clipboard.invitePrompt").waitForExistence(timeout: 2), "同一邀请不重复弹出")
+        XCTAssertTrue(diagnostics(app).contains("parse=0"))
         assertNoPasteAlert(app, "邀请")
+    }
+}
+
+extension ClipboardSmokeTests {
+    private func automatic(_ result: String) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.terminate()
+        app.launchArguments += [
+            "-CouliPrivacyPreset", "consented", "-CouliFakeLoginServer", "-CouliUpdateReset", "1",
+            "-CouliHideDebugInfo", "1", "-CouliClipboardDiagnostics",
+            "-CouliClipboardSwitchReset", "1", "-CouliClipboardImportFixture", result,
+            "-CouliClipboardImportCase", UUID().uuidString,
+        ]
+        app.launch()
+        return app
+    }
+
+    func testAutomaticProductOnlyShowsCardAndNeverOpensDetail() {
+        let app = automatic("product")
+        XCTAssertTrue(element(app, "clipboard.cardList").waitForExistence(timeout: 25))
+        XCTAssertTrue(element(app, "clipboard.card.0").waitForExistence(timeout: 5))
+        XCTAssertFalse(element(app, "clipboard.prompt").exists)
+        XCTAssertFalse(element(app, "product.detail").exists)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "automatic-product"
+        shot.lifetime = .keepAlways
+        add(shot)
+        // #24 test-change：下滑关闭不能打开详情。同一链接在重启后仍被自动任务去重。
+        let close = element(app, "clipboard.cards.close")
+        XCTAssertTrue(close.isHittable)
+        let start = close.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.96))
+        start.press(forDuration: 0.12, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(element(app, "clipboard.cardList").waitForNonExistence(timeout: 6))
+        XCTAssertTrue(element(app, "home.search").isHittable)
+        XCTAssertEqual(counts(diagnostics(app)), "detect=0 parse=1 writes=0")
+        relaunchWithSameSample(app, prompt: "clipboard.cardList")
+    }
+
+    private func relaunchWithSameSample(_ app: XCUIApplication, prompt: String) {
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(element(app, "home.search").waitForExistence(timeout: 20))
+        XCTAssertFalse(element(app, prompt).waitForExistence(timeout: 3))
+        XCTAssertEqual(counts(diagnostics(app)), "detect=0 parse=0 writes=0")
+        XCTAssertFalse(element(app, "product.detail").exists)
+    }
+
+    func testAutomaticInviteAsksBeforeBinding() {
+        let app = automatic("invite")
+        XCTAssertTrue(element(app, "clipboard.invitePrompt").waitForExistence(timeout: 25))
+        XCTAssertTrue(element(app, "clipboard.invite.confirm").exists)
+        XCTAssertEqual(counts(diagnostics(app)), "detect=0 parse=0 writes=0")
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "automatic-invite"
+        shot.lifetime = .keepAlways
+        add(shot)
+        relaunchWithSameSample(app, prompt: "clipboard.invitePrompt")
+    }
+
+    func testUnavailableAutomaticReadLeavesHomeUsable() {
+        let app = automatic("unavailable")
+        XCTAssertTrue(element(app, "home.search").waitForExistence(timeout: 25))
+        XCTAssertFalse(element(app, "clipboard.prompt").exists)
+        XCTAssertFalse(element(app, "clipboard.cardList").exists)
+        XCTAssertEqual(counts(diagnostics(app)), "detect=0 parse=0 writes=0")
+        element(app, "home.search").tap()
+        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 10))
+    }
+}
+
+/// 通过真实控件点击，检查打开半屏不会自动填入或提交。
+@MainActor
+enum HomeLookupAction {
+    static func submitPaste(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        func element(_ id: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(identifier: id).firstMatch
+        }
+        let open = element("lookup.open")
+        XCTAssertTrue(open.waitForExistence(timeout: 10), file: file, line: line)
+        XCTAssertFalse(element("clipboard.homeCard.paste").exists, file: file, line: line)
+        open.tap()
+        let paste = element("lookup.paste")
+        let submit = element("lookup.submit")
+        XCTAssertTrue(paste.waitForExistence(timeout: 10), file: file, line: line)
+        XCTAssertFalse(submit.isEnabled, file: file, line: line)
+        if !paste.isHittable {
+            element("lookup.input").swipeUp()
+        }
+        paste.tap()
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: submit)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed, file: file, line: line)
+        submit.tap()
+    }
+}
+
+extension ClipboardSmokeTests {
+    func testLookupDragClearsOnlyUnsubmittedDraftAndDoesNotReadAgain() {
+        let app = launch(clip: "「纯牛奶」")
+        defer { app.terminate() }
+        let open = element(app, "lookup.open")
+        let submit = element(app, "lookup.submit")
+        XCTAssertTrue(open.waitForExistence(timeout: 10))
+        open.tap()
+        let paste = element(app, "lookup.paste")
+        XCTAssertTrue(paste.waitForExistence(timeout: 8))
+        XCTAssertFalse(submit.isEnabled)
+        paste.tap()
+        UIWait.until("粘贴只填入草稿") { submit.isEnabled }
+        let bar = app.navigationBars["查返利"].firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 5))
+        let start = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let bottom = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97))
+        start.press(forDuration: 0.12, thenDragTo: bottom, withVelocity: .fast, thenHoldForDuration: 0)
+        UIWait.until("主动下滑放弃草稿", ceiling: 6) { !submit.exists && open.isHittable }
+        XCTAssertTrue(diagnostics(app).contains("parse=0"))
+        open.tap()
+        XCTAssertTrue(submit.waitForExistence(timeout: 8))
+        XCTAssertFalse(submit.isEnabled)
+        XCTAssertFalse(element(app, "lookup.clear").exists)
+        element(app, "lookup.close").tap()
+        UIWait.until("可再次关闭") { !submit.exists && open.isHittable }
+        XCTAssertTrue(diagnostics(app).contains("parse=0"))
+    }
+
+    func testLookupRetainsSingleQuoteReturningFromProductWithoutSendingAgain() {
+        let app = launch(clip: "手动粘贴")
+        defer { app.terminate() }
+        UIPasteboard.general.string = sampleLink
+        HomeLookupAction.submitPaste(app)
+        let detail = element(app, "lookup.view")
+        XCTAssertTrue(detail.waitForExistence(timeout: 15))
+        detail.tap()
+        XCTAssertTrue(element(app, "product.buy").waitForExistence(timeout: 15))
+        XCTAssertFalse(element(app, "lookup.input").exists)
+        app.productBack.tap()
+        XCTAssertTrue(detail.waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, "lookup.result.0").waitForExistence(timeout: 8))
+        element(app, "lookup.close").tap()
+        UIWait.until("回到首页") { !detail.exists && self.element(app, "lookup.open").isHittable }
+        XCTAssertTrue(diagnostics(app).contains("parse=1"))
+        assertNoPasteAlert(app, "手动粘贴查看详情再返回")
     }
 }

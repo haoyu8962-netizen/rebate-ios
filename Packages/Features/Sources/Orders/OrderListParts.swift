@@ -139,7 +139,7 @@ struct OrderListNumber: View {
                 .couliTextButtonOutline(true)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CouliPlainButtonStyle())
         .couliProbe(probe + ".copy", role: "hit")
         .accessibilityLabel(Text(verbatim: copySpoken(raw)))
         .accessibilityIdentifier("order.copy")
@@ -158,7 +158,7 @@ struct OrderListNumber: View {
                 .frame(minWidth: CouliHitTarget.minimum, minHeight: CouliHitTarget.minimum)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CouliPlainButtonStyle())
         .couliProbe(probe + ".copy", role: "hit")
         .accessibilityLabel(Text(verbatim: copySpoken(raw)))
         .accessibilityIdentifier("order.copy")

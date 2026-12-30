@@ -7,11 +7,15 @@ import SwiftUI
 struct HomeBanner: View {
     let section: HomeSectionUi
     let controller: HomeController
-    @State private var index = 0
+    @State private var selection = ""
+    private var motion = CouliMotion()
+
     var body: some View {
+        let cycle = motion.pages(section.items.map(\.id), selection: selection,
+                                 intervalMillis: section.autoplayMillis, enabled: section.autoplay)
         GeometryReader { geometry in
-            TabView(selection: $index) {
-                ForEach(Array(section.items.enumerated()), id: \.element.id) { offset, item in
+            TabView(selection: Binding(get: { cycle.current }, set: { selection = $0 })) {
+                ForEach(section.items) { item in
                     HomeItemImage(item: item, controller: controller)
                         .overlay(alignment: .topLeading) { HomeAdBadge(label: item.adLabel).padding(CouliSpacing.s2) }
                         .clipped()
@@ -20,7 +24,8 @@ struct HomeBanner: View {
                         .accessibilityAddTraits(item.tap == nil ? .isImage : .isButton)
                         .accessibilityLabel(Text(verbatim: ([item.spokenName, item.adLabel].compactMap(\.self))
                                 .joined(separator: ", ")))
-                        .tag(offset)
+                        .accessibilityIdentifier("home.banner.\(section.id).\(item.id)")
+                        .tag(item.id)
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
@@ -29,6 +34,7 @@ struct HomeBanner: View {
         .aspectRatio(1 / section.heightRatio, contentMode: .fit)
         .overlay(alignment: .bottom) {
             if section.items.count > 1 {
+                let index = section.items.firstIndex { $0.id == cycle.current } ?? 0
                 HStack(spacing: CouliSpacing.s1) {
                     ForEach(0..<section.items.count, id: \.self) { dot in
                         Capsule().fill(dot == index ? CouliColor.brandPrimary : CouliColor.borderControl)
@@ -40,13 +46,7 @@ struct HomeBanner: View {
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: CouliRadius.card, style: .continuous))
-        .task(id: section.autoplay) {
-            guard section.autoplay, section.items.count > 1 else { return }
-            while !Task.isCancelled {
-                do { try await Task.sleep(for: .milliseconds(max(1, section.autoplayMillis))) } catch { return }
-                withAnimation { index = (index + 1) % section.items.count }
-            }
-        }
+        .couliAutoAdvance(cycle, selection: $selection)
     }
 }
 
@@ -55,11 +55,15 @@ struct HomeBanner: View {
 struct HomeNoticeView: View {
     let section: HomeSectionUi
     let controller: HomeController
-    @State private var index = 0
+    @State private var selection = ""
+    private var motion = CouliMotion()
+
     var body: some View {
+        let cycle = motion.pages(section.items.map(\.id), selection: selection,
+                                 intervalMillis: section.autoplayMillis, enabled: section.autoplay)
         VStack(spacing: 0) {
-            ForEach(Array(section.items.enumerated()), id: \.element.id) { offset, item in
-                if !section.autoplay || offset == index % max(1, section.items.count) {
+            ForEach(section.items) { item in
+                if cycle.showsAll || item.id == cycle.current {
                     row(item)
                 }
             }
@@ -70,13 +74,7 @@ struct HomeNoticeView: View {
         .background(
             RoundedRectangle(cornerRadius: CouliRadius.card, style: .continuous).fill(CouliColor.brandSubtle)
         )
-        .task(id: section.autoplay) {
-            guard section.autoplay, section.items.count > 1 else { return }
-            while !Task.isCancelled {
-                do { try await Task.sleep(for: .milliseconds(max(1, section.autoplayMillis))) } catch { return }
-                withAnimation { index += 1 }
-            }
-        }
+        .couliAutoAdvance(cycle, selection: $selection)
     }
 
     private func row(_ item: HomeItemUi) -> some View {
@@ -113,7 +111,7 @@ struct HomeNoticeView: View {
 /// 关闭行。遮罩令牌主文字色 40%；图片框宽 = 窗口宽 − 2×32（最宽 400），按 4:5（画板 326×408）定高；窗口太矮时按（窗口高 − 2×24）
 /// 收高、宽随之收。圆角 16 + 卡片阴影；`ad_label` 原样左上 8。关闭：44 命中区压在图片右上（视觉 40 圆底 surface + 24 主文字色 ×，
 /// 距边 8），在图片裁剪层之外、绘制与触摸都在图片之上，外框至少容下关闭命中区，图片多小都不被挤掉。
-/// 读屏：整窗读名「首页弹窗」（`alt` 进锁前用默认名），顺序 关闭 → 图片；打开焦点到关闭（关闭后回原处由首页搜索入口接）。
+/// 读屏：整窗优先使用编排替代文字，缺省时读默认名，顺序 关闭 → 图片；打开焦点到关闭（关闭后回原处由首页搜索入口接）。
 public struct HomePopupView: View {
     let popup: HomePopupUi
     let onClose: () -> Void
@@ -121,8 +119,17 @@ public struct HomePopupView: View {
     @AccessibilityFocusState private var closeFocused: Bool
     /// 把读屏焦点移到关闭的次数（测量桥上报用，见 `couliFocusProbe`）。
     @State private var closeFocusRequests = 0
+    @StateObject private var artwork: HomePopupArtwork
     public init(popup: HomePopupUi, onClose: @escaping () -> Void, onTap: @escaping () -> Void) {
-        self.popup = popup; self.onClose = onClose; self.onTap = onTap
+        self.init(popup: popup, onClose: onClose, onTap: onTap, artwork: HomePopupArtwork(popup: popup))
+    }
+
+    init(popup: HomePopupUi, onClose: @escaping () -> Void, onTap: @escaping () -> Void,
+         artwork: @autoclosure @escaping () -> HomePopupArtwork) {
+        self.popup = popup
+        self.onClose = onClose
+        self.onTap = onTap
+        _artwork = StateObject(wrappedValue: artwork())
     }
 
     /// 画板图片框 326×408。
@@ -132,7 +139,7 @@ public struct HomePopupView: View {
     static let minSide: CGFloat = CouliHitTarget.minimum + 8
 
     /// 图片框尺寸：宽 = 窗口宽 − 64（≤400），高 = 宽 × 4:5 比；高超过（窗口高 − 48）时按高收、宽随之收；都不小于关闭所需。
-    static func frameSize(in window: CGSize) -> CGSize {
+    static func frameSize(in window: CGSize, aspect: CGFloat = aspect) -> CGSize {
         var width = min(maxWidth, max(0, window.width - CouliSpacing.s8 * 2))
         var height = width * aspect
         let maxHeight = max(0, window.height - CouliSpacing.s6 * 2)
@@ -145,9 +152,12 @@ public struct HomePopupView: View {
 
     public var body: some View {
         GeometryReader { geometry in
-            let size = Self.frameSize(in: geometry.size)
+            let size = Self.frameSize(in: geometry.size, aspect: artwork.aspect)
             ZStack {
-                CouliScrim.color.ignoresSafeArea().onTapGesture(perform: onClose).accessibilityHidden(true)
+                Button(action: dismiss) { CouliScrim.color.contentShape(Rectangle()) }
+                    .buttonStyle(CouliPlainButtonStyle())
+                    .ignoresSafeArea()
+                    .accessibilityHidden(true)
                 ZStack(alignment: .topTrailing) {
                     image
                         .frame(width: size.width, height: size.height)
@@ -164,9 +174,9 @@ public struct HomePopupView: View {
                 }
                 .frame(width: size.width, height: size.height)
                 .accessibilityElement(children: .contain)
-                .accessibilityLabel(Text(verbatim: HomeVisualRules.popupAccessibilityName))
+                .accessibilityLabel(Text(verbatim: popup.alt ?? HomeVisualRules.popupAccessibilityName))
                 .accessibilityAddTraits(.isModal)
-                .accessibilityAction(.escape, onClose)
+                .accessibilityAction(.escape, dismiss)
                 .accessibilityIdentifier("home.popup")
                 .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
             }
@@ -181,15 +191,20 @@ public struct HomePopupView: View {
         }
     }
 
+    private func dismiss() {
+        artwork.stop()
+        onClose()
+    }
+
     private var close: some View {
-        Button(action: onClose) {
+        Button(action: dismiss) {
             CouliIconView(.close, size: 24).foregroundColor(CouliColor.textPrimary)
                 .frame(width: 40, height: 40)
                 .background(Circle().fill(CouliColor.backgroundSurface))
                 .frame(width: CouliHitTarget.minimum, height: CouliHitTarget.minimum)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CouliPlainButtonStyle(cornerRadius: CouliRadius.card, ringInside: true))
         .accessibilityLabel(Text(verbatim: HomeText.text("home.popup.close")))
         .accessibilityIdentifier("home.popup.close")
         .accessibilityFocused($closeFocused)
@@ -199,12 +214,26 @@ public struct HomePopupView: View {
     /// 图片区：没有动作的图片按普通图片画（不用禁用按钮：系统会把禁用态压淡）。
     @ViewBuilder private var image: some View {
         let picture = Color.clear
-            .overlay(ProductRemoteImage(url: ProductImageSource.url(popup.image)))
+            .overlay {
+                if let file = artwork.file {
+                    HomePopupMotionView(file: file, owner: artwork)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                } else if let bitmap = popup.fallback as? HomePopupBitmap {
+                    Image(uiImage: bitmap.image).resizable().scaledToFill()
+                } else {
+                    ProductImage(url: ProductImageSource.url(popup.image))
+                }
+            }
             .overlay(alignment: .topLeading) { HomeAdBadge(label: popup.adLabel).padding(CouliSpacing.s2) }
             .contentShape(Rectangle())
-            .accessibilityLabel(Text(verbatim: HomeText.text("home.popup.image")))
+            .accessibilityLabel(Text(verbatim: popup.alt ?? HomeText.text("home.popup.image")))
         if popup.clickable {
-            Button(action: onTap) { picture }.buttonStyle(.plain)
+            Button {
+                artwork.stop()
+                onTap()
+            } label: { picture }
+                .buttonStyle(CouliPlainButtonStyle(cornerRadius: CouliRadius.card, ringInside: true))
         } else {
             picture.accessibilityElement(children: .ignore).accessibilityAddTraits(.isImage)
         }

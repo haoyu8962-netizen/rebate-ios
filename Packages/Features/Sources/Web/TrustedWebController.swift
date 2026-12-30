@@ -54,6 +54,7 @@ public final class TrustedWebController: NSObject, ObservableObject {
     /// 当前 WebView 发起过加载（有过文档或在途导航；退役时据此决定要不要换新 WebView）。
     var loadIssued = false
     /// 当前 WebView 的主框架文档编号（每次提交 +1；0 = 还没有文档）与提交时的地址（切号恢复时重新加载的「当前入口」）。
+    var currentDisplay: TrustedWebDisplay?
     var documentSerial = 0
     var committedURL: URL?
     /// 切号隔离时记下的恢复地址（隔离那一刻已提交文档的地址；没有文档为 nil）。
@@ -269,6 +270,7 @@ public final class TrustedWebController: NSObject, ObservableObject {
     }
 
     @objc private func appWillEnterForeground() {
+        applyDisplayToDocument()
         sendEvent(name: "app.resume")
     }
 

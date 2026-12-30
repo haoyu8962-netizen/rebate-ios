@@ -289,7 +289,12 @@ final class LoginHarness {
             markBelow: { update.value = .below },
             stateChanged: { resume in changes.value(resume) }
         )
-        service = LoginService(client: client, host: host, clock: { clock.value })
+        service = LoginService(
+            client: client,
+            host: host,
+            legal: LegalVersions(privacy: 7, agreement: 11),
+            clock: { clock.value }
+        )
         host.watchLoginPage(service)
         changes.value = { [unowned self] resume in
             stateChanges.append(resume)
@@ -381,20 +386,4 @@ final class GatedSessionTokens: SessionTokens, @unchecked Sendable {
     func clear() throws {
         try inner.clear()
     }
-}
-
-/// 等到条件成立（最多约 5 秒）。
-@MainActor
-func waitUntil(_ condition: @MainActor () -> Bool, file: StaticString = #filePath, line: UInt = #line) async {
-    for _ in 0..<500 {
-        if condition() {
-            return
-        }
-        try? await Task.sleep(nanoseconds: 10_000_000)
-    }
-    XCTFail("条件未在超时内成立", file: file, line: line)
-}
-
-func bodyObject(_ text: String) -> [String: Any] {
-    (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] ?? [:]
 }

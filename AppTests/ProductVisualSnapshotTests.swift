@@ -51,11 +51,25 @@ final class ProductVisualSnapshotTests: XCTestCase {
             Shot(name: "ProductJd-light", card: "jd_no_coupon_single"),
             Shot(name: "state-pdd-light", card: "pdd_coupon", statuses: ["pdd": "on"]),
             Shot(name: "state-presale-light", card: "presale"),
-            Shot(name: "ProductPriceCompareCancelled-v2-light", card: "pdd_price_compare", statuses: ["pdd": "on"]),
-            Shot(name: "ProductRebateGoneCancelled-v2-light", card: "tb_rebate_gone"),
+            Shot(
+                name: "ProductPriceCompareCancelled-v2-light",
+                card: "pdd_price_compare",
+                statuses: ["pdd": "on"],
+                expectImage: false
+            ),
+            Shot(name: "ProductRebateGoneCancelled-v2-light", card: "tb_rebate_gone", expectImage: false),
             Shot(name: "ProductPriceChangedCancelled-v2-light", card: "tb_price_changed"),
-            Shot(name: "ProductPriceChangedRebateGoneCancelled-v2-light", card: "tb_price_changed_rebate_gone"),
-            Shot(name: "ProductOffShelf-v3-light", card: "tb_off_shelf", canvas: .init(height: 844)),
+            Shot(
+                name: "ProductPriceChangedRebateGoneCancelled-v2-light",
+                card: "tb_price_changed_rebate_gone",
+                expectImage: false
+            ),
+            Shot(
+                name: "ProductOffShelf-v3-light",
+                card: "tb_off_shelf",
+                canvas: .init(height: 844),
+                expectImage: false
+            ),
         ])
     }
 
@@ -63,7 +77,12 @@ final class ProductVisualSnapshotTests: XCTestCase {
     func testDarkArtboards() async throws {
         try await run([
             Shot(name: "ProductDark-dark", card: "tb_coupon_range", canvas: .init(dark: true)),
-            Shot(name: "ProductOffShelfDark-dark", card: "tb_off_shelf", canvas: .init(height: 844, dark: true)),
+            Shot(
+                name: "ProductOffShelfDark-dark",
+                card: "tb_off_shelf",
+                canvas: .init(height: 844, dark: true),
+                expectImage: false
+            ),
             Shot(name: "state-loading-dark", reply: .hold, canvas: .init(dark: true), expectImage: false),
             Shot(name: "state-error-dark", reply: .error(50001), canvas: .init(dark: true), expectImage: false),
         ])
@@ -138,6 +157,13 @@ final class ProductVisualSnapshotTests: XCTestCase {
         guard let image = await page.stableImage(expectImage: shot.expectImage, file: file, line: line) else { return }
         XCTAssertEqual(image.size, CGSize(width: shot.canvas.width, height: shot.canvas.height),
                        "\(shot.name)：画布尺寸", file: file, line: line)
+        // #24 test-change：D-31、BR-PRICE-08。停购画面不加载旧图，须断言有原因和搜索按钮，防止录成空屏。
+        if !shot.expectImage, shot.card != nil || shot.name == "state-off-shelf-entry-light" {
+            XCTAssertNotNil(page.probes["product.stopped.reason"], shot.name, file: file, line: line)
+            XCTAssertNotNil(page.probes["product.stopped.similar"], shot.name, file: file, line: line)
+            XCTAssertNil(page.probes["product.hero"], shot.name, file: file, line: line)
+            XCTAssertNil(page.probes["product.buy"], shot.name, file: file, line: line)
+        }
         if shot.expectImage {
             XCTAssertTrue(ProductVisualImages.served.contains { $0.contains("/product-v/") },
                           "\(shot.name)：没有请求商品测试位图，不能录空白页", file: file, line: line)

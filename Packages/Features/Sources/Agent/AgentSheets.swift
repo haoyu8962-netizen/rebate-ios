@@ -6,6 +6,8 @@ struct AgentConsentSheet: View {
     @ObservedObject var chat: AgentChatController
     let actions: AgentActions
     @State private var checked = false
+    // 说明、勾选框和两个决定在常规屏尽量同时可见，短屏与放大字号可滚动阅读。
+    @State private var detent: PresentationDetent = .large
 
     var body: some View {
         let copy = actions.consent
@@ -15,7 +17,7 @@ struct AgentConsentSheet: View {
                    let agree = copy["agree"], let decline = copy["decline"] {
                     Text(verbatim: title).couliFont(.title, weight: .couliSemibold).accessibilityAddTraits(.isHeader)
                     Text(verbatim: notice).fixedSize(horizontal: false, vertical: true)
-                    Toggle(check, isOn: $checked).accessibilityIdentifier("agent.consent.checked")
+                    CouliCheckbox(check, isOn: $checked).accessibilityIdentifier("agent.consent.checked")
                     CouliButton(agree, isEnabled: checked, fillsWidth: true) {
                         guard checked else { return }
                         Task { await chat.answerConsent(true) }
@@ -31,7 +33,8 @@ struct AgentConsentSheet: View {
             }
             .padding(CouliSpacing.s5)
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.medium, .large], selection: $detent)
+        .presentationDragIndicator(.visible)
     }
 }
 
@@ -70,7 +73,8 @@ struct AgentReportSheet: View {
                     }
                     .accessibilityAddTraits(selected == title ? .isSelected : [])
                 }
-                TextField(text("agent.report.supplement"), text: $detail, axis: .vertical).lineLimit(2...5)
+                CouliTextField(text("agent.report.supplement"), text: $detail, kind: .note)
+                    .accessibilityIdentifier("agent.report.supplement")
                 if reason.unicodeScalars.count > 200 {
                     Text(verbatim: text("agent.report.too_long"))
                 }

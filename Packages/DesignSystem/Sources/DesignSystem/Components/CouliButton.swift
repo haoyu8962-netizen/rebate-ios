@@ -140,13 +140,16 @@ struct CouliButtonStyle: ButtonStyle {
         case .text:
             enabled ? CouliColor.textLink : CouliColor.textSecondary
         case .inverse:
-            // 卡内白底按钮（计划 ③）：深浅都读 button.inverse.*，深色仍白底 #A83B1F 字（与安卓、鸿蒙一致）；
-            // 置灰取主按钮禁用字色（浅色与 text.secondary 同值）。
-            CouliColor.token(enabled ? "button.inverse.text" : "button.primary.disabled.text")
+            // 常态是固定白底。按下后背景改为随外观变化的 brand.subtle，文字也切到对应的强调色。
+            if !enabled {
+                CouliColor.token("button.primary.disabled.text")
+            } else {
+                pressed ? CouliColor.brandEmphasis : CouliColor.token("button.inverse.text")
+            }
         }
     }
 
-    private func background(pressed: Bool) -> Color {
+    func background(pressed: Bool) -> Color {
         switch kind {
         case .agentBuy:
             mutedDisabled ? CouliColor.token("button.primary.disabled.background") : CouliColor.rebateBackground

@@ -27,10 +27,15 @@ struct WalletHeroPanel: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        // 子项按读屏顺序声明（眼睛 → 可提现金额 →【提现】→ 提现记录 → 冻结中 / 已提现，brief §4.2），由 WalletHeroLayout 摆回画板位置
+        // 卡内按读屏顺序设置优先级（眼睛 → 可提现金额 →【提现】→ 提现记录 → 冻结中 / 已提现，brief §4.2）。
+        // 「提现记录」虽在首行，不能因坐标排序而提前到金额前。
         WalletHeroLayout(rowSpacing: CouliSpacing.s4, titleSpacing: CouliSpacing.s3) {
             titleGroup
+                .accessibilityElement(children: .contain)
+                .accessibilitySortPriority(4)
             amountRow
+                .accessibilityElement(children: .contain)
+                .accessibilitySortPriority(3)
             records
             footer
             // 首行视觉框（标签 + 眼睛 +「提现记录 ›」所在的行，不含命中区溢出）的测量占位
@@ -102,6 +107,7 @@ struct WalletHeroPanel: View {
         .buttonStyle(CouliPlainButtonStyle(cornerRadius: CouliRadius.small, onBrand: true))
         .padding(.vertical, -extra)
         .accessibilityLabel(Text(verbatim: title))
+        .accessibilitySortPriority(1)
     }
 
     /// 大数 + 【提现】：同行时【提现】贴右，放不下时【提现】换到下一行靠左（adaptation-a11y-spec §2）。
@@ -113,9 +119,13 @@ struct WalletHeroPanel: View {
                 probe: "wallet.hero.amount"
             )
             .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+            // 内层只读一次金额，外层让金额和旁边的按钮保持两个焦点。大字时系统可能按按钮上沿提前读提现。
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: titleText + PriceTerms.spokenPause + spoken(view.hero.fen)))
+            .accessibilityElement(children: .contain)
+            .accessibilitySortPriority(3)
             withdrawButton
+                .accessibilitySortPriority(2)
                 .couliFlowPushTrailing(.inlineOnly)
         }
     }

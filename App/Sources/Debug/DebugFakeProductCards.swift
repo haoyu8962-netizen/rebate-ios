@@ -40,6 +40,7 @@ enum DebugFakeProductCards {
                     "rebate_min_fen": 131, "rebate_max_fen": 250],
         "t-pricegone": ["price_fen": 5990, "coupon_fen": 1000, "final_price_fen": 4990, "est_net_price_fen": 4990,
                         "rebate_min_fen": 0, "rebate_max_fen": 0],
+        "t-couponzero": ["price_fen": 5678, "coupon_fen": 0, "final_price_fen": 5678, "est_net_price_fen": 5444],
         "t-coupon": ["price_fen": 5678, "coupon_fen": 0, "final_price_fen": 5678, "est_net_price_fen": 5444],
     ]
     private static let lock = NSLock()
@@ -109,25 +110,51 @@ enum DebugFakeProductCards {
             ]
             return DebugFakeTrade.Answer(code: 0, data: DebugFakeSearch.json(data), delay: 0.3)
         }
-        if path.hasPrefix("/v1/products/") {
-            let key = String(path.dropFirst("/v1/products/".count)).removingPercentEncoding ?? ""
-            guard var card = cards.first(where: { ($0["product_key"] as? String) == key }) else { return nil }
-            if let link = card["link_id"] as? String, lock.withLock({ repriced.contains(link) }),
-               let fresh = repricedFields[link] {
-                card.merge(fresh) { $1 }
-                card["quoted_at"] = purchaseQuotedAt(card["quoted_at"]) ?? card["quoted_at"]
+        return path.hasPrefix("/v1/products/") ? detail(path) : nil
+    }
+
+    private static func detail(_ path: String) -> DebugFakeTrade.Answer? {
+        let key = String(path.dropFirst("/v1/products/".count)).removingPercentEncoding ?? ""
+        guard var card = cards.first(where: { ($0["product_key"] as? String) == key }) else { return nil }
+        let args = ProcessInfo.processInfo.arguments
+        if let marker = args.firstIndex(of: "-CouliFakeDetailStop"), let value = args.dropFirst(marker + 1).first {
+            if let code = Int(value) {
+                return DebugFakeTrade.Answer(code: code, data: "{}", delay: 0.3)
             }
-            // `COULI_FAKE_PRODUCT_HOLD=<product_key>`：这张卡的 getProduct 挂住不回答（停在详情加载态；搜索照常）
-            let hold = ProcessInfo.processInfo.environment[holdKey] == key
-            return DebugFakeTrade.Answer(code: 0, data: DebugFakeSearch.json(card), delay: hold ? 86400 : 0.3)
+            if value == "off_shelf" {
+                card["availability"] = value
+            } else {
+                card["rebate_basis"] = "no_rebate"
+                if value == "untitled" {
+                    card.removeValue(forKey: "title")
+                }
+            }
         }
-        return nil
+        if let link = card["link_id"] as? String, lock.withLock({ repriced.contains(link) }),
+           let fresh = repricedFields[link] {
+            card.merge(fresh) { $1 }
+            card["quoted_at"] = purchaseQuotedAt(card["quoted_at"]) ?? card["quoted_at"]
+        }
+        // `COULI_FAKE_PRODUCT_HOLD=<product_key>`：这张卡的 getProduct 挂住不回答（停在详情加载态；搜索照常）
+        let hold = ProcessInfo.processInfo.environment[holdKey] == key
+        return DebugFakeTrade.Answer(code: 0, data: DebugFakeSearch.json(card), delay: hold ? 86400 : 0.3)
     }
 }
 
 /// 注入卡的商品测试位图（与 AppTests 的 ProductVisualImages 同一画法），只接管 `img.example.test/product-v/…`。
 final class DebugFakeProductImages: URLProtocol {
     static let host = "img.example.test"
+    private static let lock = NSLock()
+    private nonisolated(unsafe) static var servedFailure = false
+
+    private static func firstAttempt(_ url: URL) -> Bool {
+        guard url.lastPathComponent == "second-try.png" else { return false }
+        lock.lock()
+        defer { lock.unlock() }
+        guard !servedFailure else { return false }
+        servedFailure = true
+        return true
+    }
 
     override static func canInit(with request: URLRequest) -> Bool {
         request.url?.host == host && request.url?.path.hasPrefix("/product-v/") == true
@@ -139,7 +166,7 @@ final class DebugFakeProductImages: URLProtocol {
 
     override func startLoading() {
         let url = request.url ?? URL(fileURLWithPath: "/")
-        let broken = url.path.hasSuffix("/broken.png")
+        let broken = url.path.hasSuffix("/broken.png") || Self.firstAttempt(url)
         let response = HTTPURLResponse(
             url: url, statusCode: broken ? 404 : 200, httpVersion: "HTTP/1.1",
             headerFields: ["Content-Type": broken ? "text/plain" : "image/png"]

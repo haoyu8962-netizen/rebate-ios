@@ -58,7 +58,7 @@ public struct WalletScreen: View {
         let snapshot = controller.state
         let actions = WalletActions.make(controller, snapshot)
         WalletPageScaffold(
-            title: texts.text("wallet.title"), backLabel: texts.text("wallet.back"), onBack: context.onBack,
+            title: texts.text("wallet.title"),
             identifier: "wallet.page"
         ) {
             content(snapshot, actions)
@@ -66,8 +66,15 @@ public struct WalletScreen: View {
             OpenErrorCard(context: context)
         }
         // 关闭（【知道了】、关闭键、遮罩、读屏返回手势）后焦点回到打开它的问号（FU-IOS-A11Y-06）
-        .couliSheet(isPresented: help != nil, dismissOnScrim: { help = nil }, restoreFocusTo: helpFocus,
-                    sheet: { helpSheet(help ?? "") })
+        .walletExplanation(isPresented: Binding(get: { help != nil }, set: { presented in
+            if !presented {
+                help = nil
+            }
+        }), restoreFocusTo: helpFocus) {
+            if let topic = helpTopic {
+                helpSheet(topic)
+            }
+        }
         .couliToast($toast)
         .task { controller.load() }
     }

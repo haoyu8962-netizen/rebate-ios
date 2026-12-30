@@ -2,10 +2,10 @@
 import Foundation
 import XCTest
 
-/// 三端共用的第三方页导航向量（specs/external-navigation.vectors.json，原样拷自 rebate-platform）里，ExternalNavPolicy 的
+/// 三端共用的第三方页导航向量（契约快照里的 external-navigation.vectors.json）里，ExternalNavPolicy 的
 /// 两个判定函数能表达的用例。notice 与 parse_url 不在返回值里，不比。
 ///
-/// 不跑的用例都在 `inexpressible` 与 `normalisationCases` 里具名列出并逐条复核，条数固定，不静默跳过。
+/// 不跑的用例都在 `inexpressible` 里具名列出并逐条复核，条数固定，不静默跳过。
 final class ExternalNavigationSharedVectorTests: XCTestCase {
     /// 判定函数的签名里没有的输入（由容器接线另判）。
     private enum MissingInput: String {
@@ -64,11 +64,6 @@ final class ExternalNavigationSharedVectorTests: XCTestCase {
         "data: download": .download,
     ]
 
-    /// URL 规范化由各端现行实现决定，不在本次写法统一的范围；这里按备注开头列出，值为去向。
-    private static let normalisationCases = [
-        "invalid port": ExternalNavAction.load,
-    ]
-
     private func vectors() throws -> VectorObject {
         try LinkPatternVectors.root(LinkPatternVectors.navigationFile)
     }
@@ -108,11 +103,7 @@ final class ExternalNavigationSharedVectorTests: XCTestCase {
         return try XCTUnwrap(found.first)
     }
 
-    func testVectorFileIsTheUpstreamOne() throws {
-        XCTAssertEqual(
-            try LinkPatternVectors.sha16(LinkPatternVectors.navigationFile), "bae74b31e9c04734",
-            "与 rebate-platform 逐字节相同"
-        )
+    func testVectorFileHasEveryCase() throws {
         XCTAssertEqual(try navigationCases().count, 54)
         let browser: [VectorObject] = try LinkPatternVectors.value(vectors(), "open_in_browser_cases")
         XCTAssertEqual(browser.count, 9)
@@ -120,11 +111,10 @@ final class ExternalNavigationSharedVectorTests: XCTestCase {
 
     func testEveryExpressibleNavigationCaseMatches() throws {
         let cases = try navigationCases()
-        let names = Array(Self.inexpressible.keys) + Array(Self.normalisationCases.keys)
-        let skipped = try Set(names.map { try named($0, in: cases).note })
-        XCTAssertEqual(skipped.count, 13, "跳过的条数")
+        let skipped = try Set(Self.inexpressible.keys.map { try named($0, in: cases).note })
+        XCTAssertEqual(skipped.count, 12, "跳过的条数")
         let run = cases.filter { !skipped.contains($0.note) }
-        XCTAssertEqual(run.count, 41, "实际跑的条数")
+        XCTAssertEqual(run.count, 42, "实际跑的条数")
         for item in run {
             XCTAssertEqual(item.tables.first, item.tableUsed, "\(item.note)：取用的层")
             XCTAssertEqual(try decide(item), Self.actions[item.action], item.note)
@@ -138,16 +128,6 @@ final class ExternalNavigationSharedVectorTests: XCTestCase {
             XCTAssertEqual(try named(note, in: cases).missingInput, input, note)
         }
         XCTAssertEqual(cases.filter { $0.missingInput != nil }.count, Self.inexpressible.count, "需要其他输入的用例条数")
-    }
-
-    /// 按现行 URL 规范化逐条核对；清单须与向量保持同步。
-    func testNormalisationCasesFollowTheListedActions() throws {
-        let cases = try navigationCases()
-        for (note, actual) in Self.normalisationCases {
-            let item = try named(note, in: cases)
-            XCTAssertEqual(try decide(item), actual, "\(note)：去向")
-            XCTAssertNotEqual(Self.actions[item.action], actual, "\(note)：清单需要更新")
-        }
     }
 
     func testOpenInBrowserCasesMatch() throws {

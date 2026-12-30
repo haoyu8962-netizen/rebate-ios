@@ -5,10 +5,10 @@ import XCTest
 typealias VectorObject = [String: Any]
 
 /// 链接形态表的两份三端共用向量，都是原样文件，测试不改写：specs/link-pattern-vectors.json（path_patterns 写法与真实规则表）、
-/// specs/external-navigation.vectors.json（原样拷自 rebate-platform 的同名文件）。
+/// 契约快照里的 external-navigation.vectors.json（由 contract.lock 锁定）。
 enum LinkPatternVectors {
     static let patternsFile = "specs/link-pattern-vectors.json"
-    static let navigationFile = "specs/external-navigation.vectors.json"
+    static let navigationFile = "contracts/snapshot/specs/external-navigation.vectors.json"
     static let realTable = "real_table"
 
     static func root(_ path: String) throws -> VectorObject {

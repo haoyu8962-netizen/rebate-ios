@@ -7,6 +7,10 @@ import Foundation
 final class App13a2BranchMeEnv: MeEnv {
     let fixed: MeIdentity
     var current = true
+    // 复用为副本列表的身份替身。默认仍保持换号测试的原始会话、时间与空路由表。
+    var routes: Set<String> = []
+    var scope = "full"
+    var displayClock: Int64 = 1_790_904_600_000
     private(set) var customerServiceFrom: [String] = []
     private(set) var opened: [String] = []
 
@@ -23,7 +27,7 @@ final class App13a2BranchMeEnv: MeEnv {
     }
 
     func sessionScope() -> String {
-        "full"
+        scope
     }
 
     func open(_ route: String, params _: [String: String], from _: UUID?) {
@@ -39,7 +43,7 @@ final class App13a2BranchMeEnv: MeEnv {
     }
 
     func availableRoutes() -> Set<String> {
-        []
+        routes
     }
 
     func earningsFlag() -> Bool? {
@@ -123,6 +127,6 @@ final class App13a2BranchMeEnv: MeEnv {
     }
 
     func displayNowMillis() -> Int64 {
-        1_790_904_600_000
+        displayClock
     }
 }

@@ -1,4 +1,5 @@
 #if DEBUG
+import ClientCore
 import Foundation
 
 /// 本机假服务的分享场景（APP-13s F7；只在 Debug / Staging 编译）。由 `DebugFakeLoginServer`（`-CouliFakeLoginServer`）接管时回答
@@ -19,6 +20,23 @@ enum DebugFakeShare {
     static let defaultsKey = "CouliFakeShare"
     static let imageHost = "share-img.example.invalid"
     static let imagePaths = ["/share-test-1-red-circle.png", "/share-test-2-blue-triangle.png"]
+
+    /// 只在分享 UI 测试注入。不读或写系统相册、不跳设置、不写正式节流记录。
+    /// 初始未申请，只有真正调用到系统接口的替身后才变为永久拒绝。
+    @MainActor
+    static func permissionFixture() -> AppPermissions? {
+        guard ProcessInfo.processInfo.arguments.contains(DebugFakeLoginServer.launchArgument),
+              options.contains("photoPrompt") else { return nil }
+        var asked = false
+        let file = ClientFile(name: "debug-share-prompt.json", baseDirectory: FileManager.default.temporaryDirectory)
+        return AppPermissions(file: file, status: { permission in
+            guard permission == "photos" else { return PermissionStatusRaw.unavailable }
+            return asked ? PermissionStatusRaw.permanentlyDenied : PermissionStatusRaw.notAsked
+        }, systemRequest: { _ in
+            asked = true
+            return PermissionStatusRaw.unavailable
+        }, goToSettings: {})
+    }
 
     enum Reply {
         case answer(code: Int, data: String, delay: TimeInterval)
@@ -137,7 +155,7 @@ enum DebugFakeShare {
             let fail = options.contains("imgfail") && lock.withLock { once("imgfail") }
             return fail ? nil : DebugFakeShareFixtures.blueTriangle
         default:
-            return nil
+            return DebugPlacements.image(path)
         }
     }
 }

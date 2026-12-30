@@ -137,7 +137,9 @@ final class FollowupIos0730RetryTests: FollowupIos0730TestCase {
             Case(label: "整体 50001", answer: businessFailure(50001), expected: "notice"),
             Case(label: "整体 50300", answer: businessFailure(50300), expected: "notice"),
             Case(label: "整体 30131", answer: businessFailure(30131), expected: "notice"),
-            Case(label: "整体 30141", answer: businessFailure(30141), expected: "notice"),
+            // #24 test-change BR-PRICE-08/14：下架提示需保留搜相似入口，仍不得提供网络重试。
+            Case(label: "整体 30141", answer: businessFailure(30141), expected: "cardList"),
+            Case(label: "整体 30148", answer: businessFailure(30148), expected: "cardList"),
             Case(label: "整体 30132", answer: businessFailure(30132), expected: "unrecognized"),
             Case(label: "整体非强更 10405", answer: businessFailure(10405, kind: .refreshOnly), expected: "notice"),
             Case(label: "行内 50001", answer: Self.success(#"{"results":[{"error_code":50001}]}"#, trace: trace),
@@ -151,6 +153,27 @@ final class FollowupIos0730RetryTests: FollowupIos0730TestCase {
             fixture.clipboard.pasted(entry: ManualPasteAction.entryHome, text: link)
             await waitParses(fixture, sent: 1)
             XCTAssertEqual(Self.name(fixture.clipboard.result), item.expected, "\(item.label)：按码分流，不出【重试】")
+        }
+    }
+
+    func testUnavailableProductOffersSearchWithoutRetryOrRawText() async throws {
+        for code in [30141, 30148, 30121] {
+            let fixture = make()
+            fixture.api.enqueue(businessFailure(code))
+            fixture.clipboard.pasted(entry: ManualPasteAction.entryHome, text: link)
+            await waitParses(fixture, sent: 1)
+            let result = try XCTUnwrap(fixture.clipboard.result)
+            guard case let .cardList(rows, _) = result.kind else { return XCTFail("停购提示缺失 (code)") }
+            XCTAssertEqual(rows.count, 1)
+            let row = try XCTUnwrap(rows.first)
+            XCTAssertEqual(row.errorCode, code)
+            XCTAssertNil(row.card)
+            XCTAssertNil(row.hitRaw)
+            let issue = try XCTUnwrap(fixture.clipboard.productIssue(row))
+            XCTAssertEqual(issue.prefill, "降噪蓝牙耳机")
+            fixture.clipboard.retryParse(result.id)
+            XCTAssertEqual(fixture.api.sent, 1)
+            XCTAssertEqual(fixture.clipboard.result?.id, result.id)
         }
     }
 

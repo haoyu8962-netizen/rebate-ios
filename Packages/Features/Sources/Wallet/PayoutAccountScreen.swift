@@ -42,6 +42,7 @@ public struct PayoutActions {
 /// PayoutAccount、PayoutAccountBank、PayoutAccountBound、PayoutAccountBoundBank、PayoutAccountBlocked、
 /// PayoutAccountPending*）。不显示微信零钱（排除项）。
 public struct PayoutAccountScreen: View {
+    @Environment(\.resolvedNotice) var resolvedNotice
     @ObservedObject var controller: PayoutAccountController
     @ObservedObject var flow: SensitiveFlow
     @ObservedObject var stepUp: StepUpController
@@ -81,8 +82,9 @@ public struct PayoutAccountScreen: View {
         let actions = PayoutActions.make(controller, snapshot, risk: flowState.riskDialog?.id)
         let flowActions = FlowActions.make(flow, flowState)
         WalletPageScaffold(
-            title: texts.text("payout.title"), backLabel: texts.text("wallet.back"), onBack: context.onBack,
-            identifier: "payout.page"
+            title: texts.text("payout.title"),
+            identifier: "payout.page",
+            requiresDecision: flowState.abandonConfirmKey != nil || flowState.riskDialog != nil
         ) {
             content(snapshot, flowState, actions, flowActions)
         } bottom: {

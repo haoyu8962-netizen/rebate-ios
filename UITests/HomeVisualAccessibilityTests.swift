@@ -51,6 +51,35 @@ final class HomeVisualAccessibilityTests: HomeVisualUITestCase {
         }
     }
 
+    func testStoppedBannerStillSupportsManualPagingWithCorrectAdLabels() throws {
+        try launch(.standard(scene: "banner_notice"), overrides: .init(rotatingNotice: true))
+        _ = try reveal("home.notice.text")
+        HomeUITestSignalNames.post("com.couli.app.debug.uitest.home-visual.reader-on")
+        UIWait.until("读屏时三条公告全部展开", ceiling: 6) {
+            self.noticeLabels == HomeVisualRequestOverrides.notices
+        }
+
+        let first = element("home.banner.banner.1")
+        let second = element("home.banner.banner.2")
+        // 三条公告展开后，横幅位于金刚区下方。首屏只露出公告时需要滚动才能操作。
+        UIWait.until("横幅已载入", ceiling: 6) { first.exists || second.exists }
+        _ = try reveal(first.exists ? "home.banner.banner.1" : "home.banner.banner.2")
+        if second.exists, second.isHittable {
+            second.swipeRight()
+        }
+        UIWait.until("首张横幅可操作", ceiling: 5) { first.exists && first.isHittable }
+        XCTAssertTrue(first.label.contains("测试活动甲"))
+        XCTAssertTrue(first.label.contains("推广"))
+        first.swipeLeft()
+        UIWait.until("手动切换到下一张", ceiling: 5) { second.exists && second.isHittable }
+        XCTAssertTrue(second.label.contains("测试活动乙"))
+        XCTAssertTrue(second.label.contains("推广"))
+        second.swipeRight()
+        UIWait.until("手动返回第一张", ceiling: 5) { first.exists && first.isHittable }
+        XCTAssertEqual(noticeLabels, HomeVisualRequestOverrides.notices)
+        keepTree("manual-paging-while-paused")
+    }
+
     private var noticeLabels: [String] {
         app.staticTexts.matching(identifier: "home.notice.text").allElementsBoundByIndex.map(\.label)
     }

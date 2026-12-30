@@ -183,6 +183,7 @@ final class AppColorBlockImages: URLProtocol, @unchecked Sendable {
     static func install() {
         reset()
         URLProtocol.registerClass(AppColorBlockImages.self)
+        configureImageFixture([AppColorBlockImages.self])
     }
 
     /// 每张图开始前清零；旧窗口尚未结束的请求不能给新窗口充数。
@@ -196,6 +197,7 @@ final class AppColorBlockImages: URLProtocol, @unchecked Sendable {
     }
 
     static func uninstall() {
+        configureImageFixture([])
         URLProtocol.unregisterClass(AppColorBlockImages.self)
     }
 

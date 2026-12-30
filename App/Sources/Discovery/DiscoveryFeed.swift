@@ -2,6 +2,7 @@ import CouliNetwork
 import Foundation
 import Generated
 import ProductSearch
+import Trade
 
 /// 榜单只接受配置列出的平台，类目只取本次榜源返回的 category_id。
 struct DiscoveryFeed {
@@ -14,7 +15,7 @@ struct DiscoveryFeed {
     struct Row: Identifiable {
         let platform: String
         let key: String
-        let card: Object
+        var card: Object
         let rank: Int?
         let sales: String?
         let invalid: Bool
@@ -29,7 +30,7 @@ struct DiscoveryFeed {
         }
 
         var detail: [String: String]? {
-            guard !invalid else { return nil }
+            guard !unavailable else { return nil }
             var params = ["platform": platform, "product_key": key]
             if let ref = card["item_ref"] as? String,
                (1...1024).contains(ref.unicodeScalars.count) {
@@ -60,6 +61,7 @@ struct DiscoveryFeed {
     private(set) var cursor: String?
     private(set) var channel: String?
     private var cursors = Set<String>()
+    private var lastRank = 0
 
     init(platform: String? = nil) {
         self.platform = platform
@@ -76,19 +78,19 @@ struct DiscoveryFeed {
     func call() -> ApiCall {
         var parts: [String] = []
         if let platform {
-            parts.append("platform=" + encode(platform))
+            parts.append("platform=" + Self.encode(platform))
         }
         if let category {
-            parts.append("category=" + encode(category))
+            parts.append("category=" + Self.encode(category))
         }
         if let cursor {
-            parts.append("cursor=" + encode(cursor))
+            parts.append("cursor=" + Self.encode(cursor))
         }
         return ApiCall(operationId: platform == nil ? "listFavorites" : "getHotRank",
                        query: parts.isEmpty ? nil : parts.joined(separator: "&"))
     }
 
-    private func encode(_ value: String) -> String {
+    static func encode(_ value: String) -> String {
         let safe = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
         return value.addingPercentEncoding(withAllowedCharacters: safe) ?? ""
     }
@@ -131,11 +133,12 @@ struct DiscoveryFeed {
         }
         for item in items {
             guard let rank = item["rank"] as? NSNumber, CFGetTypeID(rank) != CFBooleanGetTypeID(),
-                  !CFNumberIsFloatType(rank), rank.int64Value > Int64(rows.last?.rank ?? 0),
+                  !CFNumberIsFloatType(rank), rank.int64Value > Int64(lastRank),
                   rank.int64Value <= Int32.max, let card = item["product_card"] as? Object,
                   card["platform"] as? String == platform, let key = card["product_key"] as? String,
                   (3...128).contains(key.unicodeScalars.count), let title = card["title"] as? String,
                   !title.isEmpty else { return false }
+            lastRank = rank.intValue
             rows.append(Row(
                 platform: platform,
                 key: key,
@@ -146,6 +149,33 @@ struct DiscoveryFeed {
             ))
         }
         return true
+    }
+
+    mutating func patch(_ target: Object, _ transform: (Object) -> Object) {
+        guard let ref = FavoriteTarget(card: target) else { return }
+        for index in rows.indices where rows[index].target == ref {
+            let live = rows[index].card
+            guard live["link_id"] as? String == target["link_id"] as? String,
+                  live["item_ref"] as? String == target["item_ref"] as? String,
+                  CardPatch.revision(live) == CardPatch.revision(target) else { continue }
+            let updated = transform(live)
+            guard FavoriteTarget(card: updated) == ref else { continue }
+            rows[index].card = updated
+        }
+    }
+
+    /// 只收起本次明确买不了的卡，不递补榜单名次，也不把已收藏商品标成可批量删除。
+    @MainActor mutating func refresh(using products: ProductSession) {
+        rows.removeAll { products.stop($0.card) != nil }
+        for index in rows.indices where !rows[index].unavailable {
+            rows[index].card = products.displayed(rows[index].card)
+        }
+    }
+
+    mutating func removeFavorites(_ targets: [FavoriteTarget]) {
+        guard platform == nil else { return }
+        let ids = Set(targets.map(\.id))
+        rows.removeAll { ids.contains($0.id) }
     }
 
     private mutating func addFavorites(_ items: [Object]) -> Bool {

@@ -115,6 +115,9 @@ final class OrdersReviewR3dWiringTests: XCTestCase {
                 login: fixture.login, track: { _, _ in }
             )
             AppStubProtocol.install { request in
+                if request.path == "/v1/config" {
+                    return Self.envelope(#"{"features":{"platform_status":{"taobao":"on"}}}"#)
+                }
                 if request.path.hasSuffix("/open") {
                     return Self.envelope(Self.openBody)
                 }
@@ -126,6 +129,11 @@ final class OrdersReviewR3dWiringTests: XCTestCase {
             let product = try openProduct(fixture)
             let purchase = trade.makePurchase(for: product, updateCard: { _, _ in }, refetchCard: { _, _, _ in })
             _ = fixture.orders.pendingSlot(for: product, purchase: purchase, trade: trade)
+            fixture.config.startIfSettled(.settled)
+            for _ in 0..<400 where !fixture.config.store.allowsTransactions {
+                try await Task.sleep(nanoseconds: 5_000_000)
+            }
+            XCTAssertEqual(trade.platformStatus("taobao"), "on", "前提：交易平台已确认开放")
             purchase.buy(Self.card, spm: nil)
             for _ in 0..<400 where purchase.state.dialog == nil {
                 try await Task.sleep(nanoseconds: 5_000_000)

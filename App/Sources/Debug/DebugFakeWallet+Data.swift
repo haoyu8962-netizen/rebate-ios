@@ -40,6 +40,9 @@ extension DebugFakeWallet {
     }
 
     func blockCode(_ state: [String: String]) -> Int? {
+        if challenge(state, at: "rules") {
+            return 10010
+        }
         if state["rules"] == "feature_off" {
             return 30306
         }
@@ -84,6 +87,9 @@ extension DebugFakeWallet {
     func submit(_ state: [String: String], _ body: [String: Any], _ headers: [String: String]) -> Reply {
         guard let key = Self.header(headers, "Idempotency-Key") else { return fail(20001) }
         submitSeen = true
+        if challenge(state, at: "submit") {
+            return fail(10010)
+        }
         if let done = results[key] {
             return .answer(code: done.code, data: done.data, headers: [:])
         }

@@ -184,12 +184,14 @@ final class OpenPurchaseAuthFlowTests: XCTestCase {
         await eventually { rig.opens().count == 2 }
         XCTAssertFalse(rig.api.isValid(query), "新点击先作废旧查询的归属")
         rig.replyOpen(1, TradeFixtures.ok(TradeFixtures.open(extra: [
-            "new_rebate_min_fen": 0, "new_rebate_max_fen": 0, "no_rebate_cause": "price_compare",
+            "new_rebate_min_fen": 0, "new_rebate_max_fen": 0, "availability": "coupon_gone",
         ])))
-        await eventually { rig.controller.state.dialog == .compareNoRebate }
+        // #24 test-change：D-30 改用仍须用户确认的券失效，保证旧授权查询无法干预新对话框。
+        let dialog = PurchaseDialog.confirmPrice(oldFen: 4678, newFen: 4678, rebateGone: false, coupon: true)
+        await eventually { rig.controller.state.dialog == dialog }
         rig.api.reply(query, TradeFixtures.ok(["items": [["platform": "pdd", "status": "active"]]]))
         await settle()
-        XCTAssertEqual(rig.controller.state.dialog, .compareNoRebate, "旧查询不得关掉新尝试的确认窗")
+        XCTAssertEqual(rig.controller.state.dialog, dialog, "旧查询不得关掉新尝试的确认窗")
         XCTAssertEqual(rig.opens().count, 2, "旧查询不得自动 open")
         XCTAssertTrue(rig.ports.launched.count == 1, "只有授权跳转那一次")
     }

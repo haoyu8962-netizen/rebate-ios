@@ -2,7 +2,7 @@ import Foundation
 
 /// 设置页里的换手机号入口（APP-13a-2；brief §1「入口」、§2）：
 /// - 手机号行在上层覆盖（不改 `SettingsItems.model`：me-vectors.json:41 / :45 照旧，照安卓 Settings.kt:139-142）：已登录、
-///   `phone_bound == true`、入口可用（`MeEnv.phoneChangeAvailable()`，Release 由 `PhoneChangeEntry.sinceIOS` 关）且已接上依赖 →
+///   `phone_bound == true`、入口可用（`MeEnv.phoneChangeAvailable()`，Release 由 `PhoneChangeEntry.sinceIOS` 判定）且已接上依赖 →
 ///   `route == nil, clickable == true`；其余照 `SettingsItems`（false → BindPhone；未知 → 不可点）；
 /// - 点了建子页执行器（构造时一次固定身份）、`sub = .phoneChange`、版本加一（作废设置页旧回调 = 导航许可，G22），同步 `start()`；
 ///   不经 Router、不压栈、不注册路由；
@@ -28,6 +28,10 @@ extension SettingsController: PhoneChangeHost {
     }
 
     func openPhoneChange() {
+        guard !PhoneChangeEntry.disabled(in: deps.env.configObject("features")) else {
+            toast(MeNotice("error.30414", id: nextId()))
+            return
+        }
         guard let ports = deps.env.phoneChangePorts() else { return }
         phoneChange?.leave()
         let controller = PhoneChangeController(deps: deps, identity: identity, ports: ports, host: self, page: page)

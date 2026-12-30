@@ -8,7 +8,7 @@ enum ComponentCatalogMarker {
     static let identifier = "COULI_DS_COMPONENT_CATALOG_7Q4XK2"
 }
 
-/// 截图用的启动参数：`-CouliCatalogPage <ComparePage 原名|Gallery> [-CouliCatalogSection <n>]`，
+/// 截图用的启动参数：`-CouliCatalogPage <ComparePage 原名|Gallery|Controls|Discovery> [-CouliCatalogSection <n>]`，
 /// 启动后直接全屏打开该页（只在 Debug / Staging）。
 enum CatalogLaunch {
     static var page: String? {
@@ -37,6 +37,8 @@ struct ComponentCatalogView: View {
                     Text(verbatim: "All components / states")
                 }
                 .accessibilityIdentifier("catalog.gallery")
+                NavigationLink("基础交互 · 筛选、输入、勾选与开关") { ControlsCatalogView() }
+                    .accessibilityIdentifier("catalog.controls.entry")
                 NavigationLink("发现 · 分类、清单、足迹与收藏") { DiscoveryCatalogView() }
                     .accessibilityIdentifier("catalog.discovery.entry")
             }
@@ -66,7 +68,9 @@ struct CatalogLaunchView: View {
 
     var body: some View {
         Group {
-            if page == "Discovery" {
+            if page == "Controls" {
+                NavigationStack { ControlsCatalogView(section: section) }
+            } else if page == "Discovery" {
                 NavigationStack { DiscoveryCatalogView(index: section) }
             } else if let compare = ComparePage(rawValue: page) {
                 ComparePageView(page: compare, section: section)

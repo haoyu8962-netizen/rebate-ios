@@ -53,7 +53,10 @@ final class PlatformIconResourceTests: XCTestCase {
             let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
             XCTAssertEqual(values.isRegularFile, true, "不接受隐藏目录或资源目录混入")
             XCTAssertEqual(values.isSymbolicLink, false)
-            let relative = String(url.path.dropFirst(directory.path.count + 1))
+            // #24 test-change：Foundation 枚举时可能规范化 /tmp 的别名。仍要求每一项都是登记目录的直接子文件。
+            XCTAssertEqual(url.deletingLastPathComponent().resolvingSymlinksInPath().path,
+                           directory.resolvingSymlinksInPath().path)
+            let relative = url.lastPathComponent
             XCTAssertTrue(allowed.contains(relative), "平台目录混入未登记文件：\(relative)")
             found.insert(relative)
         }

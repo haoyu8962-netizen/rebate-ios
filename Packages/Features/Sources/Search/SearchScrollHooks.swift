@@ -74,8 +74,18 @@ struct SearchScrollViewLocator: UIViewRepresentable {
             while let current = view, !(current is UIScrollView) {
                 view = current.superview
             }
-            guard let scrollView = view as? UIScrollView else { return }
-            tracker?.scrollView = scrollView
+            guard let scrollView = view as? UIScrollView, let tracker else { return }
+            let firstConnection = tracker.scrollView !== scrollView
+            tracker.scrollView = scrollView
+            // 小屏补页的卡片可能全在屏外，最后一次布局早于滚动视图接入。只唤醒同一列表尚未结束的恢复任务。
+            if firstConnection, let task = tracker.task {
+                tracker.nextTurn { [weak self, weak tracker, weak scrollView, weak task] in
+                    guard let self, let tracker, let scrollView, let task, self.tracker === tracker,
+                          isDescendant(of: scrollView), tracker.scrollView === scrollView,
+                          tracker.task === task else { return }
+                    tracker.refresh()
+                }
+            }
             if observed !== scrollView {
                 observed?.panGestureRecognizer.removeTarget(self, action: #selector(panned(_:)))
                 scrollView.panGestureRecognizer.addTarget(self, action: #selector(panned(_:)))

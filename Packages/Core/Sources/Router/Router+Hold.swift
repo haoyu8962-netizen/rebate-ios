@@ -8,6 +8,8 @@ public enum PendingHoldRelease: Sendable, Equatable {
     case resumeOnly
     /// 完成了一个前置步骤：绑定成功、老用户查清手机号状态（重置计时后恢复；还缺前置时进下一个前置页）。
     case prerequisiteDone
+    /// 邀请码为选填，离开时继续原流程但不重新计时。
+    case optionalStepFinished
 }
 
 public extension Router {
@@ -45,6 +47,8 @@ public extension Router {
             resumePending(state: state(), entersPrerequisite: false)
         case .prerequisiteDone:
             prerequisiteCompleted()
+        case .optionalStepFinished:
+            resumePending()
         }
         // 发起页自己执行的待办（购买 open_link）不归 Router 执行：显式通知原发起页重新核对后恢复一次（R1-01）
         pendingHoldReleased.send(session)

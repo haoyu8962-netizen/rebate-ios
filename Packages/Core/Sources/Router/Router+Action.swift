@@ -11,6 +11,8 @@ public extension Router {
             action: action, values: values, now: pendingStore.now, origin: RouteSource.inApp.rawValue
         ) else { return false }
         tagPending()
+        // 已在检查版本时才登记的待办也要按原检查起点安排五秒截止。
+        onLaunchQueueChanged?()
         return true
     }
 

@@ -23,6 +23,29 @@ public struct ExternalNavDecision: Sendable, Equatable {
     }
 }
 
+public extension ExternalNavDecision {
+    static let downloadReason = "download"
+
+    /// 先按平台与用户选择决定导航，下载不交给系统。关闭域名阻断不影响商品识别或浏览器出口。
+    func applying(permitProduct: Bool, blockUnion: Bool, download: Bool) -> ExternalNavDecision {
+        if actionRaw == ExternalNavAction.toNativeProduct, permitProduct, !download {
+            return self
+        }
+        if actionRaw == ExternalNavAction.block || actionRaw == ExternalNavAction.toNativeProduct {
+            if blockUnion {
+                return ExternalNavDecision(actionRaw: ExternalNavAction.block, reason: reason, match: match)
+            }
+            if !download {
+                return ExternalNavDecision(actionRaw: ExternalNavAction.load, reason: nil)
+            }
+        }
+        if download {
+            return ExternalNavDecision(actionRaw: ExternalNavAction.cancelReport, reason: Self.downloadReason)
+        }
+        return self
+    }
+}
+
 /// 第三方页容器的导航判定（ExternalNavigationPolicy，03 §5.1；规则在 BR-ATTR-29）。输入 URL、框架类型（主框架 / 子框架、
 /// 是否新窗口）与规则表，输出去向；没有界面，三端共用一组向量。
 ///
@@ -78,7 +101,7 @@ public struct ExternalNavPolicy: Sendable {
 
     /// 系统浏览器出口（03 §5.1 can_open_in_browser）：地址是 https 且不命中链接形态表的任何类别（union_host、product、promo）。
     public func canOpenInBrowser(url: String, table: LinkPatterns) -> Bool {
-        guard let normalized = NormalizedURL.parse(url) else { return false }
+        guard !table.isEmpty, let normalized = NormalizedURL.parse(url) else { return false }
         return table.matches(normalized).isEmpty
     }
 

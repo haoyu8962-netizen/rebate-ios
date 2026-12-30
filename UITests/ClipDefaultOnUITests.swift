@@ -12,7 +12,8 @@ import XCTest
 /// 旧键 `couli.clipboard.autoDetect` 经启动参数放进 UserDefaults 参数域，验证它不影响新开关（C6）。
 @MainActor
 final class ClipDefaultOnUITests: XCTestCase {
-    private let link = "【淘宝】全脂纯牛奶 https://e.tb.cn/h.Demo01?tk=Sample 「全脂纯牛奶 250ml」 复制这段话打开"
+    // #24 test-change：同一模拟器跨用例保留 24 小时提示记录。每次用例独立，同一次内原文固定，不重置去重账本。
+    private let link = "【淘宝】全脂纯牛奶 https://e.tb.cn/h.Demo01?tk=Sample 「全脂纯牛奶 250ml」 复制这段话打开 \(UUID().uuidString)"
     /// 用例里关过开关时，结束后把本机开关恢复为「从未选择」，不影响后面的剪贴板 UI 测试。
     private var leftOff = false
 
@@ -115,7 +116,7 @@ final class ClipDefaultOnUITests: XCTestCase {
     private func backHome(_ app: XCUIApplication) {
         app.navigationBars.buttons.firstMatch.tap()
         ShellTabBar.tap(app, "首页")
-        XCTAssertTrue(element(app, "clipboard.homeCard.paste").waitForExistence(timeout: 10), "没有回到首页")
+        XCTAssertTrue(element(app, "lookup.open").waitForExistence(timeout: 10), "没有回到首页")
     }
 
     private func backgroundAndReturn(_ app: XCUIApplication, clip: String) {
@@ -163,7 +164,7 @@ final class ClipDefaultOnUITests: XCTestCase {
         XCTAssertEqual(detectCount(app), reopened + 1)
     }
 
-    /// 关闭态下手动粘贴照常（C5「手动粘贴照常」）：首页常驻卡的系统粘贴控件仍能识别并打开详情。
+    /// 关闭态下手动粘贴照常（C5「手动粘贴照常」）：在查返利页粘贴后确认查询，结果可进详情。
     func testManualPasteStillWorksWhileSwitchOff() {
         let app = launch(reset: true, clip: "今天下午三点见")
         let row = switchRow(app)
@@ -171,7 +172,10 @@ final class ClipDefaultOnUITests: XCTestCase {
         leftOff = true
         backHome(app)
         UIPasteboard.general.string = link + " 手动"
-        element(app, "clipboard.homeCard.paste").tap()
+        HomeLookupAction.submitPaste(app)
+        let details = element(app, "lookup.view")
+        XCTAssertTrue(details.waitForExistence(timeout: 15), "单件结果等待用户确认")
+        details.tap()
         XCTAssertTrue(element(app, "product.buy").waitForExistence(timeout: 15), "关闭后手动粘贴仍识别并打开详情")
         XCTAssertTrue(parseCount(app).contains("parse=1"), "手动粘贴恰好 1 次请求：\(parseCount(app))")
     }

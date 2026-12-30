@@ -19,7 +19,7 @@ final class ClipboardBehaviorTests: XCTestCase {
         XCTAssertFalse(ledger.contains("a"))
     }
 
-    func testLedgerStoresOnlyHashesAndChangeCounts() {
+    func testLedgerStoresOnlyHashesAndChangeCounts() throws {
         let store = MemoryClipboardHashStore()
         let ledger = ClipboardWriteLedger(store: store)
         ledger.record("秘密原文 https://e.tb.cn/x")
@@ -30,7 +30,12 @@ final class ClipboardBehaviorTests: XCTestCase {
             XCTAssertFalse(store.read(key)?.contains("秘密") ?? false, "本机只存 hash")
             XCTAssertFalse(store.read(key)?.contains("e.tb.cn") ?? false)
         }
-        XCTAssertEqual(store.read(ClipboardWriteLedger.hashKey), ClipboardText.sha256("秘密原文 https://e.tb.cn/x"))
+        let digest = try XCTUnwrap(store.read(ClipboardWriteLedger.hashKey))
+        XCTAssertNotEqual(digest, ClipboardText.sha256("秘密原文 https://e.tb.cn/x"))
+        let salt = try XCTUnwrap(store.clipboardSalt.loadSalt())
+        let expected = try XCTUnwrap(ClipboardFingerprint(salt))
+        XCTAssertEqual(digest, expected.hash("秘密原文 https://e.tb.cn/x"))
+        XCTAssertEqual(store.read(ClipboardFingerprints.marker), expected.saltID)
     }
 
     func testPromptHistoryKeepsAllWithin24HoursAndExpires() {

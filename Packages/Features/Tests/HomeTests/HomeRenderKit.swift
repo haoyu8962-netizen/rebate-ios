@@ -1,9 +1,10 @@
+import DesignSystem
 import SwiftUI
 import UIKit
 import XCTest
 
 /// 截图里的图片一律换成本机色块（第 4 版 T3；与 Android 测试注入色块同一做法）：商品图、banner、弹窗图都走
-/// `ProductRemoteImage`（系统 AsyncImage → URLSession.shared）。这里在进程内拦下 URLSession.shared 的**全部**请求并逐条记录
+/// `ProductImage`。这里在进程内拦下图片会话的**全部**请求并逐条记录
 /// （第 5 版 T-04）：图片主机按地址回一张固定颜色的 PNG，其余地址一律记为「意外请求」并以断网失败回答——不发任何真实网络请求，
 /// 用例可断言没有意外请求。
 final class HomeColorBlockImages: URLProtocol, @unchecked Sendable {
@@ -38,9 +39,11 @@ final class HomeColorBlockImages: URLProtocol, @unchecked Sendable {
             strays = []
         }
         URLProtocol.registerClass(HomeColorBlockImages.self)
+        configureImageFixture([HomeColorBlockImages.self])
     }
 
     static func uninstall() {
+        configureImageFixture([])
         URLProtocol.unregisterClass(HomeColorBlockImages.self)
     }
 
@@ -345,5 +348,14 @@ struct HomeRGB: Equatable {
         self.red = red
         self.green = green
         self.blue = blue
+    }
+}
+
+/// XCTest 的同步 setUp / tearDown 不保证主执行器，换图片会话完成后才能挂载下一张截图。
+func configureImageFixture(_ protocols: [URLProtocol.Type]) {
+    if Thread.isMainThread {
+        MainActor.assumeIsolated { ProductImageLoader.shared.configure(protocolClasses: protocols) }
+    } else {
+        DispatchQueue.main.sync { ProductImageLoader.shared.configure(protocolClasses: protocols) }
     }
 }

@@ -272,6 +272,8 @@ final class ExternalWebContainerTests: WebViewTestCase {
         var products: [(String, String)] = []
         var searches = 0
         var sampleBp = 0
+        var blockUnion = true
+        var permitProducts = true
 
         var navHosts: [TrackEvent] {
             tracked.filter { $0.name == "external_page_nav_host" }
@@ -295,17 +297,80 @@ final class ExternalWebContainerTests: WebViewTestCase {
                     return patterns
                 },
                 consented: { true },
-                productIntercept: { true },
+                productIntercept: { [unowned self] in permitProducts },
+                unionHostBlock: { [unowned self] in blockUnion },
                 navHostSampleBp: { [unowned self] in sampleBp },
                 track: { [unowned self] in tracked.append($0) },
                 onProductIntent: { [unowned self] url, platform in
                     products.append((url, platform))
-                    return true
+                    return Task { .opened }
                 },
                 onSearch: { [unowned self] in searches += 1 },
                 searchLabel: "search",
                 roll: { 0 }
             )
         }
+    }
+}
+
+extension ExternalWebContainerTests {
+    func testFailedFirstPageShowsOnlyHostAndPreservesCommittedHostOnFailure() throws {
+        let recorder = ExternalRecorder()
+        recorder.patterns = nil
+        let url = try XCTUnwrap(URL(string: "https://outside.invalid:8443/private?token=example#section"))
+        let controller = ExternalWebController(url: url, appVersion: AppWeb.appVersion, deps: recorder.deps()) {}
+        defer { controller.teardown() }
+        XCTAssertEqual(controller.displayHost, "")
+        controller.start()
+        XCTAssertTrue(controller.unavailable)
+        XCTAssertNil(controller.host)
+        XCTAssertEqual(controller.displayHost, "outside.invalid")
+        controller.retry()
+        XCTAssertEqual(controller.displayHost, "outside.invalid")
+        controller.host = "committed.invalid"
+        controller.loadFailed = true
+        XCTAssertEqual(controller.displayHost, "committed.invalid")
+    }
+
+    func testFailedPageDoesNotPromoteUnsupportedAddressToTitle() {
+        let recorder = ExternalRecorder()
+        recorder.patterns = nil
+        for value in ["http://shop.invalid/", "custom://shop.invalid", "https://user@shop.invalid/", ""] {
+            let controller = ExternalWebController(url: URL(string: value), appVersion: AppWeb.appVersion,
+                                                   deps: recorder.deps()) {}
+            controller.start()
+            XCTAssertTrue(controller.unavailable)
+            XCTAssertEqual(controller.displayHost, "")
+            controller.teardown()
+        }
+    }
+
+    func testLivePolicySwitchesDoNotOpenAMatchedBrowserExitOrAllowADownload() throws {
+        let recorder = ExternalRecorder()
+        let deps = recorder.deps()
+        let controller = ExternalWebController(url: nil, appVersion: AppWeb.appVersion, deps: deps) {}
+        defer { controller.teardown() }
+        let platform = "https://shop.taobao.example.test/file"
+        let product = "https://item.taobao.example.test/item"
+        let table = try XCTUnwrap(LinkPatterns.parse(json: recorder.patterns))
+        func allow(_ url: String, download: Bool = false) -> Bool {
+            controller.decide(
+                url: url, frame: .main, isMainFrame: true, isNewWindow: false, table: table, download: download
+            )
+        }
+        XCTAssertFalse(allow(platform, download: true))
+        XCTAssertEqual(controller.notice, .blocked)
+        controller.dismissNotice()
+        recorder.permitProducts = false
+        XCTAssertFalse(allow(product))
+        XCTAssertEqual(controller.notice, .blocked)
+        controller.dismissNotice()
+        recorder.blockUnion = false
+        XCTAssertTrue(allow(platform))
+        XCTAssertTrue(allow(product))
+        XCTAssertFalse(deps.policy.canOpenInBrowser(url: product, table: table))
+        XCTAssertFalse(allow(platform, download: true))
+        XCTAssertEqual(controller.notice, .downloadUnsupported)
+        XCTAssertTrue(recorder.products.isEmpty)
     }
 }

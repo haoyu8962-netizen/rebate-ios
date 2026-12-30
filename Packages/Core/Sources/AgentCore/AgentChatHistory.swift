@@ -104,9 +104,23 @@ public extension AgentChatController {
         }
         if cursor != nil {
             let present = Set(messages.map(\.id))
-            messages.insert(contentsOf: page.filter { !present.contains($0.id) }, at: 0)
+            let added = page.filter { !present.contains($0.id) }
+            messages.insert(contentsOf: added, at: 0)
+            reportBlockedGuides(in: added)
         } else if !page.isEmpty || messages.isEmpty {
-            messages = page
+            let previous = Dictionary(grouping: messages, by: \.id)
+            messages = page.map { message in
+                guard let matches = previous[message.id], matches.count == 1, let old = matches.first,
+                      old.fromUser == message.fromUser else { return message }
+                var next = message
+                next.purchaseNotices = old.purchaseNotices
+                if !message.fromUser {
+                    next.restoreNoticeTargets(from: old)
+                }
+                return next
+            }
+            discardMissingReadingAnchor()
+            reportBlockedGuides(in: page)
             suggestions = []
         }
         earlier = history["next_cursor"] as? String
@@ -142,6 +156,29 @@ public extension AgentChatController {
         if problem == "error.30502" {
             problem = nil
             offerSearch = false
+        }
+    }
+}
+
+private extension ChatMessage {
+    /// 同一条回复重载时，仍需把在途购买的停购提示交给原卡。
+    /// 不沿用商品展示实例号，旧回调不能覆盖新数据。
+    mutating func restoreNoticeTargets(from previous: ChatMessage) {
+        let oldCards = Dictionary(grouping: previous.cards, by: \.id)
+        let counts = Dictionary(grouping: cards, by: \.id).mapValues(\.count)
+        for index in cards.indices {
+            let card = cards[index]
+            guard counts[card.id] == 1, let matches = oldCards[card.id], matches.count == 1,
+                  let old = matches.first, old.isQuote == card.isQuote else { continue }
+            // ChatCard 已拒绝同一卡内重复的商品编号。
+            let items = Dictionary(uniqueKeysWithValues: old.products.map { ($0.id, $0) })
+            for item in card.products.indices {
+                let product = card.products[item]
+                guard let original = items[product.id], original.platform == product.platform,
+                      let key = original.fields["product_key"] as? String,
+                      product.fields["product_key"] as? String == key else { continue }
+                cards[index].products[item].noticeInstance = original.noticeInstance
+            }
         }
     }
 }

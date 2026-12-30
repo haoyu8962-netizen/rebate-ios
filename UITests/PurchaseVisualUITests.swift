@@ -63,14 +63,17 @@ final class PurchaseVisualUITests: XCTestCase, ProductVisualUITest {
         for scenario in ["t-blocked", "t-norebate", "t-rebind"] {
             let app = try launchProduct(card(scenario))
             buy(app)
-            let notice = node(app, "purchase.notice")
+            let notice = app.purchaseBlockedAlert
             XCTAssertTrue(notice.waitForExistence(timeout: 10), "\(scenario) 没有弹窗")
-            let contact = notice.buttons["联系客服"]
-            let noRebate = notice.buttons["仍去购买（无返利）"]
+            let contact = notice.buttons["联系客服"].firstMatch
+            let noRebate = notice.buttons["仍去购买（无返利）"].firstMatch
             XCTAssertTrue(contact.exists && noRebate.exists, "\(scenario)：两个按钮都在")
             XCTAssertLessThan(contact.frame.minY, noRebate.frame.minY, "\(scenario)：纵排，【联系客服】在上")
-            XCTAssertTrue(isBrand(app, contact), "\(scenario)：【联系客服】是主按钮")
-            XCTAssertFalse(isBrand(app, noRebate), "\(scenario)：【仍去购买（无返利）】是次按钮")
+            // #24 test-change：系统警告框有三项，顺序与文案均取 D-09 定稿，最后一项只取消。
+            let cancel = notice.buttons["先不买了"].firstMatch
+            XCTAssertEqual(Set(notice.buttons.allElementsBoundByIndex.map(\.label)), ["联系客服", "仍去购买（无返利）", "先不买了"])
+            XCTAssertTrue(cancel.isHittable)
+            XCTAssertLessThan(noRebate.frame.minY, cancel.frame.minY, "\(scenario)：退出放在最后")
             XCTAssertFalse(notice.buttons["关闭"].exists, "无右上关闭")
             noRebate.tap()
             XCTAssertTrue(node(app, "purchase.opening").waitForExistence(timeout: 5), "\(scenario)：次按钮回调不变（无返利 open）")
@@ -78,57 +81,70 @@ final class PurchaseVisualUITests: XCTestCase, ProductVisualUITest {
         }
     }
 
-    // MARK: - G-D10（比价无返利确认）
-
-    func testCompareConfirmIsCenteredDialogWithSimilarPrimary() throws {
-        let extra = ["-CouliFakePlatformStatus", "pdd=on"]
-        var app = try launchProduct(card("t-compare", "pdd_coupon"), extra: extra)
+    // #24 test-change：D-30。旧版比价对话框和无返利降级退出购买链路，价格变化仍须单独确认。
+    func testSuccessfulZeroRetainsRebateAndOnlyPromptsForPriceChange() throws {
+        let app = try launchProduct(card("t-pricegone"))
         buy(app)
-        let dialog = node(app, "purchase.compare")
-        XCTAssertTrue(dialog.waitForExistence(timeout: 10), "没有比价确认")
-        XCTAssertLessThan(abs(dialog.frame.midY - app.frame.midY), 80, "居中弹窗，不是贴底半屏")
-        let similar = dialog.buttons["看看相似商品"]
-        let buyAnyway = dialog.buttons["仍去购买（无返利）"]
-        XCTAssertLessThan(similar.frame.minY, buyAnyway.frame.minY, "主【看看相似商品】在上")
-        XCTAssertTrue(isBrand(app, similar), "【看看相似商品】是主按钮")
-        let close = dialog.buttons["关闭"]
-        XCTAssertTrue(close.exists, "右上关闭")
-        XCTAssertGreaterThan(close.frame.midX, dialog.frame.midX, "关闭在右侧")
-        similar.tap()
-        let field = app.textFields["search.field"]
-        XCTAssertTrue(field.waitForExistence(timeout: 10), "主按钮 → 同平台原样标题去搜索（similar 回调不变）")
-        XCTAssertEqual(field.value as? String, "云朵柔 抽纸 3 层 × 120 抽 24 包 家用整箱")
-        app.terminate()
-
-        app = try launchProduct(card("t-compare", "pdd_coupon"), extra: extra)
-        buy(app)
-        XCTAssertTrue(node(app, "purchase.compare").waitForExistence(timeout: 10))
-        node(app, "purchase.compare").buttons["关闭"].tap()
-        XCTAssertTrue(node(app, "product.compareReason").waitForExistence(timeout: 5), "关闭 → 留在详情、卡内出原因行")
-        XCTAssertFalse(node(app, "purchase.opening").exists, "关闭不外跳")
+        // #24 test-change：只匹配系统改价确认，不把底层商品或别的弹窗算作确认。
+        let dialog = app.alerts["价格已变动"]
+        XCTAssertTrue(dialog.waitForExistence(timeout: 10), app.debugDescription)
+        // #24 test-change：弹窗挡住下层两项操作。旁白可达性由 PurchaseModalAccessibilityTests 单独遍历。
+        UIWait.until("变价弹窗先获得前景") { self.node(app, "purchase.dialog.cancel").isHittable }
+        XCTAssertFalse(node(app, "product.askAI").isHittable, app.debugDescription)
+        XCTAssertFalse(node(app, "product.buy").isHittable)
+        XCTAssertFalse(dialog.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "无返利")).firstMatch.exists)
+        XCTAssertFalse(dialog.buttons["仍去购买（无返利）"].exists)
+        XCTAssertEqual(app.alerts.count, 1)
+        XCTAssertFalse(app.alerts["该商品当前暂无返利，继续购买？"].exists)
+        XCTAssertFalse(node(app, "purchase.compare").exists)
+        let before = try PurchaseVisualLog.read(app)
+        XCTAssertTrue(before.jumps.isEmpty)
+        node(app, "purchase.dialog.cancel").tap()
+        XCTAssertTrue(app.staticTexts["已取消购买，价格已更新为最新"].firstMatch.waitForExistence(timeout: 5))
+        let after = try PurchaseVisualLog.read(app)
+        XCTAssertEqual(after.opens.count, 1)
+        XCTAssertTrue(after.jumps.isEmpty)
+        UIWait.until("取消后恢复详情入口") { self.node(app, "product.askAI").isHittable }
+        XCTAssertTrue(node(app, "product.buy").label.contains("1.23"))
+        XCTAssertTrue(node(app, "product.info").label.contains("2.34"))
+        XCTAssertFalse(node(app, "product.compareReason").exists)
     }
 
-    // MARK: - G-D07（下架：详情与搜索列表都不出 toast，卡上可读「商品已下架」）
+    // #24 test-change：D-35 c。详情保留标题，搜索移除下架卡，提示与搜相似只出现一次。
 
-    func testOffShelfAfterOpenHasNoToastOnDetailAndSearchList() throws {
+    func testOffShelfAfterOpenReplacesDetailAndRemovesSearchResult() throws {
         var app = try launchProduct(card("t-offshelf"))
         buy(app)
         let capsule = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "商品已下架"))
-        XCTAssertTrue(capsule.firstMatch.waitForExistence(timeout: 10), "详情卡原位置灰，可读「商品已下架」")
+        XCTAssertTrue(capsule.firstMatch.waitForExistence(timeout: 10), "详情可读「商品已下架」")
         Thread.sleep(forTimeInterval: 1.0)
         XCTAssertEqual(capsule.count, 1, "只有卡上的状态，没有另一条「商品已下架」轻提示")
-        XCTAssertFalse(node(app, "product.buy").isEnabled, "按钮置灰")
+        XCTAssertFalse(node(app, "product.buy").exists)
+        XCTAssertTrue(node(app, "product.stopped.title").label.contains("全脂纯牛奶"))
+        XCTAssertTrue(node(app, "product.stopped.similar").isHittable)
+        XCTAssertFalse(node(app, "product.header").exists)
+        app.productBack.tap()
+        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 8))
+        XCTAssertFalse(node(app, "search.card.0").exists)
         app.terminate()
 
         app = try launchProduct(card("t-offshelf"))
-        app.buttons["返回"].firstMatch.tap()
+        app.productBack.tap()
         let listCard = node(app, "search.card.0")
         XCTAssertTrue(listCard.waitForExistence(timeout: 10))
         let listBuy = listCard.buttons.matching(NSPredicate(format: "NOT (label CONTAINS %@)", "说明"))
         listBuy.element(boundBy: max(0, listBuy.count - 1)).tap()
         let state = app.descendants(matching: .any).containing(NSPredicate(format: "label CONTAINS %@", "商品已下架"))
-        XCTAssertTrue(state.firstMatch.waitForExistence(timeout: 10), "搜索列表卡下架后也要可读「商品已下架」（Android 评审 b r1 S2-1）")
+        XCTAssertTrue(state.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(listCard.exists)
         XCTAssertFalse(node(app, "purchase.opening").exists)
+        XCTAssertTrue(node(app, "product.stop.similar").isHittable)
+        node(app, "product.stop.similar").tap()
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(UIWait.until("搜索框使用原商品名", ceiling: 7) {
+            (field.value as? String)?.contains("全脂纯牛奶") == true
+        })
+        XCTAssertFalse(node(app, "product.stop.banner").exists)
     }
 
     // MARK: - G-D11（未安装淘宝）
@@ -136,21 +152,30 @@ final class PurchaseVisualUITests: XCTestCase, ProductVisualUITest {
     func testTaobaoNotInstalledShowsBannerCopyButtonAndCopiedToast() throws {
         var app = try launchProduct(card("visual-link"), extra: ["-CouliFakeInstalled", "taobao=false"])
         buy(app)
+        // #24 test-change：先看仅停留两秒的提示，再查常驻行。不能让两次串行等待把提示耗完。
+        let copied = app.staticTexts["已复制淘口令"].firstMatch
+        UIWait.until("复制成功轻提示「已复制淘口令」", ceiling: 10) { copied.exists }
         let banner = node(app, "purchase.notInstalled")
         XCTAssertTrue(banner.waitForExistence(timeout: 10), "底栏上方常驻说明行")
         XCTAssertTrue(banner.label.contains("安装淘宝后下单才有返利"), "说明行文字：\(banner.label)")
-        XCTAssertTrue(app.staticTexts["已复制淘口令"].waitForExistence(timeout: 5), "复制成功轻提示「已复制淘口令」")
         let buyButton = node(app, "product.buy")
         XCTAssertTrue(buyButton.label.hasPrefix("复制淘口令"), "主按钮【复制淘口令】：\(buyButton.label)")
         XCTAssertLessThan(banner.frame.maxY, buyButton.frame.minY + 1, "说明行在主按钮上方")
-        Thread.sleep(forTimeInterval: 2.5)
+        XCTAssertTrue(copied.waitForNonExistence(timeout: 2.5), "复制成功提示应自行消失")
         XCTAssertTrue(banner.exists, "轻提示消失后说明行仍在（常驻）")
         app.terminate()
 
         app = try launchProduct(card("t-noinst"), extra: ["-CouliFakeInstalled", "taobao=false"])
         buy(app)
-        Thread.sleep(forTimeInterval: 2.0)
-        XCTAssertFalse(node(app, "product.buy").label.hasPrefix("复制淘口令"), "没有口令步骤：不能出【复制淘口令】")
+        // 仅 scheme 的方案执行完后才出现安装提示。固定等两秒只看到了请求前的「领券购买」。
+        let install = node(app, "product.buy")
+        let unexpected = app.staticTexts["已复制淘口令"].firstMatch
+        UIWait.until("无口令方案执行完显示安装提示", ceiling: 10) {
+            XCTAssertFalse(unexpected.exists, "没有复制步骤不得出现成功提示")
+            return install.exists && install.label.contains("安装淘宝后下单才有返利")
+        }
+        XCTAssertFalse(install.label.hasPrefix("复制淘口令"), "没有口令步骤：不能出【复制淘口令】")
+        XCTAssertFalse(node(app, "purchase.notInstalled").exists, "只有口令已复制才有常驻行")
         XCTAssertFalse(app.staticTexts["已复制淘口令"].exists, "没复制不能说已复制")
     }
 }

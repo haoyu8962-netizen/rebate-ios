@@ -12,6 +12,17 @@ protocol LaunchAutoAction: AnyObject {
 }
 
 extension AppRouting {
+    /// 登录后继续购买与自动路由共用强更结论，不取界面可能保留的上次成功状态。
+    var pendingUpdate: UpdateState {
+        // 还在等强更检查（没等满 5 秒）：checking——外部来源与 pending 恢复得到 defer（update_checking），
+        // App 内操作不等（F-ALL-03）；等满按 unknown。
+        LaunchQueue.effectiveUpdate(
+            update.routerStatus,
+            now: PendingActionStore.wallClockMillis(),
+            waitFrom: router.launchGatesOpenedAt
+        ) ?? .checking
+    }
+
     /// 还有没执行的自动动作在等启动协调。
     var hasWaitingLaunchAutoAction: Bool {
         launchAutoActions.contains { !$0.launchActionFinished }
@@ -43,7 +54,8 @@ extension AppRouting {
 
     /// 有自动动作在等、闸门已通过、强更仍在检查时，到「检查起点（不早于闸门通过）+ 5 秒」再协调一次；否则 nil。
     func autoActionRetryAt(readiness: LaunchReadiness, now: Int64) -> Int64? {
-        guard hasWaitingLaunchAutoAction, readiness.environmentSettled, readiness.privacy != .notDecided,
+        guard hasWaitingLaunchAutoAction || webPurchases.allObjects.contains(where: { $0.peek() != nil }),
+              readiness.environmentSettled, readiness.privacy != .notDecided,
               let opened = router.launchGatesOpenedAt,
               case let .checking(startedAt) = readiness.update
         else {

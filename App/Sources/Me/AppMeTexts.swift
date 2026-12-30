@@ -11,6 +11,9 @@ struct AppMeTexts: MeTexts {
         if let text = MeDraftTexts.raw(key) {
             return text
         }
+        if let text = DataCopyDraftTexts.drafts[key] {
+            return text
+        }
         if let text = LoginDraftTexts.drafts[key] {
             return text
         }

@@ -11,6 +11,9 @@ extension ApiClient {
     }
 
     func run(_ call: ApiCall, _ operation: ApiOperation, isReplay: Bool, options start: RunOptions) async -> ApiResult {
+        guard operation.operationId != Self.mergeOperation || start.confirmedMerge else {
+            return .localReject(reason: LocalRejectReason.invalidCall)
+        }
         var options = start
         if !options.navTicketTaken {
             options.navTicketTaken = true
@@ -20,7 +23,7 @@ extension ApiClient {
         let outcome: TransportOutcome
         switch await attempt(call, operation, &options) {
         case let .finished(result):
-            return result
+            return notingMissingDevice(result, operation)
         case let .sent(sentReady, sentOutcome):
             ready = sentReady
             outcome = sentOutcome
@@ -28,25 +31,12 @@ extension ApiClient {
         if let streamed = agentResponse(outcome, ready: ready, options: options) {
             return streamed
         }
-        guard case let .response(_, headers, body) = outcome, let envelope = Envelope.parse(body) else {
+        guard case let .response(status, headers, body) = outcome, let envelope = Envelope.parse(body) else {
             return transportFailure(outcome, ready, options.held)
         }
+        Self.envelopeSink?.record(operation.operationId, status: status, envelope: envelope)
         if envelope.code == 0 {
-            if let held = options.held {
-                pendingKeys.onResponse(
-                    key: held.key, kind: PendingKeyStore.envelopeSuccess, account: held.account, callOwner: held.owner
-                )
-            }
-            // 登录：会话保存成功才算登录成功（R1-11）。
-            if case let .notSaved(reason) = await captureLogin(
-                operation, envelope.data, epoch: options.epoch, generation: ready.generation, valid: options.callValid,
-                saved: options.onSessionSaved
-            ) {
-                return .sessionNotSaved(reason: reason, traceId: envelope.traceId)
-            }
-            return .success(
-                data: JSONFields.encode(envelope.data), traceId: envelope.traceId, idempotencyKey: ready.idempotencyKey
-            )
+            return await finishSuccess(operation, envelope, ready, options, headers: headers)
         }
         // 失效桥调用的迟到 10401：不校时、不重签（APP-04 三端共性第 30 条，其余恢复分支见 `abandonsRecovery`）。
         if envelope.code == Self.invalidSignatureCode, !callStillValid(options) {
@@ -247,6 +237,9 @@ extension ApiClient {
             settleHeld(options, kind: PendingKeyStore.envelopeKind(envelope.code))
             return .localReject(reason: reason)
         case let .effect(value):
+            if let next = await privacyReplay(value, exchange) {
+                return await run(replayCall, operation, isReplay: exchange.isReplay, options: next)
+            }
             effect = value
         case let .cleared(value):
             effect = value

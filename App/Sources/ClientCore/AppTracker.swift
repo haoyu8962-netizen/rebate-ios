@@ -26,6 +26,9 @@ final class AppTracker {
     private let ticker: any RepeatingTicker
     private let privacy: PrivacyController
     private let environmentReady: @MainActor () -> Bool
+    private let credentialsReadable: @MainActor () -> Bool
+    private enum LaunchState { case unregistered, pending, resolved }
+    private var launch: LaunchState = .unregistered
 
     init(
         privacy: PrivacyController,
@@ -54,6 +57,7 @@ final class AppTracker {
         self.privacy = privacy
         self.ticker = ticker
         self.environmentReady = environmentReady
+        self.credentialsReadable = credentialsReadable
         makeQueue = { [weak privacy, weak update, client = network.client] in
             TrackerQueue(
                 readFile: queueFile.read,
@@ -82,12 +86,17 @@ final class AppTracker {
             )
         }
         self.cleaner = cleaner
+        observePrivacyAndUpdates(update)
+    }
+
+    private func observePrivacyAndUpdates(_ update: AppUpdate) {
         privacy.observeState { [weak self] state in
             guard let self else {
                 return
             }
             if let queue {
-                queue.onPrivacyChanged(state: Self.privacyRaw(state, readable: readable()))
+                queue.onPrivacyChanged(state: Self.privacyRaw(state, readable: credentialsReadable()))
+                recordLaunchIfReady()
             } else {
                 startIfReady()
             }
@@ -125,6 +134,7 @@ final class AppTracker {
     /// 冷启动流程里显式启动（共性 15）：环境已就绪、隐私已有结论后创建队列（读旧队列）、开始每 10 秒上报，并立即
     /// 提交一次冷启动前留下的队列。只启动一次。
     func startIfReady() {
+        defer { recordLaunchIfReady() }
         guard queue == nil, environmentReady(), privacy.state.decision != .notDecided else {
             return
         }
@@ -135,6 +145,40 @@ final class AppTracker {
         timer = started
         started.start()
         created.flush()
+    }
+
+    /// 仅冷启动在组合根登记启动事件。未决时不采集，先选基本模式后再开启完整功能也不补记。
+    private func recordLaunchIfReady() {
+        guard launch == .pending, privacy.state.decision != .notDecided else { return }
+        guard privacy.state.decision == .consented else {
+            launch = .resolved
+            return
+        }
+        guard queue != nil, environmentReady(), credentialsReadable() else { return }
+        launch = .resolved
+        track(TrackerEvents.appLaunch(page: RoutePolicy.home))
+    }
+
+    func canRecord(_ owner: RequestOwnership, client: ApiClient?) -> Bool {
+        guard environmentReady(), privacy.state.decision == .consented, credentialsReadable() else { return false }
+        return client?.currentOwnership(credentialsReadable: true) == owner
+    }
+
+    func start(observing router: Router) {
+        if launch == .unregistered {
+            launch = .pending
+        }
+        startIfReady()
+        router.onEntryBlocked = { [weak self] route, entry in
+            self?.trackBlockedEntry(route, entry: entry)
+        }
+    }
+
+    /// 入口可能来自外链或对话卡片，先取契约中的规范名称，不把外部字符串写到队列。
+    private func trackBlockedEntry(_ route: String, entry: RouteEntry) {
+        guard let spec = Routes.spec(route), !spec.debugOnly,
+              let value = TrackerEvents.RouteEntryBlocked.EntryValue(rawValue: entry.rawValue) else { return }
+        track(TrackerEvents.routeEntryBlocked(page: spec.name, route: spec.name, entry: value))
     }
 
     /// 采集一条事件（只接受 `ClientEvents` 的生成函数构造的事件）。

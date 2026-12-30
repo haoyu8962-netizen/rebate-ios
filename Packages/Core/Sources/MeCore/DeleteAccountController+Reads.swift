@@ -18,6 +18,9 @@ extension DeleteAccountController {
     func setRead(_ read: DeletionRead) {
         _ = advance(Self.getDeletion)
         state.read = read
+        if read.deletion?.status == Deletion.done {
+            ports?.deletionCompleted(identity.owner)
+        }
         state.readFailed = false
         state.readError = nil
         state.version += 1
@@ -131,6 +134,9 @@ extension DeleteAccountController {
             return
         }
         state.read = read
+        if read.deletion?.status == Deletion.done {
+            ports?.deletionCompleted(identity.owner)
+        }
         state.readFailed = false
         state.readError = nil
         state.version += 1

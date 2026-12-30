@@ -71,7 +71,7 @@ public struct BadgedTitle: View {
         if solidBadge, let platformCode, ["taobao", "tmall", "jd", "pdd"].contains(platformCode) {
             Text(verbatim: platform)
                 .couliFont(.caption, weight: .couliMedium)
-                .foregroundColor(CouliColor.token("button.primary.default.text"))
+                .foregroundColor(CouliColor.textInverse)
                 .padding(.horizontal, CouliSpacing.s1)
                 .frame(minHeight: CouliComponentMetric.badgeMinHeight)
                 .background(

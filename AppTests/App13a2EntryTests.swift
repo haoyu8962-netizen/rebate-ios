@@ -97,27 +97,72 @@ final class App13a2EntryTests: App13a2TestCase {
 
     // MARK: - D10-2203 ⑤ Release 入口
 
-    /// ⑤（守卫，桩上绿）：Release 判据——PhoneChangeEntry.sinceIOS 为 nil（B1-20b 部署 staging 前），任何版本都不可用（与 since 同一道闸）。
-    func testReleaseGateClosedUntilSinceFilled() {
-        XCTAssertNil(PhoneChangeEntry.sinceIOS, "B1-20b 上线前 since 为 nil（开门另开小单）")
-        for version in ["1.0.0", "99.0.0", AppRouting.appVersion] {
+    /// #24 test-change：B1-20b 已随更新版 API 部署，FU-IOS-PHONECHANGE-STEPUP-TITLE 已合入。保留旧版、未知版的拒绝测试。
+    func testReleaseGateChecksFirstSupportedVersion() {
+        XCTAssertEqual(PhoneChangeEntry.sinceIOS, "1.0.0")
+        for version in ["", "bad", "0.99.9", "0.9.0-rc1"] {
             XCTAssertFalse(AppMe.phoneChangeReleaseAvailable(appVersion: version), version)
+        }
+        for version in ["1.0.0", "1.0.0-beta", "2.0.0", AppRouting.appVersion] {
+            XCTAssertTrue(AppMe.phoneChangeReleaseAvailable(appVersion: version), version)
         }
     }
 
-    /// ⑤（守卫，桩上绿）：没有 Debug 覆盖（= Release 判据）→ AppMe 报不可用；已绑定的手机号行保持不可点（与 me-vectors 现状一致），点了不建子页。
-    func testWithoutOverrideBoundRowStaysClosed() async throws {
+    func testWithoutOverrideBoundRowOpensButSendsNothing() async throws {
         let fixture = fixture(phoneChange: nil)
-        XCTAssertFalse(fixture.me.phoneChangeAvailable())
+        XCTAssertTrue(fixture.me.phoneChangeAvailable())
         let settings = try await settings(fixture)
         let row = try phoneRow(settings)
-        XCTAssertFalse(row.clickable, "Release：已绑定仍不可点")
+        XCTAssertTrue(row.clickable)
         SettingsActions.make(settings, settings.state).row(row)
-        XCTAssertNil(settings.phoneChange)
-        XCTAssertNotEqual(settings.state.sub, .phoneChange)
+        XCTAssertNotNil(settings.phoneChange)
+        XCTAssertEqual(settings.state.sub, .phoneChange)
+        XCTAssertTrue(stepSms.isEmpty)
+        XCTAssertTrue(binds.isEmpty)
     }
 
-    /// ⑤：Debug 覆盖开关打开 → AppMe 报可用，行可点（照现有 Debug 启动参数开关写法；覆盖关闭 = false 时同 Release）。
+    private func closed(_ fixture: App13a2Fixture) async throws {
+        var body = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(MeSamples.config.utf8)) as? [String: Any])
+        var features = try XCTUnwrap(body["features"] as? [String: Any])
+        var flags = features["flags"] as? [String: Any] ?? [:]
+        flags["account.phone_change_enabled"] = false
+        features["flags"] = flags
+        body["features"] = features
+        script.ok("GET /v1/config", MeSamples.json(body))
+        fixture.me.config.startIfSettled(.settled)
+        await waitUntil("未读到关闭配置") { fixture.me.config.store.value(key: "kf") != nil }
+    }
+
+    func testRemoteSwitchOffPromptsInsteadOfStartingOrSending() async throws {
+        let fixture = fixture(phoneChange: nil)
+        let settings = try await settings(fixture)
+        let row = try phoneRow(settings)
+        let actions = SettingsActions.make(settings, settings.state)
+        try await closed(fixture)
+        XCTAssertTrue(row.clickable)
+        actions.row(row)
+        await settle()
+        XCTAssertEqual(settings.state.toast?.key, "error.30414")
+        XCTAssertNil(settings.phoneChange)
+        XCTAssertEqual(settings.state.sub, .none)
+        XCTAssertTrue(stepSms.isEmpty)
+        XCTAssertTrue(binds.isEmpty)
+    }
+
+    func testDisabledSwitchDoesNotBlockFirstBinding() async throws {
+        script.ok(Self.meRead, MeSamples.me(phoneBound: false))
+        let fixture = fixture(phoneChange: nil)
+        try await closed(fixture)
+        let settings = try await settings(fixture)
+        let row = try phoneRow(settings)
+        XCTAssertEqual(row.route, "BindPhone")
+        XCTAssertTrue(row.clickable)
+        SettingsActions.make(settings, settings.state).row(row)
+        XCTAssertNil(settings.phoneChange)
+        XCTAssertNotEqual(settings.state.toast?.key, "error.30414")
+    }
+
+    /// 本地测试可单独模拟旧版本入口关闭。
     func testDebugOverrideOpensAndClosesEntry() async throws {
         let open = fixture(phoneChange: true)
         XCTAssertTrue(open.me.phoneChangeAvailable())
@@ -125,7 +170,7 @@ final class App13a2EntryTests: App13a2TestCase {
         XCTAssertTrue(try phoneRow(settings).clickable)
         open.me.phoneChangeOverride = false
         XCTAssertFalse(open.me.phoneChangeAvailable())
-        XCTAssertFalse(try phoneRow(settings).clickable, "覆盖关闭后按 Release 判据")
+        XCTAssertFalse(try phoneRow(settings).clickable, "显式覆盖关闭")
     }
 
     // MARK: - brief §11 第 11 项

@@ -297,3 +297,64 @@ extension AgentReplayTests {
         }
     }
 }
+
+extension AgentReplayTests {
+    func testBlockedGuideReportsAtIngestionAndOnceAcrossReconnect() async {
+        let card = #"""
+        {"seq":2,"card_id":"c","type":"page_guide","schema_version":1,"fallback_text":"说明",
+         "data":{"route":"Wallet","text_key":"agent.guide.Wallet","url":"not-an-event-field"}}
+        """#
+        let page = #"""
+        {"items":[{"message_id":"m","role":"assistant","cards":[\#(card)]}],"expired":false}
+        """#
+        let remote = FakeAgent()
+        remote.answers = [ok(#"{"session_id":"s"}"#), ok(page), ok(page)]
+        remote.turns = [[
+            frame(1, "meta", meta), frame(2, "card", card), frame(3, "done", terminal),
+        ]]
+        let chat = AgentChatController(remote: remote, availability: enabled)
+        var routes: [String] = []
+        chat.onBlockedGuide = { routes.append($0) }
+        await chat.submit("查询")
+        XCTAssertEqual(routes, ["Wallet"])
+        XCTAssertNil(chat.messages.last?.cards.first?.info)
+        await chat.refresh()
+        await chat.refresh()
+        XCTAssertEqual(chat.messages.last?.cards.first?.fallback, "说明")
+        XCTAssertEqual(routes, ["Wallet"])
+        XCTAssertEqual(remote.operations.filter { $0 == "listAgentSessionMessages" }.count, 2)
+    }
+
+    func testOnlyKnownProhibitedGuidesInValidHistoryAreReported() async {
+        let page = #"""
+        {"items":[{"message_id":"m1","role":"assistant","cards":[
+         {"card_id":"c1","type":"page_guide","schema_version":1,"fallback_text":"a",
+          "data":{"route":"Withdraw","text_key":"agent.guide.Withdraw"}},
+         {"card_id":"c2","type":"page_guide","schema_version":1,"fallback_text":"b",
+          "data":{"route":"not-a-route","text_key":"agent.guide.Withdraw"}},
+         {"card_id":"c3","type":"page_guide","schema_version":1,"fallback_text":"c",
+          "data":{"route":"Wallet","text_key":"agent.guide.Wallet"}},
+         {"card_id":"c4","type":"page_guide","schema_version":1,"fallback_text":"d",
+          "data":{"route":"OrderList","text_key":"wrong"}},
+         {"card_id":"c5","type":"other","schema_version":1,"fallback_text":"e",
+          "data":{"route":"Settings","text_key":"agent.guide.Settings"}}]}],"expired":false}
+        """#
+        let remote = FakeAgent()
+        remote.answers = [ok(#"{"session":{"session_id":"s"}}"#), ok(page)]
+        let chat = AgentChatController(remote: remote, availability: enabled)
+        var routes: [String] = []
+        chat.onBlockedGuide = { routes.append($0) }
+        await chat.open()
+        XCTAssertEqual(routes, ["Withdraw"])
+        XCTAssertEqual(
+            chat.messages.last?.cards.compactMap(\.info),
+            [.guide(route: "Wallet", textKey: "agent.guide.Wallet")]
+        )
+        chat.newConversation()
+        remote.answers = [ok(#"{"session_id":"s"}"#), ok(page)]
+        remote.turns = [[frame(1, "meta", meta), frame(2, "done", terminal)]]
+        await chat.submit("查询")
+        await chat.refresh()
+        XCTAssertEqual(routes, ["Withdraw", "Withdraw"])
+    }
+}

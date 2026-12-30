@@ -12,29 +12,33 @@ protocol StoreAccess: AnyObject {
     func open(_ storeKey: String, completion: @escaping @MainActor (Bool) -> Void)
 }
 
-/// iOS 的商店能力：只查商店对照表（`AppStores`，specs/app-stores.yaml 生成），代码里不写死商店键与打开方式。
-///
-/// - 安装来源：iOS 只有 App Store，一律按对照表里 platform=ios、channels 含 appstore 的那一行；
-///   它的 `key` 目前为 null（needs N-17），所以安装来源读不到（nil）。
-/// - 能否打开：对照表里有这把键、`open_method` 与 `target` 都不为 null、`target` 是合法 URL 时，才交给系统判断；
-///   值为 null 的商店一律视为「本机打不开」（任务书 §1）。目前对照表全为 null，所以一律打不开、`UIApplication.open` 不会被调用。
-///   TODO(N-17): 商店键与打开方式补齐后按 App Store 官方文档核对 open_method 的含义（提审前 09 CAP-X-12 自查）。
+/// iOS 只有 App Store。只接受当前平台与渠道的商店，跳转地址来自随包核对的应用 ID。
+/// 商店表尚无键时，按契约 iOS 示例用同名渠道键。表中已有键后只接收表中值。
+/// 不执行远端 store_url，版本是否已上架仍由 UpdateGate 在外跳前核对。
 @MainActor
 final class AppStoreAccess: StoreAccess {
     static let platform = "ios"
-    static let channel = "appstore"
+    static let channel = InstallChannel.appstore.rawValue
+    static var bundledProductID: String? {
+        Bundle.main.object(forInfoDictionaryKey: "CouliAppStoreID") as? String
+    }
 
-    private let table: [AppStoreSpec]
+    private let store: AppStoreSpec?
+    private let productID: String?
     private let application: () -> UIApplication
 
     init(table: [AppStoreSpec] = AppStores.forPlatform(AppStoreAccess.platform),
+         productID: String? = nil,
          application: @escaping () -> UIApplication = { UIApplication.shared }) {
-        self.table = table
+        let matching = table.filter { $0.platform == Self.platform && $0.channels.contains(Self.channel) }
+        store = matching.count == 1 ? matching.first : nil
+        self.productID = productID
         self.application = application
     }
 
     var installSource: String? {
-        table.first { $0.channels.contains(Self.channel) }?.key
+        guard let store else { return nil }
+        return store.key ?? (productID == nil ? nil : Self.channel)
     }
 
     func canOpen(_ storeKey: String) -> Bool {
@@ -52,16 +56,12 @@ final class AppStoreAccess: StoreAccess {
         }
     }
 
-    /// 对照表里这家商店详情页的地址；任一项为 null 或不是合法 URL 时为 nil（= 打不开）。
     func detailURL(_ storeKey: String) -> URL? {
-        guard let spec = table.first(where: { $0.key == storeKey }),
-              spec.openMethod != nil,
-              let target = spec.target,
-              let url = URL(string: target),
-              url.scheme != nil
-        else {
-            return nil
-        }
-        return url
+        guard let store, !storeKey.isEmpty, storeKey == installSource,
+              let productID, let number = UInt64(productID), number > 0,
+              String(number) == productID else { return nil }
+        let address = "https://apps.apple.com/app/id" + productID
+        guard store.target == nil || store.target == address else { return nil }
+        return URL(string: address)
     }
 }

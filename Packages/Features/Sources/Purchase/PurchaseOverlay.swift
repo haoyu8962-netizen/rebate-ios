@@ -11,27 +11,26 @@ enum PurchaseLayout {
 /// 购买浮层（APP-06b）：盖在发起页（详情、搜索）之上，按执行器状态渲染——
 /// 加载层 ProductBuyOpening、浏览器提示 ProductJumpBrowser、确认框 ProductPriceChanged(+RebateGone) / ProductRebateGone / 券失效、
 /// 比价无返利居中弹窗 ProductPriceCompareNoRebate-v2（APP-06v G-D10）、授权半屏 ProductAuthSheet、
-/// 二选一 ProductAuthDeclined / ProductAuthFailed、ProductAuthUnavailable、授权结果查不到、JumpTip、ProductJumpSdkFailed、错误提示（30103 /
+/// 授权后续选择 ProductAuthDeclined /
+/// ProductAuthFailed、ProductAuthUnavailable、授权结果查不到、JumpTip、ProductJumpSdkFailed、错误提示（30103 /
 /// 30121 / 30151 / 30153 / 50303）与轻提示。
-/// 全部模态：底层对读屏隐藏、焦点进标题；遮罩不关闭（要用户明确选择）；系统返回由发起页转成「取消 / 关闭」。
+/// 半屏用系统呈现和下滑关闭。居中弹窗遮罩不关闭，系统返回由发起页转成「取消 / 关闭」。
 public struct PurchaseOverlay: ViewModifier {
     @ObservedObject var controller: OpenPurchaseController
     let text: PurchaseText
     let host: PurchaseOverlayHost
+    private let showsTimeoutBanner: Bool
     @State private var toast: CouliToastMessage?
+    @State private var sheetVisible = false
     @Environment(\.dynamicTypeSize) var dynamicTypeSize
-    /// 详情页自绘导航栏的高度（最小 44，随标题字号增高）：轻提示放在它下方约 8（画板「导航栏下约 8」，评审 r1 S2-1）。
-    @ScaledMetric(relativeTo: .body) private var navTitleLine: CGFloat = 26
 
     /// `host` 缺省 `.search`（不画常驻说明行的一侧，显示完整的安装说明合并句，宁可多说不可少说）；App 组装处都显式传。
-    public init(controller: OpenPurchaseController, texts: SearchTexts, host: PurchaseOverlayHost = .search) {
+    public init(controller: OpenPurchaseController, texts: SearchTexts, host: PurchaseOverlayHost = .search,
+                showsTimeoutBanner: Bool = false) {
         self.controller = controller
+        self.showsTimeoutBanner = showsTimeoutBanner
         text = PurchaseText(texts: texts)
         self.host = host
-    }
-
-    private var toastTopInset: CGFloat {
-        host == .detail ? max(CouliHitTarget.minimum, navTitleLine) : 0
     }
 
     var state: PurchaseState {
@@ -42,21 +41,36 @@ public struct PurchaseOverlay: ViewModifier {
         state.platform
     }
 
+    /// 仅没有自己超时条的原生页面使用。网页仍使用原有的重试与取消弹窗。
+    @ViewBuilder private func page(_ content: Content) -> some View {
+        if showsTimeoutBanner {
+            content.safeAreaInset(edge: .bottom, spacing: 0) {
+                if state.phase == .timeout, !controller.isPageConversion {
+                    let ticket = state.loadingTicket
+                    RetryBanner(message: text.text(PurchaseKeys.timeout), retryTitle: text.text(PurchaseKeys.retry),
+                                isEnabled: !state.rateLimited) {
+                        controller.retryAfterTimeout(ticket)
+                    }
+                    .padding(.horizontal, CouliSpacing.s4)
+                    .padding(.vertical, CouliSpacing.s2)
+                    .accessibilityIdentifier("purchase.buyTimeout")
+                }
+            }
+        } else {
+            content
+        }
+    }
+
     public func body(content: Content) -> some View {
         // 渲染时一次取出全部按钮回调（r3g NEW-02）：每个回调只带这次渲染的票据，执行时不读当前状态。
         let actions = overlayActions()
-        return content
-            // 半屏：关闭键、点遮罩、读屏双指擦除都等同关闭（A11yFocusAuthSheet「关闭方式」）；下单须知没有关闭键（画板），
-            // 另开下滑关闭（回调同关闭）
-            .couliSheet(
-                isPresented: state.dialog?.isSheet == true, dismissOnScrim: actions.dismiss,
-                dismissal: state.dialog?.isJumpTip == true ? CouliSheetDismissal(dismissOnSwipe: true) : nil
-            ) {
-                sheet.frame(maxWidth: PurchaseLayout.maxContentWidth)
-                    .accessibilityAction(.escape) { actions.dismiss() }
-            }
+        let alert = confirmation(actions)
+        let systemModal = state.dialog?.isSheet == true || alert != nil
+        let inlineDialog = state.dialog != nil && !systemModal
+        let progress = state.phase == .loading || state.browserNotice
+        return page(content)
             // 居中弹窗：遮罩不关闭（要用户明确选择）；读屏双指擦除等同【取消】
-            .couliPanel(isPresented: state.dialog.map { !$0.isSheet } ?? false) {
+            .couliPanel(isPresented: inlineDialog) {
                 dialog.frame(maxWidth: PurchaseLayout.maxContentWidth)
                     .accessibilityAction(.escape) { actions.dismiss() }
             }
@@ -69,6 +83,9 @@ public struct PurchaseOverlay: ViewModifier {
                 .accessibilityIdentifier("purchase.opening")
                 .accessibilityAction(.escape) { actions.cancelLoading() }
             }
+            .couliPanel(isPresented: controller.isPageConversion && state.phase == .timeout) {
+                webTimeout
+            }
             .couliPanel(isPresented: state.browserNotice) {
                 ProgressPanel(
                     title: text.text(PurchaseKeys.browserNotice, platform: platform),
@@ -78,7 +95,16 @@ public struct PurchaseOverlay: ViewModifier {
                 .accessibilityIdentifier("purchase.browser")
                 .accessibilityAction(.escape) { actions.cancelBrowser() }
             }
-            .couliToast($toast, topInset: toastTopInset)
+            .couliToast($toast)
+            .modifier(PurchaseNavigation(host: host, covered: progress || inlineDialog))
+            // 过渡到系统弹窗、半屏时也隔离下方商品。两种呈现本身都在这层之外。
+            .allowsHitTesting(!systemModal)
+            .accessibilityElement(children: .contain)
+            .accessibilityHidden(systemModal)
+            // 关闭授权半屏会同步产生下一张票据。等系统退完半屏再弹确认，否则 iOS 27 上可能丢弃提示。
+            // 过渡中 systemModal 仍按真实票据隔离下层，不缓存上次的按钮回调。
+            .modifier(PurchaseConfirmationAlert(item: sheetVisible ? nil : alert))
+            .sheet(item: sheetBinding(actions), onDismiss: { sheetVisible = false }, content: purchaseSheet)
             .onChange(of: state.toast) { value in
                 guard let value else { return }
                 let key = host.displayKey(value.key)
@@ -90,52 +116,34 @@ public struct PurchaseOverlay: ViewModifier {
             }
     }
 
-    // MARK: - 半屏
+    private func purchaseSheet(_ item: PurchaseSheetItem) -> some View {
+        PurchaseSheet(controller: controller, text: text, item: item)
+            .frame(maxWidth: PurchaseLayout.maxContentWidth)
+            .onAppear { sheetVisible = true }
+    }
 
-    @ViewBuilder private var sheet: some View {
-        // 渲染时捕获（r3g NEW-02）
-        let actions = overlayActions()
+    /// 系统手势和关闭键回传同一张票据。迟到的关闭回调不能取消下一次操作。
+    func sheetBinding(_ actions: PurchaseDialogActions) -> Binding<PurchaseSheetItem?> {
+        let item = sheetItem(actions)
+        return Binding(get: { item }, set: { value in
+            if value == nil {
+                item?.actions.dismiss()
+            }
+        })
+    }
+
+    private func sheetItem(_ actions: PurchaseDialogActions) -> PurchaseSheetItem? {
+        guard let ticket = state.dialogTicket else { return nil }
+        let kind: PurchaseSheetItem.Kind
         switch state.dialog {
-        case let .authSheet(platform, busy):
-            // 标题约 20/700、标题前 32 平台官方图标（内置图、不改色、读屏隐藏；G-D14）
-            CouliSheet(
-                title: text.withTrace(authTitleKey(platform), platform: platform, traceId: nil),
-                closeLabel: text.text(PurchaseKeys.close),
-                titleStyle: .prominent,
-                titleLeading: PlatformIcon.hasBuiltinImage(platform)
-                    ? AnyView(PlatformIcon(platformCode: platform, size: .sheet)) : nil,
-                onClose: actions.dismiss
-            ) {
-                BulletBox(lines: authLines(platform))
-            } actions: {
-                CouliButton(text.text(PurchaseKeys.authGo), isLoading: busy, isEnabled: !busy, fillsWidth: true) {
-                    actions.authorize()
-                }
-                .accessibilityIdentifier("purchase.auth.go")
-            }
-            .accessibilityIdentifier("purchase.authSheet")
+        case let .authSheet(platform, _):
+            kind = .auth(platform, title: text.withTrace(authTitleKey(platform), platform: platform, traceId: nil))
         case let .jumpTip(platform):
-            // 标题约 20/700、两行圆点正文 17、无右上关闭（画板 ProductJumpTip-v2；Android b r1 S2-5；评审 r1 S2-2）
-            CouliSheet(
-                title: text.text(PurchaseKeys.jumpTipTitle),
-                closeLabel: text.text(PurchaseKeys.close),
-                titleStyle: .prominent,
-                showsClose: false,
-                onClose: actions.dismiss
-            ) {
-                BulletList(
-                    lines: [text.text(PurchaseKeys.jumpTipLine1), text.text(PurchaseKeys.jumpTipLine2)], style: .body
-                )
-            } actions: {
-                CouliButton(text.text(PurchaseKeys.jumpTipGo, platform: platform), fillsWidth: true) {
-                    actions.confirm()
-                }
-                .accessibilityIdentifier("purchase.jumpTip.go")
-            }
-            .accessibilityIdentifier("purchase.jumpTip")
+            kind = .tip(platform)
         default:
-            EmptyView()
+            return nil
         }
+        return PurchaseSheetItem(ticket: ticket, kind: kind, actions: actions)
     }
 
     private func authTitleKey(_ platform: String) -> String {
@@ -143,17 +151,6 @@ public struct PurchaseOverlay: ViewModifier {
             return "error.\(code)"
         }
         return platform == "pdd" ? "error.30111" : "error.30101"
-    }
-
-    private func authLines(_ platform: String) -> [String] {
-        var lines = [
-            text.text(PurchaseKeys.authReason, platform: platform),
-            text.text(PurchaseKeys.authPrivacy, platform: platform),
-        ]
-        if platform == "taobao" {
-            lines.append(text.text(PurchaseKeys.authRebindNote))
-        }
-        return lines
     }
 }
 
@@ -164,22 +161,17 @@ public struct PurchaseOverlay: ViewModifier {
 public enum PurchaseOverlayHost: Sendable {
     case detail
     case search
+    case linkLanding
 
     /// 这一页实际显示的文案键。
     func displayKey(_ key: String) -> String {
+        if self == .linkLanding, key == PurchaseTextKeys.notInstalledCopied {
+            return "link_landing.copied"
+        }
         if self == .search, key == PurchaseTextKeys.notInstalledTpwdCopied {
             return PurchaseTextKeys.notInstalledCopied
         }
         return key
-    }
-}
-
-extension PurchaseDialog {
-    var isJumpTip: Bool {
-        if case .jumpTip = self {
-            return true
-        }
-        return false
     }
 }
 
@@ -204,8 +196,9 @@ enum PurchaseToastIcon {
 public extension View {
     /// 盖上购买浮层（详情、搜索各一份执行器）。
     func purchaseOverlay(_ controller: OpenPurchaseController, texts: SearchTexts,
-                         host: PurchaseOverlayHost) -> some View {
-        modifier(PurchaseOverlay(controller: controller, texts: texts, host: host))
+                         host: PurchaseOverlayHost, showsTimeoutBanner: Bool = false) -> some View {
+        modifier(PurchaseOverlay(controller: controller, texts: texts, host: host,
+                                 showsTimeoutBanner: showsTimeoutBanner))
     }
 }
 
@@ -313,63 +306,16 @@ struct DialogCard<Content: View, Buttons: View>: View {
     }
 }
 
-/// 价格对照的一行（之前 / 现在）。
-struct PriceRow: View {
-    let label: String
-    let amount: String
-    let spoken: String
-    let emphasized: Bool
+/// 详情和搜索的系统返回只在进度层、浏览器提示和内嵌确认期间暂停。系统半屏和系统警告框自行接管返回。
+private struct PurchaseNavigation: ViewModifier {
+    let host: PurchaseOverlayHost
+    let covered: Bool
 
-    var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(verbatim: label)
-                .couliFont(.footnote)
-                .foregroundColor(CouliColor.textSecondary)
-            Spacer(minLength: CouliSpacing.s2)
-            Text(verbatim: amount)
-                .couliFont(emphasized ? .body : .footnote, weight: emphasized ? .couliSemibold : .regular)
-                .foregroundColor(CouliColor.textPrimary)
-                .fixedSize()
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: label + " " + spoken))
-    }
-}
-
-/// 灰底要点框（ProductAuthSheet）。
-struct BulletBox: View {
-    let lines: [String]
-
-    var body: some View {
-        BulletList(lines: lines)
-            .padding(CouliSpacing.s3)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: CouliRadius.card, style: .continuous).fill(CouliColor.backgroundMuted)
-            )
-    }
-}
-
-/// 圆点要点列表（每条单独一个读屏元素）。`style`：授权说明 14（缺省）、下单须知 17。
-struct BulletList: View {
-    let lines: [String]
-    var style: CouliTextStyle = .footnote
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: CouliSpacing.s2) {
-            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                HStack(alignment: .firstTextBaseline, spacing: CouliSpacing.s2) {
-                    Circle()
-                        .fill(CouliColor.textSecondary)
-                        .frame(width: 5, height: 5)
-                        .accessibilityHidden(true)
-                    Text(verbatim: line)
-                        .couliFont(style)
-                        .foregroundColor(CouliColor.textPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .accessibilityElement(children: .combine)
-            }
+    func body(content: Content) -> some View {
+        if host == .detail || host == .search {
+            content.toolbar(covered ? .hidden : .visible, for: .navigationBar)
+        } else {
+            content
         }
     }
 }

@@ -102,33 +102,6 @@ struct ProductDetailAmount: View {
     }
 }
 
-/// 「口径词 + 金额」一段（「券前 ¥56.78」「· 券 ¥10」「预估返后 ¥45.55」）：放不下时只在词与金额之间折行，金额整段不拆。
-struct ProductDetailLabeledAmount: View {
-    let label: String
-    let amount: String
-    let style: CouliTextStyle
-    let probeID: String
-
-    var body: some View {
-        CouliFlowLayout(horizontalSpacing: CouliSpacing.s1, verticalSpacing: 0) {
-            if !label.isEmpty {
-                Text(verbatim: label)
-                    .couliFont(style)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            ProductDetailAmount(text: amount, style: style, weight: .regular, probeID: probeID)
-        }
-    }
-
-    /// 「券前 ¥56.78」→（「券前」，「¥56.78」）：最后一个空格前是口径词。没有空格时整段当金额。
-    static func split(_ segment: String) -> (label: String, amount: String) {
-        guard let space = segment.range(of: " ", options: .backwards) else {
-            return ("", segment)
-        }
-        return (String(segment[..<space.lowerBound]), String(segment[space.upperBound...]))
-    }
-}
-
 // MARK: - 主价行、返利标签、胶囊、口径块
 
 /// 主价行排法：「口径词 + 主价」放得下时同一行、按首行基线对齐；放不下时口径词在上、主价在下（左对齐）。
@@ -185,6 +158,7 @@ struct ProductPriceRowLayout: Layout {
 /// 暂无返利用中性色；金额未知、登录查看只显示文字（返利配色）。
 struct ProductDetailRebateTag: View {
     let content: RebateTagContent
+    let hasInfo: Bool
     @Environment(\.productAmountWidth) private var available
 
     var body: some View {
@@ -197,6 +171,9 @@ struct ProductDetailRebateTag: View {
                 Text(verbatim: content.label ?? content.text)
                     .couliFont(.footnote, weight: .couliMedium)
                     .fixedSize(horizontal: false, vertical: true)
+                if hasInfo {
+                    CouliIconView(.info, size: CouliComponentMetric.iconInline, relativeTo: .footnote)
+                }
             }
             if !content.amountParts.isEmpty {
                 CouliFlowLayout(horizontalSpacing: 0, verticalSpacing: 0) {

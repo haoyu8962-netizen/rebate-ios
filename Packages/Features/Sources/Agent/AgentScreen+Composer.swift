@@ -17,24 +17,39 @@ extension AgentScreen {
 
     // 用户主动粘贴走商品解析，额度用完仍可使用。查订单是一次手动发送，受 AI 配额限制。
     private var shortcuts: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: CouliSpacing.s2) {
-                actions.paste
-                Button { send(text("agent.chip.orders")) } label: {
-                    chipLabel(text("agent.chip.orders"), icon: .orders)
-                }
-                .buttonStyle(AgentChipStyle())
-                .disabled(chat.quotaReset != nil || chat.waitingForReply)
-                .accessibilityIdentifier("agent.chip.orders")
-                ForEach(actions.shortcuts, id: \.id) { item in
-                    Button(action: item.action) { chipLabel(item.title, icon: item.icon) }
-                        .buttonStyle(AgentChipStyle())
-                        .accessibilityIdentifier(item.id)
-                }
+        // 横向空间足够时保留图标。窄屏先完整显示所有文字与触控区，动态字号再大时保留横向滚动。
+        ViewThatFits(in: .horizontal) {
+            shortcutRow()
+            if !typeSize.isAccessibilitySize {
+                shortcutRow(labelOnly: true, spacing: CouliSpacing.s2)
+                shortcutRow(labelOnly: true, spacing: CouliSpacing.s1)
             }
-            .padding(.horizontal, CouliSpacing.s4)
+            ScrollView(.horizontal, showsIndicators: false) {
+                shortcutRow()
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .disabled(chat.busy || chat.needsConsent)
+    }
+
+    private func shortcutRow(labelOnly: Bool = false, spacing: CGFloat = CouliSpacing.s2) -> some View {
+        let style = AgentChipStyle(inset: labelOnly ? spacing : CouliSpacing.s3)
+        return HStack(spacing: spacing) {
+            actions.paste
+            Button { send(text("agent.chip.orders")) } label: {
+                chipLabel(text("agent.chip.orders"), icon: labelOnly ? nil : .orders)
+            }
+            .buttonStyle(style)
+            .disabled(chat.quotaReset != nil || chat.waitingForReply)
+            .accessibilityIdentifier("agent.chip.orders")
+            ForEach(actions.shortcuts, id: \.id) { item in
+                Button(action: item.action) { chipLabel(item.title, icon: labelOnly ? nil : item.icon) }
+                    .buttonStyle(style)
+                    .accessibilityIdentifier(item.id)
+            }
+        }
+        .padding(.horizontal, labelOnly ? CouliSpacing.s3 : CouliSpacing.s4)
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     @ViewBuilder var composer: some View {
@@ -124,22 +139,24 @@ extension AgentScreen {
 struct AgentChipStyle: ButtonStyle {
     /// 品牌浅底、强调色字（输入框上方的「正在问：订单 / 商品 ×」）；缺省 = 白底描边的快捷入口。
     var tinted = false
+    var inset = CouliSpacing.s3
 
     func makeBody(configuration: Configuration) -> some View {
-        Chip(configuration: configuration, tinted: tinted)
+        Chip(configuration: configuration, tinted: tinted, inset: inset)
     }
 
     private struct Chip: View {
         let configuration: ButtonStyleConfiguration
         let tinted: Bool
+        let inset: CGFloat
         @Environment(\.isEnabled) private var enabled
 
         var body: some View {
             configuration.label
                 .foregroundColor(foreground)
-                .padding(.horizontal, CouliSpacing.s3)
+                .padding(.horizontal, inset)
                 .padding(.vertical, CouliSpacing.s1)
-                .frame(minHeight: CouliHitTarget.minimum)
+                .frame(minWidth: CouliHitTarget.minimum, minHeight: CouliHitTarget.minimum)
                 .background(background, in: Capsule())
                 .overlay(Capsule().strokeBorder(tinted ? .clear : CouliColor.borderSubtle,
                                                 lineWidth: CouliComponentMetric.controlBorderWidth))

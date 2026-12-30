@@ -88,8 +88,6 @@ struct OrderDetailRouteView: View {
 
     var body: some View {
         OrderDetailRouteContent(orders: orders, destination: destination)
-            .toolbar(.hidden, for: .navigationBar)
-            .navigationBarBackButtonHidden(true)
     }
 }
 
@@ -112,17 +110,34 @@ private struct OrderDetailRouteContent: View {
 enum H5RouteURL {
     static func make(route: String, params: [String: JSONValue], configJson: String) -> URL? {
         guard let spec = Routes.all[route], spec.kind == .h5, let path = spec.h5Path,
+              RouteParamValidator.isValid(params, spec: spec),
               let data = configJson.data(using: .utf8),
               let config = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let baseText = config["h5_base_url"] as? String, var base = URLComponents(string: baseText),
-              base.scheme?.lowercased() == "https", base.host?.isEmpty == false, base.query == nil, base.fragment == nil
+              base.scheme?.lowercased() == "https", base.host?.isEmpty == false,
+              base.user == nil, base.password == nil, base.query == nil, base.fragment == nil
         else { return nil }
         let trimmedBase = base.path.hasSuffix("/") ? String(base.path.dropLast()) : base.path
         base.path = trimmedBase + (path.hasPrefix("/") ? path : "/" + path)
-        let items = params.keys.sorted().compactMap { key -> URLQueryItem? in
-            params[key]?.stringValue.map { URLQueryItem(name: key, value: $0) }
+        // 只传契约允许的类型。指定版本时不可静默降级为最新协议。
+        var items: [URLQueryItem] = []
+        for key in params.keys.sorted() {
+            let value: String
+            switch params[key] {
+            case let .string(text): value = text
+            case let .integer(number): value = String(number)
+            case let .number(number):
+                guard let exact = Int64(exactly: number) else { return nil }
+                value = String(exact)
+            default: return nil
+            }
+            items.append(URLQueryItem(name: key, value: value))
         }
-        base.queryItems = items.isEmpty ? nil : items
+        if !items.isEmpty {
+            base.queryItems = items
+            // URLSearchParams 将未转义的加号当作空格。
+            base.percentEncodedQuery = base.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        }
         return base.url
     }
 }
@@ -138,6 +153,8 @@ struct H5RouteView: View {
         H5RouteContainer(web: web, destination: destination) {
             router.close(destination)
         }
+        .modifier(WebTradeOverlay(presentation: web.pageTrade, id: destination.id))
+        .modifier(WebImagePresentation(preview: web.imagePreview, id: destination.id))
         .background {
             if destination.route == "InviteShare" {
                 InviteShareAnchor(panel: web.invitePanel, id: destination.id)
@@ -148,11 +165,36 @@ struct H5RouteView: View {
     }
 }
 
+/// APP-04。只按已登记页面名取字典里的标题，不采用查询串、URL 或网页自报的 document.title。
+enum H5NavigationTitle {
+    private static let keys = [
+        "FindOrder": "find_order.title", "Ledger": "ledger.title", "Messages": "messages.title",
+        "InviteShare": "invite.title", "Rules": "rules.title", "Help": "help.title",
+        "Notice": "notice.title", "Agreement": "agreement.title", "Earnings": "earnings.title",
+    ]
+
+    static func fallback(route: String?, params: [String: JSONValue]) -> String? {
+        guard let route, let spec = Routes.all[route], spec.kind == .h5, let key = keys[route] else { return nil }
+        if route == "Agreement", let type = params["type"]?.stringValue,
+           let document = BundledAgreements.current?.document(type: type) {
+            return document.title
+        }
+        return DefaultTexts.text(key)
+    }
+}
+
 private struct H5RouteContainer: View {
     @StateObject private var controller: TrustedWebController
+    private let fallbackTitle: String?
 
     init(web: AppWeb, destination: RouteDestination, onClose: @escaping @MainActor () -> Void) {
+        fallbackTitle = H5NavigationTitle.fallback(route: destination.route, params: destination.params)
         _controller = StateObject(wrappedValue: {
+            #if DEBUG && !STAGING
+            if let fixture = DebugWebTradeFixture.controller(web: web, destination: destination, onClose: onClose) {
+                return fixture
+            }
+            #endif
             let route = destination.route ?? ""
             let params = destination.params
             let controller = web.makeTrustedController(
@@ -168,9 +210,16 @@ private struct H5RouteContainer: View {
     }
 
     var body: some View {
-        TrustedWebScreen(controller: controller)
+        TrustedWebScreen(controller: controller, fallbackTitle: fallbackTitle)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("h5.container")
-            .task { controller.start() }
+            .task {
+                #if DEBUG && !STAGING
+                if DebugWebTradeFixture.startIfNeeded(controller) {
+                    return
+                }
+                #endif
+                controller.start()
+            }
     }
 }

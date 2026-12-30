@@ -2,6 +2,31 @@ import XCTest
 
 /// MeShotTests 的分段（封禁版、昵称子页与客服半屏截图）。
 extension MeShotTests {
+    // #24 test-change：必须弹出原生确认框。取消后保留此前的风险说明和申诉结果。
+    func testCancelLogoutOnRiskNoticeAndAppealKeepsAccount() {
+        let app = me("me=banned,appeals=upheld")
+        defer {
+            app.terminate()
+            resetFakeSession()
+        }
+        tap(app, "me.wallet")
+        for (entry, marker) in [("risk.logout", "risk.primary"), ("appeal.logout", "appeal.result.upheld")] {
+            if entry == "appeal.logout" {
+                tap(app, "risk.primary")
+            }
+            XCTAssertTrue(element(app, marker).waitForExistence(timeout: 15))
+            tap(app, entry)
+            let alert = app.alerts["确定退出登录？"]
+            XCTAssertTrue(alert.waitForExistence(timeout: 5))
+            XCTAssertEqual(Set(alert.buttons.allElementsBoundByIndex.map(\.label)), ["取消", "退出登录"])
+            save(app, entry + "-native")
+            alert.buttons["取消"].tap()
+            XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
+            XCTAssertTrue(element(app, marker).exists)
+            XCTAssertTrue(element(app, entry).isHittable)
+        }
+    }
+
     func testShotsBanned() throws {
         try requireShots()
         var app: XCUIApplication

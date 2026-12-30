@@ -2,7 +2,7 @@ import Config
 @testable import Couli
 import Foundation
 import OrderCore
-import Orders
+@testable import Orders
 import Router
 import XCTest
 
@@ -26,6 +26,14 @@ final class OrdersReviewR3WiringTests: XCTestCase {
         try? FileManager.default
             .removeItem(at: FileManager.default.temporaryDirectory.appendingPathComponent(suiteName))
         AppStubProtocol.reset()
+    }
+
+    func testOnlySuccessfulOrderNumberCopyGetsACopyIcon() {
+        let texts = OrderDraftTexts()
+        for key in ["order_detail.copy.failed", OrderErrorAction.networkKey] {
+            XCTAssertEqual(OrderToast(key: key, error: nil, id: 1).couli(texts).icon, .warning)
+        }
+        XCTAssertEqual(OrderToast(key: "order_detail.copy.done", error: nil, id: 2).couli(texts).icon, .copy)
     }
 
     private func make() -> OrdersAppFixture {

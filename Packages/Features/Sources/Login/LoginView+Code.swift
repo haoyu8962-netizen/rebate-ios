@@ -21,13 +21,11 @@ extension LoginView {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, CouliSpacing.s4)
-            CodeCells(
-                code: model.codeText,
-                hasError: !model.codeError.isEmpty,
-                label: text(LoginKeys.codeLabel),
-                binding: Binding(get: { model.codeText }, set: model.setCode),
-                focused: $codeFocused
+            VerificationCodeField(
+                text(LoginKeys.codeLabel), text: Binding(get: { model.codeText }, set: model.setCode),
+                focused: $codeFocused, count: CodeInput.length, hasError: !model.codeError.isEmpty
             )
+            .accessibilityIdentifier("login.code")
             // 钉底期间被底栏挡住时滚到栏上沿以上 16pt（FU-LOGIN-KEYBOARD-AVOID-ios r4）；不占布局
             .keyboardPrimaryAnchor(Self.codeAnchor, extends: KeyboardPrimary.margin)
             if !model.codeError.isEmpty {
@@ -40,112 +38,95 @@ extension LoginView {
                                             focusProbeID: "login.codeError")
                     .accessibilityIdentifier("login.codeError")
             }
-            HStack {
-                Spacer()
-                if model.resendCountdown > 0 {
-                    // 成功发码的倒计时，或重发收到 42901 后服务端仍在限流（D10-2767 ③）：都显示还要等多久，不给可点的【重新获取】
-                    Text(verbatim: sendWaitText(model.resendCountdown))
-                        .couliFont(.body, monospacedDigits: true)
-                        .foregroundColor(CouliColor.textSecondary)
-                        .accessibilityIdentifier("login.countdown")
-                } else {
-                    Button(action: model.requestCode) {
-                        Text(verbatim: text(LoginKeys.codeResend))
-                            .couliFont(.body, weight: .couliMedium)
-                            .foregroundColor(model.sendRateLimited ? CouliColor.textSecondary : CouliColor
-                                .brandEmphasis)
-                            .couliHitTarget()
-                    }
-                    .buttonStyle(CouliPlainButtonStyle())
-                    .disabled(model.sendRateLimited || model.sending)
-                    .accessibilityIdentifier("login.resend")
+            if model.resendNeeded || model.loginRateLimited {
+                Text(verbatim: text(model.resendNeeded ? LoginKeys.resendNeeded : LoginKeys.rateLimited))
+                    .couliFont(.footnote)
+                    .foregroundColor(CouliColor.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("login.codeNotice")
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: CouliSpacing.s2) {
+                    codeHelp.fixedSize()
+                    Spacer(minLength: 0)
+                    resendControl.fixedSize()
                 }
+                VStack(alignment: .leading, spacing: CouliSpacing.s1) {
+                    codeHelp
+                    resendControl
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if !restricted {
-                inviteField
+            if model.submitting {
+                ProgressView()
+                    .accessibilityIdentifier("login.submitting")
             }
-            agreementRow
-            // 键盘收起时【登录】在协议行之下（原位）；键盘弹起时移到底栏，这里不渲染，同一时刻只有一个实例
-            if !primaryPinned {
-                submitButton
-            }
-            Spacer(minLength: CouliSpacing.s8)
-            helpEntry
         }
         .onAppear {
             codeFocused = true
         }
     }
 
-    /// 发码等待处的文字（D10-2767，手机号步【获取验证码】与验证码步重发处共用）：剩余 ≤ 60 秒（或成功发码的倒计时）为
-    /// `login.code.countdown`「{n} 秒后可重新获取」逐秒递减；42901 限流剩余 > 60 秒为 `error.42901`「操作太频繁，请稍后再试」。
-    /// TODO(D10-2767) 契约补按分钟 / 小时的等待键后，> 60 秒改用新键。
-    func sendWaitText(_ remaining: Int) -> String {
-        if model.sendRateLimited, remaining > LoginViewModel.waitSecondsShown {
-            return text(LoginKeys.rateLimited)
+    @ViewBuilder var codeHelp: some View {
+        if !restricted {
+            textButton(LoginKeys.codeHelp, id: "login.codeHelp", action: model.config.onHelp)
+                .disabled(model.submitting || model.sending)
         }
-        return model.format(LoginKeys.codeCountdown, "n", String(remaining))
+    }
+
+    @ViewBuilder var resendControl: some View {
+        if model.resendCountdown > 0 {
+            Text(verbatim: sendWaitText(model.resendCountdown))
+                .couliFont(.body, monospacedDigits: true)
+                .foregroundColor(CouliColor.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("login.countdown")
+        } else {
+            textButton(LoginKeys.codeResend, id: "login.resend", action: model.requestCode)
+                .disabled(model.sendRateLimited || model.sending || model.submitting)
+        }
+    }
+
+    func sendWaitText(_ remaining: Int) -> String {
+        LoginWaitCopy.format(seconds: remaining, first: model.step == .phone, texts: model.config.texts)
     }
 
     // MARK: - 弹窗
 
-    var dialog: CouliDialog {
-        switch model.dialog {
-        case let .blocked(titleKey):
-            CouliDialog(
-                title: text(titleKey),
-                message: text(LoginKeys.riskBlockedDesc),
-                // 读屏「返回」手势等同【我知道了】，不走申诉 / 客服（FU-IOS-A11Y-01）
-                onEscape: { model.dialog = nil },
-                primary: CouliDialogAction(text(LoginKeys.riskBlockedOK)) { model.dialog = nil },
-                secondary: CouliDialogAction(text(LoginKeys.appeal)) {
-                    model.dialog = nil
-                    model.config.onCustomerService()
+    var agreementDialog: CouliDialog {
+        // LoginAgreeConfirm（共性 8）：正文里的《用户协议》《隐私政策》是两个可点、读屏可单独聚焦的链接（各 44pt 命中区）。
+        let actions = model.agreementActions
+        return CouliDialog(
+            title: text(model.confirmation.titleKey),
+            centeredTitle: true,
+            // 读屏「返回」手势等同【取消】：不算同意、不发码
+            onEscape: actions.cancel,
+            primary: CouliDialogAction(
+                text(model.confirmation.primaryKey),
+                action: actions.confirm
+            ),
+            secondary: CouliDialogAction(text(model.confirmation.secondaryKey), action: actions.cancel)
+        ) {
+            CouliFlowLayout(horizontalSpacing: 0, verticalSpacing: 0) {
+                let copy = LoginTerms(text(model.confirmation.bodyKey),
+                                      texts: model.config.texts)
+                if !copy.prefix.isEmpty {
+                    PlainPiece(copy.prefix, primary: true)
                 }
-            )
-        case let .oauthBlocked(titleKey):
-            // 第三方登录 44001（共性第 5 条）：对应文案 + 统一客服出口的申诉入口；不套用短信注册的专用说明句
-            CouliDialog(
-                title: text(titleKey),
-                onEscape: { model.dialog = nil },
-                primary: CouliDialogAction(text(LoginKeys.riskBlockedOK)) { model.dialog = nil },
-                secondary: CouliDialogAction(text(LoginKeys.appeal)) {
-                    model.dialog = nil
-                    model.config.onCustomerService()
+                AgreementLinkButton(title: copy.agreement, id: "login.confirm.agreement") {
+                    actions.open(LoginViewModel.agreementType)
                 }
-            )
-        case .deletionProcessing:
-            CouliDialog(
-                title: text(LoginKeys.deletionTitle),
-                message: text(LoginKeys.deletionBody),
-                onEscape: { model.dialog = nil },
-                primary: CouliDialogAction(text(LoginKeys.deletionOK)) { model.dialog = nil },
-                secondary: CouliDialogAction(text(LoginKeys.deletionCS)) {
-                    model.dialog = nil
-                    model.config.onCustomerService()
+                if !copy.between.isEmpty {
+                    PlainPiece(copy.between, primary: true)
                 }
-            )
-        default:
-            // LoginAgreeConfirm（共性 8）：正文里的《用户协议》《隐私政策》是两个可点、读屏可单独聚焦的链接（各 44pt 命中区）。
-            CouliDialog(
-                title: text(LoginKeys.confirmTitle),
-                centeredTitle: true,
-                // 读屏「返回」手势等同【取消】：不算同意、不发码
-                onEscape: model.cancelAgreement,
-                primary: CouliDialogAction(text(LoginKeys.confirmOK), action: model.confirmAgreement),
-                secondary: CouliDialogAction(text(LoginKeys.confirmCancel), action: model.cancelAgreement)
-            ) {
-                CouliFlowLayout(horizontalSpacing: 0, verticalSpacing: 0) {
-                    PlainPiece(text(LoginKeys.confirmBodyPrefix), primary: true)
-                    AgreementLinkButton(title: text(LoginKeys.agreeAgreement), id: "login.confirm.agreement") {
-                        model.openAgreementFromConfirm(LoginViewModel.agreementType)
+                HStack(spacing: 0) {
+                    AgreementLinkButton(title: copy.privacy, id: "login.confirm.privacy") {
+                        actions.open(LoginViewModel.privacyType)
                     }
-                    PlainPiece(text(LoginKeys.agreeAnd), primary: true)
-                    AgreementLinkButton(title: text(LoginKeys.agreePrivacy), id: "login.confirm.privacy") {
-                        model.openAgreementFromConfirm(LoginViewModel.privacyType)
-                    }
-                    PlainPiece(text(LoginKeys.confirmBodySuffix), primary: true)
+                    PlainPiece(copy.punctuation)
                 }
+                PlainPiece(copy.hint, primary: true)
             }
         }
     }

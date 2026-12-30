@@ -11,7 +11,7 @@ enum HomeVisualRules {
         level != .member
     }
 
-    /// 首页弹窗的读屏名（spec §6 默认「首页弹窗」；契约 `alt` 未进锁，G-V07）：取草稿键，不在视图里写死。
+    /// 缺失或不可用的弹窗替代文字，统一回退到默认读屏名。
     static var popupAccessibilityName: String {
         HomeText.text("home.popup.name")
     }

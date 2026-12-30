@@ -53,9 +53,15 @@ extension OrderDetailScreen {
                 statusCaptionRow(summary)
                 statusTitle(summary)
             }
-            OrderDetailAmounts(summary: summary, texts: texts, hidden: mask.hidden)
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("order.amounts")
+            VStack(alignment: .leading, spacing: 0) {
+                if OrderAmountProjection(summary, surface: .detail).failed {
+                    OrderAmountFailure(texts: texts, retry: retryAmount)
+                } else {
+                    OrderDetailAmounts(summary: summary, texts: texts, hidden: mask.hidden)
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("order.amounts")
             if let month = lower.creditMonth {
                 OrderDetailMutedPill(text: texts.format(CreditPeriodText.waitingKey, ["credit_period": month]),
                                      probe: "orderDetail.creditPill")

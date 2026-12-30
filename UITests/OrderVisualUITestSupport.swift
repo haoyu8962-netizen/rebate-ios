@@ -8,7 +8,8 @@ import XCTest
 /// 环境变量 `COULI_FAKE_ORDER_VISUAL` = UTF-8 JSON 对象的 Base64：
 /// `{"list": {"self": <OrderListData>, "share": <OrderListData>, "q:<词>": <OrderListData>, "cursor:<游标>":
 /// <OrderListData>},
-///   "details": {"<order_id>": <OrderDetail>}}`（报文原样来自 specs/order-vectors.json 的 visualOrders）。生效时假服务：
+///   "details": {"<order_id>": <OrderDetail>}}`（报文原样来自 contracts/snapshot/specs/client/order-vectors.json 的
+/// visualOrders）。生效时假服务：
 /// - `GET /v1/orders`：有 cursor 回 `cursor:<游标>`、有 q 回 `q:<词>`、否则按 scope 回 `self` / `share`；缺省回空页；
 /// - `GET /v1/orders/<order_id>`：回 `details` 里同 id 的报文；没有回 30701；`GET /v1/orders/pending-tracks` 回空；
 /// - 只读记录 `debug.order.log`（根视图左上 1 × 1 只读元素，accessibilityValue = 全部记录按发生顺序以「 | 」连接）：
@@ -39,7 +40,8 @@ extension OrderVisualUITest {
     }
 
     func visual() throws -> [String: Any] {
-        let data = try Data(contentsOf: Self.repo().appendingPathComponent("specs/order-vectors.json"))
+        let data = try Data(contentsOf: Self.repo()
+            .appendingPathComponent("contracts/snapshot/specs/client/order-vectors.json"))
         let root = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         return try XCTUnwrap(root["visualOrders"] as? [String: Any])
     }

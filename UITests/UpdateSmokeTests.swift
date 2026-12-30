@@ -22,6 +22,7 @@ final class UpdateSmokeTests: XCTestCase {
     private func launch(_ scenario: String?, reset: Bool = true, extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments += ["-CouliPrivacyPreset", "consented", "-CouliHideDebugInfo", "1"]
+        app.launchArguments.append("-CouliDebugRouteMarkers")
         if let scenario {
             app.launchArguments += ["-CouliUpdateScenario", scenario]
         }
@@ -79,11 +80,8 @@ final class UpdateSmokeTests: XCTestCase {
         save(app, "ForceUpdateUnavailable-force")
     }
 
-    /// 已登录时强更页【注销账号】（D10-1562 过渡）：契约 6c97062 起 DeleteAccount 的 since.ios = 1.0.0（CT-17k），但 iOS 本地闸
-    /// （MeCore.DeleteAccountEntry.sinceIOS = nil，AppRouting.routeTable 闸成 nil，D10-2903 ②(b)）仍按未发布处理，
-    /// 在强更页上面推入内置升级提示页，强更页留在下面，返回回到强更页（不再点了静默无效）。
-    /// TODO(APP-13a-3): 注销开门后改成断言「进 DeleteAccount」，去掉升级提示过渡。
-    func testForceUpdateDeleteAccountWhenLoggedInShowsUpgradePrompt() {
+    /// 强更时已登录账号可进入冷静期进度并撤回，操作完成回到强更页。
+    func testForceUpdateDeleteAccountWhenLoggedInCanWithdraw() {
         // 收尾（无论成败）：冷启动一次只开假服务，清掉 `-CouliFakeTradeLoggedIn` 写入的假登录，不留给之后按游客走的用例。
         addTeardownBlock { @MainActor in
             let reset = XCUIApplication()
@@ -94,14 +92,25 @@ final class UpdateSmokeTests: XCTestCase {
             _ = ShellTabBar.bar(reset).waitForExistence(timeout: 30)
             reset.terminate()
         }
-        let app = launch("force", extra: ["-CouliFakeLoginServer", "-CouliFakeTradeLoggedIn"])
+        let app = launch("force", extra: [
+            "-CouliFakeLoginServer", "-CouliFakeTradeLoggedIn", "-CouliFakeMe", "deletion=cooling",
+        ])
         XCTAssertTrue(element(app, "update.force.goStore").waitForExistence(timeout: 30), "没有进入强更页")
 
         app.buttons["update.force.deleteAccount"].tap()
-        XCTAssertTrue(element(app, "route.upgradePrompt").waitForExistence(timeout: 10), "已登录点【注销账号】应出现升级提示页")
-        XCTAssertFalse(ShellTabBar.bar(app).isHittable, "强更状态下 Tab 外壳仍不可点")
-        save(app, "ForceUpdate-delete-loggedin-upgrade")
-
+        let cancel = element(app, "deletion.cancel")
+        XCTAssertTrue(cancel.waitForExistence(timeout: 15), "冷静期提供撤回入口")
+        XCTAssertFalse(ShellTabBar.bar(app).isHittable)
+        XCTAssertFalse(element(app, "route.upgradePrompt").exists)
+        save(app, "ForceUpdate-delete-cooling")
+        if !cancel.isHittable {
+            app.swipeUp()
+        }
+        cancel.tap()
+        XCTAssertTrue(element(app, "update.force.goStore").waitForExistence(timeout: 10), "撤回后返回强更页")
+        app.buttons["update.force.deleteAccount"].tap()
+        XCTAssertTrue(element(app, "deletion.waiver").waitForExistence(timeout: 15), "撤回后再进入可以重新申请")
+        XCTAssertFalse(cancel.exists)
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(element(app, "update.force.goStore").waitForExistence(timeout: 10), "返回回到强更页")
         XCTAssertTrue(element(app, "update.force").exists, "强更页还在")
@@ -135,7 +144,13 @@ final class UpdateSmokeTests: XCTestCase {
         let app = launch("recommend")
         let later = app.buttons["暂不更新"]
         XCTAssertTrue(later.waitForExistence(timeout: 30), "没有弹可关闭更新提示")
-        XCTAssertTrue(app.buttons["去更新"].exists)
+        let alert = app.alerts["新版本"]
+        XCTAssertEqual(app.alerts.count, 1)
+        XCTAssertTrue(alert.buttons["去更新"].exists)
+        XCTAssertTrue(alert.staticTexts["修复若干问题"].exists)
+        XCTAssertEqual(alert.buttons.count, 2)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.15)).tap()
+        XCTAssertTrue(alert.exists, "点遮罩不能关闭可选更新")
         save(app, "MainUpdatePrompt")
         later.tap()
         XCTAssertTrue(later.waitForNonExistence(timeout: 10))
@@ -146,6 +161,27 @@ final class UpdateSmokeTests: XCTestCase {
         XCTAssertTrue(ShellTabBar.bar(again).waitForExistence(timeout: 30))
         XCTAssertFalse(again.buttons["暂不更新"].waitForExistence(timeout: 3), "同一版本不再弹")
         save(again, "MainUpdatePrompt-after-later")
+    }
+
+    func testRecommendedVersionAtLargeTextAndStoreUnavailable() {
+        let app = launch("recommend", extra: ["-UIPreferredContentSizeCategoryName",
+                                              "UICTContentSizeCategoryAccessibilityM"])
+        let alert = app.alerts["新版本"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 30))
+        let later = alert.buttons["暂不更新"]
+        let go = alert.buttons["去更新"]
+        XCTAssertTrue(later.isHittable && go.isHittable)
+        XCTAssertGreaterThanOrEqual(later.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(go.frame.height, 44)
+        XCTAssertFalse(later.frame.intersects(go.frame))
+        save(app, "MainUpdatePrompt-large")
+        go.tap()
+        let message = app.staticTexts["暂时无法更新，应用商店里还没有可以安装的新版本，请稍后再试"]
+        XCTAssertTrue(message.waitForExistence(timeout: 6))
+        save(app, "MainUpdatePrompt-store-unavailable")
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(ShellTabBar.bar(app).exists)
+        XCTAssertFalse(app.otherElements["update.force"].exists)
     }
 
     func testDebugPanelSwitchToForceFromHome() {
@@ -159,6 +195,13 @@ final class UpdateSmokeTests: XCTestCase {
         XCTAssertTrue(normal.waitForExistence(timeout: 10))
         normal.tap()
         let force = app.buttons["debug.update.force"]
+        // #24 test-change：短屏上 List 首屏只有 normal。向上滚动加载后续行，仍须点到 force 并进入强更页。
+        for _ in 0..<3 where !force.exists || !force.isHittable {
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+            let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42))
+            from.press(forDuration: 0.1, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        XCTAssertTrue(force.waitForExistence(timeout: 5) && force.isHittable)
         force.tap()
         // 下拉关闭调试面板（抓导航栏下拉，列表本身会吃掉下拉手势）。
         let grabber = app.navigationBars.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))

@@ -14,7 +14,7 @@ final class TradePurchaseStatusSource: PurchaseStatusSource {
     }
 
     func purchaseStatus(platform: String) -> String? {
-        overrides.status(platform) ?? config.purchaseStatus(platform: platform)
+        config.purchaseStatus(platform: platform, override: overrides.status(platform))
     }
 
     func observePurchaseStatus(_ handler: @escaping @MainActor () -> Void) -> SearchObservation {

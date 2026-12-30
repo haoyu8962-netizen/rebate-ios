@@ -18,6 +18,7 @@ extension AppMe {
         let state = deps.withdraw
         guard !state.busy, isCurrent(identity), identity.level != MeLevel.basic else { return }
         state.busy = true
+        privacy.cancelFirstConsent()
         push.beginWithdraw()
         pushTracker.cancelColdStart()
         let version = privacy.consentedVersion

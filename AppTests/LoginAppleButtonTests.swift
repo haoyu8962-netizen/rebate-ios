@@ -213,8 +213,8 @@ final class LoginAppleButtonTests: MeTestCase {
         XCTAssertTrue(requests("POST", Self.attempts).isEmpty, "没同意协议就发了请求")
         XCTAssertFalse(apple.authorizing)
 
-        let confirm = try XCTUnwrap(A11yTree.elements(canvas.window).first { $0.isButton && $0.label == "同意并继续" },
-                                    "确认框没有【同意并继续】")
+        let confirm = try XCTUnwrap(A11yTree.elements(canvas.window).first { $0.isButton && $0.label == "同意并登录" },
+                                    "确认框没有【同意并登录】")
         XCTAssertTrue(A11yTree.activate(confirm))
         await waitUntil("同意后没有拉起授权") { self.apple.authorizing }
         XCTAssertEqual(requests("POST", Self.attempts).count, 1)
@@ -265,8 +265,8 @@ final class LoginAppleButtonTests: MeTestCase {
         XCTAssertEqual(frame(after, canvas), before)
     }
 
-    /// 限流期间：按钮不可用并变淡，点了不再发请求。
-    func testRateLimitedIsDisabledAndDimmed() async throws {
+    /// #24 test-change：限流时保留官方纯黑按钮，显示持续的原因文字。触摸和旁白均不能再次发起授权。
+    func testRateLimitedIsDisabledAndExplained() async throws {
         script.on("POST \(Self.attempts)", rateLimitWaitReply(retryAfter: 600))
         let canvas = await mount()
         try await toggleAgreement(canvas)
@@ -274,7 +274,17 @@ final class LoginAppleButtonTests: MeTestCase {
         let limited = await canvas.wait { _ in self.buttons(canvas).first?.isEnabled == false }
         XCTAssertTrue(limited, "限流后按钮应不可用")
         XCTAssertTrue(try element(Self.id, canvas).traits.contains(.notEnabled), "限流后读屏应报不可用")
-        XCTAssertGreaterThan(try look(canvas).fill.red, 60, "不可用时应变淡")
+        let notice = try element("login.apple.limited", canvas)
+        XCTAssertEqual(notice.label, LoginDraftTexts.text(LoginKeys.rateLimited))
+        XCTAssertGreaterThan(notice.frame.height, 0)
+        // 等待进度视图换回官方按钮，并确认短时提示消失后，限流原因仍跟随相应登录方式。
+        await canvas.pump(3.2)
+        let limitedShot = XCTAttachment(image: ProductVisualRender.image(canvas.window))
+        limitedShot.name = "apple-limited"
+        limitedShot.lifetime = .keepAlways
+        add(limitedShot)
+        XCTAssertEqual(try element("login.apple.limited", canvas).label, notice.label)
+        try assertStyle(dark: false, canvas)
         try onlyButton(canvas).sendActions(for: .touchUpInside)
         XCTAssertFalse(try A11yTree.activate(element(Self.id, canvas)))
         await canvas.pump()
@@ -284,6 +294,7 @@ final class LoginAppleButtonTests: MeTestCase {
 
     // MARK: - 截图基准（浅、深两态；录缺图要设 COULI_RECORD_SNAPSHOTS=1，平时只比对）
 
+    /// #24 test-change：APP-17 定稿去掉设置、手动邀请码入口；整句协议、官方按钮的样式和两态分别断言。
     func testLoginPageSnapshots() async throws {
         for dark in [false, true] {
             let canvas = await mount(dark: dark)
@@ -297,6 +308,25 @@ final class LoginAppleButtonTests: MeTestCase {
             withSnapshotTesting(record: recording ? .missing : .never) {
                 assertSnapshot(of: image, as: .image(precision: 0.99, perceptualPrecision: 0.98), named: name)
             }
+        }
+    }
+}
+
+extension LoginAppleButtonTests {
+    func testLoginFont200() async throws {
+        for (width, dark) in [(CGFloat(320), false), (390, false), (390, true)] {
+            let page = await mount(dark: dark, width: width, height: 1630, size: A11yCanvas.font200)
+            try assertStyle(dark: dark, page)
+            for id in ["login.phone", "login.link.privacy", "login.link.agreement", "login.getCode"] {
+                let node = try XCTUnwrap(A11yTree.node(id, in: page.root), id)
+                XCTAssertTrue(page.window.bounds.insetBy(dx: -1, dy: -1).contains(node.frame), node.description)
+                XCTAssertFalse(node.label.isEmpty)
+            }
+            let other = try XCTUnwrap(A11yTree.node("login.otherMethods", in: page.root))
+            let traits = UITraitCollection(preferredContentSizeCategory: .accessibilityExtraLarge)
+            let font = UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: traits)
+            XCTAssertLessThan(other.frame.height, font.lineHeight * 2, other.description)
+            page.compareFont200("Login-font200-w\(Int(width))-\(dark ? "dark" : "light")")
         }
     }
 }

@@ -12,6 +12,9 @@ public struct OrdersScreen: View {
     @ObservedObject var controller: OrderListController
     @ObservedObject var mask: AmountMaskStore
     @State var toast: CouliToastMessage?
+    @State var reading: OrderReadingTicket?
+    @State var isShowingList = false
+    @StateObject var amountWindow = OrderAmountWindow()
     @Environment(\.dynamicTypeSize) var dynamicTypeSize
     /// 各卡在视口里的框（只给「视口顶部那张卡」的记录用，不参与绘制）：放在不被观察的盒子里，写入不触发重绘。
     /// 原为 @State：半屏开关的动画期间卡片框逐帧变化 → 写 State → 重算 body → 框再变，动画不断叠加、事件循环不空闲
@@ -19,6 +22,7 @@ public struct OrdersScreen: View {
     @State var cardFrames = OrderCardFrameStore()
     /// 列表视口高与头部高（空态在列表区上下居中用，评审 r1 S2-4）。
     @State var viewportHeight: CGFloat = 0
+    @ScaledMetric(relativeTo: .body) var helpIconSize = CouliComponentMetric.iconMedium
     @State var headerHeight: CGFloat = 0
     /// 自购子 Tab 顶部待跟单卡区的高（含其下 12；没有卡时 0）：空态居中时一并扣掉（评审 r2 S2-1）。
     @State var pendingHeight: CGFloat = 0
@@ -30,6 +34,7 @@ public struct OrdersScreen: View {
     @State var restoreSettle: OrderRestoreSettle?
     @AccessibilityFocusState var platformFocused: Bool
     @AccessibilityFocusState var monthFocused: Bool
+    @State private var restoreFilter: OrderFilterSheet?
     @FocusState var searchFocused: Bool
     /// 用户点开了搜索框（新稿没有常驻搜索框；有搜索词时另外一直展开，见 `searchShown`）。
     @State var searchOpen = false
@@ -79,7 +84,7 @@ public struct OrdersScreen: View {
                         }
                         // 只用来显示的列表尾（断网缓存 / 翻页失败提示连同【重试】、翻页加载中、搜索条数、查询范围提示）放在惰性列表之外：
                         // 常驻、不参与惰性估高。已找到的触发条件：这类可变高文字留在惰性列表页脚里时，列表停在中部开半屏，事件循环不空闲
-                        // （测试 v3 月份半屏用例；评审 r1 / r2 后修）。惰性列表里只留负责自动翻页的「上拉加载更多」
+                        // （测试 v3 月份半屏用例；评审 r1 / r2 后修）。惰性列表里只留自动翻页的触发点
                         listTail
                     }
                     .padding(.horizontal, CouliSpacing.s4)
@@ -99,7 +104,7 @@ public struct OrdersScreen: View {
                         .onAppear { viewportHeight = geometry.size.height }
                         .onChange(of: geometry.size.height) { viewportHeight = $0 }
                 })
-                .refreshable { await controller.refreshAndWait() }
+                .refreshable { await refreshOrders() }
                 .onPreferenceChange(OrderCardFramesKey.self) { value in
                     cardFrames.frames = value
                     recordTop()
@@ -110,7 +115,8 @@ public struct OrdersScreen: View {
                         settleRestore(offset: value, proxy)
                     }
                 }
-                .onChange(of: controller.snapshot) { _ in
+                .onChange(of: controller.snapshot) { state in
+                    announceRead(state)
                     restoreStep(proxy)
                     config.onStateChange()
                 }
@@ -127,8 +133,15 @@ public struct OrdersScreen: View {
         }
         .background(CouliColor.backgroundCanvas.ignoresSafeArea())
         .onAppear {
-            controller.start()
+            isShowingList = true
+            amountWindow.show()
+            startList()
             config.pendingTrack?.refresh()
+        }
+        .onDisappear {
+            isShowingList = false
+            amountWindow.hide()
+            reading = nil
         }
         .couliToast($toast)
         .onChange(of: config.toastKey) { value in
@@ -141,14 +154,26 @@ public struct OrdersScreen: View {
             toast = value.couli(texts)
             controller.consumeToast()
         }
-        .couliSheet(
-            isPresented: config.sheet == .platform, dismissOnScrim: { config.sheet = nil },
-            restoreFocusTo: $platformFocused, sheet: { platformSheet }
-        )
-        .couliSheet(
-            isPresented: config.sheet == .month, dismissOnScrim: { config.sheet = nil }, restoreFocusTo: $monthFocused,
-            sheet: { monthSheet }
-        )
+        .sheet(item: config.filterSheet, onDismiss: restoreFilterFocus) { request in
+            OrderFilterContent(config: config, controller: controller, request: request, didLoad: rememberFirst)
+                .environment(\.dynamicTypeSize, dynamicTypeSize)
+                .onAppear { restoreFilter = request.kind }
+        }
+        .onChange(of: snapshot.query.round) { round in
+            if let request = config.filterPresentation, request.round != round {
+                config.closeFilter(request)
+            }
+        }
+    }
+
+    private func restoreFilterFocus() {
+        guard config.sheet == nil, config.pageCheck() != .stale else { return }
+        if restoreFilter == .platform {
+            platformFocused = true
+        } else if restoreFilter == .month {
+            monthFocused = true
+        }
+        restoreFilter = nil
     }
 }
 
@@ -159,7 +184,7 @@ struct OrderListPendingSlot: View {
     let onHelp: () -> Void
 
     var body: some View {
-        PendingTrackCardsView(service: service, texts: texts, onHelp: onHelp)
+        PendingTrackCardsView(orderList: service, texts: texts, onHelp: onHelp)
             .padding(.bottom, service.state.cards.isEmpty ? 0 : CouliSpacing.s3)
     }
 }
@@ -193,7 +218,7 @@ struct OrderCardFramesKey: PreferenceKey {
 }
 
 /// 列表加载骨架（按新卡结构）：首行（状态块 + 右侧尾号块）、64 图块 + 右列两行、末行金额块。
-/// `probe`：测量前缀（只给第一张，`orders.skeleton.0`）。
+/// `probe`：测量前缀（首屏第一张 `orders.skeleton.0`，翻页时 `orders.skeleton.more`）。
 struct OrderListSkeletonCard: View {
     var probe: String?
 

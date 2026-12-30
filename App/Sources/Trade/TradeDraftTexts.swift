@@ -36,6 +36,8 @@ enum TradeDraftTexts {
         // 新旧金额相同但原卡口径未知（券额未补齐）：不写「券后 / 售价」（共性第 47 条）
         "trade.rebate_gone.body_plain": "价格没有变化，现在 {price}。继续购买不会获得返利",
         "trade.cancel": "取消",
+        // D-09，BR-TEXT-14 表 C。仅普通购买用，进店和归因转链没有这个出口。
+        "buy.not_now": "先不买了",
         "trade.continue": "继续购买",
         "trade.cancelled.price": "已取消购买，价格已更新为最新",
         "trade.cancelled.price_rebate": "已取消购买，价格和返利信息已更新",

@@ -72,38 +72,70 @@ struct RecordRow: View {
     let texts: WalletTexts
     let actions: RecordsActions
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var probe: String {
+        "records.row.\(face.item.withdrawalId)"
+    }
+
+    private var summary: some View {
+        CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: CouliSpacing.s1) {
+            RecordText(face.title, style: .body, weight: .couliSemibold, color: CouliColor.textPrimary,
+                       monospacedDigits: true, probe: probe + ".amount")
+            RecordStatusPill(status: face.item.status, title: face.status, probe: probe + ".pill")
+                .couliFlowPushTrailing(.inlineOnly)
+        }
+    }
+
+    @ViewBuilder private var descriptionLines: some View {
+        RecordText(face.channel, style: .caption, color: CouliColor.textSecondary, monospacedDigits: true,
+                   probe: probe + ".channel")
+        if let first = face.lines.first {
+            RecordText(first, style: .footnote, color: CouliColor.textPrimary, monospacedDigits: true,
+                       probe: probe + ".line")
+        }
+    }
+
+    private var arrow: some View {
+        CouliIconView(.chevron, size: CouliComponentMetric.iconMedium, relativeTo: .footnote)
+            .foregroundColor(CouliColor.textSecondary)
+            .walletProbe(probe + ".arrow", role: "icon")
+    }
+
+    @ViewBuilder private var row: some View {
+        if typeSize.isAccessibilitySize {
+            // 放大后的箭头只与金额、状态并排。下方日期、账号和长说明可使用整行宽度。
+            VStack(alignment: .leading, spacing: CouliSpacing.s1) {
+                HStack(spacing: CouliSpacing.s3) {
+                    summary.frame(maxWidth: .infinity, alignment: .leading)
+                    arrow
+                }
+                descriptionLines
+            }
+        } else {
+            HStack(spacing: CouliSpacing.s3) {
+                VStack(alignment: .leading, spacing: CouliSpacing.s1) {
+                    summary
+                    descriptionLines
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                arrow
+            }
+        }
+    }
+
     var body: some View {
         let id = face.item.withdrawalId
-        let probe = "records.row.\(id)"
         Button {
             actions.toggle(id)
         } label: {
-            HStack(alignment: .center, spacing: CouliSpacing.s3) {
-                VStack(alignment: .leading, spacing: CouliSpacing.s1) {
-                    CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: CouliSpacing.s1) {
-                        RecordText(face.title, style: .body, weight: .couliSemibold, color: CouliColor.textPrimary,
-                                   monospacedDigits: true, probe: probe + ".amount")
-                        RecordStatusPill(status: face.item.status, title: face.status, probe: probe + ".pill")
-                            .couliFlowPushTrailing(.inlineOnly)
-                    }
-                    RecordText(face.channel, style: .caption, color: CouliColor.textSecondary, monospacedDigits: true,
-                               probe: probe + ".channel")
-                    if let first = face.lines.first {
-                        RecordText(first, style: .footnote, color: CouliColor.textPrimary, monospacedDigits: true,
-                                   probe: probe + ".line")
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                CouliIconView(.chevron, size: CouliComponentMetric.iconMedium, relativeTo: .footnote)
-                    .foregroundColor(CouliColor.textSecondary)
-                    .walletProbe(probe + ".arrow", role: "icon")
-            }
-            .padding(.vertical, CouliSpacing.s3)
-            .padding(.horizontal, CouliSpacing.s4)
-            .frame(maxWidth: .infinity, minHeight: CouliHitTarget.minimum, alignment: .leading)
-            .contentShape(Rectangle())
-            // 整行 / 卡头一个读屏目标：内部文字不另成子元素（名称由按钮的 accessibilityLabel 给）
-            .accessibilityElement(children: .ignore)
+            row
+                .padding(.vertical, CouliSpacing.s3)
+                .padding(.horizontal, CouliSpacing.s4)
+                .frame(maxWidth: .infinity, minHeight: CouliHitTarget.minimum, alignment: .leading)
+                .contentShape(Rectangle())
+                // 整行 / 卡头一个读屏目标：内部文字不另成子元素（名称由按钮的 accessibilityLabel 给）
+                .accessibilityElement(children: .ignore)
         }
         .buttonStyle(CouliPlainButtonStyle(cornerRadius: CouliRadius.card))
         .accessibilityLabel(Text(verbatim: face.spoken(full: true, texts: texts)))

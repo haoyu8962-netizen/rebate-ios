@@ -3,7 +3,8 @@ import Foundation
 import UIKit
 import XCTest
 
-/// APP-08v（订单视觉）三端同一份截图数据：`specs/order-vectors.json` 的 `visualOrders`（G-O11，与 Android 已合入文件逐字节相同）。
+/// APP-08v（订单视觉）三端同一份截图数据：`contracts/snapshot/specs/client/order-vectors.json` 的 `visualOrders`（G-O11，与 Android
+/// 已合入文件逐字节相同）。
 /// 只读，不改既有判定组。固定时钟 2026-10-12 10:30（Asia/Shanghai），断网缓存时刻 09:30。
 enum OrderVisualData {
     /// 截图图片主机（测试位图，不连网）。
@@ -20,7 +21,8 @@ enum OrderVisualData {
     }
 
     static func vectors() throws -> [String: Any] {
-        let data = try Data(contentsOf: repo().appendingPathComponent("specs/order-vectors.json"))
+        let data = try Data(contentsOf: repo()
+            .appendingPathComponent("contracts/snapshot/specs/client/order-vectors.json"))
         return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
 
@@ -261,9 +263,11 @@ final class OrderVisualImages: URLProtocol, @unchecked Sendable {
     static func install() {
         reset()
         URLProtocol.registerClass(OrderVisualImages.self)
+        configureImageFixture([OrderVisualImages.self])
     }
 
     static func uninstall() {
+        configureImageFixture([])
         URLProtocol.unregisterClass(OrderVisualImages.self)
     }
 

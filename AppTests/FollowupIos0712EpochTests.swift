@@ -61,6 +61,9 @@ final class FollowupIos0712EpochTests: XCTestCase {
             credentialsReadable: { true }
         )
         let client = network.client
+        // 测试进程未装配 AppNetwork.attach。先证明首启未同意时隔离登录域，再模拟已确认的完整模式。
+        XCTAssertNil(client.sessionLoginEpoch(credentialsReadable: true))
+        client.setPrivacyConsent(true)
         let orders = OrderCacheStore(root: dir.appendingPathComponent("cache/orders"), flag: UnwritableFlag())
         orders.partitionedByLoginEpoch = true
         let wallet = WalletCacheStore(root: dir.appendingPathComponent("cache/wallet"), flag: UnwritableFlag())

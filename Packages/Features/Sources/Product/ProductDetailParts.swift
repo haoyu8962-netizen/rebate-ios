@@ -146,45 +146,6 @@ struct ProductShareSegment: View {
     }
 }
 
-// MARK: - 比价无返利原因行
-
-/// 比价无返利原因行（ProductPriceCompareCancelled-v2，§2.3）：在价格大卡内、返利标签的位置——灰胶囊（高 32）+ 强调色文字按钮
-/// 【看看相似商品】。行高只由胶囊与按钮可见文字决定；按钮命中区（≥ 44 × 44）以可见文字为中心叠在上面、向外对称溢出，不参与排版
-/// （画板 `margin: -6px 0`；评审 r1 S2-4-1：200% 下也不撑高行）。折行时行距 12，溢出的命中区压不到上一行的胶囊。
-struct ProductCompareReasonRow: View {
-    let reason: String
-    let similarTitle: String
-    let onSimilar: () -> Void
-
-    var body: some View {
-        CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: CouliSpacing.s3) {
-            ProductStatusCapsule(reason)
-                .couliProbe("product.compareReason.capsule", role: "capsule")
-            Text(verbatim: similarTitle)
-                .couliFont(.footnote, weight: .couliSemibold)
-                .foregroundColor(CouliColor.textLink)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, CouliSpacing.s2)
-                .couliProbe("product.similar.label", role: "text", text: similarTitle)
-                .accessibilityHidden(true)
-                .overlay {
-                    Button(action: onSimilar) {
-                        Color.clear
-                            .frame(minWidth: CouliHitTarget.minimum, minHeight: CouliHitTarget.minimum)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(CouliPlainButtonStyle(cornerRadius: CouliRadius.button))
-                    .couliProbe("product.similar", role: "hit")
-                    .accessibilityLabel(Text(verbatim: similarTitle))
-                    .accessibilityIdentifier("product.similar")
-                }
-        }
-        .couliProbe("product.compareReason", role: "compare-row")
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("product.compareReason")
-    }
-}
-
 // MARK: - 加载骨架
 
 /// 加载骨架（§2.7，GUIDE §3 骨架）：按真实布局摆——头图块（同比例）+ 价格卡块（价格行 40%、返利块、标题两行 100% / 70%）
@@ -202,6 +163,11 @@ struct ProductDetailSkeleton: View {
                         .couliProbe("product.skeleton.hero", role: "skeleton")
                     card
                 }
+                // 提示只占正文骨架的范围，不延伸到系统导航栏。整组只有一个读屏项。
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: accessibilityLabel))
+                .accessibilityAddTraits(.updatesFrequently)
+                .accessibilityIdentifier("product.loading")
                 .frame(maxWidth: ProductLayout.maxContentWidth)
                 .padding(.top, CouliSpacing.s2)
                 .padding(.horizontal, CouliSpacing.s4)
@@ -215,14 +181,7 @@ struct ProductDetailSkeleton: View {
                     .frame(height: CouliComponentMetric.buttonMinHeight)
                     .couliProbe("product.skeleton.button", role: "skeleton")
             }
-        }
-        .accessibilityHidden(true)
-        .overlay {
-            // 只作读屏播报的一项（没有可见文字）
-            Color.clear
-                .accessibilityElement()
-                .accessibilityLabel(Text(verbatim: accessibilityLabel))
-                .accessibilityAddTraits(.updatesFrequently)
+            .accessibilityHidden(true)
         }
     }
 

@@ -12,6 +12,7 @@ public extension OrderListController {
         query.nextPage(cursor)
         guard query.sendsRequest() else { return false }
         let round = query.round
+        readSequence += 1
         snapshot.loadingMore = true
         let call = ApiCall(operationId: Self.operation, query: query.queryString())
         requests.send(api, call, gate: gate, owner: owner) { [weak self] result in
@@ -34,6 +35,7 @@ public extension OrderListController {
     @discardableResult
     func retryPage() -> Bool {
         if snapshot.phase == .stale {
+            guard !snapshot.refreshing else { return false }
             return refresh()
         }
         guard !gate.active, !left, snapshot.pageError != nil else { return false }
@@ -52,12 +54,13 @@ public extension OrderListController {
                 )
                 return
             }
-            let known = Set(snapshot.items.map(\.orderId))
-            snapshot.items += page.items.filter { !known.contains($0.orderId) }
+            var known = Set(snapshot.items.map(\.orderId))
+            snapshot.items += page.items.filter { known.insert($0.orderId).inserted }
             snapshot.nextCursor = page.nextCursor
             if let date = page.earliestVisibleDate {
                 snapshot.earliestVisibleDate = date
             }
+            snapshot.successfulRead = readSequence
         case let .localReject(reason) where reason == LocalRejectReason.callCancelled:
             break
         case let .localReject(reason) where reason == LocalRejectReason.sendBlocked:
@@ -79,13 +82,15 @@ public extension OrderListController {
     // MARK: - 其他
 
     /// 详情返回（G17）：本次详情请求成功时，用详情响应里与 OrderSummary 同名的字段替换同 order_id 的那一行；其余行、筛选、搜索词不动，
-    /// 不额外请求列表。列表不带入详情才有的 actual_fen / clawback_fen（A01 同口径，不让列表与契约口径不一致）。
+    /// 不额外请求列表。actual_fen / clawback_fen 也取详情的（列表行带同样的两个可选字段，BR-TEXT-02）；列表只在有扣回时带
+    /// clawback_fen，详情的 0 按没有扣回处理，与服务端直接下发的行一致。
     func replaceRow(with detail: OrderDetail) {
         guard !left, ownerCurrent,
               let index = snapshot.items.firstIndex(where: { $0.orderId == detail.summary.orderId }) else { return }
         var row = detail.summary
-        row.actualFen = snapshot.items[index].actualFen
-        row.clawbackFen = snapshot.items[index].clawbackFen
+        if row.clawbackFen == 0 {
+            row.clawbackFen = nil
+        }
         snapshot.items[index] = row
     }
 

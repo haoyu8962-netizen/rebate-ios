@@ -4,5 +4,7 @@
 COULI_DISPLAY_NAME = 凑狸
 // 不注入 get-task-allow 等基础调试授权项（release-scan.sh 会查）。
 CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO
+// 模拟器用 Xcode 生成的 application-identifier 才能访问应用自己的钥匙串。真机归档仍使用上方配置。
+CODE_SIGN_INJECT_BASE_ENTITLEMENTS[sdk=iphonesimulator*] = YES
 // bridge_origins 验签公钥（N-22）：只放生产钥，不得出现任何非 prod 的 kid 与公钥（release-scan 口径）。
 COULI_CONFIG_SIGN_KEYS = $(COULI_CONFIG_SIGN_KEYS_PROD)

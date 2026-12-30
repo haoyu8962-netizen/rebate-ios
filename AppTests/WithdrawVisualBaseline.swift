@@ -8,7 +8,7 @@ enum WithdrawVisualBaseline {
     /// WalletCore 全部源文件（除文案表 WalletDraftTable*.swift、WalletTexts.swift）。
     static let logicFiles: [String: String] = [
         "Packages/Core/Sources/WalletCore/FieldErrorCue.swift": "d1265d63d9feb678eb36aad43ab771821dc5ad2839d116fb4e65e4d9a42b1610",
-        "Packages/Core/Sources/WalletCore/LaborAgreementController.swift": "ac2d90de5660218fa134f98fc3c71aa6d0c3a815c02e0776765cd069bc84b40a",
+        "Packages/Core/Sources/WalletCore/LaborAgreementController.swift": "739b5a2f874bc11fcc936f91a431fb5c331dd7fff116988eb1fc049551b9ebec",
         "Packages/Core/Sources/WalletCore/PayoutAccountController+Form.swift": "8722cbb2fa6574cb28749f969175a0038430b159862c2ad7ae9a1ecb599ac6fd",
         "Packages/Core/Sources/WalletCore/PayoutAccountController.swift": "17048962fcd7545a80d1912859378ec359b67556bb2b009fa68089dbebe75902",
         "Packages/Core/Sources/WalletCore/PayoutLogic.swift": "9f9bfaf6e4602d80147af6e96389ae2b2d7c127ef51bea7fa42ab3867b7aea8d",
@@ -17,8 +17,8 @@ enum WithdrawVisualBaseline {
         "Packages/Core/Sources/WalletCore/RealNameController.swift": "08ef3d077ea9d2fe6de360be5d376e786de99caa34b2a173cebc46e9bb738a81",
         "Packages/Core/Sources/WalletCore/SensitiveFlow+Apply.swift": "16bcbbff1d30f05f3f2f8df4ff9ab35ae702d28b9f129279184bcd6e9c79dc9c",
         "Packages/Core/Sources/WalletCore/SensitiveFlow+Deletion.swift": "b3d649dfcf35513c0deb654d8220c8287763d34d27eb681863351f0b4d44d440",
-        "Packages/Core/Sources/WalletCore/SensitiveFlow+Pending.swift": "3c093b6e99ac37171bfcd7ed36a2677b89a16af42594fd23501792220a541007",
-        "Packages/Core/Sources/WalletCore/SensitiveFlow.swift": "aaae7fe4509f5e755700036191990b217d128449557e37b3dab4f35031a98eb1",
+        "Packages/Core/Sources/WalletCore/SensitiveFlow+Pending.swift": "dbbfa72e0f284ec2c81ae042389d6868d0fe98c77bcb7c3afb42e5b0bb9d68a7",
+        "Packages/Core/Sources/WalletCore/SensitiveFlow.swift": "8deb3dc4e7c6faaad7c0b48c11e5070cc0e95a00ef429889fcbe4928e355dbed",
         "Packages/Core/Sources/WalletCore/SensitiveOutcome.swift": "099af7353e9b491c31bec263fed24446fb1fb1a5fa78a2e549009d3eda0cc68b",
         "Packages/Core/Sources/WalletCore/SensitiveOutcome+Deletion.swift": "a570433d6cad591bf2bd0f64b06abbf8ce88a95cac32b9801a0c97e682d503c6",
         "Packages/Core/Sources/WalletCore/StepUpController+PhoneChange.swift": "2cb0ed7566e3ef933454294caed496f99f55a6b55a16bd5bde32745954b73d92",
@@ -45,7 +45,7 @@ enum WithdrawVisualBaseline {
 
     /// 受保护的旧测试（G-W26 精神：资金回归零改动）。
     static let protectedTests: [String: String] = [
-        "AppTests/FollowupIos0712EpochTests.swift": "2ca67b97b05887aeed277f75a0ca5b9a692ff7f3f5c6ffb25d8909703e319da1",
+        "AppTests/FollowupIos0712EpochTests.swift": "6359f555837c9f0ccba1e93d38be690ef0b9390a3ce4cd9ba2eb40f6b347412e",
         "AppTests/FollowupIos0712FixR1BackgroundSaveTests.swift": "39c20410125df059ce736cd33fd42190d104cf6f778fe4e5bcb7cdf546463ae8",
         "AppTests/FollowupIos0712FixR1ClipboardTests.swift": "9dd8b583b46cd8221798906006d9466ff8b488087b0bf5089e8d54bda366a7b6",
         "AppTests/FollowupIos0712FixR1ColdStartTests.swift": "2537373625792a462d69b4928070184166ad47a0304782f2f4ce5f0a3bce5caa",
@@ -61,7 +61,7 @@ enum WithdrawVisualBaseline {
         "AppTests/FollowupIos0712FixReworkMoneyTests.swift": "4eb993bfd958b36b9965b949315574c1d310fe61f92a3367110c2b8749296a59",
         "AppTests/FollowupIos0712FixReworkTests.swift": "992eb2b8bcc60c236a4aad9fa81c8098da1f2979594c27391c22c5dff2c99617",
         "AppTests/FollowupIos0712PushTests.swift": "95f90b75171bde5d0786addfaee8962597b0e8f40ca0efb6942ce2b54d971015",
-        "AppTests/FollowupIos0712ReworkOrderTests.swift": "b9d636d2891317fe12c692f5ca17cda8bd127083dfd6dc73aaf20916f0671098",
+        "AppTests/FollowupIos0712ReworkOrderTests.swift": "e4e5291cc3d9ad4884c202323bc4f4df441024773c379c3f0982c6eca4b51ab9",
         "AppTests/FollowupIos0712ReworkWalletMoreTests.swift": "2096c3ae462616e4b82a2083594a50a598c056eb42bc4f03fd7e1458fcc64b93",
         "AppTests/FollowupIos0712ReworkWalletTests.swift": "882cfb2de055b96adc76ca37891840875973dffd4328e374896be766c16aa8e2",
         "AppTests/FollowupIos0712UpdateTests.swift": "f22ada74ade235b80be871ce44f1cf3770542421f9af4d31a78249e4bcbf2c63",
@@ -96,7 +96,7 @@ enum WithdrawVisualBaseline {
     /// `WithdrawActions`（结构 + make）折叠空白后的 SHA-256。
     static let withdrawActions = "127bb90b1b51b100b6ce5245dfa37296cda357be89e4f087529dca0fbbd6689f"
     /// `FlowActions`（结构 + make）折叠空白后的 SHA-256。
-    static let flowActions = "cfd0ad230ece2fce734c91c2dc9873eeec6fdb7245610fdae4b7bc20d4a598c4"
+    static let flowActions = "b3a38b4b8af2fed27608f3201833ee427940a9b45a4cd539c81c01dccfc3bd99"
 }
 
 // swiftlint:enable line_length

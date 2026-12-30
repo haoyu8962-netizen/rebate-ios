@@ -1,93 +1,183 @@
 import DesignSystem
 import SwiftUI
 
-/// 价格区间半屏（设计稿 SearchFilterPrice）：最低价 – 最高价、按券后价筛选，单位元、【重置】【确定】。
-/// 输入按元、最多两位小数，转整数分时不经浮点（SearchPriceInput）；不合法（0、超过上限、最低高于最高；BR-PRICE-15）
-/// 在面板内提示，不发请求。
+/// 搜索价格半屏。预设与手填只改草稿，确定后才按整数分筛选。
 struct SearchPriceSheet: View {
     let texts: SearchTexts
-    /// 草稿放在页面配置里（共性 17：界面重建后不丢）。
     @Binding var minText: String
     @Binding var maxText: String
+    let presets: [SearchPricePreset]
+    let canApply: Bool
     let onClose: () -> Void
-    /// 返回 false = 执行器拒绝（不合法或限流中），面板保留。
     let onApply: (Int64?, Int64?) -> Bool
-    @State private var invalid = false
-    /// 第几次被拒（同一句提示再点【确定】也要再播一次，FU-IOS-A11Y-09）。
+    @State private var selected: SearchPricePreset?
     @State private var rejections = 0
+    @FocusState private var focused: Field?
+
+    private enum Field {
+        case lower
+        case upper
+    }
+
+    private var issue: SearchPriceRange.Issue? {
+        guard rejections > 0, case let .failure(error) = SearchPriceRange.parse(minText, maxText) else { return nil }
+        return error
+    }
 
     var body: some View {
-        CouliSheet(
+        CouliFormSheet(
             title: texts.text(SearchKeys.filterPrice),
             closeLabel: texts.text(SearchKeys.sheetClose),
             onClose: onClose
         ) {
-            CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: CouliSpacing.s2) {
-                field(texts.text(SearchKeys.sheetMin), text: $minText, id: "search.price.min")
-                Text(verbatim: "\u{2013}")
-                    .couliFont(.body)
-                    .foregroundColor(CouliColor.textSecondary)
-                    .frame(minHeight: CouliHitTarget.minimum)
-                    .accessibilityHidden(true)
-                field(texts.text(SearchKeys.sheetMax), text: $maxText, id: "search.price.max")
+            choices
+            fields
+            if let issue {
+                Text(verbatim: texts.text(issue.messageKey))
+                    .couliFont(.footnote)
+                    .foregroundColor(CouliColor.statusErrorText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .couliAnnounceThenFocus(texts.text(issue.messageKey), trigger: rejections)
+                    .accessibilityIdentifier("search.price.invalid")
             }
             Text(verbatim: texts.text(SearchKeys.sheetNote))
                 .couliFont(.footnote)
                 .foregroundColor(CouliColor.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-            if invalid {
-                Text(verbatim: texts.text(SearchKeys.sheetInvalid))
-                    .couliFont(.footnote)
-                    .foregroundColor(CouliColor.statusErrorText)
-                    .fixedSize(horizontal: false, vertical: true)
-                    // 出现（含再次点【确定】）时立即播报原因，播完焦点到这一行（FU-IOS-A11Y-09）
-                    .couliAnnounceThenFocus(texts.text(SearchKeys.sheetInvalid), trigger: rejections)
-                    .accessibilityIdentifier("search.price.invalid")
-            }
         } actions: {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: CouliSpacing.s3) { buttons }
-                VStack(spacing: CouliSpacing.s3) { buttons }
+            VStack(spacing: 0) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: CouliSpacing.s3) { buttons }
+                    VStack(spacing: CouliSpacing.s3) { buttons }
+                }
+                .padding(.horizontal, CouliSpacing.s4)
+                .padding(.vertical, CouliSpacing.s2)
+                CouliNumericKeyboardBar(texts.text(SearchKeys.keyboardDone), active: focused != nil) {
+                    focused = nil
+                }
             }
         }
+        .onAppear {
+            selected = presets.first { $0.range.minimumText == minText && $0.range.maximumText == maxText }
+        }
+    }
+
+    @ViewBuilder private var choices: some View {
+        if !presets.isEmpty {
+            CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: CouliSpacing.s2) {
+                ForEach(presets, id: \.self) { preset in
+                    FilterChip(title: texts.text(preset.labelKey), selected: selected == preset) {
+                        setPreset(selected == preset ? nil : preset)
+                    }
+                    .accessibilityIdentifier("search.price.preset." + preset.rawValue)
+                }
+            }
+        }
+    }
+
+    private var fields: some View {
+        CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: CouliSpacing.s2) {
+            field(.lower, text: $minText, invalid: issue?.lowerInvalid == true)
+            field(.upper, text: $maxText, invalid: issue?.upperInvalid == true)
+        }
+    }
+
+    private func field(_ edge: Field, text: Binding<String>, invalid: Bool) -> some View {
+        let title = texts.text(edge == .lower ? SearchKeys.sheetMin : SearchKeys.sheetMax)
+        let input = Binding(
+            get: { text.wrappedValue },
+            set: { value in
+                selected = nil
+                text.wrappedValue = value
+            }
+        )
+        return VStack(alignment: .leading, spacing: CouliSpacing.s1) {
+            Text(verbatim: title)
+                .couliFont(.footnote)
+                .foregroundColor(CouliColor.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityHidden(true)
+            PriceEditor(title: title, value: input)
+                .keyboardType(.decimalPad)
+                .couliFont(.body)
+                .foregroundColor(CouliColor.textPrimary)
+                .padding(.horizontal, CouliSpacing.s3)
+                .frame(minHeight: CouliHitTarget.minimum)
+                .background(
+                    RoundedRectangle(cornerRadius: CouliRadius.button, style: .continuous)
+                        .strokeBorder(invalid ? CouliColor.statusErrorText : CouliColor.borderControl, lineWidth: 1)
+                )
+                .focused($focused, equals: edge)
+                .accessibilityLabel(Text(verbatim: title))
+                .accessibilityHint(Text(verbatim: fieldHint(invalid)))
+                .accessibilityAction(.escape, onClose)
+                .accessibilityIdentifier(edge == .lower ? "search.price.min" : "search.price.max")
+        }
+        .frame(minWidth: CouliSpacing.s16 * 2)
+    }
+
+    private func fieldHint(_ invalid: Bool) -> String {
+        let units = texts.text(SearchKeys.sheetNote)
+        guard invalid, let issue else { return units }
+        return texts.text(issue.messageKey) + " " + units
     }
 
     @ViewBuilder private var buttons: some View {
         CouliButton(texts.text(SearchKeys.sheetReset), kind: .secondary, fillsWidth: true) {
-            minText = ""
-            maxText = ""
-            invalid = false
+            setPreset(nil)
         }
         .accessibilityIdentifier("search.price.reset")
-        CouliButton(texts.text(SearchKeys.sheetConfirm), kind: .primary, fillsWidth: true, action: confirm)
+        CouliButton(texts.text(SearchKeys.sheetConfirm), kind: .primary,
+                    isEnabled: canApply, fillsWidth: true, action: confirm)
             .accessibilityIdentifier("search.price.confirm")
     }
 
-    private func field(_ placeholder: String, text: Binding<String>, id: String) -> some View {
-        TextField(text: text) {
-            Text(verbatim: placeholder)
-        }
-        .keyboardType(.decimalPad)
-        .couliFont(.body)
-        .foregroundColor(CouliColor.textPrimary)
-        .padding(.horizontal, CouliSpacing.s3)
-        .frame(minWidth: CouliSpacing.s16 * 2, minHeight: CouliHitTarget.minimum)
-        .background(
-            RoundedRectangle(cornerRadius: CouliRadius.button, style: .continuous)
-                .strokeBorder(CouliColor.borderControl, lineWidth: 1)
-        )
-        .accessibilityLabel(Text(verbatim: placeholder))
-        .accessibilityIdentifier(id)
+    private func setPreset(_ preset: SearchPricePreset?) {
+        focused = nil
+        selected = preset
+        minText = preset?.range.minimumText ?? ""
+        maxText = preset?.range.maximumText ?? ""
+        rejections = 0
     }
 
     private func confirm() {
-        guard let min = SearchPriceInput.fen(fromYuan: minText), let max = SearchPriceInput.fen(fromYuan: maxText),
-              onApply(min, max)
-        else {
-            invalid = true
+        guard canApply else { return }
+        focused = nil
+        switch SearchPriceRange.parse(minText, maxText) {
+        case .failure:
+            // 同一句提示再次点确定也要播报。错误发生时保留草稿，不请求搜索。
             rejections += 1
-            return
+        case let .success(range):
+            rejections = 0
+            _ = onApply(range.lower, range.upper)
         }
-        invalid = false
+    }
+}
+
+/// 忽略 Binding 的写入并不能撤掉系统输入框刚显示的字符。先接收编辑，再把不合法的整次输入还原到最近的草稿。
+private struct PriceEditor: View {
+    let title: String
+    @Binding var value: String
+    @State private var editing: String
+
+    init(title: String, value: Binding<String>) {
+        self.title = title
+        _value = value
+        _editing = State(initialValue: value.wrappedValue)
+    }
+
+    var body: some View {
+        TextField(text: $editing, prompt: Text(verbatim: title).foregroundColor(CouliColor.textSecondary)) {
+            Text(verbatim: title)
+        }
+        .onChange(of: editing) { changed in
+            guard changed != value else { return }
+            if SearchPriceRange.allowsEdit(changed) {
+                value = changed
+            } else {
+                editing = value
+            }
+        }
+        .onChange(of: value) { editing = $0 }
     }
 }

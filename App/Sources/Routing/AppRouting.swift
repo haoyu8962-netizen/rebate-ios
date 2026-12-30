@@ -8,7 +8,6 @@ import Router
 ///
 /// 冷启动顺序：环境闸门 → 隐私闸门有结论（APP-02b，`PrivacyController`）→ 强更检查有结果或等满 5 秒（APP-02c，
 /// `AppUpdate`）→ Tab 外壳就绪 → 恢复 pending_action、放行启动意图（`Router.launchConditionsChanged`，F-IOS-08）。
-/// 会话由 APP-05 接入；这里先用可注入的占位状态源。
 /// 强更（APP-02c）：below_min 时无论在哪个页面都进入 ForceUpdate（隐私闸门有结论之后）；解除后回到外壳。
 @MainActor
 final class AppRouting {
@@ -18,14 +17,20 @@ final class AppRouting {
         var session: SessionState = .guest
         // TODO(APP-05): 接实名结论；未知按未实名（auth=realname 进实名前置）。
         var realnameVerified = false
-        // TODO(APP-03): 接 /v1/config 的 external_hosts 与 bridge_origins；缺省空 = ExternalPage、WebPage 全拒。
-        var targets: RouteTargetAllowlist = .empty
     }
 
     let environment: EnvironmentStore
     let privacy: PrivacyController
     let update: AppUpdate
     var placeholders = Placeholders()
+    weak var webConfig: AppConfig?
+
+    /// 路由、站内 H5 和入站深链使用同一个生效配置。每次打开重读，撤销或切换环境后不留旧目标。
+    var allowedTargets: RouteTargetAllowlist {
+        guard let store = webConfig?.store, environment.gate == .settled, !environment.switching else { return .empty }
+        return RouteTargetAllowlist(externalHosts: store.externalHosts, bridgeOrigins: store.trustedOrigins)
+    }
+
     /// 守卫的会话状态源（APP-05a：AppLogin 按 ApiClient 的会话现算：游客 / 受限 / 已绑手机）。隐私未同意时一律按游客。
     var sessionSource: (@MainActor () -> SessionState)?
     /// 守卫的实名结论来源（APP-09：AppWallet 按 GET /v1/me 的 realname_status 给，只认本会话查到的 verified；未知按未实名，BR-ID-02）。
@@ -37,14 +42,14 @@ final class AppRouting {
     var beforeLaunchCoordination: (@MainActor () -> Void)?
     /// Tab 外壳（或基本模式页）已经显示。
     private(set) var shellReady = false
-    /// 等启动协调的自动动作（APP-06a R2-03：进程回收后的页面恢复）。它们和启动意图、pending_action 一样属于「自动执行的
-    /// 动作」（03 §4.4 统一入口守卫）：等环境与隐私闸门、本轮强更检查有结果或等满 5 秒、外壳就绪之后才执行一次。
+    /// 原生启动动作和网页内存待办共用版本检查截止时间，记录彼此隔离。
     var launchAutoActions: [LaunchAutoAction] = []
+    let webPurchases = NSHashTable<WebPurchasePending>.weakObjects()
     private var consentObservation: AnyCancellable?
     private var pathObservation: AnyCancellable?
     private(set) lazy var router: Router = .init(
         routes: Self.routeTable,
-        pendingStore: PendingActionStore(backend: UserDefaultsPendingBackend()),
+        pendingStore: PendingActionStore(backend: UserDefaultsPendingBackend(), clock: environment.actionClock),
         state: { [unowned self] in guardState }
     )
 
@@ -94,15 +99,6 @@ final class AppRouting {
         )
     }
 
-    /// 本构建可用的路由表：Release 只有 Routes.all（没有页面的、本地发布闸关着的按未发布，见 markUnreleased）；
-    /// Debug / Staging 并入 debug_only 路由与路由可用性覆盖（见 mergeDebugTables；Staging 下包里看不到 DEBUG）。
-    static var routeTable: [String: RouteSpec] {
-        var table = Routes.all
-        markUnreleased(&table)
-        mergeDebugTables(&table)
-        return table
-    }
-
     static var isDebugBuild: Bool {
         #if DEBUG
         true
@@ -134,23 +130,19 @@ final class AppRouting {
         )
     }
 
+    let pendingUpdateChanges = PassthroughSubject<UpdateState, Never>()
+    let failedConsent = PassthroughSubject<Void, Never>()
+
     var guardState: GuardState {
-        // 还在等强更检查（没等满 5 秒）：checking——外部来源与 pending 恢复得到 defer（update_checking），
-        // App 内操作不等（F-ALL-03）；等满按 unknown。
-        let effective = LaunchQueue.effectiveUpdate(
-            update.routerStatus,
-            now: PendingActionStore.wallClockMillis(),
-            waitFrom: router.launchGatesOpenedAt
-        )
-        return GuardState(
+        GuardState(
             privacyState: privacy.routerPrivacy,
-            updateState: effective ?? .checking,
+            updateState: pendingUpdate,
             sessionState: currentSession,
             environmentSettled: environment.gate == .settled,
             appVersion: Self.appVersion,
             isDebugBuild: Self.isDebugBuild,
             realnameVerified: realnameSource?() ?? placeholders.realnameVerified,
-            targets: placeholders.targets
+            targets: allowedTargets
         )
     }
 
@@ -164,6 +156,10 @@ final class AppRouting {
             routes: router.routes
         )
         guard let request else { return }
+        // 邀请码在收到链接时就检查同意状态，不能留到首启同意之后再自动带入登录。
+        if request.route == "InviteLink", privacy.routerPrivacy != .consented {
+            return
+        }
         if isRunningOnPrivacyPrompt {
             return
         }
@@ -171,7 +167,7 @@ final class AppRouting {
         launchConditionsChanged()
     }
 
-    /// 推送点击（TODO(推送任务): MobPush 接入后从这里进；回查函数由推送任务注入）。
+    /// 推送点击（AppNotificationDelegate 只交消息编号，AppMe 提供绑定会话的回查函数）。
     /// - 冷启动带来的（`coldStart`）：只记消息编号排进启动队列，等闸门结论后再回查；
     /// - 运行中点击的（热推送）：正停在首启弹窗时直接丢弃、不入队（03 §4.4，R1-04）；否则交 `Router.handlePush`
     ///   （Router 那一层同样在隐私未决时丢弃热推送）。
@@ -285,6 +281,7 @@ final class AppRouting {
         switch action {
         case .agree:
             guard privacy.state.decision == .consented else {
+                failedConsent.send()
                 if router.awaitingConsentResult || router.consentRequested {
                     router.consentResolved(granted: false)
                 }
@@ -326,6 +323,7 @@ final class AppRouting {
         let readiness = readiness
         let now = PendingActionStore.wallClockMillis()
         router.launchConditionsChanged(readiness: readiness, shellReady: shellReady, now: now)
+        pendingUpdateChanges.send(pendingUpdate)
         runLaunchAutoActions(readiness: readiness, now: now)
         scheduleLaunchRetry(readiness: readiness, now: now)
     }
@@ -357,18 +355,19 @@ final class AppRouting {
 extension AppRouting {
     // MARK: - 隐私弹窗与强更页的叠放
 
-    /// 隐私弹窗（首启弹窗、二次说明、补同意）此刻显示：在 Tab 外壳上（导航栈为空），或叠在强更页上（栈顶是 ForceUpdate，
-    /// R1-01：基本模式下从强更页进需要同意的入口时弹补同意）。从弹窗里的协议链接推入的 Agreement 盖住时先让出，读完返回再出现。
+    /// 首次提示与强更页沿用原入口。基本模式也允许在当前只读页请求完整功能。
+    /// 读协议时弹窗让出导航栈，返回后仍显示原阶段，不能为了展示弹窗先丢掉发起页。
     var showsPrivacyDialog: Bool {
-        Self.privacyDialogVisible(isPrompting: privacy.isPrompting, path: router.path)
-    }
-
-    static func privacyDialogVisible(isPrompting: Bool, path: [RouteDestination]) -> Bool {
-        isPrompting && (path.isEmpty || path.last?.route == RoutePolicy.forceUpdate)
+        guard privacy.isPrompting else { return false }
+        guard let route = router.path.last?.route else { return router.path.isEmpty }
+        let basicPage = RoutePolicy.basicModeRoutes.contains(route)
+            && !RoutePolicy.privacyUndecidedReadableRoutes.contains(route)
+        return route == RoutePolicy.forceUpdate || (privacy.routerPrivacy == .basicMode && basicPage)
     }
 
     /// 隐私弹窗里的协议链接（F-ALL-06）：强更状态下按强更来源打开 Agreement，否则照常 App 内打开。
     func openAgreementFromPrivacyDialog(type: String?) {
+        privacy.agreements?.pin(for: .launch)
         var params: [String: JSONValue] = [:]
         if let type {
             params["type"] = .string(type)
@@ -389,6 +388,9 @@ extension AppRouting {
     /// `resumePending = true`（有效的登录流程）时协调启动（满足条件的 pending_action 随之恢复）；false 时只同步，
     /// 不恢复待办（APP-05a 共性 10：已作废的登录尝试、登出、会话被清）。
     func sessionStateChanged(resumePending: Bool) {
+        if resumePending {
+            router.markLoginCompletion()
+        }
         syncForceUpdate()
         onSessionStateChanged?()
         if resumePending {

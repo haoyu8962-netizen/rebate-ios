@@ -1,82 +1,53 @@
 import DesignSystem
 import SwiftUI
 
-/// 搜索页头部：搜索栏、平台 Tab、排序、筛选（A11yHitSearch：命中区都不小于 44pt）。
+/// 搜索页头部：系统粘贴、平台 Tab、排序、筛选（A11yHitSearch：命中区都不小于 44pt）。
 extension SearchView {
+    /// 系统粘贴成功提示占用导航栏，输入时把提交放在同一行，避免提示遮住操作。
+    var inputActions: some View {
+        HStack(spacing: 0) {
+            if !page.input.isEmpty {
+                submitButton
+            } else if snapshot.phase == .idle, !page.basicMode {
+                page.fieldPaste
+            }
+        }
+        .padding(.horizontal, CouliSpacing.s4)
+        .frame(maxWidth: .infinity, minHeight: CouliHitTarget.minimum, alignment: .trailing)
+        .background(CouliColor.backgroundSurface)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+    }
+
+    private var submitButton: some View {
+        CouliButton(texts.text(SearchKeys.submit), kind: snapshot.phase == .idle ? .primary : .text, size: .compact,
+                    isEnabled: !snapshot.blocked && !page.recognizing,
+                    horizontalPadding: typeSize.isAccessibilitySize ? CouliSpacing.s2 : nil) {
+            submit()
+        }
+        .fixedSize()
+        .accessibilityIdentifier("search.submit")
+    }
+
     var header: some View {
         VStack(spacing: 0) {
-            searchBar
             if !snapshot.tabs.isEmpty, snapshot.phase != .idle {
-                tabsRow
+                HStack(spacing: CouliSpacing.s2) {
+                    tabsRow
+                    if !page.input.isEmpty {
+                        submitButton
+                    }
+                }
+                .padding(.horizontal, CouliSpacing.s4)
+                .padding(.bottom, CouliSpacing.s2)
             }
-            if snapshot.phase != .idle, snapshot.phase != .unavailable {
-                sortRow
+            if snapshot.phase != .idle, snapshot.phase != .unavailable, !scrollsFilters {
                 filterRow
             }
         }
         .background(CouliColor.backgroundSurface.ignoresSafeArea(edges: .top))
-        // 头部（搜索框、Tab、排序、筛选）字号封顶在辅助字号第 2 档（≈200%，与 DS NavBar 同一做法，03 §10.4），
-        // 最大辅助字号下结果区仍占屏幕大半；结果卡片不封顶。
+        // 头部（Tab、排序、筛选）字号封顶在辅助字号第 2 档（≈200%，与 DS NavBar 同一做法，03 §10.4），
+        // 极大字号下将筛选移到滚动区，结果卡片不封顶。
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-    }
-
-    private var searchBar: some View {
-        HStack(spacing: CouliSpacing.s2) {
-            Button(action: config.onBack) {
-                CouliIconView(.back)
-                    .foregroundColor(CouliColor.textPrimary)
-                    .couliHitTarget()
-            }
-            .buttonStyle(CouliPlainButtonStyle(cornerRadius: CouliRadius.small))
-            .accessibilityLabel(Text(verbatim: texts.text(SearchKeys.back)))
-            .accessibilityIdentifier("search.back")
-            searchField
-            CouliButton(texts.text(SearchKeys.submit), kind: .primary, size: .compact, isEnabled: !snapshot.blocked) {
-                submit()
-            }
-            .fixedSize()
-            .accessibilityIdentifier("search.submit")
-        }
-        .padding(.leading, CouliSpacing.s1)
-        .padding(.trailing, CouliSpacing.s4)
-        .padding(.vertical, CouliSpacing.s2)
-    }
-
-    private var searchField: some View {
-        HStack(spacing: CouliSpacing.s2) {
-            CouliIconView(.search, size: CouliSpacing.s5)
-                .foregroundColor(CouliColor.textSecondary)
-                .accessibilityHidden(true)
-            TextField(text: $page.input) {
-                Text(verbatim: texts.text(SearchKeys.placeholder))
-            }
-            .couliFont(.body)
-            .foregroundColor(CouliColor.textPrimary)
-            .focused($fieldFocused)
-            .submitLabel(.search)
-            .onSubmit(submit)
-            .accessibilityIdentifier("search.field")
-            if !page.input.isEmpty {
-                Button {
-                    page.input = ""
-                    fieldFocused = true
-                } label: {
-                    CouliIconView(.close, size: CouliComponentMetric.iconInline)
-                        .foregroundColor(CouliColor.textSecondary)
-                        .couliHitTarget()
-                }
-                .buttonStyle(CouliPlainButtonStyle(cornerRadius: CouliRadius.small))
-                .padding(.vertical, -CouliSpacing.s1)
-                .accessibilityLabel(Text(verbatim: texts.text(SearchKeys.clear)))
-                .accessibilityIdentifier("search.clear")
-            }
-        }
-        .padding(.leading, CouliSpacing.s3)
-        .frame(maxWidth: .infinity, minHeight: CouliHitTarget.minimum)
-        .background(
-            RoundedRectangle(cornerRadius: CouliRadius.button, style: .continuous)
-                .strokeBorder(CouliColor.borderControl, lineWidth: 1)
-        )
     }
 
     /// 平台切换：系统分段控件（界面规则 ios.md §1「分段」），强调色只经 tint。
@@ -96,8 +67,6 @@ extension SearchView {
         .tint(CouliColor.brandEmphasis)
         .disabled(snapshot.blocked)
         .frame(minHeight: CouliHitTarget.minimum)
-        .padding(.horizontal, CouliSpacing.s4)
-        .padding(.bottom, CouliSpacing.s2)
         .accessibilityIdentifier("search.tabs")
     }
 
@@ -111,40 +80,63 @@ extension SearchView {
         )
     }
 
-    private var sortRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: CouliSpacing.s1) {
-                ForEach(SearchSorts.all, id: \.self) { sort in
-                    let selected = sort == snapshot.sort
-                    Button {
-                        controller.selectSort(sort)
-                    } label: {
-                        Text(verbatim: texts.text(SearchKeys.sort(sort)))
-                            .couliFont(.footnote, weight: selected ? .couliSemibold : .regular)
-                            .foregroundColor(selected ? CouliColor.textPrimary : CouliColor.textSecondary)
-                            .fixedSize()
-                            .padding(.horizontal, CouliSpacing.s3)
-                            .frame(minWidth: CouliHitTarget.minimum, minHeight: CouliHitTarget.minimum)
-                    }
-                    .buttonStyle(CouliPlainButtonStyle(cornerRadius: CouliRadius.small))
-                    .disabled(snapshot.blocked)
-                    .accessibilityAddTraits(selected ? [.isSelected] : [])
-                    .accessibilityIdentifier("search.sort.\(sort)")
-                }
+    /// 共用画板「筛选与排序」：系统菜单一次只选一项，取值和执行器沿用接口支持的排序。
+    private var sortMenu: some View {
+        let current = texts.text(SearchKeys.sort(snapshot.sort))
+        let selection = Binding(
+            get: { snapshot.sort },
+            set: { sort in
+                guard !snapshot.blocked, sort != snapshot.sort else { return }
+                controller.selectSort(sort)
             }
-            .padding(.horizontal, CouliSpacing.s2)
+        )
+        return Menu {
+            Picker(selection: selection) {
+                ForEach(SearchSorts.all, id: \.self) { sort in
+                    Text(verbatim: texts.text(SearchKeys.sort(sort))).tag(sort)
+                }
+            } label: {
+                Text(verbatim: current)
+            }
+            .pickerStyle(.inline)
+        } label: {
+            HStack(spacing: CouliSpacing.s1) {
+                Text(verbatim: current)
+                    .couliFont(.footnote, weight: .couliSemibold)
+                    .fixedSize(horizontal: false, vertical: true)
+                CouliIconView(.chevronDown, size: CouliComponentMetric.iconSmall, relativeTo: .footnote)
+                    .accessibilityHidden(true)
+            }
+            .foregroundColor(CouliColor.textPrimary)
+            .couliHitTarget()
         }
+        .disabled(snapshot.blocked)
+        .accessibilityLabel(Text(verbatim: current))
+        .accessibilityIdentifier("search.sort.menu")
+        .accessibilityShowsLargeContentViewer { Text(verbatim: current) }
     }
 
-    private var filterRow: some View {
-        CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: 0) {
-            FilterChip(title: texts.text(SearchKeys.filterCoupon), selected: snapshot.hasCoupon, showsChevron: false) {
-                controller.setFilters(
-                    hasCoupon: !snapshot.hasCoupon, minFen: snapshot.priceMinFen, maxFen: snapshot.priceMaxFen
-                )
+    private var couponFilter: Binding<Bool> {
+        Binding(
+            get: { snapshot.hasCoupon },
+            set: { value in
+                guard !snapshot.blocked, value != snapshot.hasCoupon else { return }
+                controller.setFilters(hasCoupon: value, minFen: snapshot.priceMinFen, maxFen: snapshot.priceMaxFen)
             }
-            .disabled(snapshot.blocked)
-            .accessibilityIdentifier("search.filter.coupon")
+        )
+    }
+
+    /// 小屏辅助字号下，常驻筛选和底部说明会挤掉清除按钮。按字号决定位置，避免根据结果区高度反复换位。
+    var scrollsFilters: Bool {
+        typeSize >= .accessibility3 && [.loading, .empty, .content].contains(snapshot.phase)
+    }
+
+    var filterRow: some View {
+        CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: CouliSpacing.s1) {
+            sortMenu
+            FilterChip(title: texts.text(SearchKeys.filterCoupon), isOn: couponFilter)
+                .disabled(snapshot.blocked)
+                .accessibilityIdentifier("search.filter.coupon")
             FilterChip(
                 title: priceChipTitle,
                 selected: snapshot.priceMinFen != nil || snapshot.priceMaxFen != nil,
@@ -158,12 +150,12 @@ extension SearchView {
                 layoutToggle
             }
         }
-        .padding(.horizontal, CouliSpacing.s4)
+        .padding(.horizontal, scrollsFilters ? 0 : CouliSpacing.s4)
         .padding(.bottom, CouliSpacing.s1)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var priceChipTitle: String {
+    var priceChipTitle: String {
         let min = snapshot.priceMinFen.map { CouliFormat.money(fen: $0) }
         let max = snapshot.priceMaxFen.map { CouliFormat.money(fen: $0) }
         switch (min, max) {

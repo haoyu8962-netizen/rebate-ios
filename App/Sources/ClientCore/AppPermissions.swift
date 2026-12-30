@@ -1,15 +1,22 @@
 import ClientCore
-import DesignSystem
 import Foundation
 import Generated
-import SwiftUI
 import UIKit
 
-/// App 的权限申请入口（03 §4.9；APP-03b）：持有 Core 的 `PermissionRequester`，把用途说明与「去设置」引导画成 CouliDialog。
+/// App 的权限申请入口（03 §4.9；APP-03b）：持有 Core 的 `PermissionRequester`，用途说明及设置引导只交给当前展示层。
 /// 原生入口与以后的桥方法 `perm.request` 都只调 `request`；业务代码不直接调系统授权接口。
 @MainActor
 final class AppPermissions: ObservableObject {
     static let fileName = "permission-throttle.json"
+
+    static func make() -> AppPermissions {
+        #if DEBUG
+        if let fixture = DebugFakeShare.permissionFixture() {
+            return fixture
+        }
+        #endif
+        return AppPermissions()
+    }
 
     /// 用途说明（iOS：先出一屏说明，用户点【继续】后立刻弹系统框）。
     struct Rationale: Identifiable {
@@ -26,24 +33,38 @@ final class AppPermissions: ObservableObject {
     }
 
     @Published private(set) var rationale: Rationale?
-    @Published var settingsGuide: SettingsGuide?
+    @Published private(set) var settingsGuide: SettingsGuide?
 
     private var requester: PermissionRequester?
     private var rationaleContinuation: CheckedContinuation<Void, Never>?
     /// 系统状态的只读查询（测试替身注入）。
     var statusReader: (String) async -> String = PermissionSystem.status
 
-    init(file: ClientFile = ClientFile(name: AppPermissions.fileName)) {
+    private var requesting = false
+    private var liveRequest: UUID?
+    private(set) var previewID: UUID?
+    private let goToSettings: () -> Void
+
+    init(file: ClientFile = ClientFile(name: AppPermissions.fileName),
+         status: @escaping (String) async -> String = PermissionSystem.status,
+         systemRequest: @escaping (String) async -> String = PermissionSystem.request,
+         goToSettings: @escaping () -> Void = {
+             if let url = URL(string: UIApplication.openSettingsURLString) {
+                 UIApplication.shared.open(url)
+             }
+         }) {
+        self.goToSettings = goToSettings
+        statusReader = status
         requester = PermissionRequester(
             readFile: file.read,
             writeFile: file.write,
             clock: { Int64(Date().timeIntervalSince1970 * 1000) },
             platform: ClientPlatform.ios.rawValue,
-            status: PermissionSystem.status,
+            status: status,
             showRationale: { [weak self] purpose, continueKey in
                 await self?.presentRationale(purpose: purpose, continueKey: continueKey)
             },
-            systemRequest: PermissionSystem.request,
+            systemRequest: systemRequest,
             showSettingsGuide: { [weak self] message, button in
                 self?.settingsGuide = SettingsGuide(messageKey: message, buttonKey: button)
             }
@@ -60,9 +81,20 @@ final class AppPermissions: ObservableObject {
         guard let requester else {
             return PermissionResult.unavailable(permission)
         }
+        // 同一时间只能有一张用途说明。后到的操作不得替用户点掉前一张说明。
+        guard !requesting, settingsGuide == nil, !Task.isCancelled else {
+            return PermissionResult(permission: permission, resultRaw: PermissionResultRaw.cancelled)
+        }
+        requesting = true
+        let id = UUID()
+        liveRequest = id
+        defer {
+            liveRequest = nil
+            requesting = false
+        }
         return await requester.request(
             permission: permission, fromSettingsEntry: fromSettingsEntry, purposeShown: purposeShown,
-            isValid: isValid
+            isValid: { self.liveRequest == id && !Task.isCancelled && isValid() }
         )
     }
 
@@ -76,60 +108,72 @@ final class AppPermissions: ObservableObject {
         requester?.deniedAt(permission)
     }
 
-    /// 说明页点【继续】。
-    func continueFromRationale() {
-        rationale = nil
-        rationaleContinuation?.resume()
-        rationaleContinuation = nil
+    /// 按钮只消费它所展示的那一份说明。系统关闭、切页、任务取消均不能代替用户点【继续】。
+    func continueFromRationale(_ id: UUID) {
+        finishRationale(id, proceed: true)
     }
 
-    /// 「去设置」：跳到系统里本 App 的设置页。
-    func openSettings() {
-        settingsGuide = nil
-        if let url = URL(string: UIApplication.openSettingsURLString) {
-            UIApplication.shared.open(url)
+    func cancelRationale(_ id: UUID) {
+        finishRationale(id, proceed: false)
+    }
+
+    private func finishRationale(_ id: UUID, proceed: Bool) {
+        guard rationale?.id == id else { return }
+        if !proceed {
+            liveRequest = nil
         }
+        rationale = nil
+        let pending = rationaleContinuation
+        rationaleContinuation = nil
+        pending?.resume()
     }
 
-    func dismissSettingsGuide() {
+    func openSettings(_ id: UUID) {
+        guard settingsGuide?.id == id else { return }
         settingsGuide = nil
+        goToSettings()
+    }
+
+    func dismissSettingsGuide(_ id: UUID) {
+        guard settingsGuide?.id == id else { return }
+        settingsGuide = nil
+    }
+
+    /// 全屏预览和主导航使用同一个权限入口。展示层变化后，不把上层未完成的说明带回下层。
+    func showPreview(_ id: UUID) {
+        guard previewID != id else { return }
+        invalidatePresentation()
+        previewID = id
+    }
+
+    func leave(_ id: UUID?) {
+        guard previewID == id else { return }
+        invalidatePresentation()
+        previewID = nil
+    }
+
+    private func invalidatePresentation() {
+        liveRequest = nil
+        if let rationale {
+            cancelRationale(rationale.id)
+        }
+        if let settingsGuide {
+            dismissSettingsGuide(settingsGuide.id)
+        }
     }
 
     private func presentRationale(purpose: String, continueKey: String?) async {
-        rationaleContinuation?.resume()
-        await withCheckedContinuation { continuation in
-            rationaleContinuation = continuation
-            rationale = Rationale(purposeKey: purpose, continueKey: continueKey ?? PermissionTextKeys.continueButton)
+        let prompt = Rationale(purposeKey: purpose, continueKey: continueKey ?? PermissionTextKeys.continueButton)
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                rationaleContinuation = continuation
+                rationale = prompt
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                self?.cancelRationale(prompt.id)
+            }
         }
-    }
-
-    // MARK: - 弹窗
-
-    /// 用途说明：正文是用途文案，只有【继续】（不写「允许」「同意」这类冒充系统选项的字样，03 §4.9）。
-    var rationaleDialog: CouliDialog {
-        CouliDialog(
-            title: rationale.flatMap { DefaultTexts.text($0.purposeKey) } ?? "",
-            primary: CouliDialogAction(
-                DefaultTexts.text(rationale?.continueKey ?? PermissionTextKeys.continueButton) ?? ""
-            ) { [weak self] in
-                self?.continueFromRationale()
-            }
-        )
-    }
-
-    /// 去设置引导：提示文案 +【去设置】+【取消】。
-    var settingsGuideDialog: CouliDialog {
-        CouliDialog(
-            title: settingsGuide?.messageKey.flatMap { DefaultTexts.text($0) } ?? "",
-            primary: CouliDialogAction(
-                DefaultTexts.text(settingsGuide?.buttonKey ?? PermissionTextKeys.goSettings) ?? ""
-            ) { [weak self] in
-                self?.openSettings()
-            },
-            secondary: CouliDialogAction(PermissionDraftTexts.cancel) { [weak self] in
-                self?.dismissSettingsGuide()
-            }
-        )
     }
 }
 

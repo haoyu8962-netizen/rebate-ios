@@ -31,6 +31,8 @@ final class AppNetwork {
     let deviceCleaner: DeviceRegistryCleaner
     let tokens: any SessionTokens
     let source: NetworkContextSource
+    var onRegisteredForVersionCheck: (@MainActor () -> Void)?
+    private weak var startupConfig: AppConfig?
     private var subscriptions: Set<AnyCancellable> = []
 
     init(
@@ -91,6 +93,12 @@ final class AppNetwork {
         )
     }
 
+    func makeStartupConfig() -> AppConfig {
+        let config = AppConfig(client: client)
+        startupConfig = config
+        return config
+    }
+
     /// 此刻的请求归属（账号 + 会话世代 + 作废世代，受凭据可读性约束的一次读取）：只拿来固定与比较（桥读取的限流结算等，APP-12 R1-02）。
     func ownershipNow() -> RequestOwnership {
         client.currentOwnership(credentialsReadable: source.credentialsReadableNow)
@@ -110,17 +118,35 @@ final class AppNetwork {
         // APP-12 G09：每个逻辑调用开始时取导航票据（线程安全的读数），10006 经 App 一处落到 RiskNotice
         let tickets = source.tickets
         hooks.navigationTicket = { tickets.value }
+        hooks.startsPrivacyPaused = true
+        hooks.privacyConsent = { await source.renewPrivacy($0) }
         hooks.riskNotice = { ticket, owner, stillValid in
             await source.riskNotice(ticket, owner: owner, stillValid: stillValid)
+        }
+        // BR-ID-11：点登录 / 获取验证码时设备还没注册，不等退避到点，提前补一次注册
+        hooks.loginDeviceMissing = {
+            Task { @MainActor in source.privacy?.loginDeviceMissing() }
         }
         return hooks
     }
 
     /// PrivacyGate 的设备注册步骤（同意后第一步，03 §4.1）：完成时在主线程回调是否已有凭据；失败由闸门退避重试。
     func registerDevice(done: @escaping (Bool) -> Void) {
-        Task { @MainActor [registry] in
+        Task { @MainActor [self] in
+            let epoch = client.invalidationTicket
+            let consent = source.privacy?.pendingFirstConsent
             let outcome = await registry.registerIfNeeded()
             done(outcome.hasCredentials)
+            guard outcome.hasCredentials, epoch == client.invalidationTicket else { return }
+            onRegisteredForVersionCheck?()
+            if outcome == .registered {
+                startupConfig?.store.deviceRegistered { [weak self] in
+                    guard let self else { return false }
+                    return epoch == client.invalidationTicket && source.privacy?.routerPrivacy == .consented
+                }
+            }
+            guard let consent else { return }
+            await reportFirstConsent(consent)
         }
     }
 
@@ -146,7 +172,9 @@ final class AppNetwork {
     ) {
         source.environment = environment
         source.privacy = privacy
+        source.network = self
         source.update = update
+        privacy.bindCredentialAccess { [client] in client.setPrivacyConsent($0) }
         update.observeRouterStatus { [client] status in
             client.updateStateChanged(Self.networkUpdate(status))
         }
@@ -183,6 +211,7 @@ final class AppNetwork {
 final class NetworkContextSource {
     weak var environment: EnvironmentStore?
     weak var privacy: PrivacyController?
+    weak var network: AppNetwork?
     weak var update: AppUpdate?
     private let credentialsReadable: @MainActor () -> Bool
     /// 导航票据（APP-12 G09）：经 Router 的导航次数 + 进后台次数，AppMe 在主线程推进；网络层任意线程读。
@@ -232,6 +261,11 @@ final class NetworkContextSource {
     var onSessionEffect: (@MainActor (ErrorEffect, UInt64) -> Void)?
     /// 单飞刷新成功（受限会话可能已变为 full，APP-05a 共性 14、19）：带会话世代与刷新来源交给 AppLogin。
     var onSessionRefreshed: (@MainActor (UInt64, SessionRefreshOrigin) -> Void)?
+
+    func renewPrivacy(_ owner: RequestOwnership) async -> Bool {
+        guard let network, let privacy else { return false }
+        return await privacy.renewal.resolve(owner, network: network, privacy: privacy)
+    }
 
     func sessionRefreshed(_ generation: UInt64, origin: SessionRefreshOrigin) {
         onSessionRefreshed?(generation, origin)

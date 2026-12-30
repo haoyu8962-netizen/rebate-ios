@@ -50,9 +50,16 @@ public extension OrderListController {
         return change { $0.setQ(nil) }
     }
 
+    /// 一次清除当前空态里的全部筛选。保留子 Tab、已提交的搜索词与还没提交的输入。
+    @discardableResult
+    func clearFilters(for round: Int) -> Bool {
+        guard snapshot.phase == .empty, snapshot.query.round == round, snapshot.query.hasFilters else { return false }
+        return change(keepSearchText: true) { $0.clearFilters() }
+    }
+
     /// 条件变化（切子 Tab、筛选、提交搜索）。身份暂时未知时照样受理（记为用户接管、条件生效），只是不发请求：记待补取并结算，请 App
     /// 立即核对一次；确认后按这份条件补取（未知期间构造的页面换上身份时由 App 带到新页面，旧恢复记录不再覆盖，RW-01）。
-    internal func change(_ mutate: (inout OrderQuery) -> Void) -> Bool {
+    internal func change(keepSearchText: Bool = false, _ mutate: (inout OrderQuery) -> Void) -> Bool {
         guard !gate.active, !left else { return false }
         let check = ownerCheck
         guard check != .stale else { return false }
@@ -63,7 +70,7 @@ public extension OrderListController {
         if query.scope != before.scope {
             // 切子 Tab：搜索框一并清空（BR-TEXT-02 细则）
             snapshot.searchText = ""
-        } else if query.keyword != before.keyword || query.keyword != nil {
+        } else if !keepSearchText, query.keyword != before.keyword || query.keyword != nil {
             snapshot.searchText = query.keyword ?? ""
         }
         userTookOver = true

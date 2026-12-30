@@ -4,15 +4,13 @@ import Router
 import Search
 import SwiftUI
 
-/// 路由 Search（APP-06a；params q、platform 都可选）。自己的搜索栏，系统导航栏隐藏。
+/// 路由 Search（APP-06a；params q、platform 都可选）。输入框和返回都由系统导航栏承载。
 struct SearchRouteView: View {
     let destination: RouteDestination
     @EnvironmentObject private var search: AppSearch
 
     var body: some View {
         SearchRouteContent(search: search, destination: destination)
-            .toolbar(.hidden, for: .navigationBar)
-            .navigationBarBackButtonHidden(true)
     }
 }
 
@@ -41,8 +39,6 @@ struct ProductDetailRouteView: View {
 
     var body: some View {
         ProductRouteContent(search: search, destination: destination)
-            .toolbar(.hidden, for: .navigationBar)
-            .navigationBarBackButtonHidden(true)
             .couliToast($search.toast)
     }
 }

@@ -11,21 +11,29 @@ public struct ShareOrderBadge: View {
 
     private let number: Int?
     private let enabled: Bool
+    private let onImage: Bool
     @ScaledMetric(relativeTo: .caption) private var size: CGFloat = ShareOrderBadge.baseSize
 
     /// - Parameter number: 分享序号；nil = 未选。
-    public init(number: Int?, enabled: Bool = true) {
+    public init(number: Int?, enabled: Bool = true, onImage: Bool = true) {
         self.number = number
+        self.onImage = onImage
         self.enabled = enabled
     }
 
     public var body: some View {
         ZStack {
             if let number {
-                Circle().fill(CouliColor.brandPrimary)
+                // 小号序号同时变换字色和品牌底色，深浅外观下都要与图片分开。
+                Circle().fill(CouliColor.brandEmphasis)
+                    .overlay {
+                        if onImage {
+                            Circle().strokeBorder(CouliColor.backgroundSurface, lineWidth: CouliCheckGlyph.strokeWidth)
+                        }
+                    }
                 Text(verbatim: "\(number)")
                     .couliFont(.caption, weight: .couliBold, monospacedDigits: true)
-                    .foregroundColor(CouliColor.textInverse)
+                    .foregroundColor(CouliColor.backgroundSurface)
                     .lineLimit(1)
                     .padding(2)
             } else {
@@ -35,7 +43,11 @@ public struct ShareOrderBadge: View {
             }
         }
         .frame(width: size, height: size)
-        .couliShadow(.card)
+        .background {
+            if onImage {
+                Circle().fill(CouliColor.backgroundSurface).couliShadow(.card)
+            }
+        }
         .accessibilityHidden(true)
     }
 }
@@ -186,7 +198,7 @@ public struct ShareProductSummary: View {
 
     public var body: some View {
         ImageLeadingLayout(spacing: CouliSpacing.s3) {
-            ProductImageFrame(side: CouliComponentMetric.listImage) { ProductRemoteImage(url: imageURL) }
+            ProductImageFrame(side: CouliComponentMetric.listImage) { ProductImage(url: imageURL) }
             VStack(alignment: .leading, spacing: CouliSpacing.s1) {
                 BadgedTitle(
                     platform: platformName, platformCode: platformCode, title: title, style: .footnote, lineLimit: 2
@@ -211,7 +223,7 @@ public struct ShareProductSummary: View {
     }
 }
 
-/// 文案段勾选（ShareCopyEditor 的勾选项）：系统 Toggle 的样式，圆形勾选图形用组件库 `CouliCheckGlyph`（与协议勾选同一来源），
+/// 文案段勾选（ShareCopyEditor 的勾选项）：系统 Toggle 的样式，以系统勾号和品牌浅底表示选中，
 /// 整行可点（命中区 ≥ 44）；禁用时（固定段、编辑中）图形与文字变灰，读屏照系统开关读状态。
 public struct ShareCheckToggleStyle: ToggleStyle {
     public init() {}
@@ -229,7 +241,10 @@ public struct ShareCheckToggleStyle: ToggleStyle {
                 configuration.isOn.toggle()
             } label: {
                 HStack(spacing: CouliSpacing.s1) {
-                    CouliCheckGlyph(checked: configuration.isOn, enabled: isEnabled)
+                    Image(systemName: configuration.isOn ? "checkmark.circle.fill" : "circle")
+                        .couliFont(.body)
+                        .foregroundColor(isEnabled ? CouliColor.brandEmphasis : CouliColor.textSecondary)
+                        .accessibilityHidden(true)
                     configuration.label
                         .couliFont(.footnote)
                         .foregroundColor(isEnabled ? CouliColor.textPrimary : CouliColor.textSecondary)

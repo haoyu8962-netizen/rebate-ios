@@ -176,7 +176,7 @@ struct BasicModeHomeView: View {
 
     private var topBar: some View {
         HStack(spacing: CouliSpacing.s2) {
-            HomeSearchEntry(identifier: "basic.search", onSearch: onSearch)
+            HomeSearchEntry(identifier: "basic.search", onSearch: onSearch, basicMode: true)
                 .frame(maxWidth: .infinity)
             Button(action: onSettings) {
                 CouliIconView(.settings)
@@ -200,27 +200,14 @@ struct BasicModeHomeView: View {
     }
 }
 
-/// 首启弹窗背后的启动底（设计稿 LaunchPrivacy / LaunchSecondNotice 的底层）：页面底色 + 品牌图形占位。
+/// 首启弹窗背后的启动底（设计稿 LaunchPrivacy / LaunchSecondNotice 的底层）：页面底色 + 应用图标。
 /// 系统启动屏（Info.plist UILaunchScreen）用同一底色，过渡时不闪。
 struct LaunchBackdropView: View {
-    /// 品牌图形占位上的字（设计稿画法）。TODO: 正式品牌图形由设计提供后换成图片资源。
-    static let brandTileText = "凑狸"
-
     var body: some View {
         ZStack {
             CouliColor.backgroundCanvas
                 .ignoresSafeArea()
-            Text(verbatim: Self.brandTileText)
-                .font(.system(size: 22, weight: .bold))
-                .tracking(2)
-                .foregroundColor(CouliColor.textInverse)
-                .frame(width: 88, height: 88)
-                .background(
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .fill(CouliColor.brandPrimary)
-                )
-                .dynamicTypeSize(.large)
-                .accessibilityHidden(true)
+            CouliLogo.appIcon(.launch)
         }
         .accessibilityIdentifier("launch.backdrop")
     }

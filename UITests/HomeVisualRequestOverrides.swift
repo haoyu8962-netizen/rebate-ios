@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import XCTest
 
@@ -7,6 +8,23 @@ struct HomeVisualRequestOverrides {
     var rotatingNotice = false
     /// 测试 v5（r2 S1-A）：信息流换成这么多件各不相同的商品（一页给完，next_cursor 为空），标题追加「第 N 件」。
     var longFeed: Int?
+    var popupClip: Data?
+
+    func popup(_ original: Any?) throws -> [String: Any] {
+        var page = try XCTUnwrap(original as? [String: Any])
+        guard let popupClip else { return page }
+        let hash = SHA256.hash(data: popupClip).map { String(format: "%02x", $0) }.joined()
+        var sections = try XCTUnwrap(page["sections"] as? [[String: Any]])
+        var section = try XCTUnwrap(sections.first)
+        var props = try XCTUnwrap(section["props"] as? [String: Any])
+        props["alt"] = "礼盒"
+        props["lottie"] = ["url": "https://img.example.com/media/\(hash).json", "sha256": hash]
+        section["props"] = props
+        section["ad_label"] = "推广"
+        sections[0] = section
+        page["sections"] = sections
+        return page
+    }
 
     static let sectionAdLabel = "区块推广占位"
     static let notices = ["测试公告甲：返利按月结算", "测试公告乙：订单状态可查询", "测试公告丙：优惠以下单页为准"]

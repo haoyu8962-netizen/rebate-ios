@@ -100,4 +100,39 @@ final class SessionIsolationFollowupTests: XCTestCase {
         _ = await harness.client.send(ApiCall(operationId: "logout", ifNoneMatch: "\"x\""))
         XCTAssertNil(StubURLProtocol.requests.last?.header("If-None-Match"), "写接口不带 If-None-Match")
     }
+
+    func testEnvelopeInfoStaysWithEachConcurrentCallAndDistinguishesMissingData() async {
+        let client = makeHarness().client
+        StubURLProtocol.install { request in
+            if request.query == "view=first" {
+                return .json(status: 201, headers: [:], body: #"{"code":0,"msg":"first","data":null}"#)
+            }
+            return .json(status: 202, headers: [:], body: #"{"code":0,"msg":"second"}"#)
+        }
+        async let firstCall = client.sendWithEnvelopeInfo(
+            ApiCall(operationId: "getConfig", query: "view=first"), isValid: { true }
+        )
+        async let secondCall = client.sendWithEnvelopeInfo(
+            ApiCall(operationId: "getConfig", query: "view=second"), isValid: { true }
+        )
+        let ((_, first), (_, second)) = await (firstCall, secondCall)
+        XCTAssertEqual(first?.status, 201)
+        XCTAssertEqual(first?.message, "first")
+        XCTAssertEqual(first?.containsData, true)
+        XCTAssertEqual(second?.status, 202)
+        XCTAssertEqual(second?.message, "second")
+        XCTAssertEqual(second?.containsData, false)
+        XCTAssertEqual(StubURLProtocol.requests.count, 2)
+    }
+
+    func testEnvelopeSinkKeepsOnlyLastReplyForTheRequestedOperation() throws {
+        let sink = EnvelopeInfoSink("getConfig")
+        let payload = try XCTUnwrap(Envelope.parse(Data(#"{"code":0,"msg":"ok","data":{}}"#.utf8)))
+        sink.record("getMe", status: 203, envelope: payload)
+        XCTAssertNil(sink.last)
+        sink.record("getConfig", status: 429, envelope: payload)
+        sink.record("getConfig", status: 200, envelope: payload)
+        sink.record("getMe", status: 204, envelope: payload)
+        XCTAssertEqual(sink.last?.status, 200)
+    }
 }

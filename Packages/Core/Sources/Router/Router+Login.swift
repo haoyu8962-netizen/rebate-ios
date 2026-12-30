@@ -20,6 +20,19 @@ public extension Router {
         pendingStore.clear()
     }
 
+    /// 登录计划已确认成功。系统返回手势、关闭按钮和仅同步会话均不登记。
+    func markLoginCompletion() {
+        guard let login = path.last(where: { $0.route == RoutePolicy.login }) else { return }
+        completedLogin = (login.id, sessionTag?())
+    }
+
+    /// 在 $path 同步发布期间比较新旧路径，避免旧页面的成功标记被另一页或新会话复用。
+    func cancelledLogin(movingTo next: [RouteDestination]) -> Bool {
+        guard let login = path.last(where: { $0.route == RoutePolicy.login }),
+              !next.contains(where: { $0.id == login.id }) else { return false }
+        return completedLogin?.page != login.id || completedLogin?.session != sessionTag?()
+    }
+
     /// 从导航栈移除某个路由的全部页面（登录成功关闭登录页；受限登录关闭后落回强更页，APP-05a 共性 2）。
     /// 其余页面原样保留；栈里没有该路由时不改动 `path`（不发出无谓的变更）。
     func removeRoute(_ route: String) {
@@ -76,6 +89,7 @@ extension Router {
 
     /// 同一条登记（计时起点会因完成前置步骤而重置，不参与比较）。
     static func sameRecord(_ lhs: PendingAction, _ rhs: PendingAction) -> Bool {
-        lhs.action == rhs.action && lhs.paramValues == rhs.paramValues && lhs.origin == rhs.origin
+        lhs.createdAt == rhs.createdAt && lhs.action == rhs.action && lhs.paramValues == rhs.paramValues
+            && lhs.origin == rhs.origin
     }
 }

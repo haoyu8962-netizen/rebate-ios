@@ -12,13 +12,20 @@ public final class CouliLayoutProbe {
     /// 每个编号当前由哪一个视图实例上报：视图换实例（分支切换、懒加载行重建）时，旧实例晚到的「消失」不能删掉新实例的记录。
     private var owners: [String: UUID] = [:]
 
+    /// 同一视图可能随列表换位改用新编号。按实例清理上次记录，不依赖回调捕获的是哪一帧。
+    private var currentIDs: [UUID: String] = [:]
+
     func report(_ record: CouliLayoutProbeRecord, from owner: UUID) {
+        if currentIDs[owner] != record.id {
+            remove(from: owner)
+            currentIDs[owner] = record.id
+        }
         owners[record.id] = owner
         report(record)
     }
 
-    func remove(_ id: String, from owner: UUID) {
-        guard owners[id] == owner else { return }
+    func remove(from owner: UUID) {
+        guard let id = currentIDs.removeValue(forKey: owner), owners[id] == owner else { return }
         owners[id] = nil
         remove(id)
     }
@@ -133,19 +140,28 @@ struct CouliProbeModifier: ViewModifier {
             content
                 .background(
                     GeometryReader { proxy in
-                        let frame = proxy.frame(in: .global)
+                        // 观察整条记录，直接交付这次回调的新值。单独观察框、文字或自然宽会混入上一帧的数据。
+                        let measurement = record(measuredBounds(proxy))
                         Color.clear
-                            .onAppear { probe.report(record(frame), from: instance) }
-                            .onChange(of: frame) { probe.report(record($0), from: instance) }
-                            .onChange(of: natural) { _ in probe.report(record(frame), from: instance) }
-                            // 框与自然宽不变、只有文字变（输入框的当前内容）时也要报新文字（APP-09v-c）
-                            .onChange(of: text) { _ in probe.report(record(frame), from: instance) }
+                            .onAppear { probe.report(measurement, from: instance) }
+                            .onChange(of: measurement) { probe.report($0, from: instance) }
                     }
                 )
-                .onDisappear { probe.remove(id, from: instance) }
+                .onDisappear { probe.remove(from: instance) }
         } else {
             content
         }
+    }
+
+    /// 纯平移的全局包围框会把两端分别加上原点再相减，55⅓ 可能只因坐标变大就少掉末位。
+    /// 逐轴精确复算这次换算，完全相同才保留本地实测尺寸。真实缩放或旋转仍返回全局包围框。
+    private func measuredBounds(_ proxy: GeometryProxy) -> CGRect {
+        let frame = proxy.frame(in: .global)
+        let size = proxy.size
+        let width = (frame.minX + size.width) - frame.minX
+        let height = (frame.minY + size.height) - frame.minY
+        guard frame.width == width, frame.height == height else { return frame }
+        return CGRect(origin: frame.origin, size: size)
     }
 
     private func record(_ frame: CGRect) -> CouliLayoutProbeRecord {

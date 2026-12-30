@@ -1,0 +1,2567 @@
+{
+  "commit": "170d8faec424d338cf1a80ce7b037ff9048eb417",
+  "pages": {
+    "conditions": {
+      "page_key": "home",
+      "sections": [
+        {
+          "condition": {
+            "login": "any"
+          },
+          "data_source": {
+            "kind": "product_pool",
+            "limit": 20,
+            "pool_id": "pool_demo_daily"
+          },
+          "id": "cond_1",
+          "props": {
+            "columns": 2,
+            "title": "今日爆款"
+          },
+          "type": "product_grid",
+          "version": 2
+        },
+        {
+          "condition": {
+            "login": "yes"
+          },
+          "data_source": {
+            "kind": "product_pool",
+            "limit": 20,
+            "pool_id": "pool_demo_daily"
+          },
+          "id": "cond_2",
+          "props": {
+            "columns": 2,
+            "title": "今日爆款"
+          },
+          "type": "product_grid",
+          "version": 2
+        },
+        {
+          "condition": {
+            "login": "no"
+          },
+          "data_source": {
+            "kind": "product_pool",
+            "limit": 20,
+            "pool_id": "pool_demo_daily"
+          },
+          "id": "cond_3",
+          "props": {
+            "columns": 2,
+            "title": "今日爆款"
+          },
+          "type": "product_grid",
+          "version": 2
+        },
+        {
+          "condition": {
+            "has_order": "any",
+            "has_parent": "no",
+            "login": "yes",
+            "union_authorized": "yes"
+          },
+          "data_source": {
+            "kind": "product_pool",
+            "limit": 20,
+            "pool_id": "pool_demo_daily"
+          },
+          "id": "cond_4",
+          "props": {
+            "columns": 2,
+            "title": "今日爆款"
+          },
+          "type": "product_grid",
+          "version": 2
+        },
+        {
+          "condition": {
+            "has_order": "no"
+          },
+          "data_source": {
+            "kind": "product_pool",
+            "limit": 20,
+            "pool_id": "pool_demo_daily"
+          },
+          "id": "cond_5",
+          "props": {
+            "columns": 2,
+            "title": "今日爆款"
+          },
+          "type": "product_grid",
+          "version": 2
+        },
+        {
+          "condition": {},
+          "data_source": {
+            "kind": "product_pool",
+            "limit": 20,
+            "pool_id": "pool_demo_daily"
+          },
+          "id": "cond_6",
+          "props": {
+            "columns": 2,
+            "title": "今日爆款"
+          },
+          "type": "product_grid",
+          "version": 2
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "external-page": {
+      "page_key": "custom:autumn_promo",
+      "sections": [
+        {
+          "data_source": {
+            "items": [
+              {
+                "action": {
+                  "params": {
+                    "nav_style": "light",
+                    "title": "活动说明",
+                    "url": "https://example.com/promo/page?from=home"
+                  },
+                  "route": "ExternalPage"
+                },
+                "image": "https://example.com/img/ext.png"
+              }
+            ],
+            "kind": "static"
+          },
+          "id": "ext_banner",
+          "type": "banner",
+          "version": 1
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "home-full": {
+      "page_key": "home",
+      "sections": [
+        {
+          "ad_label": "推广",
+          "condition": {
+            "login": "any"
+          },
+          "data_source": {
+            "items": [
+              {
+                "action": {
+                  "params": {
+                    "platform": "jd",
+                    "product_key": "jd_demo_001"
+                  },
+                  "route": "ProductDetail"
+                },
+                "image": "https://example.com/img/banner-1.png"
+              },
+              {
+                "action": {
+                  "params": {
+                    "url": "https://example.com/activity/autumn"
+                  },
+                  "route": "ExternalPage"
+                },
+                "image": "https://example.com/img/banner-2.png"
+              }
+            ],
+            "kind": "static"
+          },
+          "id": "banner_main",
+          "min_app_version": {
+            "android": "1.0.0",
+            "harmony": "1.0.0",
+            "ios": "1.0.0"
+          },
+          "props": {
+            "autoplay_ms": 4000,
+            "height_ratio": 0.4
+          },
+          "type": "banner",
+          "version": 1
+        },
+        {
+          "data_source": {
+            "items": [
+              {
+                "action": {
+                  "params": {
+                    "platform": "pdd"
+                  },
+                  "route": "Search"
+                },
+                "image": "https://example.com/img/icon-search.png"
+              },
+              {
+                "action": {
+                  "route": "OrderList"
+                },
+                "image": "https://example.com/img/icon-orders.png"
+              },
+              {
+                "action": {
+                  "params": {},
+                  "route": "InviteShare"
+                },
+                "image": "https://example.com/img/icon-invite.png"
+              },
+              {
+                "action": {
+                  "route": "Help"
+                },
+                "image": "https://example.com/img/icon-help.png"
+              }
+            ],
+            "kind": "static"
+          },
+          "id": "icons",
+          "props": {},
+          "type": "icon_grid",
+          "version": 1
+        },
+        {
+          "data_source": {
+            "kind": "product_pool",
+            "limit": 10,
+            "pool_id": "pool_demo_hot"
+          },
+          "id": "hot_scroll",
+          "props": {},
+          "type": "product_scroll",
+          "version": 1
+        },
+        {
+          "data_source": {
+            "kind": "product_pool",
+            "limit": 20,
+            "pool_id": "pool_demo_daily"
+          },
+          "id": "p1",
+          "props": {
+            "columns": 2,
+            "title": "今日爆款"
+          },
+          "type": "product_grid",
+          "version": 2
+        },
+        {
+          "data_source": {
+            "items": [
+              {
+                "action": {
+                  "params": {
+                    "url": "https://example.com/activity/1"
+                  },
+                  "route": "ExternalPage"
+                },
+                "image": "https://example.com/img/activity-1.png"
+              },
+              {
+                "action": {
+                  "route": "Rules"
+                },
+                "image": "https://example.com/img/activity-2.png"
+              }
+            ],
+            "kind": "static"
+          },
+          "id": "activity",
+          "props": {},
+          "type": "activity_entry",
+          "version": 1
+        },
+        {
+          "data_source": {
+            "kind": "static"
+          },
+          "id": "notice",
+          "props": {
+            "items": [
+              {
+                "closable": true,
+                "content_version": 1,
+                "end_at": null,
+                "item_id": "notice_demo_1",
+                "start_at": "2026-10-01T00:00:00+08:00",
+                "target": {
+                  "params": {
+                    "article_id": "notice_demo_1"
+                  },
+                  "route": "Notice"
+                },
+                "text": "国庆期间提现到账时间顺延"
+              },
+              {
+                "closable": false,
+                "content_version": 3,
+                "end_at": "2026-10-12T00:00:00+08:00",
+                "item_id": "notice_demo_2",
+                "start_at": "2026-10-10T00:00:00+08:00",
+                "target": null,
+                "text": "系统维护通知"
+              }
+            ]
+          },
+          "type": "notice_bar",
+          "version": 1
+        },
+        {
+          "data_source": {
+            "channels": [
+              {
+                "channel_id": "demo_channel_1",
+                "platform": "taobao"
+              },
+              {
+                "channel_id": "demo_channel_2",
+                "platform": "jd"
+              }
+            ],
+            "kind": "union_material",
+            "mix": "interleave"
+          },
+          "id": "feed",
+          "type": "feed_infinite",
+          "version": 1
+        },
+        {
+          "condition": {
+            "has_order": "no",
+            "login": "yes"
+          },
+          "data_source": {
+            "items": [
+              {
+                "action": {
+                  "route": "InviteShare"
+                }
+              }
+            ],
+            "kind": "static"
+          },
+          "id": "popup",
+          "props": {
+            "daily_max": 1,
+            "image": "https://example.com/img/popup.png",
+            "time_window": [
+              "09:00",
+              "22:00"
+            ]
+          },
+          "type": "popup",
+          "version": 1
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 3
+    },
+    "invalid/ad-label-not-banner": {
+      "page_key": "home",
+      "sections": [
+        {
+          "ad_label": "推广",
+          "data_source": {
+            "kind": "product_pool",
+            "limit": 20,
+            "pool_id": "pool_demo_daily"
+          },
+          "id": "p1",
+          "props": {
+            "columns": 2,
+            "title": "今日爆款"
+          },
+          "type": "product_grid",
+          "version": 2
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "invalid/api-with-path": {
+      "page_key": "home",
+      "sections": [
+        {
+          "data_source": {
+            "kind": "api",
+            "path": "/v1/articles"
+          },
+          "id": "notice_cms",
+          "type": "notice_bar",
+          "version": 1
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "invalid/banner-item-badge": {
+      "page_key": "home",
+      "sections": [
+        {
+          "data_source": {
+            "items": [
+              {
+                "action": {
+                  "route": "Help"
+                },
+                "image": "https://example.com/img/banner-1.png"
+              },
+              {
+                "action": {
+                  "route": "Rules"
+                },
+                "badge": {
+                  "kind": "dot"
+                },
+                "image": "https://example.com/img/banner-2.png"
+              }
+            ],
+            "kind": "static"
+          },
+          "id": "banner_main",
+          "type": "banner",
+          "version": 1
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "invalid/condition-null": {
+      "page_key": "home",
+      "sections": [
+        {
+          "condition": null,
+          "data_source": {
+            "kind": "product_pool",
+            "limit": 20,
+            "pool_id": "pool_demo_daily"
+          },
+          "id": "p1",
+          "props": {
+            "columns": 2,
+            "title": "今日爆款"
+          },
+          "type": "product_grid",
+          "version": 2
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "invalid/condition-true": {
+      "page_key": "home",
+      "sections": [
+        {
+          "condition": {
+            "login": true
+          },
+          "data_source": {
+            "kind": "product_pool",
+            "limit": 20,
+            "pool_id": "pool_demo_daily"
+          },
+          "id": "p1",
+          "props": {
+            "columns": 2,
+            "title": "今日爆款"
+          },
+          "type": "product_grid",
+          "version": 2
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "invalid/condition-unknown-key": {
+      "page_key": "home",
+      "sections": [
+        {
+          "condition": {
+            "vip": "yes"
+          },
+          "data_source": {
+            "kind": "product_pool",
+            "limit": 20,
+            "pool_id": "pool_demo_daily"
+          },
+          "id": "p1",
+          "props": {
+            "columns": 2,
+            "title": "今日爆款"
+          },
+          "type": "product_grid",
+          "version": 2
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "invalid/me-badge-overlong": {
+      "page_key": "me",
+      "sections": [
+        {
+          "data_source": {
+            "items": [
+              {
+                "action": {
+                  "params": {
+                    "article_id": "sign_in_guide"
+                  },
+                  "route": "Help"
+                },
+                "badge": {
+                  "kind": "text",
+                  "text": "限时3天"
+                },
+                "icon": {
+                  "sha256": "52b68d3e7001f425cf6f1496b5f113ff7202d6dde21f6a4b2c21cc829ccf749e",
+                  "url": "https://media.example.test/icons/52b68d3e7001f425cf6f1496b5f113ff7202d6dde21f6a4b2c21cc829ccf749e.png"
+                },
+                "title": "签到说明"
+              },
+              {
+                "action": {
+                  "params": {
+                    "platform": "jd"
+                  },
+                  "route": "HotRankList"
+                },
+                "badge": {
+                  "kind": "dot"
+                },
+                "icon": {
+                  "sha256": "70baebc4c5ccab290ca17a9b378add9f098925a2fba758708e268db514ac759b",
+                  "url": "https://media.example.test/icons/70baebc4c5ccab290ca17a9b378add9f098925a2fba758708e268db514ac759b.png"
+                },
+                "title": "热销榜"
+              },
+              {
+                "action": {
+                  "params": {
+                    "url": "https://h5.example.com/topic/double11"
+                  },
+                  "route": "WebPage"
+                },
+                "end_at": "2026-11-12T00:00:00+08:00",
+                "icon": {
+                  "sha256": "97a2ad69b0c4f2ea37b29a4c5c124d25b44d2644cd66c4c57908facd48c4984f",
+                  "url": "https://media.example.test/icons/97a2ad69b0c4f2ea37b29a4c5c124d25b44d2644cd66c4c57908facd48c4984f.png"
+                },
+                "start_at": "2026-11-11T00:00:00+08:00",
+                "title": "双十一"
+              },
+              {
+                "action": {
+                  "route": "Help"
+                },
+                "badge": {
+                  "kind": "none"
+                },
+                "icon": {
+                  "sha256": "81fc5c0e7876766549de2cf117a5c17deff2d0dc4fd792eb1e8d9621f4b3aa06",
+                  "url": "https://media.example.test/icons/81fc5c0e7876766549de2cf117a5c17deff2d0dc4fd792eb1e8d9621f4b3aa06.png"
+                },
+                "title": "常见问题"
+              }
+            ],
+            "kind": "static"
+          },
+          "id": "more_services",
+          "props": {
+            "columns": 4
+          },
+          "type": "icon_grid",
+          "version": 1
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "invalid/me-external-page": {
+      "page_key": "me",
+      "sections": [
+        {
+          "data_source": {
+            "items": [
+              {
+                "action": {
+                  "params": {
+                    "article_id": "sign_in_guide"
+                  },
+                  "route": "Help"
+                },
+                "badge": {
+                  "expire_at": "2026-11-30T23:59:59+08:00",
+                  "kind": "text",
+                  "text": "新"
+                },
+                "icon": {
+                  "sha256": "52b68d3e7001f425cf6f1496b5f113ff7202d6dde21f6a4b2c21cc829ccf749e",
+                  "url": "https://media.example.test/icons/52b68d3e7001f425cf6f1496b5f113ff7202d6dde21f6a4b2c21cc829ccf749e.png"
+                },
+                "title": "签到说明"
+              },
+              {
+                "action": {
+                  "params": {
+                    "url": "https://example.com/activity/autumn"
+                  },
+                  "route": "ExternalPage"
+                },
+                "badge": {
+                  "kind": "dot"
+                },
+                "icon": {
+                  "sha256": "70baebc4c5ccab290ca17a9b378add9f098925a2fba758708e268db514ac759b",
+                  "url": "https://media.example.test/icons/70baebc4c5ccab290ca17a9b378add9f098925a2fba758708e268db514ac759b.png"
+                },
+                "title": "热销榜"
+              },
+              {
+                "action": {
+                  "params": {
+                    "url": "https://h5.example.com/topic/double11"
+                  },
+                  "route": "WebPage"
+                },
+                "end_at": "2026-11-12T00:00:00+08:00",
+                "icon": {
+                  "sha256": "97a2ad69b0c4f2ea37b29a4c5c124d25b44d2644cd66c4c57908facd48c4984f",
+                  "url": "https://media.example.test/icons/97a2ad69b0c4f2ea37b29a4c5c124d25b44d2644cd66c4c57908facd48c4984f.png"
+                },
+                "start_at": "2026-11-11T00:00:00+08:00",
+                "title": "双十一"
+              },
+              {
+                "action": {
+                  "route": "Help"
+                },
+                "badge": {
+                  "kind": "none"
+                },
+                "icon": {
+                  "sha256": "81fc5c0e7876766549de2cf117a5c17deff2d0dc4fd792eb1e8d9621f4b3aa06",
+                  "url": "https://media.example.test/icons/81fc5c0e7876766549de2cf117a5c17deff2d0dc4fd792eb1e8d9621f4b3aa06.png"
+                },
+                "title": "常见问题"
+              }
+            ],
+            "kind": "static"
+          },
+          "id": "more_services",
+          "props": {
+            "columns": 4
+          },
+          "type": "icon_grid",
+          "version": 1
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "invalid/me-icon-and-image": {
+      "page_key": "me",
+      "sections": [
+        {
+          "data_source": {
+            "items": [
+              {
+                "action": {
+                  "params": {
+                    "article_id": "sign_in_guide"
+                  },
+                  "route": "Help"
+                },
+                "badge": {
+                  "expire_at": "2026-11-30T23:59:59+08:00",
+                  "kind": "text",
+                  "text": "新"
+                },
+                "icon": {
+                  "sha256": "52b68d3e7001f425cf6f1496b5f113ff7202d6dde21f6a4b2c21cc829ccf749e",
+                  "url": "https://media.example.test/icons/52b68d3e7001f425cf6f1496b5f113ff7202d6dde21f6a4b2c21cc829ccf749e.png"
+                },
+                "image": "https://example.com/img/other.png",
+                "title": "签到说明"
+              },
+              {
+                "action": {
+                  "params": {
+                    "platform": "jd"
+                  },
+                  "route": "HotRankList"
+                },
+                "badge": {
+                  "kind": "dot"
+                },
+                "icon": {
+                  "sha256": "70baebc4c5ccab290ca17a9b378add9f098925a2fba758708e268db514ac759b",
+                  "url": "https://media.example.test/icons/70baebc4c5ccab290ca17a9b378add9f098925a2fba758708e268db514ac759b.png"
+                },
+                "title": "热销榜"
+              },
+              {
+                "action": {
+                  "params": {
+                    "url": "https://h5.example.com/topic/double11"
+                  },
+                  "route": "WebPage"
+                },
+                "end_at": "2026-11-12T00:00:00+08:00",
+                "icon": {
+                  "sha256": "97a2ad69b0c4f2ea37b29a4c5c124d25b44d2644cd66c4c57908facd48c4984f",
+                  "url": "https://media.example.test/icons/97a2ad69b0c4f2ea37b29a4c5c124d25b44d2644cd66c4c57908facd48c4984f.png"
+                },
+                "start_at": "2026-11-11T00:00:00+08:00",
+                "title": "双十一"
+              },
+              {
+                "action": {
+                  "route": "Help"
+                },
+                "badge": {
+                  "kind": "none"
+                },
+                "icon": {
+                  "sha256": "81fc5c0e7876766549de2cf117a5c17deff2d0dc4fd792eb1e8d9621f4b3aa06",
+                  "url": "https://media.example.test/icons/81fc5c0e7876766549de2cf117a5c17deff2d0dc4fd792eb1e8d9621f4b3aa06.png"
+                },
+                "title": "常见问题"
+              }
+            ],
+            "kind": "static"
+          },
+          "id": "more_services",
+          "props": {
+            "columns": 4
+          },
+          "type": "icon_grid",
+          "version": 1
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "invalid/me-icon-digest-unbound": {
+      "page_key": "me",
+      "sections": [
+        {
+          "data_source": {
+            "items": [
+              {
+                "action": {
+                  "params": {
+                    "article_id": "sign_in_guide"
+                  },
+                  "route": "Help"
+                },
+                "badge": {
+                  "expire_at": "2026-11-30T23:59:59+08:00",
+                  "kind": "text",
+                  "text": "新"
+                },
+                "icon": {
+                  "url": "https://media.example.test/icons/52b68d3e7001f425cf6f1496b5f113ff7202d6dde21f6a4b2c21cc829ccf749e.png"
+                },
+                "sha256": "52b68d3e7001f425cf6f1496b5f113ff7202d6dde21f6a4b2c21cc829ccf749e",
+                "title": "签到说明"
+              },
+              {
+                "action": {
+                  "params": {
+                    "platform": "jd"
+                  },
+                  "route": "HotRankList"
+                },
+                "badge": {
+                  "kind": "dot"
+                },
+                "icon": {
+                  "sha256": "70baebc4c5ccab290ca17a9b378add9f098925a2fba758708e268db514ac759b",
+                  "url": "https://media.example.test/icons/70baebc4c5ccab290ca17a9b378add9f098925a2fba758708e268db514ac759b.png"
+                },
+                "title": "热销榜"
+              },
+              {
+                "action": {
+                  "params": {
+                    "url": "https://h5.example.com/topic/double11"
+                  },
+                  "route": "WebPage"
+                },
+                "end_at": "2026-11-12T00:00:00+08:00",
+                "icon": {
+                  "sha256": "97a2ad69b0c4f2ea37b29a4c5c124d25b44d2644cd66c4c57908facd48c4984f",
+                  "url": "https://media.example.test/icons/97a2ad69b0c4f2ea37b29a4c5c124d25b44d2644cd66c4c57908facd48c4984f.png"
+                },
+                "start_at": "2026-11-11T00:00:00+08:00",
+                "title": "双十一"
+              },
+              {
+                "action": {
+                  "route": "Help"
+                },
+                "badge": {
+                  "kind": "none"
+                },
+                "icon": {
+                  "sha256": "81fc5c0e7876766549de2cf117a5c17deff2d0dc4fd792eb1e8d9621f4b3aa06",
+                  "url": "https://media.example.test/icons/81fc5c0e7876766549de2cf117a5c17deff2d0dc4fd792eb1e8d9621f4b3aa06.png"
+                },
+                "title": "常见问题"
+              }
+            ],
+            "kind": "static"
+          },
+          "id": "more_services",
+          "props": {
+            "columns": 4
+          },
+          "type": "icon_grid",
+          "version": 1
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "invalid/me-invite-share": {
+      "page_key": "me",
+      "sections": [
+        {
+          "data_source": {
+            "items": [
+              {
+                "action": {
+                  "params": {
+                    "article_id": "sign_in_guide"
+                  },
+                  "route": "Help"
+                },
+                "badge": {
+                  "expire_at": "2026-11-30T23:59:59+08:00",
+                  "kind": "text",
+                  "text": "新"
+                },
+                "icon": {
+                  "sha256": "52b68d3e7001f425cf6f1496b5f113ff7202d6dde21f6a4b2c21cc829ccf749e",
+                  "url": "https://media.example.test/icons/52b68d3e7001f425cf6f1496b5f113ff7202d6dde21f6a4b2c21cc829ccf749e.png"
+                },
+                "title": "签到说明"
+              },
+              {
+                "action": {
+                  "params": {
+                    "platform": "jd"
+                  },
+                  "route": "HotRankList"
+                },
+                "badge": {
+                  "kind": "dot"
+                },
+                "icon": {
+                  "sha256": "70baebc4c5ccab290ca17a9b378add9f098925a2fba758708e268db514ac759b",
+                  "url": "https://media.example.test/icons/70baebc4c5ccab290ca17a9b378add9f098925a2fba758708e268db514ac759b.png"
+                },
+                "title": "热销榜"
+              },
+              {
+                "action": {
+                  "params": {
+                    "url": "https://h5.example.com/topic/double11"
+                  },
+                  "route": "WebPage"
+                },
+                "end_at": "2026-11-12T00:00:00+08:00",
+                "icon": {
+                  "sha256": "97a2ad69b0c4f2ea37b29a4c5c124d25b44d2644cd66c4c57908facd48c4984f",
+                  "url": "https://media.example.test/icons/97a2ad69b0c4f2ea37b29a4c5c124d25b44d2644cd66c4c57908facd48c4984f.png"
+                },
+                "start_at": "2026-11-11T00:00:00+08:00",
+                "title": "双十一"
+              },
+              {
+                "action": {
+                  "route": "Help"
+                },
+                "badge": {
+                  "kind": "none"
+                },
+                "icon": {
+                  "sha256": "81fc5c0e7876766549de2cf117a5c17deff2d0dc4fd792eb1e8d9621f4b3aa06",
+                  "url": "https://media.example.test/icons/81fc5c0e7876766549de2cf117a5c17deff2d0dc4fd792eb1e8d9621f4b3aa06.png"
+                },
+                "title": "常见问题"
+              },
+              {
+                "action": {
+                  "params": {},
+                  "route": "InviteShare"
+                },
+                "icon": {
+                  "sha256": "3b9465513594a484f3a7802ff2a24dbbc8ca6ab1160f9954dda049514639fbf9",
+                  "url": "https://media.example.test/icons/3b9465513594a484f3a7802ff2a24dbbc8ca6ab1160f9954dda049514639fbf9.png"
+                },
+                "title": "邀请好友"
+              }
+            ],
+            "kind": "static"
+          },
+          "id": "more_services",
+          "props": {
+            "columns": 4
+          },
+          "type": "icon_grid",
+          "version": 1
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "invalid/me-item-end-at-utc": {
+      "page_key": "me",
+      "sections": [
+        {
+          "data_source": {
+            "items": [
+              {
+                "action": {
+                  "params": {
+                    "article_id": "sign_in_guide"
+                  },
+                  "route": "Help"
+                },
+                "badge": {
+                  "expire_at": "2026-11-30T23:59:59+08:00",
+                  "kind": "text",
+                  "text": "新"
+                },
+                "icon": {
+                  "sha256": "52b68d3e7001f425cf6f1496b5f113ff7202d6dde21f6a4b2c21cc829ccf749e",
+                  "url": "https://media.example.test/icons/52b68d3e7001f425cf6f1496b5f113ff7202d6dde21f6a4b2c21cc829ccf749e.png"
+                },
+                "title": "签到说明"
+              },
+              {
+                "action": {
+                  "params": {
+                    "platform": "jd"
+                  },
+                  "route": "HotRankList"
+                },
+                "badge": {
+                  "kind": "dot"
+                },
+                "icon": {
+                  "sha256": "70baebc4c5ccab290ca17a9b378add9f098925a2fba758708e268db514ac759b",
+                  "url": "https://media.example.test/icons/70baebc4c5ccab290ca17a9b378add9f098925a2fba758708e268db514ac759b.png"
+                },
+                "title": "热销榜"
+              },
+              {
+                "action": {
+                  "params": {
+                    "url": "https://h5.example.com/topic/double11"
+                  },
+                  "route": "WebPage"
+                },
+                "end_at": "2026-11-12T00:00:00Z",
+                "icon": {
+                  "sha256": "97a2ad69b0c4f2ea37b29a4c5c124d25b44d2644cd66c4c57908facd48c4984f",
+                  "url": "https://media.example.test/icons/97a2ad69b0c4f2ea37b29a4c5c124d25b44d2644cd66c4c57908facd48c4984f.png"
+                },
+                "start_at": "2026-11-11T00:00:00+08:00",
+                "title": "双十一"
+              },
+              {
+                "action": {
+                  "route": "Help"
+                },
+                "badge": {
+                  "kind": "none"
+                },
+                "icon": {
+                  "sha256": "81fc5c0e7876766549de2cf117a5c17deff2d0dc4fd792eb1e8d9621f4b3aa06",
+                  "url": "https://media.example.test/icons/81fc5c0e7876766549de2cf117a5c17deff2d0dc4fd792eb1e8d9621f4b3aa06.png"
+                },
+                "title": "常见问题"
+              }
+            ],
+            "kind": "static"
+          },
+          "id": "more_services",
+          "props": {
+            "columns": 4
+          },
+          "type": "icon_grid",
+          "version": 1
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "invalid/me-items-over-limit": {
+      "page_key": "me",
+      "sections": [
+        {
+          "data_source": {
+            "items": [
+              {
+                "action": {
+                  "params": {
+                    "article_id": "guide_0"
+                  },
+                  "route": "Help"
+                },
+                "icon": {
+                  "sha256": "03283134cd6814ffc96ace9adccfdb95e1245e57192cf3d3d96723a7c8fb31cb",
+                  "url": "https://media.example.test/icons/03283134cd6814ffc96ace9adccfdb95e1245e57192cf3d3d96723a7c8fb31cb.png"
+                },
+                "title": "入口0"
+              },
+              {
+                "action": {
+                  "params": {
+                    "article_id": "notice_1"
+                  },
+                  "route": "Notice"
+                },
+                "icon": {
+                  "sha256": "c585e9c0d53483e1cb4d2d87a361570706aafdd473a2999fe4f07c6d402e28d6",
+                  "url": "https://media.example.test/icons/c585e9c0d53483e1cb4d2d87a361570706aafdd473a2999fe4f07c6d402e28d6.png"
+                },
+                "title": "入口1"
+              },
+              {
+                "action": {
+                  "params": {
+                    "q": "入口2"
+                  },
+                  "route": "Search"
+                },
+                "icon": {
+                  "sha256": "0e7e0c1772c4e2faafeafc873fed619012103162f224af12cd6ff841929ca6d2",
+                  "url": "https://media.example.test/icons/0e7e0c1772c4e2faafeafc873fed619012103162f224af12cd6ff841929ca6d2.png"
+                },
+                "title": "入口2"
+              },
+              {
+                "action": {
+                  "params": {
+                    "url": "https://h5.example.com/topic/3"
+                  },
+                  "route": "WebPage"
+                },
+                "icon": {
+                  "sha256": "9df2e25e0ca959163cbfe2f303ceb262efa5369e5e7e23209e5e64b91938193d",
+                  "url": "https://media.example.test/icons/9df2e25e0ca959163cbfe2f303ceb262efa5369e5e7e23209e5e64b91938193d.png"
+                },
+                "title": "入口3"
+              },
+              {
+                "action": {
+                  "params": {
+                    "article_id": "guide_4"
+                  },
+                  "route": "Help"
+                },
+                "icon": {
+                  "sha256": "fadc5349f4ff7ed061aecf3b47a510f792d883051db790ad19422598744b52ba",
+                  "url": "https://media.example.test/icons/fadc5349f4ff7ed061aecf3b47a510f792d883051db790ad19422598744b52ba.png"
+                },
+                "title": "入口4"
+              },
+              {
+                "action": {
+                  "params": {
+                    "article_id": "notice_5"
+                  },
+                  "route": "Notice"
+                },
+                "icon": {
+                  "sha256": "c6357f53679c4eb5b93745e4a60c7b72a1ea3c8d12191ea40039d4053d510c66",
+                  "url": "https://media.example.test/icons/c6357f53679c4eb5b93745e4a60c7b72a1ea3c8d12191ea40039d4053d510c66.png"
+                },
+                "title": "入口5"
+              },
+              {
+                "action": {
+                  "params": {
+                    "q": "入口6"
+                  },
+                  "route": "Search"
+                },
+                "icon": {
+                  "sha256": "93116c0a5839563531cb12c24f9fe83abebf99016eb2968f2e97f348450b28cb",
+                  "url": "https://media.example.test/icons/93116c0a5839563531cb12c24f9fe83abebf99016eb2968f2e97f348450b28cb.png"
+                },
+                "title": "入口6"
+              },
+              {
+                "action": {
+                  "params": {
+                    "url": "https://h5.example.com/topic/7"
+                  },
+                  "route": "WebPage"
+                },
+                "icon": {
+                  "sha256": "0ad945b355029e2b17ff02915565fc7ae082e03564f456eaaec60c4951f723f7",
+                  "url": "https://media.example.test/icons/0ad945b355029e2b17ff02915565fc7ae082e03564f456eaaec60c4951f723f7.png"
+                },
+                "title": "入口7"
+              },
+              {
+                "action": {
+                  "params": {
+                    "article_id": "guide_8"
+                  },
+                  "route": "Help"
+                },
+                "icon": {
+                  "sha256": "5aa7dd071123d5a55a9a2786f733d92007d7d9e0183f5fd33b7fcf4d790905c4",
+                  "url": "https://media.example.test/icons/5aa7dd071123d5a55a9a2786f733d92007d7d9e0183f5fd33b7fcf4d790905c4.png"
+                },
+                "title": "入口8"
+              },
+              {
+                "action": {
+                  "params": {
+                    "article_id": "notice_9"
+                  },
+                  "route": "Notice"
+                },
+                "icon": {
+                  "sha256": "e4803b68e29e4e406187aaeae9b51ffea22f458ccc95feeccd9154ba6ced4f19",
+                  "url": "https://media.example.test/icons/e4803b68e29e4e406187aaeae9b51ffea22f458ccc95feeccd9154ba6ced4f19.png"
+                },
+                "title": "入口9"
+              },
+              {
+                "action": {
+                  "params": {
+                    "q": "入口10"
+                  },
+                  "route": "Search"
+                },
+                "icon": {
+                  "sha256": "6c334bb56494da5120144970675e99dff86fc248ea58d1399210c442f4e5999a",
+                  "url": "https://media.example.test/icons/6c334bb56494da5120144970675e99dff86fc248ea58d1399210c442f4e5999a.png"
+                },
+                "title": "入口10"
+              },
+              {
+                "action": {
+                  "params": {
+                    "url": "https://h5.example.com/topic/11"
+                  },
+                  "route": "WebPage"
+                },
+                "icon": {
+                  "sha256": "6a34036b99d8d7dd4b5d205747e5f634ffc086eb73af3bd64d37ce82f09a6c38",
+                  "url": "https://media.example.test/icons/6a34036b99d8d7dd4b5d205747e5f634ffc086eb73af3bd64d37ce82f09a6c38.png"
+                },
+                "title": "入口11"
+              },
+              {
+                "action": {
+                  "params": {
+                    "article_id": "guide_12"
+                  },
+                  "route": "Help"
+                },
+                "icon": {
+                  "sha256": "ac3569764b5c8ab5bdea11d3ca4dc9e55d09a376a14c52ef83442925b937a539",
+                  "url": "https://media.example.test/icons/ac3569764b5c8ab5bdea11d3ca4dc9e55d09a376a14c52ef83442925b937a539.png"
+                },
+                "title": "入口12"
+              }
+            ],
+            "kind": "static"
+          },
+          "id": "more_services",
+          "props": {
+            "columns": 4
+          },
+          "type": "icon_grid",
+          "version": 1
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "invalid/me-labor-agreement": {
+      "page_key": "me",
+      "sections": [
+        {
+          "data_source": {
+            "items": [
+              {
+                "action": {
+                  "params": {
+                    "article_id": "sign_in_guide"
+                  },
+                  "route": "Help"
+                },
+                "badge": {
+                  "expire_at": "2026-11-30T23:59:59+08:00",
+                  "kind": "text",
+                  "text": "新"
+                },
+                "icon": {
+                  "sha256": "52b68d3e7001f425cf6f1496b5f113ff7202d6dde21f6a4b2c21cc829ccf749e",
+                  "url": "https://media.example.test/icons/52b68d3e7001f425cf6f1496b5f113ff7202d6dde21f6a4b2c21cc829ccf749e.png"
+                },
+                "title": "签到说明"
+              },
+              {
+                "action": {
+                  "params": {
+                    "platform": "jd"
+                  },
+                  "route": "HotRankList"
+                },
+                "badge": {
+                  "kind": "dot"
+                },
+                "icon": {
+                  "sha256": "70baebc4c5ccab290ca17a9b378add9f098925a2fba758708e268db514ac759b",
+                  "url": "https://media.example.test/icons/70baebc4c5ccab290ca17a9b378add9f098925a2fba758708e268db514ac759b.png"
+                },
+                "title": "热销榜"
+              },
+              {
+                "action": {
+                  "params": {
+                    "url": "https://h5.example.com/topic/double11"
+                  },
+                  "route": "WebPage"
+                },
+                "end_at": "2026-11-12T00:00:00+08:00",
+                "icon": {
+                  "sha256": "97a2ad69b0c4f2ea37b29a4c5c124d25b44d2644cd66c4c57908facd48c4984f",
+                  "url": "https://media.example.test/icons/97a2ad69b0c4f2ea37b29a4c5c124d25b44d2644cd66c4c57908facd48c4984f.png"
+                },
+                "start_at": "2026-11-11T00:00:00+08:00",
+                "title": "双十一"
+              },
+              {
+                "action": {
+                  "route": "Help"
+                },
+                "badge": {
+                  "kind": "none"
+                },
+                "icon": {
+                  "sha256": "81fc5c0e7876766549de2cf117a5c17deff2d0dc4fd792eb1e8d9621f4b3aa06",
+                  "url": "https://media.example.test/icons/81fc5c0e7876766549de2cf117a5c17deff2d0dc4fd792eb1e8d9621f4b3aa06.png"
+                },
+                "title": "常见问题"
+              },
+              {
+                "action": {
+                  "params": {},
+                  "route": "LaborAgreement"
+                },
+                "icon": {
+                  "sha256": "3b9465513594a484f3a7802ff2a24dbbc8ca6ab1160f9954dda049514639fbf9",
+                  "url": "https://media.example.test/icons/3b9465513594a484f3a7802ff2a24dbbc8ca6ab1160f9954dda049514639fbf9.png"
+                },
+                "title": "签署协议"
+              }
+            ],
+            "kind": "static"
+          },
+          "id": "more_services",
+          "props": {
+            "columns": 4
+          },
+          "type": "icon_grid",
+          "version": 1
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "invalid/me-unlisted-type": {
+      "page_key": "me",
+      "sections": [
+        {
+          "data_source": {
+            "items": [
+              {
+                "action": {
+                  "params": {
+                    "article_id": "sign_in_guide"
+                  },
+                  "route": "Help"
+                },
+                "badge": {
+                  "expire_at": "2026-11-30T23:59:59+08:00",
+                  "kind": "text",
+                  "text": "新"
+                },
+                "icon": {
+                  "sha256": "52b68d3e7001f425cf6f1496b5f113ff7202d6dde21f6a4b2c21cc829ccf749e",
+                  "url": "https://media.example.test/icons/52b68d3e7001f425cf6f1496b5f113ff7202d6dde21f6a4b2c21cc829ccf749e.png"
+                },
+                "title": "签到说明"
+              },
+              {
+                "action": {
+                  "params": {
+                    "platform": "jd"
+                  },
+                  "route": "HotRankList"
+                },
+                "badge": {
+                  "kind": "dot"
+                },
+                "icon": {
+                  "sha256": "70baebc4c5ccab290ca17a9b378add9f098925a2fba758708e268db514ac759b",
+                  "url": "https://media.example.test/icons/70baebc4c5ccab290ca17a9b378add9f098925a2fba758708e268db514ac759b.png"
+                },
+                "title": "热销榜"
+              },
+              {
+                "action": {
+                  "params": {
+                    "url": "https://h5.example.com/topic/double11"
+                  },
+                  "route": "WebPage"
+                },
+                "end_at": "2026-11-12T00:00:00+08:00",
+                "icon": {
+                  "sha256": "97a2ad69b0c4f2ea37b29a4c5c124d25b44d2644cd66c4c57908facd48c4984f",
+                  "url": "https://media.example.test/icons/97a2ad69b0c4f2ea37b29a4c5c124d25b44d2644cd66c4c57908facd48c4984f.png"
+                },
+                "start_at": "2026-11-11T00:00:00+08:00",
+                "title": "双十一"
+              },
+              {
+                "action": {
+                  "route": "Help"
+                },
+                "badge": {
+                  "kind": "none"
+                },
+                "icon": {
+                  "sha256": "81fc5c0e7876766549de2cf117a5c17deff2d0dc4fd792eb1e8d9621f4b3aa06",
+                  "url": "https://media.example.test/icons/81fc5c0e7876766549de2cf117a5c17deff2d0dc4fd792eb1e8d9621f4b3aa06.png"
+                },
+                "title": "常见问题"
+              }
+            ],
+            "kind": "static"
+          },
+          "id": "more_services",
+          "props": {
+            "columns": 4
+          },
+          "type": "icon_grid",
+          "version": 1
+        },
+        {
+          "data_source": {
+            "items": [
+              {
+                "action": {
+                  "route": "Help"
+                },
+                "image": "https://example.com/img/me-banner.png"
+              }
+            ],
+            "kind": "static"
+          },
+          "id": "me_banner",
+          "type": "banner",
+          "version": 1
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "invalid/min-app-version-bad": {
+      "page_key": "home",
+      "sections": [
+        {
+          "data_source": {
+            "kind": "product_pool",
+            "limit": 20,
+            "pool_id": "pool_demo_daily"
+          },
+          "id": "p1",
+          "min_app_version": {
+            "ios": "1.0"
+          },
+          "props": {
+            "columns": 2,
+            "title": "今日爆款"
+          },
+          "type": "product_grid",
+          "version": 2
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "invalid/notice-bar-api-with-items": {
+      "page_key": "home",
+      "sections": [
+        {
+          "data_source": {
+            "kind": "api"
+          },
+          "id": "notice_cms",
+          "props": {
+            "items": [
+              {
+                "closable": true,
+                "content_version": 1,
+                "end_at": null,
+                "item_id": "notice_demo_1",
+                "start_at": "2026-10-01T00:00:00+08:00",
+                "target": {
+                  "params": {
+                    "article_id": "notice_demo_1"
+                  },
+                  "route": "Notice"
+                },
+                "text": "国庆期间提现到账时间顺延"
+              },
+              {
+                "closable": false,
+                "content_version": 3,
+                "end_at": "2026-10-12T00:00:00+08:00",
+                "item_id": "notice_demo_2",
+                "start_at": "2026-10-10T00:00:00+08:00",
+                "target": null,
+                "text": "系统维护通知"
+              }
+            ]
+          },
+          "type": "notice_bar",
+          "version": 1
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "invalid/notice-bar-api-wrong-type": {
+      "page_key": "home",
+      "sections": [
+        {
+          "data_source": {
+            "kind": "api"
+          },
+          "id": "p1",
+          "props": {
+            "columns": 2,
+            "title": "今日爆款"
+          },
+          "type": "product_grid",
+          "version": 2
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "invalid/notice-bar-static-items-in-source": {
+      "page_key": "home",
+      "sections": [
+        {
+          "data_source": {
+            "items": [
+              {
+                "closable": true,
+                "content_version": 1,
+                "end_at": null,
+                "item_id": "notice_demo_1",
+                "start_at": "2026-10-01T00:00:00+08:00",
+                "target": {
+                  "params": {
+                    "article_id": "notice_demo_1"
+                  },
+                  "route": "Notice"
+                },
+                "text": "国庆期间提现到账时间顺延"
+              },
+              {
+                "closable": false,
+                "content_version": 3,
+                "end_at": "2026-10-12T00:00:00+08:00",
+                "item_id": "notice_demo_2",
+                "start_at": "2026-10-10T00:00:00+08:00",
+                "target": null,
+                "text": "系统维护通知"
+              }
+            ],
+            "kind": "static"
+          },
+          "id": "notice",
+          "props": {
+            "items": [
+              {
+                "closable": true,
+                "content_version": 1,
+                "end_at": null,
+                "item_id": "notice_demo_1",
+                "start_at": "2026-10-01T00:00:00+08:00",
+                "target": {
+                  "params": {
+                    "article_id": "notice_demo_1"
+                  },
+                  "route": "Notice"
+                },
+                "text": "国庆期间提现到账时间顺延"
+              },
+              {
+                "closable": false,
+                "content_version": 3,
+                "end_at": "2026-10-12T00:00:00+08:00",
+                "item_id": "notice_demo_2",
+                "start_at": "2026-10-10T00:00:00+08:00",
+                "target": null,
+                "text": "系统维护通知"
+              }
+            ]
+          },
+          "type": "notice_bar",
+          "version": 1
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "invalid/popup-alt-41": {
+      "page_key": "home",
+      "sections": [
+        {
+          "data_source": {
+            "items": [
+              {
+                "action": {
+                  "route": "InviteShare"
+                }
+              }
+            ],
+            "kind": "static"
+          },
+          "id": "popup",
+          "props": {
+            "alt": "弹弹弹弹弹弹弹弹弹弹弹弹弹弹弹弹弹弹弹弹弹弹弹弹弹弹弹弹弹弹弹弹弹弹弹弹弹弹弹弹弹",
+            "daily_max": 1,
+            "image": "https://media.example.test/b1d2c3e4f5a6978877665544332211ffeeddccbbaa99887766554433221100aa.png",
+            "lottie": {
+              "sha256": "3f9a1c0e5b7d2468ace013579bdf2468ace013579bdf2468ace013579bdf2468",
+              "url": "https://media.example.test/3f9a1c0e5b7d2468ace013579bdf2468ace013579bdf2468ace013579bdf2468.json"
+            },
+            "time_window": [
+              "09:00",
+              "22:00"
+            ]
+          },
+          "type": "popup",
+          "version": 1
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "invalid/popup-alt-empty": {
+      "page_key": "home",
+      "sections": [
+        {
+          "data_source": {
+            "items": [
+              {
+                "action": {
+                  "route": "InviteShare"
+                }
+              }
+            ],
+            "kind": "static"
+          },
+          "id": "popup",
+          "props": {
+            "alt": "",
+            "daily_max": 1,
+            "image": "https://media.example.test/b1d2c3e4f5a6978877665544332211ffeeddccbbaa99887766554433221100aa.png",
+            "lottie": {
+              "sha256": "3f9a1c0e5b7d2468ace013579bdf2468ace013579bdf2468ace013579bdf2468",
+              "url": "https://media.example.test/3f9a1c0e5b7d2468ace013579bdf2468ace013579bdf2468ace013579bdf2468.json"
+            },
+            "time_window": [
+              "09:00",
+              "22:00"
+            ]
+          },
+          "type": "popup",
+          "version": 1
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "invalid/popup-lottie-extra-key": {
+      "page_key": "home",
+      "sections": [
+        {
+          "data_source": {
+            "items": [
+              {
+                "action": {
+                  "route": "InviteShare"
+                }
+              }
+            ],
+            "kind": "static"
+          },
+          "id": "popup",
+          "props": {
+            "alt": "邀请好友赚奖励",
+            "daily_max": 1,
+            "image": "https://media.example.test/b1d2c3e4f5a6978877665544332211ffeeddccbbaa99887766554433221100aa.png",
+            "lottie": {
+              "sha256": "3f9a1c0e5b7d2468ace013579bdf2468ace013579bdf2468ace013579bdf2468",
+              "url": "https://media.example.test/3f9a1c0e5b7d2468ace013579bdf2468ace013579bdf2468ace013579bdf2468.json",
+              "width": 750
+            },
+            "time_window": [
+              "09:00",
+              "22:00"
+            ]
+          },
+          "type": "popup",
+          "version": 1
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "invalid/popup-lottie-http": {
+      "page_key": "home",
+      "sections": [
+        {
+          "data_source": {
+            "items": [
+              {
+                "action": {
+                  "route": "InviteShare"
+                }
+              }
+            ],
+            "kind": "static"
+          },
+          "id": "popup",
+          "props": {
+            "alt": "邀请好友赚奖励",
+            "daily_max": 1,
+            "image": "https://media.example.test/b1d2c3e4f5a6978877665544332211ffeeddccbbaa99887766554433221100aa.png",
+            "lottie": {
+              "sha256": "3f9a1c0e5b7d2468ace013579bdf2468ace013579bdf2468ace013579bdf2468",
+              "url": "http://media.example.test/3f9a1c0e5b7d2468ace013579bdf2468ace013579bdf2468ace013579bdf2468.json"
+            },
+            "time_window": [
+              "09:00",
+              "22:00"
+            ]
+          },
+          "type": "popup",
+          "version": 1
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "invalid/popup-lottie-no-image": {
+      "page_key": "home",
+      "sections": [
+        {
+          "data_source": {
+            "items": [
+              {
+                "action": {
+                  "route": "InviteShare"
+                }
+              }
+            ],
+            "kind": "static"
+          },
+          "id": "popup",
+          "props": {
+            "alt": "邀请好友赚奖励",
+            "daily_max": 1,
+            "lottie": {
+              "sha256": "3f9a1c0e5b7d2468ace013579bdf2468ace013579bdf2468ace013579bdf2468",
+              "url": "https://media.example.test/3f9a1c0e5b7d2468ace013579bdf2468ace013579bdf2468ace013579bdf2468.json"
+            },
+            "time_window": [
+              "09:00",
+              "22:00"
+            ]
+          },
+          "type": "popup",
+          "version": 1
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "invalid/popup-lottie-no-sha256": {
+      "page_key": "home",
+      "sections": [
+        {
+          "data_source": {
+            "items": [
+              {
+                "action": {
+                  "route": "InviteShare"
+                }
+              }
+            ],
+            "kind": "static"
+          },
+          "id": "popup",
+          "props": {
+            "alt": "邀请好友赚奖励",
+            "daily_max": 1,
+            "image": "https://media.example.test/b1d2c3e4f5a6978877665544332211ffeeddccbbaa99887766554433221100aa.png",
+            "lottie": {
+              "url": "https://media.example.test/3f9a1c0e5b7d2468ace013579bdf2468ace013579bdf2468ace013579bdf2468.json"
+            },
+            "time_window": [
+              "09:00",
+              "22:00"
+            ]
+          },
+          "type": "popup",
+          "version": 1
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "invalid/popup-lottie-sha256-63": {
+      "page_key": "home",
+      "sections": [
+        {
+          "data_source": {
+            "items": [
+              {
+                "action": {
+                  "route": "InviteShare"
+                }
+              }
+            ],
+            "kind": "static"
+          },
+          "id": "popup",
+          "props": {
+            "alt": "邀请好友赚奖励",
+            "daily_max": 1,
+            "image": "https://media.example.test/b1d2c3e4f5a6978877665544332211ffeeddccbbaa99887766554433221100aa.png",
+            "lottie": {
+              "sha256": "3f9a1c0e5b7d2468ace013579bdf2468ace013579bdf2468ace013579bdf246",
+              "url": "https://media.example.test/3f9a1c0e5b7d2468ace013579bdf2468ace013579bdf2468ace013579bdf2468.json"
+            },
+            "time_window": [
+              "09:00",
+              "22:00"
+            ]
+          },
+          "type": "popup",
+          "version": 1
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "invalid/popup-lottie-sha256-uppercase": {
+      "page_key": "home",
+      "sections": [
+        {
+          "data_source": {
+            "items": [
+              {
+                "action": {
+                  "route": "InviteShare"
+                }
+              }
+            ],
+            "kind": "static"
+          },
+          "id": "popup",
+          "props": {
+            "alt": "邀请好友赚奖励",
+            "daily_max": 1,
+            "image": "https://media.example.test/b1d2c3e4f5a6978877665544332211ffeeddccbbaa99887766554433221100aa.png",
+            "lottie": {
+              "sha256": "3F9A1C0E5B7D2468ACE013579BDF2468ACE013579BDF2468ACE013579BDF2468",
+              "url": "https://media.example.test/3f9a1c0e5b7d2468ace013579bdf2468ace013579bdf2468ace013579bdf2468.json"
+            },
+            "time_window": [
+              "09:00",
+              "22:00"
+            ]
+          },
+          "type": "popup",
+          "version": 1
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "invalid/product-grid-columns-3": {
+      "page_key": "home",
+      "sections": [
+        {
+          "data_source": {
+            "kind": "product_pool",
+            "limit": 20,
+            "pool_id": "pool_demo_daily"
+          },
+          "id": "p1",
+          "props": {
+            "columns": 3,
+            "title": "今日爆款"
+          },
+          "type": "product_grid",
+          "version": 2
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "invalid/search-more-external": {
+      "page_key": "search",
+      "sections": [
+        {
+          "data_source": {
+            "kind": "product_pool",
+            "limit": 10,
+            "pool_id": "pool_demo_hot"
+          },
+          "id": "search_top",
+          "props": {
+            "more_action": {
+              "params": {
+                "url": "https://example.com/activity/autumn"
+              },
+              "route": "ExternalPage"
+            },
+            "title": "今日好价"
+          },
+          "type": "product_scroll",
+          "version": 1
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "invalid/search-two-top-slots": {
+      "page_key": "search",
+      "sections": [
+        {
+          "ad_label": "推广",
+          "data_source": {
+            "items": [
+              {
+                "action": {
+                  "params": {
+                    "platform": "jd",
+                    "q": "洗衣液"
+                  },
+                  "route": "Search"
+                },
+                "image": "https://example.com/img/search-top-1.png"
+              },
+              {
+                "action": {
+                  "params": {
+                    "url": "https://h5.example.com/topic/search-week"
+                  },
+                  "route": "WebPage"
+                },
+                "end_at": "2026-11-27T00:00:00+08:00",
+                "image": "https://example.com/img/search-top-2.png",
+                "start_at": "2026-11-20T00:00:00+08:00"
+              }
+            ],
+            "kind": "static"
+          },
+          "id": "search_top",
+          "props": {
+            "height_ratio": 0.25
+          },
+          "type": "banner",
+          "version": 1
+        },
+        {
+          "data_source": {
+            "kind": "product_pool",
+            "limit": 10,
+            "pool_id": "pool_demo_hot"
+          },
+          "id": "search_top",
+          "props": {
+            "more_action": {
+              "params": {
+                "platform": "taobao"
+              },
+              "route": "HotRankList"
+            },
+            "title": "今日好价"
+          },
+          "type": "product_scroll",
+          "version": 1
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "invalid/search-unlisted-type": {
+      "page_key": "search",
+      "sections": [
+        {
+          "ad_label": "推广",
+          "data_source": {
+            "items": [
+              {
+                "action": {
+                  "params": {
+                    "platform": "jd",
+                    "q": "洗衣液"
+                  },
+                  "route": "Search"
+                },
+                "image": "https://example.com/img/search-top-1.png"
+              },
+              {
+                "action": {
+                  "params": {
+                    "url": "https://h5.example.com/topic/search-week"
+                  },
+                  "route": "WebPage"
+                },
+                "end_at": "2026-11-27T00:00:00+08:00",
+                "image": "https://example.com/img/search-top-2.png",
+                "start_at": "2026-11-20T00:00:00+08:00"
+              }
+            ],
+            "kind": "static"
+          },
+          "id": "search_top",
+          "props": {
+            "height_ratio": 0.25
+          },
+          "type": "banner",
+          "version": 1
+        },
+        {
+          "data_source": {
+            "items": [
+              {
+                "action": {
+                  "route": "Help"
+                }
+              }
+            ],
+            "kind": "static"
+          },
+          "id": "float",
+          "props": {
+            "image": "https://example.com/img/float.png"
+          },
+          "type": "float_button",
+          "version": 1
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "invalid/two-popups": {
+      "page_key": "home",
+      "sections": [
+        {
+          "condition": {
+            "has_order": "no",
+            "login": "yes"
+          },
+          "data_source": {
+            "items": [
+              {
+                "action": {
+                  "route": "InviteShare"
+                }
+              }
+            ],
+            "kind": "static"
+          },
+          "id": "popup",
+          "props": {
+            "daily_max": 1,
+            "image": "https://example.com/img/popup.png",
+            "time_window": [
+              "09:00",
+              "22:00"
+            ]
+          },
+          "type": "popup",
+          "version": 1
+        },
+        {
+          "condition": {
+            "has_order": "no",
+            "login": "yes"
+          },
+          "data_source": {
+            "items": [
+              {
+                "action": {
+                  "route": "InviteShare"
+                }
+              }
+            ],
+            "kind": "static"
+          },
+          "id": "popup_2",
+          "props": {
+            "daily_max": 1,
+            "image": "https://example.com/img/popup.png",
+            "time_window": [
+              "09:00",
+              "22:00"
+            ]
+          },
+          "type": "popup",
+          "version": 1
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "invalid/union-material-empty-channels": {
+      "page_key": "home",
+      "sections": [
+        {
+          "data_source": {
+            "channels": [],
+            "kind": "union_material"
+          },
+          "id": "feed",
+          "type": "feed_infinite",
+          "version": 1
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "invalid/union-material-platforms": {
+      "page_key": "home",
+      "sections": [
+        {
+          "data_source": {
+            "kind": "union_material",
+            "mix": "interleave",
+            "platforms": [
+              "taobao",
+              "jd"
+            ]
+          },
+          "id": "feed",
+          "type": "feed_infinite",
+          "version": 1
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "me-more-services": {
+      "page_key": "me",
+      "sections": [
+        {
+          "data_source": {
+            "items": [
+              {
+                "action": {
+                  "params": {
+                    "article_id": "sign_in_guide"
+                  },
+                  "route": "Help"
+                },
+                "badge": {
+                  "expire_at": "2026-11-30T23:59:59+08:00",
+                  "kind": "text",
+                  "text": "新"
+                },
+                "icon": {
+                  "sha256": "52b68d3e7001f425cf6f1496b5f113ff7202d6dde21f6a4b2c21cc829ccf749e",
+                  "url": "https://media.example.test/icons/52b68d3e7001f425cf6f1496b5f113ff7202d6dde21f6a4b2c21cc829ccf749e.png"
+                },
+                "title": "签到说明"
+              },
+              {
+                "action": {
+                  "params": {
+                    "platform": "jd"
+                  },
+                  "route": "HotRankList"
+                },
+                "badge": {
+                  "kind": "dot"
+                },
+                "icon": {
+                  "sha256": "70baebc4c5ccab290ca17a9b378add9f098925a2fba758708e268db514ac759b",
+                  "url": "https://media.example.test/icons/70baebc4c5ccab290ca17a9b378add9f098925a2fba758708e268db514ac759b.png"
+                },
+                "title": "热销榜"
+              },
+              {
+                "action": {
+                  "params": {
+                    "url": "https://h5.example.com/topic/double11"
+                  },
+                  "route": "WebPage"
+                },
+                "end_at": "2026-11-12T00:00:00+08:00",
+                "icon": {
+                  "sha256": "97a2ad69b0c4f2ea37b29a4c5c124d25b44d2644cd66c4c57908facd48c4984f",
+                  "url": "https://media.example.test/icons/97a2ad69b0c4f2ea37b29a4c5c124d25b44d2644cd66c4c57908facd48c4984f.png"
+                },
+                "start_at": "2026-11-11T00:00:00+08:00",
+                "title": "双十一"
+              },
+              {
+                "action": {
+                  "route": "Help"
+                },
+                "badge": {
+                  "kind": "none"
+                },
+                "icon": {
+                  "sha256": "81fc5c0e7876766549de2cf117a5c17deff2d0dc4fd792eb1e8d9621f4b3aa06",
+                  "url": "https://media.example.test/icons/81fc5c0e7876766549de2cf117a5c17deff2d0dc4fd792eb1e8d9621f4b3aa06.png"
+                },
+                "title": "常见问题"
+              }
+            ],
+            "kind": "static"
+          },
+          "id": "more_services",
+          "props": {
+            "columns": 4
+          },
+          "type": "icon_grid",
+          "version": 1
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "min-app-version": {
+      "page_key": "home",
+      "sections": [
+        {
+          "data_source": {
+            "kind": "product_pool",
+            "limit": 20,
+            "pool_id": "pool_demo_daily"
+          },
+          "id": "all_platforms",
+          "min_app_version": {
+            "android": "1.2.0",
+            "harmony": "1.3.0",
+            "ios": "1.2.0"
+          },
+          "props": {
+            "columns": 2,
+            "title": "今日爆款"
+          },
+          "type": "product_grid",
+          "version": 2
+        },
+        {
+          "data_source": {
+            "kind": "product_pool",
+            "limit": 20,
+            "pool_id": "pool_demo_daily"
+          },
+          "id": "no_harmony",
+          "min_app_version": {
+            "android": "1.1.0",
+            "harmony": null,
+            "ios": "1.1.0"
+          },
+          "props": {
+            "columns": 2,
+            "title": "今日爆款"
+          },
+          "type": "product_grid",
+          "version": 2
+        },
+        {
+          "data_source": {
+            "kind": "product_pool",
+            "limit": 20,
+            "pool_id": "pool_demo_daily"
+          },
+          "id": "android_only",
+          "min_app_version": {
+            "android": "1.4.0"
+          },
+          "props": {
+            "columns": 2,
+            "title": "今日爆款"
+          },
+          "type": "product_grid",
+          "version": 2
+        },
+        {
+          "data_source": {
+            "kind": "product_pool",
+            "limit": 20,
+            "pool_id": "pool_demo_daily"
+          },
+          "id": "no_gate",
+          "props": {
+            "columns": 2,
+            "title": "今日爆款"
+          },
+          "type": "product_grid",
+          "version": 2
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 2
+    },
+    "notice-bar-api": {
+      "page_key": "home",
+      "sections": [
+        {
+          "data_source": {
+            "kind": "api"
+          },
+          "id": "notice_cms",
+          "type": "notice_bar",
+          "version": 1
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "notice-bar-static": {
+      "page_key": "home",
+      "sections": [
+        {
+          "data_source": {
+            "kind": "static"
+          },
+          "id": "notice",
+          "props": {
+            "items": [
+              {
+                "closable": true,
+                "content_version": 1,
+                "end_at": null,
+                "item_id": "notice_demo_1",
+                "start_at": "2026-10-01T00:00:00+08:00",
+                "target": {
+                  "params": {
+                    "article_id": "notice_demo_1"
+                  },
+                  "route": "Notice"
+                },
+                "text": "国庆期间提现到账时间顺延"
+              },
+              {
+                "closable": false,
+                "content_version": 3,
+                "end_at": "2026-10-12T00:00:00+08:00",
+                "item_id": "notice_demo_2",
+                "start_at": "2026-10-10T00:00:00+08:00",
+                "target": null,
+                "text": "系统维护通知"
+              }
+            ]
+          },
+          "type": "notice_bar",
+          "version": 1
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "popup-lottie": {
+      "page_key": "home",
+      "sections": [
+        {
+          "data_source": {
+            "items": [
+              {
+                "action": {
+                  "route": "InviteShare"
+                }
+              }
+            ],
+            "kind": "static"
+          },
+          "id": "popup",
+          "props": {
+            "alt": "邀请好友赚奖励",
+            "daily_max": 1,
+            "image": "https://media.example.test/b1d2c3e4f5a6978877665544332211ffeeddccbbaa99887766554433221100aa.png",
+            "lottie": {
+              "sha256": "3f9a1c0e5b7d2468ace013579bdf2468ace013579bdf2468ace013579bdf2468",
+              "url": "https://media.example.test/3f9a1c0e5b7d2468ace013579bdf2468ace013579bdf2468ace013579bdf2468.json"
+            },
+            "time_window": [
+              "09:00",
+              "22:00"
+            ]
+          },
+          "type": "popup",
+          "version": 1
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "popup-scheduled": {
+      "page_key": "home",
+      "sections": [
+        {
+          "condition": {
+            "login": "yes"
+          },
+          "data_source": {
+            "items": [
+              {
+                "action": {
+                  "route": "InviteShare"
+                }
+              }
+            ],
+            "kind": "static"
+          },
+          "end_at": "2026-12-01T00:00:00+08:00",
+          "id": "popup",
+          "props": {
+            "daily_max": 2,
+            "image": "https://example.com/img/popup-double11.png",
+            "time_window": [
+              "08:00",
+              "23:00"
+            ]
+          },
+          "start_at": "2026-11-20T00:00:00+08:00",
+          "type": "popup",
+          "version": 1
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "popup-static": {
+      "page_key": "home",
+      "sections": [
+        {
+          "data_source": {
+            "items": [
+              {
+                "action": {
+                  "route": "InviteShare"
+                }
+              }
+            ],
+            "kind": "static"
+          },
+          "id": "popup",
+          "props": {
+            "daily_max": 1,
+            "image": "https://media.example.test/b1d2c3e4f5a6978877665544332211ffeeddccbbaa99887766554433221100aa.png",
+            "time_window": [
+              "09:00",
+              "22:00"
+            ]
+          },
+          "type": "popup",
+          "version": 1
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "search-top-banner": {
+      "page_key": "search",
+      "sections": [
+        {
+          "ad_label": "推广",
+          "data_source": {
+            "items": [
+              {
+                "action": {
+                  "params": {
+                    "platform": "jd",
+                    "q": "洗衣液"
+                  },
+                  "route": "Search"
+                },
+                "image": "https://example.com/img/search-top-1.png"
+              },
+              {
+                "action": {
+                  "params": {
+                    "url": "https://h5.example.com/topic/search-week"
+                  },
+                  "route": "WebPage"
+                },
+                "end_at": "2026-11-27T00:00:00+08:00",
+                "image": "https://example.com/img/search-top-2.png",
+                "start_at": "2026-11-20T00:00:00+08:00"
+              }
+            ],
+            "kind": "static"
+          },
+          "id": "search_top",
+          "props": {
+            "height_ratio": 0.25
+          },
+          "type": "banner",
+          "version": 1
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "search-top-products": {
+      "page_key": "search",
+      "sections": [
+        {
+          "data_source": {
+            "kind": "product_pool",
+            "limit": 10,
+            "pool_id": "pool_demo_hot"
+          },
+          "id": "search_top",
+          "props": {
+            "more_action": {
+              "params": {
+                "platform": "taobao"
+              },
+              "route": "HotRankList"
+            },
+            "title": "今日好价"
+          },
+          "type": "product_scroll",
+          "version": 1
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "union-material": {
+      "page_key": "home",
+      "sections": [
+        {
+          "data_source": {
+            "channels": [
+              {
+                "channel_id": "demo_channel_2",
+                "platform": "jd"
+              }
+            ],
+            "kind": "union_material",
+            "mix": "interleave"
+          },
+          "id": "material_scroll",
+          "type": "product_scroll",
+          "version": 1
+        },
+        {
+          "data_source": {
+            "channels": [
+              {
+                "channel_id": "demo_channel_3",
+                "platform": "pdd"
+              }
+            ],
+            "kind": "union_material"
+          },
+          "id": "material_grid",
+          "props": {
+            "columns": 1
+          },
+          "type": "product_grid",
+          "version": 1
+        },
+        {
+          "data_source": {
+            "channels": [
+              {
+                "channel_id": "demo_channel_1",
+                "platform": "taobao"
+              },
+              {
+                "channel_id": "demo_channel_2",
+                "platform": "jd"
+              }
+            ],
+            "kind": "union_material",
+            "mix": "interleave"
+          },
+          "id": "feed",
+          "type": "feed_infinite",
+          "version": 1
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    },
+    "unknown-type": {
+      "page_key": "home",
+      "sections": [
+        {
+          "condition": {
+            "login": "yes"
+          },
+          "data_source": {
+            "kind": "video_pool",
+            "pool": "demo"
+          },
+          "id": "future_card",
+          "min_app_version": {
+            "ios": "9.0.0"
+          },
+          "props": {
+            "anything": [
+              "goes",
+              1,
+              true
+            ]
+          },
+          "type": "video_wall",
+          "version": 1
+        },
+        {
+          "data_source": {
+            "kind": "product_pool",
+            "limit": 20,
+            "pool_id": "pool_demo_daily"
+          },
+          "id": "p1",
+          "props": {
+            "columns": 2,
+            "title": "今日爆款"
+          },
+          "type": "product_grid",
+          "version": 2
+        }
+      ],
+      "ttl_sec": 300,
+      "version": 1
+    }
+  },
+  "schemaSha256": "e4f33bdf8b3aa7d9908fbefb1079ed8de49f0a86b86ecdff397726c762420d92"
+}

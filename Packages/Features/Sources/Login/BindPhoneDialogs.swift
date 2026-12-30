@@ -17,8 +17,7 @@ struct BindMergeBody: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("bindPhone.merge.body")
             HStack(spacing: CouliSpacing.s3) {
-                Image(systemName: "arrow.triangle.merge")
-                    .font(.system(size: 20))
+                CouliIconView(.merge, size: CouliComponentMetric.iconDefault)
                     .foregroundColor(CouliColor.textSecondary)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 0) {

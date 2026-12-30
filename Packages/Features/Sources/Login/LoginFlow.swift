@@ -110,6 +110,7 @@ public struct AgreementState {
 
     /// 确认框【同意并继续】：勾上并记下点击时刻（实参，毫秒）。
     public mutating func confirm(nowMillis: Int64) {
+        guard showConfirm else { return }
         checked = true
         consentAtMillis = nowMillis
         showConfirm = false

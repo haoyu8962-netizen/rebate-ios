@@ -6,11 +6,15 @@ public struct ParseRow: @unchecked Sendable {
     public let card: [String: Any]?
     public let errorCode: Int?
     public let hitRaw: String?
+    public let hitPlatform: String?
+    public var searchHint: String?
 
-    public init(card: [String: Any]?, errorCode: Int?, hitRaw: String?) {
+    public init(card: [String: Any]?, errorCode: Int?, hitRaw: String?, hitPlatform: String? = nil) {
         self.card = card
         self.errorCode = errorCode
         self.hitRaw = hitRaw
+        self.hitPlatform = hitPlatform
+        searchHint = ClipboardText.productTitleHint(hitRaw)
     }
 }
 
@@ -31,6 +35,9 @@ public struct ParseAction: @unchecked Sendable {
     public var disableMs: Int64?
     public var card: [String: Any]?
     public var rows: [ParseRow] = []
+    /// 单条结果也保留平台与可用的商品名提示，不留原链接或口令。
+    public var hitPlatform: String?
+    public var searchHint: String?
     public var errorCode: Int?
     public var traceId: String?
     /// 来自结果行的 error_code（外层成功）：网络层没见到，行内 10405 要由执行层主动进强更（共性第 20 条）。
@@ -83,7 +90,8 @@ public enum ParseResultAction {
             ParseRow(
                 card: row["card"] as? [String: Any],
                 errorCode: integer(row["error_code"]),
-                hitRaw: (row["hit"] as? [String: Any])?["raw"] as? String
+                hitRaw: (row["hit"] as? [String: Any])?["raw"] as? String,
+                hitPlatform: (row["hit"] as? [String: Any])?["platform"] as? String
             )
         }.filter { $0.card != nil || $0.errorCode != nil }
         if rows.isEmpty {
@@ -108,12 +116,16 @@ public enum ParseResultAction {
             var action = ParseAction(actionRaw: openDetail)
             action.linkId = card["link_id"] as? String
             action.card = card
+            action.hitPlatform = rows[0].hitPlatform
+            action.searchHint = ClipboardText.productTitleHint(rows[0].hitRaw)
             action.traceId = trace
             return action
         }
         var action = failure(rows[0].errorCode ?? serverErrorMin + 1, retryAfter: retryAfter, traceId: trace,
                              hitRaw: rows[0].hitRaw)
         action.inline = true
+        action.hitPlatform = rows[0].hitPlatform
+        action.searchHint = ClipboardText.productTitleHint(rows[0].hitRaw)
         return action
     }
 
@@ -135,7 +147,7 @@ public enum ParseResultAction {
             action.textKey = key(code)
             action.showTrace6 = traceId != nil
         default:
-            // 30131、30141 与其余业务码：只提示（30141 在多卡弹层里另按置灰处理）
+            // 保留原始错误码。30141、30121、30148 由宿主按 BR-PRICE-08 提供相似搜索。
             action = ParseAction(actionRaw: notice)
             action.textKey = key(code)
         }
@@ -216,7 +228,13 @@ public enum ManualPasteAction {
             return ManualPasteDecision(actionRaw: fillInvite, code: code)
         }
         guard let text, !text.isEmpty else { return ManualPasteDecision(actionRaw: openSearchTyping) }
-        let links = ClipboardClassifier.productLinks(text, shareDomains: shareDomains)
+        guard ClipboardText.canScan(text) else {
+            return ManualPasteDecision(
+                actionRaw: searchPrefill,
+                textKey: ParseResultAction.key(ParseResultAction.unrecognized)
+            )
+        }
+        let links = ClipboardClassifier.productLinks(text, shareDomains: shareDomains, rules: rules)
         if !selfWritten, ClipboardClassifier.productRejection(text, links: links, rules: rules) == nil {
             return ManualPasteDecision(
                 actionRaw: parse,

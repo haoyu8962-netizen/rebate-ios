@@ -54,12 +54,18 @@ func makeHarness(
     nonce: @escaping @Sendable () -> String = { "b5a8f07b9dda63c3f78ed24c341d25b3" },
     onSleep: (@Sendable () -> Void)? = nil,
     asyncSleep: (@Sendable () async -> Void)? = nil,
+    privacyConsent: @escaping @Sendable (RequestOwnership) async -> Bool = { _ in false },
     sessionStore: (any SessionTokens)? = nil
 ) -> Harness {
     let state = TestState()
     let recorder = Recorder()
     let backend = MemoryPendingKeyBackend()
     let pending = PendingKeyStore(backend: backend, clock: { 0 })
+    var hooks = NetworkHooks(
+        onForceUpdate: { recorder.forceUpdate($0) },
+        onEffect: { recorder.effect($0) }
+    )
+    hooks.privacyConsent = privacyConsent
     let client = ApiClient(
         identity: ClientIdentity(
             appId: "couli",
@@ -72,10 +78,7 @@ func makeHarness(
         device: device,
         tokens: sessionStore ?? tokens,
         pendingKeys: pending,
-        hooks: NetworkHooks(
-            onForceUpdate: { recorder.forceUpdate($0) },
-            onEffect: { recorder.effect($0) }
-        ),
+        hooks: hooks,
         configuration: StubURLProtocol.configuration(),
         clock: clock,
         sleeper: { millis in

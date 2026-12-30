@@ -3,7 +3,7 @@ import DesignSystem
 import SwiftUI
 
 /// 原生互动卡只陈列已经接入的动作（查返利、商品名搜索、新手指南）。系统分页接管横划，纵向滚动仍交给首页。
-/// 不轮播，不在切换时读剪贴板。系统粘贴按钮与手输入口是两个独立的可访问操作。
+/// 不轮播，不在切换时读剪贴板。点击查返利后才在半屏提供系统粘贴和手工输入。
 struct HomeRebateDeck: View {
     @ObservedObject var clipboard: AppClipboard
     let search: () -> Void
@@ -132,14 +132,6 @@ struct HomeRebateDeck: View {
 
     private func cardActions(_ lookup: Bool) -> some View {
         CouliFlowLayout(horizontalSpacing: CouliSpacing.s2, verticalSpacing: CouliSpacing.s1) {
-            if lookup {
-                SystemPasteControl(style: .inverse, isEnabled: clipboard.pasteEnabled,
-                                   identifier: "clipboard.homeCard.paste") {
-                    clipboard.beginPaste(entry: ManualPasteAction.entryHome)
-                }
-                .fixedSize()
-                .couliProbe("clipboard.homeCard.paste", role: "independent-hit")
-            }
             Button {
                 if lookup {
                     clipboard.beginLookup()

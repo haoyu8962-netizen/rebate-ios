@@ -1,3 +1,4 @@
+import Config
 import Foundation
 import Generated
 
@@ -32,10 +33,10 @@ public struct NormalizedURL: Sendable, Equatable {
         while host.hasSuffix(".") {
             host.removeLast()
         }
-        guard !host.isEmpty else { return nil }
+        guard !host.isEmpty, components.port.map({ (0...65535).contains($0) }) ?? true else { return nil }
         let port = components.port == 443 ? nil : components.port
         let resolved = removeDotSegments(components.percentEncodedPath)
-        let decoded = resolved.removingPercentEncoding ?? resolved
+        let decoded = decodePath(resolved)
         return NormalizedURL(host: host, port: port, path: decoded.isEmpty ? "/" : decoded)
     }
 
@@ -46,6 +47,30 @@ public struct NormalizedURL: Sendable, Equatable {
             return trimmed.replacingOccurrences(of: "\\", with: "/")
         }
         return trimmed[..<cut].replacingOccurrences(of: "\\", with: "/") + trimmed[cut...]
+    }
+
+    private static func decodePath(_ path: String) -> String {
+        if let decoded = path.removingPercentEncoding {
+            return decoded
+        }
+        // 只替换不合法的 UTF-8 序列，其余合法 %XX 仍解码一次。
+        let bytes = Array(path.utf8)
+        var index = 0
+        var result: [UInt8] = []
+        while index < bytes.count {
+            if bytes[index] == 0x25, index + 2 < bytes.count,
+               let high = Character(UnicodeScalar(bytes[index + 1])).hexDigitValue,
+               let low = Character(UnicodeScalar(bytes[index + 2])).hexDigitValue {
+                result.append(UInt8(high * 16 + low))
+                index += 3
+            } else {
+                result.append(bytes[index])
+                index += 1
+            }
+        }
+        // 规范要求失效字节替换为 U+FFFD，不能让整个路径解码失败。
+        // swiftlint:disable:next optional_data_string_conversion
+        return String(decoding: result, as: UTF8.self)
     }
 
     /// 消除点段（RFC 3986 §5.2.4 / WHATWG：`.`、`%2e` 为单点段，`..`、`.%2e`、`%2e.`、`%2e%2e` 为双点段，不分大小写）。
@@ -79,46 +104,16 @@ public struct NormalizedURL: Sendable, Equatable {
     }
 }
 
-/// 路径模式（specs/link-patterns.yaml 文件头「结构」）：`**` 匹配任意字符（含 `/` 与换行），`*` 匹配不含 `/` 的任意字符，其余字符
-/// 按字面、区分大小写；与路径整条匹配。
-struct PathPattern {
-    private let regex: NSRegularExpression
-
-    /// 模式不合写法时为 nil。
-    init?(_ pattern: String) {
-        guard Self.isValid(pattern) else { return nil }
-        // 先整条转义（`*` 变成 `\*`），再把转义后的 `**`、`*` 换成对应的正则。
-        let source = NSRegularExpression.escapedPattern(for: pattern)
-            .replacingOccurrences(of: #"\*\*"#, with: #"[\s\S]*"#, options: .literal)
-            .replacingOccurrences(of: #"\*"#, with: "[^/]*", options: .literal)
-        // `\z` 只认真正的末尾；`$` 会放过末尾的换行。
-        guard let regex = try? NSRegularExpression(pattern: #"\A"# + source + #"\z"#) else { return nil }
-        self.regex = regex
-    }
-
-    func matches(_ path: String) -> Bool {
-        regex.firstMatch(in: path, range: NSRange(path.startIndex..., in: path)) != nil
-    }
-
-    /// 与契约检查同一条件：以 `/` 开头，不含 `?`、`#`、`%` 与空白（ClientCore 的 ConfigResolver 取层时用同一条件）。
-    /// 空白按 JS `\s` 取（契约检查用它）：含 U+FEFF、不含 U+0085，与 Swift 的 isWhitespace 差这两个。
-    static func isValid(_ pattern: String) -> Bool {
-        pattern.unicodeScalars.first == "/" && !pattern.unicodeScalars.contains { scalar in
-            "?#%\u{FEFF}".unicodeScalars.contains(scalar) || (scalar.properties.isWhitespace && scalar != "\u{85}")
-        }
-    }
-}
-
 /// 链接形态表（/v1/config.link_patterns：`{version, rules:[{platform, category, hosts, path_patterns}]}`）。
 /// 主机按「整域含子域」匹配：主机等于规则主机，或以「.规则主机」结尾。path_patterns 为空表示整域命中；非空时路径（规范化、
-/// 解码一次）与其中任一模式整条匹配才算。模式是通配符，不是正则（见 PathPattern，与服务端同一解释）。表要完整校验：任何一条
-/// 缺字段、类型不对或模式不合写法，整张表都算坏表、解析结果为 nil，调用方整表回落到上一层（APP-04 三端共性第 18 条），不逐条跳过。
+/// 解码一次）须整段命中任一路径模式。表要完整校验：任何一条缺字段、类型不对或路径模式写错，整张表都算坏表、解析
+/// 结果为 nil，调用方整表回落到上一层（APP-04 三端共性第 18 条），不逐条跳过。
 public final class LinkPatterns: @unchecked Sendable {
     private struct Rule {
         let platform: String
         let category: String
         let hosts: [String]
-        let paths: [PathPattern]
+        let paths: [NSRegularExpression]
     }
 
     public static let empty = LinkPatterns(rules: [])
@@ -156,10 +151,11 @@ public final class LinkPatterns: @unchecked Sendable {
     }
 
     /// union_host 按规则主机整域（含子域）阻断，不看 path_patterns：路径规则写得不对也不会因此放行平台域名
-    /// （APP-04 三端共性第 18 条）。其他类别 path_patterns 为空时整域命中，否则须命中其中任一模式。
+    /// （APP-04 三端共性第 18 条）。其他类别 path_patterns 为空时整域命中，否则须命中其中任一路径模式。
     private static func pathMatches(_ rule: Rule, _ path: String) -> Bool {
-        rule.category == LinkCategory.unionHost || rule.paths.isEmpty
-            || rule.paths.contains { $0.matches(path) }
+        rule.category == LinkCategory.unionHost || rule.paths.isEmpty || rule.paths.contains { regex in
+            regex.firstMatch(in: path, range: NSRange(path.startIndex..., in: path)) != nil
+        }
     }
 
     /// 解析 link_patterns 对象；不是对象或没有 rules 数组时为 nil（调用方据此回落到上一层）。
@@ -183,10 +179,10 @@ public final class LinkPatterns: @unchecked Sendable {
         else { return nil }
         // 主机必须是合法主机名：带协议、路径、端口的写法永远匹配不上，等于悄悄放行（三端共性第 40 条）——整表算坏表。
         guard hosts.count == (item["hosts"] as? [Any])?.count, hosts.allSatisfy(isHostName) else { return nil }
-        let paths = rawPaths.compactMap { ($0 as? String).flatMap(PathPattern.init) }
-        // 有不合写法的模式：整张表算坏表（调用方整表回落）。
-        guard paths.count == rawPaths.count else { return nil }
-        return Rule(platform: platform, category: category, hosts: hosts, paths: paths)
+        let compiled = rawPaths.map { ($0 as? String).flatMap(LinkRuleSyntax.compile) }
+        // 有写错的路径模式：整张表算坏表（调用方整表回落）。
+        guard !compiled.contains(where: { $0 == nil }) else { return nil }
+        return Rule(platform: platform, category: category, hosts: hosts, paths: compiled.compactMap(\.self))
     }
 
     /// 类别属于契约枚举 `link_pattern_category`（拼错的类别不拦任何东西，按坏表处理）。
@@ -197,10 +193,6 @@ public final class LinkPatterns: @unchecked Sendable {
     /// 合法主机名（RFC 1123 标签，不分大小写）：点分标签，每个标签 1–63 个字母、数字或连字符，不以连字符开头或结尾，
     /// 总长不超过 253。带协议、路径、端口、用户信息、空白或末尾点的一律不合法。
     static func isHostName(_ host: String) -> Bool {
-        guard !host.isEmpty, host.utf8.count <= 253 else { return false }
-        return host.split(separator: ".", omittingEmptySubsequences: false).allSatisfy { label in
-            !label.isEmpty && label.utf8.count <= 63 && label.first != "-" && label.last != "-"
-                && label.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
-        }
+        LinkRuleSyntax.host(host)
     }
 }

@@ -1,3 +1,4 @@
+import ClientCore
 import Config
 @testable import Couli
 import CouliNetwork
@@ -43,6 +44,7 @@ class AuthSessionRouteTestCase: XCTestCase {
         UserDefaultsWebCodeAttempts().clear()
         if !suiteName.isEmpty {
             defaults?.removePersistentDomain(forName: suiteName)
+            try? ClientFile(name: suiteName + ".json").write(nil)
             try? FileManager.default
                 .removeItem(at: FileManager.default.temporaryDirectory.appendingPathComponent(suiteName))
         }

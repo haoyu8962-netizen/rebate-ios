@@ -3,59 +3,45 @@ import Generated
 import OrderCore
 import SwiftUI
 
-extension OrdersScreen {
-    // MARK: - 半屏
+/// 平台和月份共用系统半屏。固定标题和关闭按钮，正文只有一个滚动区。
+struct OrderFilterContent: View {
+    @ObservedObject var config: OrderListPageConfig
+    @ObservedObject var controller: OrderListController
+    let request: OrderFilterRequest
+    var didLoad: () -> Void = {}
 
-    var platformSheet: some View {
-        let options: [String?] = [nil] + OrderPlatformOptions.platforms
-        return CouliSheet(
-            title: texts.text(OrderKeys.filterPlatform), closeLabel: texts.text(OrderKeys.filterClose),
-            onClose: { config.sheet = nil },
-            content: {
-                sheetOptions {
-                    ForEach(Array(options.enumerated()), id: \.offset) { index, option in
-                        if index > 0 {
-                            sheetDivider
-                        }
-                        sheetRow(
-                            option.map { texts.text("platform." + $0) } ?? texts.text(OrderKeys.allPlatforms),
-                            selected: snapshot.query.platform == option, id: option ?? "all", platform: option
-                        ) {
-                            if controller.setPlatform(option) {
-                                config.sheet = nil
-                            }
-                        }
-                    }
-                }
-            },
-            actions: { EmptyView() }
-        )
+    private var texts: OrderTexts {
+        config.texts
     }
 
-    var monthSheet: some View {
-        let months = OrderMonthOptions.months(snapshot.earliestVisibleDate, nowMs: config.now())
-        let options: [String?] = [nil] + months
+    private var snapshot: OrderListSnapshot {
+        controller.snapshot
+    }
+
+    var body: some View {
+        let platform = request.kind == .platform
         return CouliSheet(
-            title: texts.text(OrderKeys.filterMonth), closeLabel: texts.text(OrderKeys.filterClose),
-            onClose: { config.sheet = nil },
+            title: texts.text(platform ? OrderKeys.filterPlatform : OrderKeys.filterMonth),
+            closeLabel: texts.text(OrderKeys.filterClose),
+            closeID: "orders.filter.close",
+            alwaysScrollBody: true,
+            systemPresentation: true,
+            onClose: { config.closeFilter(request) },
             content: {
-                VStack(alignment: .leading, spacing: CouliSpacing.s2) {
-                    OrderProbedText(texts.text(OrderKeys.monthNote), style: .footnote, probeID: "orders.sheet.note")
-                        .foregroundColor(CouliColor.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    sheetOptions {
-                        ForEach(Array(options.enumerated()), id: \.offset) { index, option in
-                            if index > 0 {
-                                sheetDivider
-                            }
-                            let label = option.flatMap(OrderFormat.monthParts).map {
+                if platform {
+                    options(OrderPlatformOptions.platforms, selected: snapshot.query.platform) {
+                        $0.map { texts.text("platform." + $0) } ?? texts.text(OrderKeys.allPlatforms)
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: CouliSpacing.s2) {
+                        OrderProbedText(texts.text(OrderKeys.monthNote), style: .footnote, probeID: "orders.sheet.note")
+                            .foregroundColor(CouliColor.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        options(OrderMonthOptions.months(snapshot.earliestVisibleDate, nowMs: config.now()),
+                                selected: snapshot.query.month) { option in
+                            option.flatMap(OrderFormat.monthParts).map {
                                 texts.format(OrderKeys.monthItem, ["year": $0.year, "month": $0.month])
                             } ?? texts.text(OrderKeys.allMonths)
-                            sheetRow(label, selected: snapshot.query.month == option, id: option ?? "all") {
-                                if controller.setMonth(option) {
-                                    config.sheet = nil
-                                }
-                            }
                         }
                     }
                 }
@@ -64,15 +50,23 @@ extension OrdersScreen {
         )
     }
 
-    /// 选项区：按内容高（画板半屏随内容高），高度上限一次定为屏高的 45%（`OrderLayout.sheetOptionsMaxHeight`，常量、不随布局结果变），
-    /// 超出就在选项区内滚动；半屏外壳的 ScrollingBody 因此总放得下（评审 r1 S2-3 / 测试 v3）。
-    func sheetOptions(@ViewBuilder _ rows: () -> some View) -> some View {
-        // 不靠布局结果挑分支：滚动容器的理想高 = 内容高，经 maxHeight 夹到上限，fixedSize 让它按理想高定高
-        ScrollView {
-            VStack(spacing: 0) { rows() }
+    private func options(_ values: [String], selected: String?, label: @escaping (String?) -> String) -> some View {
+        let options: [String?] = [nil] + values
+        return VStack(spacing: 0) {
+            ForEach(options, id: \.self) { option in
+                if option != nil {
+                    sheetDivider
+                }
+                sheetRow(label(option), selected: selected == option, id: option ?? "all",
+                         platform: request.kind == .platform ? option : nil) {
+                    let before = controller.readSequence
+                    config.selectFilter(option, in: request)
+                    if controller.readSequence != before {
+                        didLoad()
+                    }
+                }
+            }
         }
-        .frame(maxHeight: OrderLayout.sheetOptionsMaxHeight)
-        .fixedSize(horizontal: false, vertical: true)
     }
 
     /// 选项间 1 分隔线（`border.subtle`）。
@@ -80,7 +74,7 @@ extension OrdersScreen {
         Rectangle().fill(CouliColor.borderSubtle).frame(height: 1).accessibilityHidden(true)
     }
 
-    /// 半屏选项行（≥ 44，iOS 命中区；画板行高 44）：平台项前 20 官方图标（装饰，读屏只读平台名一次）；选中 17/600 `brand.emphasis` + 右侧圆圈对勾。
+    /// 半屏选项行（≥ 44，iOS 命中区；系统半屏内预留缩放余量）：平台项前 20 官方图标（装饰，读屏只读平台名一次）；选中 17/600 `brand.emphasis` + 右侧圆圈对勾。
     func sheetRow(_ label: String, selected: Bool, id: String, platform: String? = nil,
                   action: @escaping () -> Void) -> some View {
         let probe = "orders.sheet.option.\(id)"
@@ -101,7 +95,7 @@ extension OrdersScreen {
                         .couliProbe(probe + ".check", role: "icon")
                 }
             }
-            .frame(minHeight: CouliHitTarget.minimum)
+            .frame(minHeight: CouliHitTarget.systemSheetMinimum)
             .contentShape(Rectangle())
         }
         .buttonStyle(CouliPlainButtonStyle())
