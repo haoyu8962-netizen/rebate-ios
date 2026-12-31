@@ -13,17 +13,22 @@ package enum LinkRuleSyntax {
         }
     }
 
-    /// 路径整段匹配，* 不跨斜杠，** 跨斜杠与换行。句点、括号等其余字符按字面量。
+    /// 路径模式是通配符，不是正则：`**` 匹配任意字符（含斜杠与换行），`*` 匹配不含斜杠的任意字符，其余按字面、区分大小写，
+    /// 整条路径匹配。写法不合格时为 nil，与服务端一致。
     package static func compile(_ raw: String) -> NSRegularExpression? {
-        if raw.hasPrefix("^/") {
-            // 早期 LKG 和跨端回归向量使用显式带锚点的表达式。
-            return try? NSRegularExpression(pattern: raw)
-        }
-        guard raw.first == "/", !raw.contains(where: { $0.isWhitespace || "?#%".contains($0) }) else { return nil }
-        let parts = raw.components(separatedBy: "**").map { chunk in
-            chunk.components(separatedBy: "*").map(NSRegularExpression.escapedPattern(for:)).joined(separator: "[^/]*")
-        }
-        let body = parts.joined(separator: "(?s:.*)")
+        guard isPathPattern(raw) else { return nil }
+        // 先整条转义（`*` 变成 `\*`）再逐码元替换：默认的字符串查找按 Character，会漏掉后面紧跟组合字符的星号。
+        let body = NSRegularExpression.escapedPattern(for: raw)
+            .replacingOccurrences(of: #"\*\*"#, with: "(?s:.*)", options: .literal)
+            .replacingOccurrences(of: #"\*"#, with: "[^/]*", options: .literal)
         return try? NSRegularExpression(pattern: "\\A" + body + "\\z")
+    }
+
+    /// 与契约检查同一条件：以 `/` 开头，不含 `?`、`#`、`%` 与空白。空白按 JS `\s` 取（契约检查用它）：含 U+FEFF、不含 U+0085，
+    /// 与 Swift 的 isWhitespace 差这两个。
+    private static func isPathPattern(_ raw: String) -> Bool {
+        raw.unicodeScalars.first == "/" && !raw.unicodeScalars.contains { scalar in
+            "?#%\u{FEFF}".unicodeScalars.contains(scalar) || (scalar.properties.isWhitespace && scalar != "\u{85}")
+        }
     }
 }

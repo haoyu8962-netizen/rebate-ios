@@ -27,7 +27,7 @@ extension BridgeDisabledMethodsWebTests {
         let config = """
         {"features":{"flags":{"external_page.product_intercept":\(enabled)}},
         "link_patterns":{"version":"ext-test","rules":[
-        {"platform":"taobao","category":"product","hosts":["item.taobao.example.test"],"path_patterns":["^/item$"]},
+        {"platform":"taobao","category":"product","hosts":["item.taobao.example.test"],"path_patterns":["/item"]},
         {"platform":"taobao","category":"union_host","hosts":["taobao.example.test"],"path_patterns":[]}
         ]}}
         """

@@ -282,7 +282,7 @@ final class ExternalWebContainerTests: WebViewTestCase {
         var patterns: String? = #"{"version":"t","rules":["#
             + #"{"platform":"taobao","category":"union_host","hosts":["taobao.example.test"],"path_patterns":[]},"#
             + #"{"platform":"taobao","category":"product","hosts":["item.taobao.example.test"],"#
-            + #""path_patterns":["^/item$"]}]}"#
+            + #""path_patterns":["/item"]}]}"#
 
         /// 给了就从它取当前规则表（例如真实 ConfigStore 的 linkPatternsJson），否则用 `patterns`。
         var source: (@MainActor () -> String?)?

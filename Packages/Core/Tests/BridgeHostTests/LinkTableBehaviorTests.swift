@@ -15,7 +15,7 @@ final class LinkTableBehaviorTests: XCTestCase {
         XCTAssertEqual(NormalizedURL.parse("https://a.test")?.path, "/")
         let policy = ExternalNavPolicy(bundledLinkPatterns: [:])
         let table: [String: Any] = ["version": "v", "rules": [
-            ["platform": "taobao", "category": "product", "hosts": ["item.example.test"], "path_patterns": ["^/item$"]],
+            ["platform": "taobao", "category": "product", "hosts": ["item.example.test"], "path_patterns": ["/item"]],
         ]]
         let decision = policy.decide(
             url: "https://item.example.test/a/%2e%2e/item", isMainFrame: true, isNewWindow: false, linkPatterns: table
@@ -30,7 +30,7 @@ final class LinkTableBehaviorTests: XCTestCase {
                 "platform": "taobao",
                 "category": "union_host",
                 "hosts": ["taobao.example.test"],
-                "path_patterns": ["^/x$"],
+                "path_patterns": ["/x"],
             ],
         ]]
         let policy = ExternalNavPolicy(bundledLinkPatterns: [:])

@@ -57,9 +57,11 @@ final class ShareImageFlowTests: XCTestCase, TradeUITest {
         XCTAssertEqual(prompt.buttons.count, 1)
         save(app, "share-permission-preview")
         prompt.buttons["继续"].tap()
-        UIWait.until("用途说明只出现一次", ceiling: 5) { !app.alerts.firstMatch.exists && single.isEnabled }
-        XCTAssertTrue(app.staticTexts["图片保存失败，请稍后重试"].waitForExistence(timeout: 5))
+        // 失败提示约 2 秒就消失，点完先盯它；弹窗收起、按钮恢复会一直保持，放在后面查不会漏。
+        let failure = app.staticTexts["图片保存失败，请稍后重试"]
+        UIWait.until("点「继续」后出现「图片保存失败，请稍后重试」提示", ceiling: 5) { failure.exists }
         save(app, "share-permission-unavailable")
+        UIWait.until("用途说明只出现一次", ceiling: 5) { !app.alerts.firstMatch.exists && single.isEnabled }
         single.tap()
         cancelGuide(app, name: "share-settings-preview")
         element(app, "share.preview.close").tap()
