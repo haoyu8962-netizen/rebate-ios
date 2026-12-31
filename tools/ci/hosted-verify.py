@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""在托管机上分开执行 verify.sh 的构建、全套 Debug 测试和按需的视觉复测。"""
+"""在托管机上分开执行 verify.sh 的构建、全套 Debug 测试和按需的视觉复测。
+
+测试包只在构建机上从头编一次，各测试组核对无误后直接执行。核对不上就照旧自行编译。
+"""
 import hashlib
 import json
 import os
@@ -27,6 +30,16 @@ VISUAL = {"wallet": (758, 759, 761), "withdraw": (760,), "profile": (767, 768, 7
 # Apple 同时提供 23F73 和 23F77 两个 iOS 26.5。只写 26.5 会随机下到其中一个，这里固定为本机验收用的版本。
 RUNTIME, RUNTIME_BUILD = "com.apple.CoreSimulator.SimRuntime.iOS-26-5", "23F77"
 DYLD_CACHES = Path("/Library/Developer/CoreSimulator/Caches/dyld")
+# 相对 DerivedData。测试组只需要这一个目录就能执行，不需要中间文件。
+TEST_PRODUCTS = Path("Build/Products/Debug-iphonesimulator")
+# 测试包与这几项绑定。构建机和测试机有任何一项不同，测试机就自行编译。
+FACTS = ("commit", "xcode", "device", "root", "dd")
+# 只带文件、权限位和符号链接。扩展属性等附加信息不带，结果不随机器而变。
+TAR = ("/usr/bin/tar", "--no-mac-metadata", "--no-xattrs", "--no-acls", "--no-fflags")
+# 正常只要几十秒。这是可选的提速步骤，卡住就放弃，少占作业的时限。
+TAR_LIMIT = 5 * 60
+# 打包、下载、核对、解包出问题都不算检查失败，照旧自行编译。
+UNUSABLE = (KeyError, ValueError, OSError, subprocess.SubprocessError)
 
 # 仅包装托管作业中的启动步骤。bootstatus 可能先报告 Finished，随后设备已关机。
 # 等原设备的运行时恢复后只重启一次。无法确认时保留首次退出码，重试失败则返回第二次的退出码。
@@ -185,6 +198,120 @@ def wait_for_runtime(udid):
     raise ValueError("120 秒内未确认原设备及运行时可用")
 
 
+def build_facts(dd):
+    """本机编译环境各项的指纹。取不到或有疑问就抛错，不猜。"""
+    def query(*args):
+        # 命令自己的报错不进公开日志，失败原因由调用方按类别给出。
+        return subprocess.check_output(list(args), timeout=60, stderr=subprocess.DEVNULL).decode()
+
+    # 断言里的源码位置、快照基准和夹具按检出目录的绝对路径读取，所以提交和两处路径都要相同。
+    require(not query("git", "status", "--porcelain", "--untracked-files=no").strip(), "工作区有未提交的改动")
+    commit = query("git", "rev-parse", "HEAD").strip()
+    xcode = " ".join(query("xcodebuild", "-version").split())
+    # 按具体模拟器构建时，资源会按设备类型裁剪。
+    target = re.fullmatch(r"platform=iOS Simulator,id=([0-9A-Fa-f-]+)", os.environ.get("COULI_SIM_DESTINATION", ""))
+    require(target, "没有按编号指定模拟器")
+    listing = query("xcrun", "simctl", "list", "devices", "-j")
+    try:
+        found = [(device["deviceTypeIdentifier"], runtime)
+                 for runtime, group in json.loads(listing)["devices"].items()
+                 for device in group if device["udid"] == target.group(1)]
+    except (ValueError, TypeError, LookupError, AttributeError):
+        found = []
+    require(len(found) == 1 and all(isinstance(text, str) for text in found[0]), "无法唯一确认目标模拟器")
+    values = (commit, xcode, " ".join(found[0]), os.getcwd(), os.path.abspath(dd))
+    # 这份说明会经作业输出和步骤环境显示在公开日志里，所以只交出各项的指纹，不交命令输出的原文。
+    return {name: hashlib.sha256(value.encode()).hexdigest() for name, value in zip(FACTS, values)}
+
+
+def sha256_of(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def pack(dd, archive, facts):
+    """构建机把测试包打成一个文件。摘要和 facts 经作业输出交给测试机，不随文件走。"""
+    products, archive = Path(dd) / TEST_PRODUCTS, Path(archive)
+    try:
+        require(products.is_dir() and not products.is_symlink(), "没有找到测试包目录")
+        archive.parent.mkdir(parents=True, exist_ok=True)
+        # 上传会丢掉可执行位和符号链接，所以先打成 tar。
+        subprocess.run([*TAR, "-czf", str(archive), "-C", str(products.parent), products.name], check=True,
+                       timeout=TAR_LIMIT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return dict(facts, sha256=sha256_of(archive))
+    except BaseException:
+        # 失败时不留文件，后面的上传步骤也就无物可传。
+        try:
+            archive.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def restore(expected, facts, archive, dd):
+    """全部核对通过才解包。不能用时一律抛 ValueError，并且不留下解了一半的目录。"""
+    try:
+        expected = json.loads(expected)
+    except ValueError:
+        expected = None
+    require(isinstance(expected, dict) and isinstance(expected.get("sha256"), str)
+            and re.fullmatch(r"[0-9a-f]{64}", expected["sha256"]), "构建机没有给出测试包")
+    built = {key: value for key, value in expected.items() if key != "sha256"}
+    require(built == facts, "编译环境不同：" + "、".join(
+        [key for key in FACTS if built.get(key) != facts.get(key)] or ["项目不同"]))
+    archive, dd = Path(archive), Path(dd)
+    target = dd / TEST_PRODUCTS
+    try:
+        require(archive.is_file(), "没有取到测试包")
+        require(sha256_of(archive) == expected["sha256"], "测试包摘要不符")
+        require(not os.path.lexists(target), "测试包目录已存在")
+        dd.mkdir(parents=True, exist_ok=True)
+        # 先解到临时目录，完整无误再改名就位。出错时临时目录连同解出的内容一起删掉。
+        with tempfile.TemporaryDirectory(dir=dd) as staging:
+            subprocess.run([*TAR, "-xpzf", str(archive), "-C", staging], check=True,
+                           timeout=TAR_LIMIT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            unpacked = Path(staging) / target.name
+            require(os.listdir(staging) == [target.name] and unpacked.is_dir() and not unpacked.is_symlink(),
+                    "测试包里不是产物目录")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            unpacked.rename(target)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ValueError(f"测试包解不开（{reason(exc)}）") from None
+
+
+def reason(exc):
+    # 只转述本脚本自己写的原因。命令失败只报命令名和退出码，其他异常只报类别，都不带输出和路径。
+    if type(exc) is ValueError:
+        return str(exc)
+    if isinstance(exc, (subprocess.CalledProcessError, subprocess.TimeoutExpired)):
+        command = exc.cmd if isinstance(exc.cmd, (list, tuple)) else [exc.cmd]
+        name = os.path.basename(str(command[0])) if command else "命令"
+        return f"{name} 超时" if isinstance(exc, subprocess.TimeoutExpired) else f"{name} 退出 {exc.returncode}"
+    return type(exc).__name__
+
+
+def restored(env, dd):
+    """确认是本轮构建机按同一提交、同一环境编出的测试包才用。返回是否已就位。"""
+    start = time.monotonic()
+    try:
+        require(env.get("PRODUCTS", "").strip(), "构建机没有给出测试包")
+        restore(env["PRODUCTS"], build_facts(dd), env["PRODUCTS_ARCHIVE"], dd)
+    except UNUSABLE as exc:
+        print(f"::notice title=编译产物::没有使用构建机的编译产物，本组自行编译（{reason(exc)}）", flush=True)
+        return False
+    finally:
+        # 用完或用不上都删掉下载的文件，把磁盘留给后面的编译和测试。删不掉不影响结论。
+        try:
+            os.unlink(env["PRODUCTS_ARCHIVE"])
+        except (KeyError, OSError):
+            pass
+    print(f"已取用构建机的编译产物，核对并解包 {time.monotonic() - start:.0f} 秒，本组不再编译", flush=True)
+    return True
+
+
 def fingerprint(cases):
     return hashlib.sha256("\n".join(sorted(cases)).encode()).hexdigest()
 
@@ -229,8 +356,11 @@ def plan(enumeration, wallet, profile):
     return {"include": include}
 
 
-def program(entry=None):
-    """读取原脚本，不写回。每个作业都在独立检出上生成工程，使用同样的模拟器设置。"""
+def program(entry=None, prebuilt=False):
+    """读取原脚本，不写回。每个作业都在独立检出上生成工程，使用同样的模拟器设置。
+
+    prebuilt 表示测试包已核对并就位，首轮直接执行。
+    """
     raw = VERIFY.read_bytes()
     require(hashlib.sha256(raw).hexdigest() == VERIFY_SHA256, "verify.sh 已变更，须重新核对分段")
     lines = raw.decode().splitlines(keepends=True)
@@ -241,6 +371,7 @@ def program(entry=None):
 
     tail = '        tail -n 60 "$log"\n'
     if entry is None:
+        require(not prebuilt, "构建脚本不使用已编好的测试包")
         # Xcode 列出的兼容目标可能占满日志末尾。只补充已识别的错误类别。
         lines[lines.index(tail)] = r'''        if [[ "$1" == generated_release_conformance ]]; then
             LC_ALL=C awk '
@@ -254,7 +385,9 @@ def program(entry=None):
         fi
 ''' + tail
         # 保留全部静态检查、三个构建、负向探针、Release 扫描和 Generated 一致性测试。
+        # 前面的构建和探针用过同一个构建目录。清空后，枚举这一步从头编出的测试包才交给各测试组。
         return section(1, 742) + r'''
+    step "清空构建目录（测试用的包从头编译）" rm -rf "$DD/Build"
     step "枚举 Debug 测试" xcb -configuration Debug -destination "$DEST" test \
         -enumerate-tests -test-enumeration-style flat -test-enumeration-format json \
         -test-enumeration-output-path "$LOGS/tests.json"
@@ -271,6 +404,7 @@ def program(entry=None):
     setup = section(1, 698) + section(724, 724) + section(736, 742)
     part = entry["part"]
     if part in VISUAL:
+        require(not prebuilt, "视觉复测不使用已编好的测试包")
         return setup + "".join(section(i, i) for i in VISUAL[part]) + "summary\n"
 
     selectors = entry["select"]
@@ -281,6 +415,11 @@ def program(entry=None):
     require(setup.count(first) == 1, "未找到唯一的 test_debug 首轮命令")
     filters = " ".join("-only-testing:" + s for s in selectors)
     setup = setup.replace(first, first + " " + filters)
+    if prebuilt:
+        # 只换首轮的动作。选择器、失败重试、金额用例不重试和崩溃重跑都不变。
+        action = "-test-iterations 2 test || code=$?"
+        require(setup.count(action) == 1, "未找到唯一的 test_debug 首轮动作")
+        setup = setup.replace(action, "-test-iterations 2 test-without-building || code=$?")
     return setup + section(743, 753) + "summary\n"
 
 
@@ -457,7 +596,8 @@ def main(command):
             sys.exit(f"构建 {built}，测试 {tested}，未收到测试分组计划")
         print(check(built, tested, json.loads(env["PLAN"]), json.loads(env["RESULTS"])))
         return
-    logs = Path(env["COULI_DERIVED_DATA"]) / "verify-logs"
+    dd = Path(env["COULI_DERIVED_DATA"])
+    logs = dd / "verify-logs"
     if command == "build":
         run(program(), logs)
         wallet, profile = (int(v) for v in (logs / "visual-groups").read_text().split())
@@ -465,9 +605,20 @@ def main(command):
         for entry in matrix["include"]:
             print(entry["part"], entry.get("count", "视觉复测"))
         output("plan", matrix)
+        # 到这里构建和枚举都已通过。打包只是提速用的旁路，失败不改变本作业的结论。
+        try:
+            start = time.monotonic()
+            archive = Path(env["PRODUCTS_ARCHIVE"])
+            products = pack(dd, archive, build_facts(dd))
+            print(f"编译产物已打包，{archive.stat().st_size / 1048576:.0f} MB，打包 {time.monotonic() - start:.0f} 秒",
+                  flush=True)
+            output("products", products)
+        except UNUSABLE as exc:
+            print(f"::notice title=编译产物::没有打包编译产物，各测试组自行编译（{reason(exc)}）", flush=True)
     elif command == "test":
         entry = json.loads(env["PART"])
-        run(program(entry), logs)
+        # 视觉复测三组照旧自行编译。用上测试包之后再出错就是失败，不回头编译重跑。
+        run(program(entry, entry["part"] in DEBUG and restored(env, dd)), logs)
         output(entry["part"], coverage(entry, logs) if entry["part"] in DEBUG else 0)
     else:
         raise SystemExit("用法：hosted-verify.py build | test | check | prepare-runtime | wait-runtime <UDID> | failures <log>")
