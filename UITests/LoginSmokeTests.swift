@@ -210,7 +210,8 @@ extension LoginSmokeTests {
 
     /// APP-17c：登录只提交游客确认过的待绑定码。用查返利半屏的系统控件，避免手填框掩盖丢码。
     private func prepareInviteLogin(_ invite: String) -> XCUIApplication {
-        let app = launch(["-CouliFakeMe", "me=backfill"])
+        // 应用等账号资料超过 5 秒会按设计跳过填写邀请码页；模拟器卡顿时会误触发，这里调长到 60 秒。
+        let app = launch(["-CouliFakeMe", "me=backfill", "-CouliUITestRegistrationProfileWaitSec", "60"])
         // #24 test-change：原文按 BR-INV-04 跨启动去重 24 小时。每次独立粘贴使用新样例，邀请码保持不变。
         UIPasteboard.general.string = "好友邀请你一起省钱，邀请码 \(invite)  \(UUID().uuidString)"
         HomeLookupAction.submitPaste(app)
@@ -338,7 +339,8 @@ extension LoginSmokeTests {
 
 extension LoginSmokeTests {
     private func newAccount() -> XCUIApplication {
-        let app = launch(["-CouliFakeMe", "me=backfill"])
+        // 应用等账号资料超过 5 秒会按设计跳过填写邀请码页；模拟器卡顿时会误触发，这里调长到 60 秒。
+        let app = launch(["-CouliFakeMe", "me=backfill", "-CouliUITestRegistrationProfileWaitSec", "60"])
         openLoginFromOrders(app)
         reachCodeStep(app)
         typeCode(app, "482913")
