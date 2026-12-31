@@ -710,7 +710,8 @@ class FakeBuildHost:
         if tuple(args) not in known:
             assert args[0] not in ("git", "xcodebuild", "xcrun"), args
             return self.REAL(args, **options)
-        assert options == {"timeout": 60}, options
+        # 标准错误不进日志。漏掉任何一条命令都会在这里报错。
+        assert options == {"timeout": 60, "stderr": subprocess.DEVNULL}, (args, options)
         if args[0] in self.broken:
             raise self.broken[args[0]]
         return known[tuple(args)]
@@ -1131,6 +1132,21 @@ class PrebuiltJobs(unittest.TestCase):
                 with self.subTest(name):
                     self.compiles_itself(FakeBuildHost(folder), text)
 
+    def test_intact_archive_without_a_description_is_not_used(self):
+        # 上传或下载没成功时，工作流传来空说明。即使压缩包碰巧完好，也不能取用。
+        with self.built() as (folder, products, _):
+            for part in ci["DEBUG"]:
+                for text in ("", " ", "\n\t "):
+                    with self.subTest(part=part, text=text):
+                        host = FakeBuildHost(folder)
+                        self.assertEqual(digest(host.archive), json.loads(products)["sha256"])
+                        self.assertEqual(self.launch(host, part, text), [(program(self.entries[part]), None)])
+                        self.assertFalse(os.path.lexists(host.products))
+                        self.assertEqual((host.outputs, len(host.notices)), ({part: "0"}, 1))
+            # 同一个压缩包配上原来的说明就能用，证明上面只因说明为空才被拒。
+            self.assertEqual(self.launch(FakeBuildHost(folder), "app1", products)[0][0],
+                             program(self.entries["app1"], True))
+
     def compiles_itself(self, host, products):
         self.assertEqual(self.launch(host, "app1", products), [(program(self.entries["app1"]), None)])
         self.assertEqual(host.outputs, {"app1": "0"})
@@ -1203,6 +1219,9 @@ class PrebuiltWorkflow(unittest.TestCase):
     """上传和下载只是可以失败的旁路，必过的 verify 检查一个字不变。"""
     ARCHIVE = "${{ runner.temp }}/debug-products/debug-products.tar.gz"
     DERIVED = "${{ runner.temp }}/DerivedData"
+    # 这两步允许失败，outcome 才是真实结果，conclusion 会显示成功。
+    UPLOADED = "${{ steps.upload.outcome == 'success' && steps.verify.outputs.products || '' }}"
+    FETCHED = "${{ steps.fetch.outcome == 'success' && needs.build.outputs.products || '' }}"
 
     def setUp(self):
         self.workflow = load_workflow()
@@ -1220,7 +1239,7 @@ class PrebuiltWorkflow(unittest.TestCase):
 
     def test_build_uploads_only_a_verified_archive_and_may_fail(self):
         self.assertEqual(self.jobs["build"]["outputs"], {"plan": "${{ steps.verify.outputs.plan }}",
-                                                        "products": "${{ steps.verify.outputs.products }}"})
+                                                        "products": self.UPLOADED})
         index, verify = self.named("build", "Verify builds and enumerate tests")
         self.assertEqual(verify["id"], "verify")
         self.assertNotIn("if", verify)
@@ -1228,7 +1247,7 @@ class PrebuiltWorkflow(unittest.TestCase):
                                          "REBATE_PLATFORM_DIR": "${{ github.workspace }}/rebate-platform",
                                          "COULI_DIR": "${{ github.workspace }}/couli"})
         self.assertEqual(self.only("build", "actions/upload-artifact"), (index + 1, {
-            "uses": "actions/upload-artifact@v7", "if": "steps.verify.outputs.products != ''",
+            "id": "upload", "uses": "actions/upload-artifact@v7", "if": "steps.verify.outputs.products != ''",
             "continue-on-error": "true", "timeout-minutes": "10",
             "with": {"name": "debug-products", "path": self.ARCHIVE, "if-no-files-found": "error",
                      "retention-days": "3", "compression-level": "0", "overwrite": "true"}}))
@@ -1240,15 +1259,15 @@ class PrebuiltWorkflow(unittest.TestCase):
         self.assertEqual(built, "needs.build.outputs.products!=''")
         found = re.fullmatch(r"contains\(fromJSON\('(.+)'\),matrix\.part\)", groups)
         self.assertEqual(json.loads(found.group(1)), list(ci["DEBUG"]))
-        self.assertEqual(download, {"uses": "actions/download-artifact@v8", "continue-on-error": "true",
-                                    "timeout-minutes": "10", "with": {"name": "debug-products",
-                                                                      "path": "${{ runner.temp }}/debug-products"}})
+        self.assertEqual(download, {"id": "fetch", "uses": "actions/download-artifact@v8",
+                                    "continue-on-error": "true", "timeout-minutes": "10",
+                                    "with": {"name": "debug-products", "path": "${{ runner.temp }}/debug-products"}})
         position, run = self.named("tests", "Run tests")
         self.assertLess(index, position)
         self.assertEqual(run, {"name": "Run tests", "id": "run", "working-directory": "ios",
                                "run": "python3 -I -B tools/ci/hosted-verify.py test",
                                "env": {"COULI_DERIVED_DATA": self.DERIVED, "PART": "${{ toJSON(matrix) }}",
-                                       "PRODUCTS": "${{ needs.build.outputs.products }}",
+                                       "PRODUCTS": self.FETCHED,
                                        "PRODUCTS_ARCHIVE": self.ARCHIVE}})
 
     def test_required_check_and_triggers_are_untouched(self):
