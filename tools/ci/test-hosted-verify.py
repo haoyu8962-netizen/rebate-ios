@@ -1102,9 +1102,15 @@ class PrebuiltJobs(unittest.TestCase):
             for key, value in described.items():
                 self.assertRegex(value, r"\A[0-9a-f]{64}\Z", key)
 
-    def assertNothingRaw(self, host):
-        """输出和打印里都没有命令输出的原文，也没有片段和路径。"""
+    def assertNothingRaw(self, host, digests=()):
+        """输出和打印里都没有命令输出的原文，也没有片段和路径。
+
+        digests 是调用方已独立核对过的摘要。它们每次不同，可能碰巧含有提交号的前几位，先去掉再搜其余内容。
+        """
         shown = "\n".join([*host.outputs.values(), *host.printed])
+        for value in digests:
+            self.assertRegex(value, r"\A[0-9a-f]{64}\Z")
+            shown = shown.replace(value, "<摘要>")
         for raw in (host.COMMIT[:7], "Xcode 27", "27B10", "Build version", "CoreSimulator", "iPhone-17", "iOS-26",
                     host.UDID, str(host.folder), os.getcwd(), "/other/ios", "DerivedData", "HIDDEN"):
             self.assertNotIn(raw, shown)
@@ -1129,8 +1135,17 @@ class PrebuiltJobs(unittest.TestCase):
             with self.subTest("构建机 " + change.__name__), tempfile.TemporaryDirectory() as folder:
                 host = FakeBuildHost(folder)
                 change(host)
-                self.assertEqual("products" in self.build(host), change is nothing)
-                self.assertNothingRaw(host)
+                outputs = self.build(host)
+                self.assertEqual("products" in outputs, change is nothing)
+                self.assertEqual(json.loads(outputs["plan"]), self.matrix)
+                digests = [e["digest"] for e in self.matrix["include"] if "digest" in e]
+                if change is nothing:
+                    expected = {"commit": mark(host.COMMIT), "xcode": mark("Xcode 27.2 Build version 27B100"),
+                                "device": mark(f"{host.PHONE} {host.IOS}"), "root": mark(os.getcwd()),
+                                "dd": mark(str(host.dd)), "sha256": digest(host.archive)}
+                    self.assertEqual(json.loads(outputs["products"]), expected)
+                    digests.extend(expected.values())
+                self.assertNothingRaw(host, digests)
         with self.built() as (folder, products, _):
             # 括号里是提示要点到的项，只点真正不同的那一项。
             for change, named in ((nothing, None), (commit, "commit"), (xcode, "xcode"), (device_type, "device"),
