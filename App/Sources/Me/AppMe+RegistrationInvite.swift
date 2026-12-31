@@ -130,10 +130,19 @@ extension AppMe {
             }
         }
         step.timeout = Task { @MainActor [weak self, weak step] in
-            do { try await Task.sleep(nanoseconds: 5_000_000_000) } catch { return }
+            do { try await Task.sleep(nanoseconds: Self.registrationProfileWaitNanos) } catch { return }
             guard let step else { return }
             self?.offerRegistrationInvite(step, fresh: false)
         }
+    }
+
+    /// 正式包固定等 5 秒；只有调试包能由测试启动参数调长。
+    private static var registrationProfileWaitNanos: UInt64 {
+        #if DEBUG
+        return DebugRegistrationProfileWait.nanoseconds()
+        #else
+        return 5_000_000_000
+        #endif
     }
 
     private func offerRegistrationInvite(_ step: RegistrationInvite, fresh: Bool) {
