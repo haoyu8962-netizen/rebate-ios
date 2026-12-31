@@ -135,13 +135,13 @@ jobs:
           REBATE_PLATFORM_DIR: ${{ github.workspace }}/rebate-platform
           COULI_DIR: ${{ github.workspace }}/couli
 
-      # 只是提速用的旁路，失败或超时都不影响本轮结论，只是各测试组照旧自行编译。
+      # 只是提速用的旁路，失败或超时（最多等 5 分钟）都不影响本轮结论，只是各测试组照旧自行编译。
       # 整轮重跑时用新包替换旧包。保留 3 天，够隔天重跑失败的分组。
       - name: Upload Debug test products
         id: upload
         if: steps.verify.outputs.products != ''
         continue-on-error: true
-        timeout-minutes: 10
+        timeout-minutes: 5
         uses: actions/upload-artifact@v7
         with:
           name: debug-products
@@ -215,7 +215,7 @@ jobs:
         id: fetch
         if: needs.build.outputs.products != '' && contains(fromJSON('["packages","app1","app2","ui1","ui2","ui3","ui4"]'), matrix.part)
         continue-on-error: true
-        timeout-minutes: 10
+        timeout-minutes: 5
         uses: actions/download-artifact@v8
         with:
           name: debug-products

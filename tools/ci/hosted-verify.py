@@ -36,7 +36,8 @@ TEST_PRODUCTS = Path("Build/Products/Debug-iphonesimulator")
 FACTS = ("commit", "xcode", "device", "root", "dd")
 # 只带文件、权限位和符号链接。扩展属性等附加信息不带，结果不随机器而变。
 TAR = ("/usr/bin/tar", "--no-mac-metadata", "--no-xattrs", "--no-acls", "--no-fflags")
-TAR_LIMIT = 15 * 60
+# 正常只要几十秒。这是可选的提速步骤，卡住就放弃，少占作业的时限。
+TAR_LIMIT = 5 * 60
 # 打包、下载、核对、解包出问题都不算检查失败，照旧自行编译。
 UNUSABLE = (KeyError, ValueError, OSError, subprocess.SubprocessError)
 
@@ -198,7 +199,7 @@ def wait_for_runtime(udid):
 
 
 def build_facts(dd):
-    """本机的编译环境。取不到或有疑问就抛错，不猜。"""
+    """本机编译环境各项的指纹。取不到或有疑问就抛错，不猜。"""
     def query(*args):
         # 命令自己的报错不进公开日志，失败原因由调用方按类别给出。
         return subprocess.check_output(list(args), timeout=60, stderr=subprocess.DEVNULL).decode()
@@ -218,7 +219,9 @@ def build_facts(dd):
     except (ValueError, TypeError, LookupError, AttributeError):
         found = []
     require(len(found) == 1 and all(isinstance(text, str) for text in found[0]), "无法唯一确认目标模拟器")
-    return dict(zip(FACTS, (commit, xcode, " ".join(found[0]), os.getcwd(), os.path.abspath(dd))))
+    values = (commit, xcode, " ".join(found[0]), os.getcwd(), os.path.abspath(dd))
+    # 这份说明会经作业输出和步骤环境显示在公开日志里，所以只交出各项的指纹，不交命令输出的原文。
+    return {name: hashlib.sha256(value.encode()).hexdigest() for name, value in zip(FACTS, values)}
 
 
 def sha256_of(path):
@@ -299,6 +302,12 @@ def restored(env, dd):
     except UNUSABLE as exc:
         print(f"::notice title=编译产物::没有使用构建机的编译产物，本组自行编译（{reason(exc)}）", flush=True)
         return False
+    finally:
+        # 用完或用不上都删掉下载的文件，把磁盘留给后面的编译和测试。删不掉不影响结论。
+        try:
+            os.unlink(env["PRODUCTS_ARCHIVE"])
+        except (KeyError, OSError):
+            pass
     print(f"已取用构建机的编译产物，核对并解包 {time.monotonic() - start:.0f} 秒，本组不再编译", flush=True)
     return True
 
