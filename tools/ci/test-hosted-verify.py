@@ -670,6 +670,10 @@ def snapshot(root):
     return found
 
 
+def mark(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
 def digest(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
@@ -742,7 +746,8 @@ class FakeBuildHost:
                 ci["main"](command)
         finally:
             self.outputs = dict(line.split("=", 1) for line in out.read_text().splitlines())
-            self.notices = [line for line in text.getvalue().splitlines() if line.startswith("::notice")]
+            self.printed = text.getvalue().splitlines()
+            self.notices = [line for line in self.printed if line.startswith("::notice")]
         return self.outputs
 
 
@@ -752,13 +757,31 @@ class PrebuiltFacts(unittest.TestCase):
     def test_facts_identify_commit_xcode_device_and_paths(self):
         with tempfile.TemporaryDirectory() as folder:
             host = FakeBuildHost(folder)
-            expected = {"commit": host.COMMIT, "xcode": "Xcode 27.2 Build version 27B100",
-                        "device": f"{host.PHONE} {host.IOS}", "root": os.getcwd(), "dd": str(host.dd)}
+            # 说明会显示在公开日志里，每一项只给原文的 SHA-256。
+            expected = {"commit": mark(host.COMMIT), "xcode": mark("Xcode 27.2 Build version 27B100"),
+                        "device": mark(f"{host.PHONE} {host.IOS}"), "root": mark(os.getcwd()), "dd": mark(str(host.dd))}
             self.assertEqual(host.facts(), expected)
             host.status = b"\n"
+            # 空白多少不算环境不同。
+            host.commit, host.xcode = f" {host.COMMIT} \n", "\nXcode  27.2\r\n\tBuild version 27B100"
             with host.active():
                 self.assertEqual(ci["build_facts"](str(host.dd)), expected)
-                self.assertEqual(ci["build_facts"](Path("DerivedData"))["dd"], os.path.abspath("DerivedData"))
+                self.assertEqual(ci["build_facts"](Path("DerivedData"))["dd"], mark(os.path.abspath("DerivedData")))
+            chinese = FakeBuildHost(folder, dd="构建 目录", cwd="/工作/凑狸")
+            self.assertEqual(chinese.facts(), dict(expected, root=mark("/工作/凑狸"), dd=mark(f"{folder}/构建 目录")))
+
+    def test_one_changed_value_changes_only_its_own_fact(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = FakeBuildHost(folder).facts()
+            self.assertEqual(FakeBuildHost(folder).facts(), base)
+            for key, changes in (("commit", dict(commit=FakeBuildHost.COMMIT[:-1] + "1")),
+                                 ("xcode", dict(xcode="Xcode 27.2\nBuild version 27B101\n")),
+                                 ("device", dict(phone=FakeBuildHost.PHONE + "-Pro")),
+                                 ("device", dict(runtime=FakeBuildHost.IOS[:-1] + "4")),
+                                 ("root", dict(cwd=os.getcwd() + "2")), ("dd", dict(dd="DerivedData2"))):
+                with self.subTest(changes):
+                    changed = FakeBuildHost(folder, **changes).facts()
+                    self.assertEqual({k for k in base.keys() | changed.keys() if base.get(k) != changed.get(k)}, {key})
 
     def test_modified_sources_or_unclear_device_have_no_facts(self):
         def dirty(host): host.status = b" M App/Sources/A.swift\n"
@@ -766,11 +789,13 @@ class PrebuiltFacts(unittest.TestCase):
         def by_name(host): host.env["COULI_SIM_DESTINATION"] = "platform=iOS Simulator,name=iPhone 17"
         def missing(host): host.devices = {host.IOS: [{"udid": "B", "deviceTypeIdentifier": host.PHONE}]}
         def duplicate(host): host.devices["other-runtime"].append(host.devices[host.IOS][1])
-        for change in (dirty, no_destination, by_name, missing, duplicate):
+        for change, message in ((dirty, "工作区有未提交的改动"), (no_destination, "没有按编号指定模拟器"),
+                                (by_name, "没有按编号指定模拟器"), (missing, "无法唯一确认目标模拟器"),
+                                (duplicate, "无法唯一确认目标模拟器")):
             with self.subTest(change.__name__), tempfile.TemporaryDirectory() as folder:
                 host = FakeBuildHost(folder)
                 change(host)
-                with self.assertRaises(ValueError):
+                with self.assertRaisesRegex(ValueError, f"^{message}$"):
                     host.facts()
 
 
@@ -1017,13 +1042,27 @@ class PrebuiltJobs(unittest.TestCase):
 
     @contextlib.contextmanager
     def built(self):
-        """构建完成后的上传内容。每次给出一台目录相同、还没有产物的测试机。"""
+        """构建完成后的上传内容。每次给出一台目录相同、还没有产物的测试机。
+
+        测试机用完就删压缩包，同一份要用几次时，每次先用 self.download 放回去。
+        """
         with tempfile.TemporaryDirectory() as folder:
             host = FakeBuildHost(folder)
             products = self.build(host)["products"]
             before = snapshot(host.products)
             shutil.rmtree(host.dd)
+            self.archive, self.uploaded = host.archive, host.archive.read_bytes()
+            self.neighbour = host.archive.with_name("debug-products.tar.gz.other")
+            self.neighbour.write_bytes(b"other")
             yield folder, products, before
+
+    def download(self):
+        self.archive.write_bytes(self.uploaded)
+
+    def assertOnlyArchiveRemoved(self):
+        self.assertIs(self.present, False, "开始执行时压缩包还在")
+        self.assertFalse(os.path.lexists(self.archive))
+        self.assertEqual(self.neighbour.read_bytes(), b"other")
 
     @staticmethod
     def nodes(entry):
@@ -1040,6 +1079,7 @@ class PrebuiltJobs(unittest.TestCase):
         def run(script, logs):
             self.assertEqual(logs, host.logs)
             ran.append((script, snapshot(host.products) if host.products.exists() else None))
+            self.present = os.path.lexists(self.archive)
             if failure:
                 raise failure
         env = {} if products is None else {"PRODUCTS": products}
@@ -1057,6 +1097,60 @@ class PrebuiltJobs(unittest.TestCase):
             self.assertEqual(json.loads(outputs["products"]), dict(host.facts(), sha256=digest(host.archive)))
             self.assertEqual(list(outputs), ["plan", "products"])
             self.assertEqual(host.notices, [])
+            described = json.loads(outputs["products"])
+            self.assertEqual(set(described), {"commit", "xcode", "device", "root", "dd", "sha256"})
+            for key, value in described.items():
+                self.assertRegex(value, r"\A[0-9a-f]{64}\Z", key)
+
+    def assertNothingRaw(self, host):
+        """输出和打印里都没有命令输出的原文，也没有片段和路径。"""
+        shown = "\n".join([*host.outputs.values(), *host.printed])
+        for raw in (host.COMMIT[:7], "Xcode 27", "27B10", "Build version", "CoreSimulator", "iPhone-17", "iOS-26",
+                    host.UDID, str(host.folder), os.getcwd(), "/other/ios", "DerivedData", "HIDDEN"):
+            self.assertNotIn(raw, shown)
+
+    def test_descriptions_and_logs_show_no_raw_values(self):
+        def nothing(host): pass
+        def dirty(host): host.status = b" M HIDDEN.swift\n"
+        def commit(host): host.commit = host.COMMIT[:-1] + "1"
+        def xcode(host): host.xcode = "Xcode 27.2\nBuild version 27B101\n"
+        def device_type(host): host.devices[host.IOS][1]["deviceTypeIdentifier"] += "-Pro"
+        def runtime(host): host.devices = {host.IOS[:-1] + "4": host.devices[host.IOS]}
+        def no_device(host): host.devices = {host.IOS: []}
+        def checkout_path(host): host.cwd = "/other/ios"
+        def altered(host): host.archive.write_bytes(b"HIDDEN")
+        def no_archive(host): host.archive.unlink()
+        def command(host):
+            host.broken["git"] = subprocess.CalledProcessError(128, ["git", "rev-parse", "HEAD"], host.COMMIT, "HIDDEN")
+        def slow(host): host.broken["xcrun"] = subprocess.TimeoutExpired(["xcrun", "simctl"], 60, host.IOS, "HIDDEN")
+        def no_tool(host): host.broken["xcodebuild"] = FileNotFoundError(2, "HIDDEN", str(host.folder))
+        def blocked(host): (host.folder / "debug-products").write_text("占住目录名")
+        for change in (nothing, dirty, no_device, command, slow, no_tool, blocked):
+            with self.subTest("构建机 " + change.__name__), tempfile.TemporaryDirectory() as folder:
+                host = FakeBuildHost(folder)
+                change(host)
+                self.assertEqual("products" in self.build(host), change is nothing)
+                self.assertNothingRaw(host)
+        with self.built() as (folder, products, _):
+            # 括号里是提示要点到的项，只点真正不同的那一项。
+            for change, named in ((nothing, None), (commit, "commit"), (xcode, "xcode"), (device_type, "device"),
+                                  (runtime, "device"), (checkout_path, "root"), (dirty, None), (no_device, None),
+                                  (altered, None), (no_archive, None), (command, None), (slow, None), (no_tool, None)):
+                with self.subTest("测试机 " + change.__name__):
+                    self.download()
+                    host = FakeBuildHost(folder)
+                    change(host)
+                    self.launch(host, "app1", products)
+                    shutil.rmtree(host.dd, ignore_errors=True)
+                    self.assertEqual(len(host.notices), 0 if change is nothing else 1)
+                    self.assertEqual(re.findall(r"编译环境不同：([^）]*)", "".join(host.notices)), [named] if named else [])
+                    self.assertNothingRaw(host)
+            with self.subTest("测试机 DerivedData 路径不同"):
+                self.download()
+                host = FakeBuildHost(folder, dd="DerivedData2")
+                self.launch(host, "app1", products)
+                self.assertEqual(re.findall(r"编译环境不同：([^）]*)", "".join(host.notices)), ["dd"])
+                self.assertNothingRaw(host)
 
     def test_pack_failure_keeps_the_build_green_without_products(self):
         def dirty(host): host.status = b"M  A.swift\n"
@@ -1094,10 +1188,12 @@ class PrebuiltJobs(unittest.TestCase):
         with self.built() as (folder, products, before):
             for part in ci["DEBUG"]:
                 with self.subTest(part):
+                    self.download()
                     host = FakeBuildHost(folder)
                     self.assertEqual(self.launch(host, part, products), [(program(self.entries[part], True), before)])
                     self.assertEqual((host.outputs, host.notices), ({part: "0"}, []))
                     shutil.rmtree(host.dd)
+                    self.assertOnlyArchiveRemoved()
 
     def test_any_mismatch_compiles_exactly_as_before(self):
         def commit(host): host.commit = host.COMMIT[:-1] + "1"
@@ -1116,21 +1212,35 @@ class PrebuiltJobs(unittest.TestCase):
         def slow(host): host.broken["xcrun"] = subprocess.TimeoutExpired("xcrun", 60)
         def no_tool(host): host.broken["xcodebuild"] = FileNotFoundError("xcodebuild")
         with self.built() as (folder, products, _):
-            archive = FakeBuildHost(folder).archive
-            data = archive.read_bytes()
             for change in (commit, dirty, xcode, device_type, runtime, no_device, no_destination, checkout_path, altered,
                            truncated, not_downloaded, no_archive_path, command, slow, no_tool):
                 with self.subTest(change.__name__):
-                    archive.write_bytes(data)
+                    self.download()
                     host = FakeBuildHost(folder)
                     change(host)
                     self.compiles_itself(host, products)
-            archive.write_bytes(data)
+                    if change is no_archive_path:
+                        self.assertEqual(self.archive.read_bytes(), self.uploaded)  # 不知道路径，不猜着删。
+                    else:
+                        self.assertOnlyArchiveRemoved()
             with self.subTest("DerivedData 路径不同"):
+                self.download()
                 self.compiles_itself(FakeBuildHost(folder, dd="DerivedData2"), products)
+                self.assertOnlyArchiveRemoved()
             for name, text in (("没有收到说明", None), ("说明为空", ""), ("说明损坏", products[:-1])):
                 with self.subTest(name):
+                    self.download()
                     self.compiles_itself(FakeBuildHost(folder), text)
+                    self.assertOnlyArchiveRemoved()
+            with self.subTest("产物目录已存在"):
+                self.download()
+                host = FakeBuildHost(folder)
+                host.products.mkdir(parents=True)
+                (host.products / "old.o").write_bytes(b"old")
+                before = snapshot(host.products)
+                self.assertEqual(self.launch(host, "app1", products), [(program(self.entries["app1"]), before)])
+                self.assertEqual((host.outputs, len(host.notices)), ({"app1": "0"}, 1))
+                self.assertOnlyArchiveRemoved()
 
     def test_intact_archive_without_a_description_is_not_used(self):
         # 上传或下载没成功时，工作流传来空说明。即使压缩包碰巧完好，也不能取用。
@@ -1138,14 +1248,57 @@ class PrebuiltJobs(unittest.TestCase):
             for part in ci["DEBUG"]:
                 for text in ("", " ", "\n\t "):
                     with self.subTest(part=part, text=text):
+                        self.download()
                         host = FakeBuildHost(folder)
                         self.assertEqual(digest(host.archive), json.loads(products)["sha256"])
                         self.assertEqual(self.launch(host, part, text), [(program(self.entries[part]), None)])
                         self.assertFalse(os.path.lexists(host.products))
                         self.assertEqual((host.outputs, len(host.notices)), ({part: "0"}, 1))
+                        self.assertOnlyArchiveRemoved()
             # 同一个压缩包配上原来的说明就能用，证明上面只因说明为空才被拒。
+            self.download()
             self.assertEqual(self.launch(FakeBuildHost(folder), "app1", products)[0][0],
                              program(self.entries["app1"], True))
+
+    def test_archive_that_cannot_be_removed_changes_nothing(self):
+        def lines(host):
+            return [re.sub(r"\d+", "N", line) for line in host.printed]  # 用时每次不同。
+        with self.built() as (folder, products, before):
+            fast = [(program(self.entries["app1"], True), before)]
+            normal = {}
+            for text in (products, ""):
+                self.download()
+                host = FakeBuildHost(folder)
+                self.launch(host, "app1", text)
+                normal[text] = lines(host)
+                shutil.rmtree(host.dd, ignore_errors=True)
+            with self.subTest("是个目录"):
+                if self.archive.exists():
+                    self.archive.unlink()
+                self.archive.mkdir()
+                (self.archive / "inner").write_bytes(b"inner")
+                self.compiles_itself(FakeBuildHost(folder), products)
+                host = FakeBuildHost(folder)
+                self.compiles_itself(host, "")
+                self.assertEqual(lines(host), normal[""])
+                self.assertEqual((self.archive / "inner").read_bytes(), b"inner")
+                shutil.rmtree(self.archive)
+            if os.geteuid() == 0:
+                return  # root 不受目录权限限制，造不出删不掉的文件。
+            self.download()
+            self.archive.parent.chmod(0o555)
+            try:
+                with self.subTest("没有权限，未取用"):
+                    host = FakeBuildHost(folder)
+                    self.compiles_itself(host, "")
+                    self.assertEqual(lines(host), normal[""])
+                with self.subTest("没有权限，已取用"):
+                    host = FakeBuildHost(folder)
+                    self.assertEqual(self.launch(host, "app1", products), fast)
+                    self.assertEqual((host.outputs, lines(host)), ({"app1": "0"}, normal[products]))
+                self.assertEqual(self.archive.read_bytes(), self.uploaded)
+            finally:
+                self.archive.parent.chmod(0o755)
 
     def compiles_itself(self, host, products):
         self.assertEqual(self.launch(host, "app1", products), [(program(self.entries["app1"]), None)])
@@ -1157,6 +1310,7 @@ class PrebuiltJobs(unittest.TestCase):
         with self.built() as (folder, products, _):
             for failure in (SystemExit(65), OSError("bash"), None):
                 with self.subTest(repr(failure)):
+                    self.download()
                     host = FakeBuildHost(folder)
                     if failure is None:
                         host.nodes = self.nodes(self.entries["app1"])[1:]  # 漏跑一条，执行清单核对必须报错。
@@ -1175,6 +1329,7 @@ class PrebuiltJobs(unittest.TestCase):
                     host = FakeBuildHost(folder)
                     self.assertEqual(self.launch(host, part, products), [(program(self.entries[part]), None)])
                     self.assertEqual((host.outputs, host.notices), ({part: "0"}, []))
+                    self.assertEqual(self.archive.read_bytes(), self.uploaded)
 
 
 def load_workflow(path=".github/workflows/ci.yml"):
@@ -1248,7 +1403,7 @@ class PrebuiltWorkflow(unittest.TestCase):
                                          "COULI_DIR": "${{ github.workspace }}/couli"})
         self.assertEqual(self.only("build", "actions/upload-artifact"), (index + 1, {
             "id": "upload", "uses": "actions/upload-artifact@v7", "if": "steps.verify.outputs.products != ''",
-            "continue-on-error": "true", "timeout-minutes": "10",
+            "continue-on-error": "true", "timeout-minutes": "5",
             "with": {"name": "debug-products", "path": self.ARCHIVE, "if-no-files-found": "error",
                      "retention-days": "3", "compression-level": "0", "overwrite": "true"}}))
 
@@ -1260,7 +1415,7 @@ class PrebuiltWorkflow(unittest.TestCase):
         found = re.fullmatch(r"contains\(fromJSON\('(.+)'\),matrix\.part\)", groups)
         self.assertEqual(json.loads(found.group(1)), list(ci["DEBUG"]))
         self.assertEqual(download, {"id": "fetch", "uses": "actions/download-artifact@v8",
-                                    "continue-on-error": "true", "timeout-minutes": "10",
+                                    "continue-on-error": "true", "timeout-minutes": "5",
                                     "with": {"name": "debug-products", "path": "${{ runner.temp }}/debug-products"}})
         position, run = self.named("tests", "Run tests")
         self.assertLess(index, position)
@@ -1269,6 +1424,10 @@ class PrebuiltWorkflow(unittest.TestCase):
                                "env": {"COULI_DERIVED_DATA": self.DERIVED, "PART": "${{ toJSON(matrix) }}",
                                        "PRODUCTS": self.FETCHED,
                                        "PRODUCTS_ARCHIVE": self.ARCHIVE}})
+
+    def test_job_time_limits_are_unchanged(self):
+        self.assertEqual({job: data["timeout-minutes"] for job, data in self.jobs.items()},
+                         {"build": "150", "tests": "330", "verify": "5"})
 
     def test_required_check_and_triggers_are_untouched(self):
         self.assertEqual(self.workflow["on"], {"pull_request": None, "push": {"branches": "[main]"}})
