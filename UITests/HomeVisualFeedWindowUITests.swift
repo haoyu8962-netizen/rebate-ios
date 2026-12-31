@@ -17,14 +17,20 @@ final class HomeVisualFeedWindowUITests: HomeVisualUITestCase {
         XCTAssertTrue(first.waitForExistence(timeout: 10))
 
         let last = element("home.product.feed.\(Self.count - 1)")
-        for _ in 0..<120 where !(last.exists && last.isHittable) {
+        for _ in 0..<120 {
+            if last.exists, last.isHittable {
+                break
+            }
             list.swipeUp(velocity: .fast)
         }
         XCTAssertTrue(last.exists && last.isHittable, "滚不到信息流末尾")
         XCTAssertFalse(first.exists, "滚到末尾后第一行必须已换成占位（窗口化生效），否则这个用例没有走到恢复路径")
         keepTree("window-bottom")
 
-        for _ in 0..<120 where !(first.exists && first.isHittable) {
+        for _ in 0..<120 {
+            if first.exists, first.isHittable {
+                break
+            }
             list.swipeDown(velocity: .fast)
         }
         XCTAssertTrue(first.exists, "滚回顶部后第一行没有恢复成实际商品卡")
