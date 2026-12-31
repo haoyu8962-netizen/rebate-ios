@@ -112,6 +112,8 @@ final class RealnameFundsOutcomeTests: RealnameFundsTestCase {
         scriptUnverifiedThenVerified()
         script.on("POST \(Self.path)", first, Self.success)
         let fixture = make()
+        // WalletDeps.env 不持有钱包（unowned）：组合要留到本方法退出，否则迟到的提交回包会访问已释放的钱包
+        defer { withExtendedLifetime(fixture) {} }
         let page = try await submitOnce(fixture)
         let site = Site(name: name, file: file, line: line)
         checkDone(expect, page, fixture, site)
@@ -122,6 +124,15 @@ final class RealnameFundsOutcomeTests: RealnameFundsTestCase {
         }
         if let next = expect["nextSubmit"] as? String {
             try await checkNext(next, reopen: expect["consentReopen"] as? Bool == true, page, site)
+        }
+        // 判读都已按原时机做完；这里只收尾：等页面请求任务（含迟到的首个或第 2 个回包）落定，再释放组合
+        await page.whenIdle()
+        // 首笔应失败且不再提交的向量：回包落定后再核对一次，迟到的成功不能漏过
+        if expect["nextSubmit"] == nil, expect["done"] as? Bool == false {
+            checkDone(expect, page, fixture, site)
+            if expect["autoResend"] as? Bool == false {
+                XCTAssertEqual(realnamePosts.count, 1, "\(name)：落定后仍不自动重发", file: file, line: line)
+            }
         }
     }
 
@@ -203,10 +214,16 @@ final class RealnameFundsOutcomeTests: RealnameFundsTestCase {
             submitWithConsent(page)
         }
         await awaitPosts(2, file: file, line: line)
+        // 立即取请求快照，不放宽上面的时限；超时没发出时直接返回，页面请求任务由 runVector 最后统一等落定
         let posts = realnamePosts
         guard posts.count >= 2 else { return }
         XCTAssertTrue(posts[0].body == posts[1].body, "\(name)：表单未改，请求体一致（不打印）", file: file, line: line)
         let same = key(posts[0]) == key(posts[1])
         XCTAssertEqual(same, next == "same_key", "\(name)：再次提交的幂等键应为 \(next)", file: file, line: line)
+        // 第 2 个提交回成功：按请求顺序编号认它之后新发的复查，不误认之前的查询
+        let second = posts[1].id
+        await waitUntil("\(name)：再次提交成功后没有复查 GET /v1/me", file: file, line: line) {
+            meGets.contains { $0.id > second }
+        }
     }
 }
