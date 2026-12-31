@@ -27,6 +27,53 @@ def enumeration(ids=CASES):
             "enabledTests": [{"identifier": s} for s in ids]}]}
 
 
+class HostedWorkflowConcurrency(unittest.TestCase):
+    """同一 PR 只留最新一轮，主干运行不取消，触发范围不缩小。只读工作流文本。"""
+
+    def entries(self):
+        """按缩进列出 (键路径, 值)。忽略注释、空白和值外层的引号。"""
+        found, stack = [], []
+        for raw in Path(".github/workflows/ci.yml").read_text(encoding="utf-8").splitlines():
+            line = re.sub(r"(^|\s)#.*", "", raw).rstrip()
+            match = re.match(r"""( *)["']?([\w-]+)["']?\s*:(?:\s+(.*))?$""", line)
+            if not match:
+                continue
+            indent = len(match.group(1))
+            while stack and stack[-1][0] >= indent:
+                stack.pop()
+            stack.append((indent, match.group(2)))
+            value = re.sub(r"\s+", "", match.group(3) or "").strip("\"'")
+            found.append((tuple(key for _, key in stack), value))
+        return found
+
+    def test_only_older_runs_of_the_same_pull_request_are_cancelled(self):
+        # 作业级并发组也会列入，因此写进 job 或另加一份都不能通过。
+        found = [(path, value) for path, value in self.entries() if "concurrency" in path]
+        self.assertCountEqual([path for path, _ in found], [
+            ("concurrency",),
+            ("concurrency", "group"),
+            ("concurrency", "cancel-in-progress"),
+        ])
+        values = dict(found)
+        self.assertEqual(values[("concurrency",)], "")
+        # github.ref 对每个 PR 固定且互不相同。前缀只能是固定文字或工作流名，不能混入提交号。
+        self.assertRegex(values[("concurrency", "group")],
+                         r"\A(?:[\w.-]|\$\{\{github\.workflow\}\})+\$\{\{github\.ref\}\}\Z")
+        self.assertEqual(values[("concurrency", "cancel-in-progress")],
+                         "${{github.event_name=='pull_request'}}")
+
+    def test_pull_requests_and_main_pushes_trigger_without_filters(self):
+        found = [(path, value) for path, value in self.entries()
+                 if path[0] == "on" and (len(path) == 1 or path[1] in ("pull_request", "push"))]
+        # 完整比对，多出 paths、paths-ignore 等任何过滤条件都会失败。
+        self.assertCountEqual(found, [
+            (("on",), ""),
+            (("on", "pull_request"), ""),
+            (("on", "push"), ""),
+            (("on", "push", "branches"), "[main]"),
+        ])
+
+
 class FakeRuntimeHost:
     """假的托管机。只推进登记、映像和时间，不下载、不调用 simctl 和 sudo。"""
     IMAGE = "/assets/a.asset/AssetData/Restore/runtime.dmg"

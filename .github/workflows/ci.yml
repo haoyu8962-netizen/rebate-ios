@@ -6,6 +6,11 @@ on:
   push:
     branches: [main]
 
+# 同一 PR 推送新提交时取消旧运行。主干当前轮继续跑，排队只留最新一轮。
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     # 与本机双架构构建和界面验收使用同一版 Xcode。
