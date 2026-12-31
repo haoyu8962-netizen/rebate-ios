@@ -200,7 +200,8 @@ def wait_for_runtime(udid):
 def build_facts(dd):
     """本机的编译环境。取不到或有疑问就抛错，不猜。"""
     def query(*args):
-        return subprocess.check_output(list(args), timeout=60).decode()
+        # 命令自己的报错不进公开日志，失败原因由调用方按类别给出。
+        return subprocess.check_output(list(args), timeout=60, stderr=subprocess.DEVNULL).decode()
 
     # 断言里的源码位置、快照基准和夹具按检出目录的绝对路径读取，所以提交和两处路径都要相同。
     require(not query("git", "status", "--porcelain", "--untracked-files=no").strip(), "工作区有未提交的改动")
@@ -275,12 +276,18 @@ def restore(expected, facts, archive, dd):
             target.parent.mkdir(parents=True, exist_ok=True)
             unpacked.rename(target)
     except (OSError, subprocess.SubprocessError) as exc:
-        raise ValueError(f"测试包解不开（{type(exc).__name__}）") from None
+        raise ValueError(f"测试包解不开（{reason(exc)}）") from None
 
 
 def reason(exc):
-    # 只转述本脚本自己写的原因。其他异常可能带命令或路径，只报类别。
-    return str(exc) if type(exc) is ValueError else type(exc).__name__
+    # 只转述本脚本自己写的原因。命令失败只报命令名和退出码，其他异常只报类别，都不带输出和路径。
+    if type(exc) is ValueError:
+        return str(exc)
+    if isinstance(exc, (subprocess.CalledProcessError, subprocess.TimeoutExpired)):
+        command = exc.cmd if isinstance(exc.cmd, (list, tuple)) else [exc.cmd]
+        name = os.path.basename(str(command[0])) if command else "命令"
+        return f"{name} 超时" if isinstance(exc, subprocess.TimeoutExpired) else f"{name} 退出 {exc.returncode}"
+    return type(exc).__name__
 
 
 def restored(env, dd):

@@ -16,7 +16,8 @@ jobs:
     timeout-minutes: 150
     outputs:
       plan: ${{ steps.verify.outputs.plan }}
-      products: ${{ steps.verify.outputs.products }}
+      # 上传没成功就当没有测试包，各测试组不去下载。
+      products: ${{ steps.upload.outcome == 'success' && steps.verify.outputs.products || '' }}
     steps:
       - &source
         uses: actions/checkout@v4
@@ -134,9 +135,10 @@ jobs:
           REBATE_PLATFORM_DIR: ${{ github.workspace }}/rebate-platform
           COULI_DIR: ${{ github.workspace }}/couli
 
-      # 只是提速用的旁路，失败或超时都不影响本轮结论。测试组取不到就自行编译。
+      # 只是提速用的旁路，失败或超时都不影响本轮结论，只是各测试组照旧自行编译。
       # 整轮重跑时用新包替换旧包。保留 3 天，够隔天重跑失败的分组。
       - name: Upload Debug test products
+        id: upload
         if: steps.verify.outputs.products != ''
         continue-on-error: true
         timeout-minutes: 10
@@ -207,8 +209,10 @@ jobs:
       - *source
       - *tools
       - *simulator
-      # 视觉复测三组仍自行编译。取不到或超时都不算失败，由下一步核对后决定用不用。
+      # 视觉复测三组仍自行编译。这一步失败或超时不算检查失败，本组照旧自行编译。
+      # 下载成功也只是拿到文件，用不用由下一步逐项核对后决定。
       - name: Download Debug test products
+        id: fetch
         if: needs.build.outputs.products != '' && contains(fromJSON('["packages","app1","app2","ui1","ui2","ui3","ui4"]'), matrix.part)
         continue-on-error: true
         timeout-minutes: 10
@@ -222,7 +226,7 @@ jobs:
         env:
           COULI_DERIVED_DATA: ${{ runner.temp }}/DerivedData
           PART: ${{ toJSON(matrix) }}
-          PRODUCTS: ${{ needs.build.outputs.products }}
+          PRODUCTS: ${{ steps.fetch.outcome == 'success' && needs.build.outputs.products || '' }}
           PRODUCTS_ARCHIVE: ${{ runner.temp }}/debug-products/debug-products.tar.gz
         run: python3 -I -B tools/ci/hosted-verify.py test
       - *shutdowns
