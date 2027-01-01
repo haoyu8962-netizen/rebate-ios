@@ -26,15 +26,31 @@ final class MeRiskAppealTests: MeTestCase {
         return controller
     }
 
+    /// 冻结说明的「今天」：上海 2026-10-10 12:00。
+    private static let frozenNow: Int64 = 1_791_604_800_000
+    /// 跨年用例的「今天」：上海 2026-12-31 12:00。
+    private static let yearEndNow: Int64 = 1_798_689_600_000
+
+    /// 登记冻结中的 GET /v1/me，并用响应头 Date 把显示时钟固定到 `now`。预计恢复时间按服务端校准后的时钟（BR-TEXT-11，
+    /// `ApiClient.calibratedNowMillis`）判断是否同年，`fixture.me.clock` 管不到它；不固定的话结果随真实日期变。
+    private func scriptFrozen(until: String, now: Int64) {
+        script.on(
+            "GET /v1/me",
+            .envelope(
+                code: 0,
+                data: MeSamples.me(risk: "frozen", reason: "abnormal_trade", until: until),
+                headers: ["Date": WalletVisualData.httpDate(now)]
+            )
+        )
+    }
+
     /// AC-S1-60 a：frozen（frozen_until=2026-10-15T00:00+08:00）显示原因类别与「预计恢复：10-15 00:00」，有返回，有【提交申诉】，没有处理时限。
     func testFrozenNotice() async throws {
-        script.ok(
-            "GET /v1/me",
-            MeSamples.me(risk: "frozen", reason: "abnormal_trade", until: "2026-10-15T00:00:00+08:00")
-        )
+        scriptFrozen(until: "2026-10-15T00:00:00+08:00", now: Self.frozenNow)
         let fixture = make()
-        fixture.me.clock = { 1_760_068_800_000 }
+        fixture.me.clock = { Self.frozenNow }
         let controller = try await risk(fixture)
+        XCTAssertEqual(fixture.client.calibratedNowMillis / 60000, Self.frozenNow / 60000, "显示时钟没固定到 2026-10-10")
         let model = try XCTUnwrap(controller.model())
         XCTAssertEqual(model.layoutRaw, RiskLayout.frozen)
         XCTAssertEqual(fixture.me.deps.texts.text(try XCTUnwrap(model.reasonKey)), "异常交易")
@@ -42,6 +58,18 @@ final class MeRiskAppealTests: MeTestCase {
         XCTAssertTrue(model.showBack)
         XCTAssertEqual(model.primaryRaw, RiskNoticeView.submit)
         XCTAssertEqual(requests("GET", "/v1/withdrawals").count, 1, "进行中的提现取第一页（G16）")
+    }
+
+    /// 预计恢复时间与今天不同年（今天 2026-12-31，恢复 2027-01-02）：带年份显示「2027-01-02 00:00」。
+    func testFrozenNoticeShowsYearWhenRecoveryIsNextYear() async throws {
+        scriptFrozen(until: "2027-01-02T00:00:00+08:00", now: Self.yearEndNow)
+        let fixture = make()
+        fixture.me.clock = { Self.yearEndNow }
+        let controller = try await risk(fixture)
+        XCTAssertEqual(fixture.client.calibratedNowMillis / 60000, Self.yearEndNow / 60000, "显示时钟没固定到 2026-12-31")
+        let model = try XCTUnwrap(controller.model())
+        XCTAssertEqual(model.layoutRaw, RiskLayout.frozen)
+        XCTAssertEqual(model.frozenUntilText, "2027-01-02 00:00")
     }
 
     /// AC-S1-60 c：banned 显示原因类别、「长期，直到解除」、无返回、底部联系客服 | 退出登录；表外原因不显示原因行（G08）。
