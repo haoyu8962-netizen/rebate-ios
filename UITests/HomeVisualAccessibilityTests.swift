@@ -6,7 +6,10 @@ final class HomeVisualAccessibilityTests: HomeVisualUITestCase {
     func testNoticeStopsWhenReaderIsOn() throws {
         try launch(.standard(scene: "banner_notice"), overrides: .init(rotatingNotice: true))
         _ = try reveal("home.notice.text")
-        XCTAssertEqual(noticeLabels.count, 1, "读屏关闭时必须确实处于轮播状态")
+        // 公告每 4 秒换一条，换的那一下新旧两条同时在树里：等到只剩 1 条再取
+        UIWait.until("读屏关闭时必须确实处于轮播状态（同一时刻只有 1 条）", ceiling: 5) {
+            self.noticeLabels.count == 1
+        }
         let first = try XCTUnwrap(noticeLabels.first)
         UIWait.until("真实公告在读屏关闭时换帧", ceiling: 6) {
             self.noticeLabels.count == 1 && self.noticeLabels.first != first

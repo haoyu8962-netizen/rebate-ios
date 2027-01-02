@@ -151,7 +151,8 @@ final class SettingsVisualHost {
     }
 
     /// 等页面稳定：连续两帧取样指纹相同、测量记录逐条相同；稳定后让测量重报一次再取最后一帧。
-    func stable(seconds: Int = 8, file: StaticString = #filePath, line: UInt = #line,
+    /// `ignoring`（窗口坐标）：这块区域的像素不参与「两帧相同」的比较，见 `ProductVisualPixels.fingerprint(ignoring:)`。
+    func stable(seconds: Int = 8, ignoring: CGRect? = nil, file: StaticString = #filePath, line: UInt = #line,
                 until ready: (SettingsVisualHost) -> Bool) async -> UIImage? {
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: .seconds(seconds))
@@ -169,7 +170,7 @@ final class SettingsVisualHost {
             guard let image = render() else { continue }
             last = image
             let done = ready(self)
-            let print = ProductVisualPixels(image).fingerprint()
+            let print = ProductVisualPixels(image).fingerprint(ignoring: ignoring)
             let records = probes.records
             if done, print == previous, records == previousRecords {
                 await refreshProbes()

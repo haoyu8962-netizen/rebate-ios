@@ -147,7 +147,8 @@ final class HomeVisualBehaviorTests: HomeVisualUITestCase {
     func testNoRebateInfoActuallyOpensOnAllThreeCardKinds() throws {
         for kind in ["scroll", "grid", "feed"] {
             try launch(.standard(scene: "no_rebate_tlj_" + kind))
-            let info = try reveal("home.info.\(kind).0")
+            // 整个 i 进到列表可见区（标签栏上沿之上）再点：只露出一截时点按可能落在标签栏或父卡上
+            let info = try revealFullyVisible("home.info.\(kind).0")
             assertHit(info)
             // 诊断（整套跑 feed 偶发点进详情页）：点按前留整屏截图与 i / 父卡 / 窗口 / 底栏的位置，判断是点偏还是被父卡抢点
             let frames = infoTapFrames(kind, info)
@@ -181,7 +182,8 @@ final class HomeVisualBehaviorTests: HomeVisualUITestCase {
         assertHit(bind)
         XCTAssertFalse(bind.frame.intersects(element("clipboard.invite.close").frame))
         element("clipboard.invite.close").tap()
-        XCTAssertFalse(element("clipboard.invitePrompt").exists)
+        // 提示条带收起动画，点完立刻查还在树里
+        UIWait.until("点关闭后邀请提示条消失", ceiling: 5) { !self.element("clipboard.invitePrompt").exists }
         let more = try reveal("home.more.scroll")
         assertHit(more)
         more.tap()

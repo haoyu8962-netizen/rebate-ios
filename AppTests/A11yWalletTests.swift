@@ -34,11 +34,13 @@ final class A11yWalletTests: WalletVisualTestCase {
             guard let trigger = A11yTree.element(labelled: label, in: window) else { continue }
             XCTAssertTrue(trigger.isButton, "\(label) 是按钮")
             XCTAssertTrue(A11yTree.activate(trigger), "\(label) 没有接住双击")
-            await quietWindow(0.6)
+            await waitWindow("\(label)：说明半屏打开") { A11yTree.node("wallet.help.text", in: window) != nil }
             let body = try XCTUnwrap(A11yTree.node("wallet.help.text", in: window), "\(label)：说明半屏没有打开")
             let before = WalletStubProtocol.requests.count
             let writesBefore = writes.count
             XCTAssertTrue(A11yTree.escape(from: body.object), "\(label)：半屏没有接住读屏「返回」手势（A11Y-02）")
+            // 先等收起动画做完（慢机器上 0.8 秒不够），再原样静默 0.8 秒核对没有迟到的请求
+            await waitWindow("\(label)：「返回」手势后半屏收起") { A11yTree.node("wallet.help.text", in: window) == nil }
             await quietWindow(0.8)
             XCTAssertNil(A11yTree.node("wallet.help.text", in: window), "\(label)：「返回」手势要关闭半屏，等同【知道了】")
             XCTAssertEqual(writes.count, writesBefore, "\(label)：返回手势不能新增任何写请求（D10-1248 ③）")
@@ -62,10 +64,12 @@ final class A11yWithdrawTests: WithdrawVisualTestCase {
         let label = WalletDraftTexts().text("wallet.help.fee_tax_label")
         let trigger = try XCTUnwrap(A11yTree.element(labelled: label, in: window), "预计到账没有问号")
         XCTAssertTrue(A11yTree.activate(trigger), "问号没有接住双击")
-        await quietWindow(0.6)
+        await waitWindow("说明半屏打开") { A11yTree.node("wallet.help.text", in: window) != nil }
         let body = try XCTUnwrap(A11yTree.node("wallet.help.text", in: window), "说明半屏没有打开")
         let before = WalletStubProtocol.requests.filter { $0.method != "GET" }.count
         XCTAssertTrue(A11yTree.escape(from: body.object), "半屏没有接住读屏「返回」手势（A11Y-02）")
+        // 先等收起动画做完（慢机器上 0.8 秒不够），再原样静默 0.8 秒核对没有迟到的请求
+        await waitWindow("「返回」手势后半屏收起") { A11yTree.node("wallet.help.text", in: window) == nil }
         await quietWindow(0.8)
         XCTAssertNil(A11yTree.node("wallet.help.text", in: window), "「返回」手势要关闭半屏")
         XCTAssertEqual(WalletStubProtocol.requests.filter { $0.method != "GET" }.count, before,

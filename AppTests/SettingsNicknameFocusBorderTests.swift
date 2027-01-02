@@ -22,13 +22,18 @@ final class SettingsNicknameFocusBorderTests: SettingsVisualTestCase {
     }
 
     /// 让昵称框拿到焦点，返回稳定后的一帧。
+    /// 拿到焦点后系统光标一直在闪（本机实测：相邻两帧只有 UITextField 里光标那一列的取样点在变），整图逐点比较等不到
+    /// 「连续两帧相同」。等稳定时不比 UITextField 自己的框内（文字与光标）；描边在它外面（框有内边距），照常参与比较和取色。
     private func focusField(file: StaticString = #filePath, line: UInt = #line) async throws -> UIImage {
         let window = try XCTUnwrap(page?.window, "昵称页没挂上窗口", file: file, line: line)
         let field = try XCTUnwrap(textField(in: window), "昵称页没有 UITextField", file: file, line: line)
         XCTAssertTrue(field.becomeFirstResponder(), "前提：昵称框拿到第一响应者", file: file, line: line)
         await settle()
         XCTAssertTrue(field.isFirstResponder, "前提：焦点保持在昵称框", file: file, line: line)
-        return try await frame("nickname.field", file: file, line: line)
+        let caretArea = field.convert(field.bounds, to: window)
+        let edge = try leftEdge(file: file, line: line)
+        XCTAssertFalse(caretArea.intersects(edge), "前提：不参与稳定比较的区域不能盖住取色的描边", file: file, line: line)
+        return try await frame("nickname.field", ignoring: caretArea, file: file, line: line)
     }
 
     private func leftEdge(file: StaticString = #filePath, line: UInt = #line) throws -> CGRect {

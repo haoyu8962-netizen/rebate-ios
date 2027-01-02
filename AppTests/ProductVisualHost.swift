@@ -368,9 +368,17 @@ struct ProductVisualPixels {
     }
 
     /// 整图隔 8 物理像素取样的颜色序列（判断两帧是否相同）。
-    func fingerprint() -> [RGB] {
-        stride(from: 0, to: height, by: 8)
-            .flatMap { row in stride(from: 0, to: width, by: 8).map { color(px: $0, row) } }
+    /// `ignoring`（点坐标）里的取样点不参与比较：只给「区域内有系统自带的持续动画」的用例用（输入框里闪烁的光标），
+    /// 区域外照常逐点比较。
+    func fingerprint(ignoring: CGRect? = nil) -> [RGB] {
+        let skip = ignoring.map {
+            CGRect(x: $0.minX * scale, y: $0.minY * scale, width: $0.width * scale, height: $0.height * scale)
+        }
+        return stride(from: 0, to: height, by: 8).flatMap { row in
+            stride(from: 0, to: width, by: 8).compactMap { column in
+                skip?.contains(CGPoint(x: column, y: row)) == true ? nil : color(px: column, row)
+            }
+        }
     }
 
     /// 一行（点坐标 y）里从左到右的颜色。
