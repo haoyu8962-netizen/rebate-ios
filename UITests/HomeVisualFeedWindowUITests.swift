@@ -55,8 +55,10 @@ final class HomeVisualFeedWindowUITests: HomeVisualUITestCase {
     /// 快速手势带惯性，可能停在卡片只露出一截、或越过它回到页顶：慢速挪到卡片上部（商品图）在列表可视区里，
     /// 停稳后点商品图（点卡片中心可能落在被裁掉的部分或口径 i 按钮上）。
     private func tapImage(of first: XCUIElement, in list: XCUIElement) {
+        // 列表铺到悬浮标签栏底下：下沿按标签栏上沿算（`visibleList()`），否则商品图压在标签栏下也算「露出」，点按被标签栏接走
         let imageVisible = {
-            first.frame.minY >= list.frame.minY && first.frame.minY + 100 <= list.frame.maxY
+            let visible = self.visibleList()
+            return first.frame.minY >= visible.minY && first.frame.minY + 100 <= visible.maxY
         }
         let settled = {
             UIWait.until("列表停稳", ceiling: 10) {
@@ -70,13 +72,13 @@ final class HomeVisualFeedWindowUITests: HomeVisualUITestCase {
             if imageVisible() {
                 break
             }
-            if first.frame.minY < list.frame.minY {
+            if first.frame.minY < visibleList().minY {
                 list.swipeDown(velocity: .slow)
             } else {
                 list.swipeUp(velocity: .slow)
             }
         }
-        XCTAssertTrue(imageVisible(), "第一行的商品图没能露出：\(first.frame) / \(list.frame)")
+        XCTAssertTrue(imageVisible(), "第一行的商品图没能露出：\(first.frame) / \(visibleList())")
         first.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 50 / max(first.frame.height, 1))).tap()
     }
 }

@@ -126,10 +126,10 @@ class SettingsVisualTestCase: WalletVisualTestCase {
     }
 
     /// 点击 / 切换之后重新稳定一帧。
-    func frame(_ waitFor: String? = nil, file: StaticString = #filePath, line: UInt = #line,
+    func frame(_ waitFor: String? = nil, ignoring: CGRect? = nil, file: StaticString = #filePath, line: UInt = #line,
                until ready: @escaping (SettingsVisualHost) -> Bool = { _ in true }) async throws -> UIImage {
         let host = try XCTUnwrap(page, file: file, line: line)
-        let image = await host.stable(file: file, line: line) { current in
+        let image = await host.stable(ignoring: ignoring, file: file, line: line) { current in
             ready(current) && (waitFor.map { current.probes[$0] != nil } ?? true)
         }
         return try XCTUnwrap(image, file: file, line: line)

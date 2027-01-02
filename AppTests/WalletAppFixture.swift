@@ -189,3 +189,19 @@ func quietWindow(_ seconds: TimeInterval = 1.5) async {
         try? await Task.sleep(nanoseconds: 10_000_000)
     }
 }
+
+/// 等条件成立（每 50 毫秒查一次），`ceiling` 只用来判失败：给「等动画做完」用，不用固定秒数猜动画多久做完。
+@MainActor
+@discardableResult
+func waitWindow(_ what: String, ceiling: TimeInterval = 5, file: StaticString = #filePath, line: UInt = #line,
+                _ condition: () -> Bool) async -> Bool {
+    let deadline = Date().addingTimeInterval(ceiling)
+    while !condition() {
+        guard Date() < deadline else {
+            XCTFail("等待超时（\(Int(ceiling)) 秒）：\(what)", file: file, line: line)
+            return false
+        }
+        try? await Task.sleep(nanoseconds: 50_000_000)
+    }
+    return true
+}
